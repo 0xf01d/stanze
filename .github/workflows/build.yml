@@ -446,6 +446,26 @@ jobs:
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
           node tools/wam-e2e.js; code=$?; kill $pid || true; exit $code
 
+      # The role has a root, and this is the only suite that says so. Two pages
+      # in one room where the first one opened it: the second must not hold a
+      # step of its own (M1), and the passphrase the admin changes must not land
+      # on it. Two more pages on a known room id: the one that takes it first
+      # seeds no step 0 (M2), and still holds none once the page the id names
+      # arrives and seeds its own. Both are read off the page's own state, and
+      # the script exits nonzero on a failed check and on a run that stopped
+      # before the M1/M2 checks, so a step that never got there is red instead of
+      # green. Mutation test, for a reviewer: comment out the `n === 0` branch of
+      # sealedOnClaim in client/src/gate.ts and this step fails naming M1; also
+      # comment out the isRootOwner check in startAuthSeed and it fails naming
+      # M2. It is its own step so that failure has a name, and it needs a real
+      # browser, which is why it lives here rather than beside the go checks.
+      - name: room gate
+        env: {PW: /tmp/pw/node_modules/playwright-core, ROOMSBASE: "http://127.0.0.1:8095", OUTDIR: shots}
+        run: |
+          /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
+          node tools/gate-e2e.js; code=$?; kill $pid || true; exit $code
+
       # Four guests in one room: six links, every pair agreed on by both ends,
       # and the mesh still whole after all four mics open.
       - name: quartet

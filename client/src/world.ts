@@ -56,6 +56,7 @@ export {
 export type { MoveKeys } from './keys.js';
 import { load, store } from './prefs.js';
 import { loadImage } from './map.js';
+import { legalPeerId } from './config.js';
 import { cellAt, Follower, findPath, free } from './path.js';
 import { statusColour, statusLive } from './status.js';
 // The loader left this file for `map.js`, and every name it exported from here
@@ -576,6 +577,16 @@ export class WorldView {
   // ended, so the countdown is painted from the same clock the keys are read
   // from. It takes the milliseconds left, and 0 for "walking again".
   onHold: ((leftMs: number) => void) | null = null;
+  // onTapGuest is what a tap that landed on a drawn guest asks, after the view
+  // has resolved the tap to one avatar on the map: the guest's id. It answers
+  // whether it took the tap. A tap on a person is not a tap on the floor — the
+  // page decides what following a guest means, and this view only says which
+  // guest the pointer was over, so the walk itself has one owner (`roomworld.ts`)
+  // and this file has none of the rule (#18).
+  //
+  // A null hook, or a false answer, leaves the tap exactly what it was before:
+  // a walk to the place the pointer named.
+  onTapGuest: ((id: string) => boolean) | null = null;
   private onPointerDown = (event: PointerEvent) => this.startPan(event);
   private onPointerMove = (event: PointerEvent) => this.movePan(event);
   private onPointerUp = (event: PointerEvent) => this.endPan(event);
@@ -789,6 +800,18 @@ export class WorldView {
     const cy = (clientY - box.top) * sx;
     const x = cx / this.scale + this.camX / this.scale;
     const y = cy / this.scale + this.camY / this.scale;
+    // A tap that landed on a drawn guest is a tap on that guest, and the page
+    // decides what that means (#18: follow them, or let go of them). It is asked
+    // first, because a guest standing between the pointer and the floor is what
+    // the guest saw under their finger: a tap that walked to the tile behind a
+    // person would be a tap that ignored the person. The guest's own avatar is
+    // never offered, so a tap on yourself is still a tap on that place, and a
+    // hook that answers false leaves the tap a walk to the floor.
+    const who = this.guestAt(x, y);
+    if (who && this.onTapGuest && this.onTapGuest(who)) {
+      this.dirty = true;
+      return;
+    }
     // A click on a wall asks for nothing. The router answers the nearest cell a
     // body fits in, which is what a script naming a point wants, but a hand
     // pointing at a wall is a hand that missed: the guest stays where it stands
@@ -819,6 +842,36 @@ export class WorldView {
   private localWalker(): Walker | null {
     const one = this.local as (Avatar & { walker?: Walker }) | undefined;
     return one && one.walker ? one.walker : null;
+  }
+
+  // guestAt names the guest drawn under one map point, or null. It is the sprite
+  // box a guest is painted in, the same box a person sees, so the tap is judged
+  // on what the guest looked at and not on a guess from the distance between
+  // feet. The own avatar is not a guest a tap can pick (a tap on yourself is a
+  // tap on that place), and neither is a figure a map's script asked for: a
+  // figure has no walker, no frames and no one to follow. A drawn key that is a
+  // guest is a peer id: NPC_KEY's `npc:` prefix and the own avatar's `self` both
+  // fail `legalPeerId`, which is the same predicate the pair rules use.
+  //
+  // Two guests overlapping on a diagonal are both under the point; the one drawn
+  // last is the one the pointer visually covers, which is the one with the lower
+  // foot line (the draw sorts by it), so that is the answer.
+  private guestAt(x: number, y: number): string | null {
+    let best: string | null = null;
+    let bestY = -Infinity;
+    for (const one of this.avatars.values()) {
+      if (!legalPeerId(one.id)) continue;
+      // The sprite is drawn from CHAR_W/2 left of the foot to the same right, and
+      // from CHAR_ORIGIN_Y above it down to the foot, the same arithmetic `draw`
+      // uses.
+      if (x < one.x - CHAR_W / 2 || x > one.x + CHAR_W / 2) continue;
+      if (y < one.y - CHAR_ORIGIN_Y || y > one.y) continue;
+      if (one.y > bestY) {
+        bestY = one.y;
+        best = one.id;
+      }
+    }
+    return best;
   }
 
   // panMax is how far the window can travel from the map's own edge: the map in

@@ -23,6 +23,7 @@ import {
 } from './world.js';
 import { Guest, Point, Proximity } from './proximity.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
+import { Follow, FOLLOW_GAP_PX } from './follow.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
@@ -70,6 +71,15 @@ let proximity: Proximity | null = null;
 let zones: ZoneGrid | null = null;
 let watch: ZoneWatch | null = null;
 let sheets: CharSheet[] = [];
+// follow is this page's follow of one guest (#18): whom, and the budget its
+// plans are held to. It is the one place a follow exists, and it steers the
+// walker from the world tick. Following is movement only: nothing here reaches
+// the media, and the guest a page follows is this page's own choice, carried on
+// no frame.
+const follow = new Follow();
+// followNote is the line last painted under the map about the follow, so the
+// tick writes the word once on a change and not five times a second.
+let followNote = '';
 // host is the script of the map in this room, or the inert host of a map that
 // names none: every read answers nothing, so the tick needs no branch.
 let host: ScriptHost | null = null;
@@ -246,6 +256,61 @@ function paintHold(leftMs: number) {
   line.textContent = 'the map is holding your walk keys for ' + Math.ceil(leftMs / 1000) + 's';
 }
 
+// tapGuest is what a tap on a drawn guest asks (#18). The first tap on a guest
+// starts following them; a tap on the same guest again lets them go. That second
+// tap is the way to stop, and it is discoverable because the line under the map
+// says it the moment a follow starts: a guest does not have to know a key or a
+// menu to undo what a tap did. A walk key held by hand also ends a follow, for
+// the reason a tap's route loses to a held key: the person at the keyboard is
+// the guest, and a follow that kept re-routing under the keys would be a walker
+// fighting its own guest.
+//
+// A tap on a guest who is not in this room, on a figure a map's script asked for,
+// or on one whose place this page has no frame for yet, asks for nothing and is
+// left to the tap's own rule: the view only offers keys it drew from a peer
+// frame, so the last two can not reach here, and the first is refused by
+// `Follow.start`'s own check on the id.
+//
+// Nothing here routes audio. A guest followed is a walker's destination, not a
+// conversation: the pair rule (`proximity.ts`) has not heard of this and is not
+// told, so a follower hears exactly whom it would have heard standing there.
+function tapGuest(id: string): boolean {
+  if (!walker) return false;
+  if (follow.id === id) {
+    follow.stop();
+    paintFollow();
+    return true;
+  }
+  if (!follow.start(id, state.self || 'self')) return false;
+  // A follow begins where the guest is and not where a route was taking them: a
+  // route a tap left running is a place the guest asked for before this one.
+  walker.stop();
+  paintFollow();
+  return true;
+}
+
+// paintFollow is the one line about a follow, on the map's own note: the line a
+// guest already reads for the walking keys. It says what a guest can not
+// otherwise see — that the walk is no longer the guest's own, whom it follows,
+// and the tap that ends it — so the way out is discoverable without a menu or a
+// key a guest has to know. A page that follows nobody paints the walking line
+// back and nothing else, which is the state every map starts and ends in.
+//
+// One node and no new markup: the note is where a page already speaks about the
+// map, and a second line over it would fight it for the same corner.
+const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the presence line';
+function paintFollow() {
+  const who = follow.on ? follow.id : null;
+  const peer = who && state.peers ? state.peers.get(who) : null;
+  const label = peer ? peerName(peer) : who ? String(who).slice(0, 6) : '';
+  const word = who ? 'following ' + label + ', tap them again to stop' : WALK_NOTE;
+  if (word === followNote) return;
+  followNote = word;
+  const note = document.getElementById('world-note');
+  if (!note) return;
+  note.textContent = word;
+  note.hidden = false;
+}
 // worldNode is the one node that holds the canvas and its status line.
 function worldNode(): { box: HTMLElement; canvas: HTMLCanvasElement; note: HTMLElement } {
   const box = document.getElementById('world-view') as HTMLElement;
@@ -291,6 +356,12 @@ export async function worldEnter(room: string, start?: string) {
     // A hold the map takes is painted from the view's own clock, so the line the
     // guest reads and the keys the guest presses can not disagree.
     view.onHold = paintHold;
+    // A tap that lands on a drawn guest is a tap on that guest (#18): it starts
+    // following them, and a second tap on the same guest lets them go. The view
+    // only resolves the pointer to a guest; what following means, and who may be
+    // followed, is this file's (`tapGuest`), because the follow itself is
+    // `follow.ts`'s and is driven from the world tick beside the zone test.
+    view.onTapGuest = (id) => tapGuest(id);
     walker = new Walker(world, world.startPoint(start));
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);
@@ -422,7 +493,8 @@ export async function worldEnter(room: string, start?: string) {
     const on = isWorld();
     if (on) {
       worldSet(true);
-      note.textContent = 'walk with the arrow keys or w a s d; the room is on the presence line';
+      note.textContent = WALK_NOTE;
+      followNote = WALK_NOTE;
     }
     note.hidden = !on;
     // The own tile exists by now in a room with others, and the world took
@@ -461,6 +533,10 @@ export function worldLeave() {
   view = null;
   walker = null;
   proximity = null;
+  // A follow belongs to the map it was begun on: the guest it followed is a
+  // guest of this room, and the walker that was walking after them is gone.
+  follow.stop();
+  followNote = '';
   zones = null;
   watch = null;
   near = [];
@@ -790,6 +866,32 @@ function step() {
       paintHold(left);
     }
   }
+  // The follow is re-routed here and only here (#18), beside the zone test and at
+  // the same fifth of a second: one call site, no second loop. The place it aims
+  // at is the place the followed guest is *drawn* at, not the place its last frame
+  // named, so a follower closes on the avatar a guest sees rather than on a sample
+  // a burst of frames left behind. A follow that ends here — the guest gone, too
+  // far, a place this map can not route to, or a hand on the keys — stops the
+  // walker with it and puts the map's note back, so nothing is left grinding at a
+  // wall and the line under the map stops claiming a follow that is over. A page
+  // that follows nobody pays one `if`.
+  if (view && walker && follow.on) {
+    const drawn = view.avatars.get(String(follow.id));
+    follow.tick(
+      performance.now(),
+      drawn ? { x: drawn.x, y: drawn.y } : null,
+      { x: walker.x, y: walker.y },
+      walker,
+      view.world.nav,
+      view.keys.size > 0,
+    );
+  }
+  // The line is painted after the follow ran and after it may have ended, on
+  // every tick: the line's own comparison is what keeps a still follow from
+  // writing the same text five times a second, and what puts the walking line
+  // back on the tick a follow ended instead of leaving it claiming one that is
+  // over.
+  paintFollow();
   const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
   pagesOn(walked.enter, walked.leave);
@@ -1231,6 +1333,25 @@ export function worldHook() {
         at: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
         goal: goal ? { x: Math.round(goal.x), y: Math.round(goal.y) } : null,
       };
+    },
+    // follow is the follow of issue #18 as a browser test reads it: whom this
+    // page follows, how many routes the follow has planned, and whether it is on.
+    // The two writers are the same two a guest has: `follow` is the tap on a
+    // guest (the second tap on the same guest stops), and `unfollow` is the way
+    // out a guest has without hunting for the guest again.
+    follow: () => ({
+      id: follow.id,
+      on: follow.on,
+      plans: follow.plans,
+      note: followNote,
+      gap: FOLLOW_GAP_PX,
+    }),
+    followGuest: (id: string) => tapGuest(String(id || '')),
+    unfollow: () => {
+      if (!follow.on) return false;
+      follow.stop();
+      paintFollow();
+      return true;
     },
     // walkTo plans a route to one map point and takes it, the way a tap on the
     // map does once the pointer handler has turned the press into a place. It

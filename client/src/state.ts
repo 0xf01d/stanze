@@ -89,6 +89,8 @@ export const state = {
   masks: [], // masks drawn on the face, any number at once
   backdrop: 'none', // the room behind this guest: none, blur or flat
   backdropState: 'off', // why the choice is or is not drawn: off, loading, ready, no model
+  meshState: 'off', // the face landmarker: off, loading, ready, or no model (the colour test places the mask)
+  maskPlace: 'none', // what placed the mask on the last painted frame: none, box, mesh
   lookPipe: null, // the canvas pipeline while a look or a mask is on
   lookOut: null, // the canvas video track that peers receive
   lookSrc: null, // the camera track the running pipeline was built from
