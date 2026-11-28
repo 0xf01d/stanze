@@ -7,9 +7,8 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { detachMedia, disconnectQuietly, isAdmin, say } from './util.js';
 import { layoutStage, ownTile, rowOf } from './tiles.js';
-import { applyFlags, volGain } from './volume.js';
+import { applyFlags, applyGain } from './volume.js';
 import { refreshSelf } from './devices.js';
-import { isRouted } from './presence.js';
 import { sealedSend } from './gate.js';
 import { forEachReachable, reachable } from './sealed.js';
 import { scriptURL } from './trust.js';
@@ -406,9 +405,11 @@ export function routeAudio(peer, track) {
     const el = peer.audioEl || new Audio();
     el.autoplay = true;
     el.srcObject = new MediaStream([track]);
-    el.volume = state.deaf || !isRouted(peer.id) ? 0 : Math.min(volGain(peer.vol), 1);
-    el.play().catch(() => {});
     peer.audioEl = el;
+    // The element is built here and given its level by the one rule, so a track
+    // that arrives out of earshot starts silent.
+    applyGain(peer);
+    el.play().catch(() => {});
     return;
   }
   dropAudio(peer);
@@ -423,8 +424,9 @@ export function routeAudio(peer, track) {
   peer.pump = pump;
   peer.gain = ctx.createGain();
   // A track can arrive while the pair is out of the conversation: it starts
-  // silent and the routing of the presence turns it up.
-  peer.gain.gain.value = state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
+  // silent and the routing of the presence turns it up. The one rule sets both
+  // outputs, so the node and the element can not disagree.
+  applyGain(peer);
   peer.audioSrc = ctx.createMediaStreamSource(new MediaStream([track]));
   peer.audioSrc.connect(peer.gain);
   peer.gain.connect(ctx.destination);
