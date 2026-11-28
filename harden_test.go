@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -526,6 +527,127 @@ func TestRelayMintFailureDoesNotSpendTheCredential(t *testing.T) {
 }
 
 // ---------------------------------------------------------------- R6
+
+// A room costs its creator a place in that address's small share. Four rooms
+// are what one person needs; the fifth is refused the way a full map refuses,
+// and the four that are up keep admitting.
+func TestRoomAttributionCapsNewRoomsPerAddress(t *testing.T) {
+	h := newHub(&Config{MaxRooms: 10, MaxPeers: 8})
+	const addr = "203.0.113.9"
+	rooms := []string{"own-a", "own-b", "own-c", "own-d"}
+	for _, id := range rooms {
+		if _, err := h.joinFrom(id, newPeer(), addr); err != nil {
+			names := strings.Join(rooms, ",")
+			t.Fatalf("room %q from one address (of %s): %v", id, names, err)
+		}
+	}
+	if _, err := h.joinFrom("own-e", newPeer(), addr); !errors.Is(err, errRoomUnavailable) {
+		t.Fatalf("a fifth room from one address: err = %v, want errRoomUnavailable", err)
+	}
+	// The four rooms are up and still take guests: the cap is on creation.
+	for _, id := range rooms {
+		if _, err := h.joinFrom(id, newPeer(), addr); err != nil {
+			t.Fatalf("a join to the existing room %q was refused: %v", id, err)
+		}
+	}
+	// The refusal is the address's, not the map's: another client still makes
+	// its own room, and the map is well under its limit.
+	if _, err := h.joinFrom("elsewhere", newPeer(), "198.51.100.4"); err != nil {
+		t.Fatalf("another address was refused while the map was open: %v", err)
+	}
+	if got := roomCount(h); got != len(rooms)+1 {
+		t.Fatalf("rooms = %d, want %d", got, len(rooms)+1)
+	}
+}
+
+// A room that dies gives its creator's share back. The sweep is the way a room
+// dies without its guests saying so, so a burst of abandoned rooms cannot hold
+// one address's share for good.
+func TestSweptRoomFreesTheAddressShare(t *testing.T) {
+	old := roomIdleTimeout
+	roomIdleTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { roomIdleTimeout = old })
+
+	h := newHub(&Config{MaxRooms: 10, MaxPeers: 8})
+	const addr = "203.0.113.9"
+	for _, id := range []string{"gone-a", "gone-b", "gone-c", "gone-d"} {
+		if _, err := h.joinFrom(id, newPeer(), addr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.joinFrom("gone-e", newPeer(), addr); !errors.Is(err, errRoomUnavailable) {
+		t.Fatalf("a fifth room from one address: err = %v, want errRoomUnavailable", err)
+	}
+
+	time.Sleep(30 * time.Millisecond)
+	if n := h.sweepIdle(time.Now()); n != 4 {
+		t.Fatalf("swept %d rooms, want 4", n)
+	}
+	if _, err := h.joinFrom("gone-e", newPeer(), addr); err != nil {
+		t.Fatalf("a swept room kept its address share: %v", err)
+	}
+}
+
+// Every refusal of a join reaches the wire the same way, whatever made the hub
+// say no: one code, no other field, and the socket dropped. A per-address
+// refusal is errRoomUnavailable, the same value a full room and a malformed id
+// answer with, so it takes this branch and a page cannot tell them apart. The
+// headroom is used here because it is the reachable refusal from one address.
+func TestRoomRefusalAnswersTheWireWithUnavailable(t *testing.T) {
+	_, url := newTestServer(t, &Config{MaxRooms: 1})
+	wireJoin(t, url, "wire-a")
+
+	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	c := newWireClient(t, conn)
+	c.send(map[string]any{"t": "join", "room": "wire-b"})
+	m, ok := c.next("error", 3*time.Second)
+	if !ok {
+		t.Fatal("a second room was made past a cap of one")
+	}
+	if m["code"] != "unavailable" {
+		t.Fatalf("code = %v, want unavailable", m["code"])
+	}
+	if len(m) != 2 {
+		t.Fatalf("the refusal carries more than its code: %v", m)
+	}
+	// The refused socket is closed, so nothing can be retried on it.
+	if _, ok := c.next("", 2*time.Second); ok {
+		t.Fatal("a refused join kept its socket")
+	}
+}
+
+// A per-address refusal is the same error value a full map answers with, not a
+// second error of its own: that is what keeps the two indistinguishable at the
+// wire, where handleJoin only sees errRoomUnavailable.
+func TestRoomShareRefusalIsTheSameUnavailableError(t *testing.T) {
+	h := newHub(&Config{MaxRooms: 10, MaxPeers: 8})
+	const addr = "203.0.113.9"
+	for _, id := range []string{"same-a", "same-b", "same-c", "same-d"} {
+		if _, err := h.joinFrom(id, newPeer(), addr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, shareErr := h.joinFrom("same-e", newPeer(), addr)
+	if shareErr != errRoomUnavailable {
+		t.Fatalf("a share refusal = %v, want errRoomUnavailable itself", shareErr)
+	}
+
+	full := newHub(&Config{MaxRooms: 1, MaxPeers: 8})
+	if _, err := full.join("one", newPeer()); err != nil {
+		t.Fatal(err)
+	}
+	_, capErr := full.join("two", newPeer())
+	if capErr != errRoomUnavailable {
+		t.Fatalf("a cap refusal = %v, want errRoomUnavailable itself", capErr)
+	}
+	if !errors.Is(shareErr, capErr) {
+		t.Fatal("the two refusals are different errors")
+	}
+}
 
 // The room cap keeps a margin: a flood of one-socket rooms is refused before
 // the map is full, and a call that is already up keeps admitting.

@@ -90,3 +90,28 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Errorf("Permissions-Policy = %q", pp)
 	}
 }
+
+// HSTS belongs to a deployment that answers https. A local run over plain
+// http must not send it: the browser would pin the name to https for a year and
+// lock the operator out of a working server. Behind the proxy the public name
+// is https, and the header belongs there.
+func TestHSTSOnlyBehindTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		tlsOnly bool
+		want    string
+	}{
+		{"a plain http run", false, ""},
+		{"behind the https proxy", true, "max-age=31536000; includeSubDomains"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+			rec := httptest.NewRecorder()
+			securityHeaders(next, slog.New(slog.DiscardHandler), false, tc.tlsOnly).
+				ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			if got := rec.Header().Get("Strict-Transport-Security"); got != tc.want {
+				t.Fatalf("Strict-Transport-Security = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
