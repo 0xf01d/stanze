@@ -10,6 +10,7 @@ import { applyFlags } from './volume.js';
 import { attach } from './devices.js';
 import { paintHandQueue, sendState, setPeerNoise } from './audio.js';
 import { playSfx } from './sfx.js';
+import { handFloor, paintFloor } from './floor.js';
 import { updatePinCount } from './identity.js';
 import { banOf, banPeer, unbanPeer } from './bans.js';
 import { sideOn, sideOpen } from './whisper.js';
@@ -71,6 +72,15 @@ export function wireDots(host) {
       menu.appendChild(b);
     };
     if (isAdmin(state.self)) {
+      // The floor is the host's to give, and the menu offers it on the one guest
+      // the queue answers next: the head of the raised hands, as floor.ts reads
+      // it. A grant takes that hand down, so the row is not offered behind it.
+      const ahead = handFloor.head();
+      if (peer && ahead && ahead === String(peer.id)) {
+        add(`give the floor to ${peer.name || 'this guest'}`, () => {
+          if (handFloor.grant(state.self, peer.id)) repaintFloor();
+        });
+      }
       add('give admin', () => {
         const id = host.dataset.peer;
         if (!id || isAdmin(id)) return;
@@ -183,7 +193,7 @@ export function paintWaiting() {
   const self = ownTile();
   if (self) applyFlags(self, state.mic, state.cam, isAdmin(state.self));
   updateCount();
-  paintHandQueue();
+  repaintFloor();
 }
 
 // admitPeer runs when a guest is inside now and hands it the media that was
@@ -230,18 +240,37 @@ export function closeMenus() {
   }
 }
 
+// repaintFloor derives the queue from the hand bits the page already holds and
+// paints it. Every visitor keeps its own hand bit, so the list is rebuilt and
+// never appended to: a hand that went down leaves, and the order of the rest is
+// the room's, not this repaint's.
+export function repaintFloor() {
+  const rows = [];
+  for (const peer of state.peers.values()) {
+    if (peer.hand) rows.push({ id: String(peer.id), name: peer.name || '', ts: peer.handTs || 0 });
+  }
+  if (state.hand)
+    rows.push({ id: String(state.self), name: state.name || 'you', ts: state.handTs || 0 });
+  handFloor.sync(rows);
+  paintHandQueue();
+  paintFloor();
+}
+
 // markAdmins redraws the host chip on every tile and the page level admin flag,
 // and repaints the hand queue.
 export function markAdmins() {
   const mine = isAdmin(state.self);
   document.body.classList.toggle('is-admin', mine);
+  // The queue's own host check is this page's answer, so the menu row and the
+  // panel entry follow the same list that paints the chips.
+  handFloor.setHost((id) => isAdmin(id));
   for (const peer of state.peers.values()) {
     applyFlags(peer.tile, peer.mic, peer.cam, isAdmin(peer.id));
     if (peer.screenTile) applyFlags(peer.screenTile, peer.mic, true, isAdmin(peer.id));
   }
   const self = ownTile();
   applyFlags(self, state.mic, state.cam, mine);
-  paintHandQueue();
+  repaintFloor();
 }
 
 export function updateCount() {
