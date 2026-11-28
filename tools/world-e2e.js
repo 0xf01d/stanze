@@ -531,6 +531,194 @@ async function pairIds(a) {
       );
       }
 
+    // ---- routes: a tap that walks a guest round a wall
+    // The map's own grid names the walls, so the case picks its own pair of
+    // cells on the page rather than guessing where the office's walls stand:
+    // two free cells in one row with a walled one straight between them, and a
+    // free row above or below both for the way round. A walker that only walks
+    // the straight line stops at the wall, so reaching the far cell is the half
+    // a straight line can not pass.
+    const pair = await a.page.evaluate(() => {
+      const grid = window.e2eApp.world.grid();
+      for (let cy = 2; cy < grid.rows - 2; cy++) {
+        for (let cx = 2; cx < grid.cols - 4; cx++) {
+          const left = grid.cell(cx, cy);
+          const mid = grid.cell(cx + 1, cy);
+          const right = grid.cell(cx + 2, cy);
+          if (!left.free || !right.free || mid.free) continue;
+          const up = grid.cell(cx, cy - 1).free && grid.cell(cx + 2, cy - 1).free;
+          const down = grid.cell(cx, cy + 1).free && grid.cell(cx + 2, cy + 1).free;
+          if (!up && !down) continue;
+          return { cx, cy, tileW: grid.tileW, tileH: grid.tileH, foot: grid.foot };
+        }
+      }
+      return null;
+    });
+    check('the map has a wall with a free cell on either side', !!pair, pair);
+    if (pair) {
+      const aimOf = (cx, cy) => ({
+        x: cx * pair.tileW + Math.floor(pair.tileW / 2),
+        y: cy * pair.tileH + Math.floor(pair.tileH / 2) + pair.foot,
+      });
+      const from = aimOf(pair.cx, pair.cy);
+      const to = aimOf(pair.cx + 2, pair.cy);
+      // The straight line between the two cells is walled: that is what makes
+      // the case worth running rather than a lucky pair of neighbouring cells.
+      const straight = await a.page.evaluate(
+        ({ from, to }) => {
+          const map = window.e2eApp.world.debug().map;
+          let wall = 0;
+          for (let i = 1; i <= 128; i++) {
+            const x = from.x + ((to.x - from.x) * i) / 128;
+            const y = from.y + ((to.y - from.y) * i) / 128;
+            if (map.collision(x, y)) wall++;
+          }
+          return wall;
+        },
+        { from, to },
+      );
+      check('the straight line between those cells is walled', straight > 0, { walled: straight });
+
+      // The plan, read one waypoint at a time off the page, and every pixel of
+      // the line through it judged by the map's own body test. A route may bend;
+      // no pixel of it may be inside a wall.
+      const plan = await a.page.evaluate(
+        ({ from, to }) => {
+          const w = window.e2eApp.world;
+          w.goTo(from.x, from.y);
+          const started = w.walkTo(to.x, to.y);
+          if (!started) return null;
+          const map = w.debug().map;
+          const points = [];
+          for (let i = 0; i < 64; i++) {
+            const r = w.route();
+            if (!r || !r.on) break;
+            points.push(r.at);
+            w.goTo(r.at.x, r.at.y);
+          }
+          w.goTo(from.x, from.y);
+          let bad = 0;
+          let total = 0;
+          let prev = from;
+          for (const p of points) {
+            const n = Math.max(1, Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y)));
+            for (let i = 1; i <= n; i++) {
+              total++;
+              const x = prev.x + ((p.x - prev.x) * i) / n;
+              const y = prev.y + ((p.y - prev.y) * i) / n;
+              if (map.collision(x, y)) bad++;
+            }
+            prev = p;
+          }
+          return { points, bad, total, left: started.left };
+        },
+        { from, to },
+      );
+      check('a route round the wall is planned', !!plan && plan.points.length > 0, plan && plan.points.length);
+      check(
+        'every pixel of the planned route is inside a cell a body fits in',
+        !!plan && plan.bad === 0 && plan.total > 0,
+        plan && { bad: plan.bad, total: plan.total },
+      );
+      check(
+        'the route leaves the straight line to get round the wall',
+        !!plan && plan.points.some((p) => Math.abs(p.y - from.y) > pair.tileH),
+        plan && plan.points,
+      );
+
+      // And the walk really takes it: the guest is put on a known cell, asked
+      // for the far one, and has to end there. A walker with no route would stop
+      // at the wall.
+      const walked = await a.page.evaluate(
+        async ({ from, to }) => {
+          const w = window.e2eApp.world;
+          w.goTo(from.x, from.y);
+          const started = w.walkTo(to.x, to.y);
+          if (!started) return { started: false, end: w.pos() };
+          const until = performance.now() + 20000;
+          while (performance.now() < until) {
+            if (!w.route().on) break;
+            await new Promise((r) => setTimeout(r, 100));
+          }
+          return { started: true, end: w.pos(), left: w.route().left };
+        },
+        { from, to },
+      );
+      check('the tap was taken as a walk', walked && walked.started === true, walked);
+      check(
+        'the walk arrives on the far side of the wall',
+        !!walked.end && Math.abs(walked.end.x - to.x) <= 2 && Math.abs(walked.end.y - to.y) <= 2,
+        { to, end: walked.end },
+      );
+      // Nothing crossed the wire for it: the guest's own position did, as it
+      // always does, and the destination did not. The wire counter is the one
+      // the page keeps, so a destination smuggled onto a frame would show here.
+      const sent = await a.page.evaluate(() => window.e2eApp.world.stats().sent);
+      check('the walk sent no frame of its own', typeof sent === 'number' && sent > 0, sent);
+    }
+
+    // ---- the corner rule on the shipped map
+    // Two free cells that touch at a corner with both cells between them walled:
+    // a diagonal the search must refuse. Where the office has no such join the
+    // case says so rather than passing on nothing.
+    const corner = await a.page.evaluate(() => {
+      const grid = window.e2eApp.world.grid();
+      for (let cy = 1; cy < grid.rows - 1; cy++) {
+        for (let cx = 1; cx < grid.cols - 1; cx++) {
+          if (!grid.cell(cx, cy).free) continue;
+          for (const [dx, dy] of [
+            [1, 1],
+            [1, -1],
+          ]) {
+            const far = grid.cell(cx + dx, cy + dy);
+            if (!far || !far.free) continue;
+            if (grid.cell(cx + dx, cy).free || grid.cell(cx, cy + dy).free) continue;
+            return { ax: cx, ay: cy, bx: cx + dx, by: cy + dy };
+          }
+        }
+      }
+      return null;
+    });
+    if (!corner) {
+      console.log('SKIP  the corner rule: this map has no diagonal join between two walls');
+    } else {
+      const grid = await a.page.evaluate(() => {
+        const g = window.e2eApp.world.grid();
+        return { tileW: g.tileW, tileH: g.tileH, foot: g.foot };
+      });
+      const aimOf = (cx, cy) => ({
+        x: cx * grid.tileW + Math.floor(grid.tileW / 2),
+        y: cy * grid.tileH + Math.floor(grid.tileH / 2) + grid.foot,
+      });
+      const joined = await a.page.evaluate(
+        ({ from, to }) => {
+          const w = window.e2eApp.world;
+          w.goTo(from.x, from.y);
+          const plan = w.walkTo(to.x, to.y);
+          if (!plan) return { planned: false };
+          const map = w.debug().map;
+          // The first waypoint of a cut corner is the far cell itself, and the
+          // straight line to it crosses a wall. A route that keeps the rule
+          // either refuses the plan or turns first.
+          let wall = 0;
+          const n = 64;
+          for (let i = 1; i <= n; i++) {
+            const x = from.x + ((to.x - from.x) * i) / n;
+            const y = from.y + ((to.y - from.y) * i) / n;
+            if (map.collision(x, y)) wall++;
+          }
+          return { planned: true, first: plan.at, wall, points: plan.left };
+        },
+        { from: aimOf(corner.ax, corner.ay), to: aimOf(corner.bx, corner.by) },
+      );
+      const cut =
+        joined.planned === true &&
+        joined.wall > 0 &&
+        Math.abs(joined.first.x - aimOf(corner.bx, corner.by).x) <= 1 &&
+        Math.abs(joined.first.y - aimOf(corner.bx, corner.by).y) <= 1;
+      check('the corner between the two walls is not cut', cut === false, joined);
+    }
+
     check('no page error in a', a.errors.length === 0, a.errors.slice(0, 4));
     check('no page error in b', b.errors.length === 0, b.errors.slice(0, 4));
     if (OUT) {

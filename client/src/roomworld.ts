@@ -22,6 +22,7 @@ import {
   WorldView,
 } from './world.js';
 import { Guest, Point, Proximity } from './proximity.js';
+import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
@@ -1147,10 +1148,83 @@ export function worldHook() {
     // browser test to stand two pages on a known spot, never a person's move.
     goTo: (x: number, y: number) => {
       if (!walker) return null;
+      // A teleport ends the walk that was planned to somewhere else: a route
+      // that began before the jump is no longer a route from where the body is.
+      walker.stop();
       walker.x = Math.max(0, Math.min(view ? view.world.widthPx : x, Number(x) || 0));
       walker.y = Math.max(0, Math.min(view ? view.world.heightPx : y, Number(y) || 0));
       view?.mark();
       return { x: Math.round(walker.x), y: Math.round(walker.y) };
+    },
+    // route is the walk this page is on, as a browser test reads it: the
+    // waypoint being walked to now, how many are left, and the place the guest
+    // asked for. A tap, a script's move and a re-plan each start one, and a held
+    // key ends it.
+    route: () => {
+      if (!walker) return null;
+      const at = walker.route.at();
+      const goal = walker.route.goal;
+      return {
+        on: walker.route.on,
+        left: walker.route.left,
+        at: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
+        goal: goal ? { x: Math.round(goal.x), y: Math.round(goal.y) } : null,
+      };
+    },
+    // walkTo plans a route to one map point and takes it, the way a tap on the
+    // map does once the pointer handler has turned the press into a place. It
+    // answers the route that was planned, so a test can see the way round a wall
+    // without walking it.
+    walkTo: (x: number, y: number) => {
+      if (!walker) return null;
+      const ok = walker.walkTo(Number(x) || 0, Number(y) || 0);
+      view?.mark();
+      if (!ok) return null;
+      const at = walker.route.at();
+      const goal = walker.route.goal;
+      return {
+        on: walker.route.on,
+        left: walker.route.left,
+        at: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
+        goal: goal ? { x: Math.round(goal.x), y: Math.round(goal.y) } : null,
+      };
+    },
+    // grid is the route grid of the map: its cells, how many of them a body fits
+    // in, and the priced kinds, so a browser test can see that a walled map was
+    // read as walled and a door as a door instead of guessing where a room's
+    // walls are. It is not `nav`, which is WA.nav's own record.
+    grid: () => {
+      if (!view) return null;
+      const nav = view.world.nav;
+      let free = 0;
+      for (const cell of nav.fit) if (cell) free++;
+      let exits = 0;
+      let meetings = 0;
+      let desks = 0;
+      for (const kind of nav.kind) {
+        if (kind === TILE_EXIT) exits++;
+        else if (kind === TILE_MEETING) meetings++;
+        else if (kind === TILE_DESK) desks++;
+      }
+      return {
+        cols: nav.cols,
+        rows: nav.rows,
+        tileW: nav.tileW,
+        tileH: nav.tileH,
+        foot: nav.foot,
+        free,
+        exits,
+        meetings,
+        desks,
+        costs: TILE_COST.slice(),
+        // cell is one cell as the router reads it: free when a body fits, and
+        // its priced kind. A test scans the map with this rather than guessing.
+        cell: (cx: number, cy: number) => {
+          if (cx < 0 || cy < 0 || cx >= nav.cols || cy >= nav.rows) return null;
+          const i = cy * nav.cols + cx;
+          return { free: nav.fit[i] === 1, kind: nav.kind[i] };
+        },
+      };
     },
     // debug hands the map and the view to a browser test that judges a pixel of
     // the canvas against the map under it. It reads and never draws.

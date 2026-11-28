@@ -100,7 +100,7 @@ globalThis.document = {
   addEventListener: noop,
 };
 
-const { WorldView, Walker, panClamp, panStarts } = await import(bundle);
+const { WorldView, Walker, panClamp, panStarts, buildNav } = await import(bundle);
 
 let fails = 0;
 function check(name, ok, detail) {
@@ -232,6 +232,23 @@ function frame(view, time) {
 
 let clock = 1000;
 
+// openNav is a nav over a map of nothing but floor: every cell free, none
+// priced. It is built through the same `buildNav` the loader calls, so a tap is
+// planned by the shipping router and not by a stand-in.
+function openNav(widthPx, heightPx) {
+  const cols = Math.ceil(widthPx / 32);
+  const rows = Math.ceil(heightPx / 32);
+  const nav = buildNav({
+    cols,
+    rows,
+    tileW: 32,
+    tileH: 32,
+    fit: new Uint8Array(cols * rows).fill(1),
+    foot: 4,
+  });
+  return nav;
+}
+
 function build() {
   const world = {
     widthPx: MAP_W,
@@ -240,6 +257,11 @@ function build() {
     above: null,
     anim: null,
     collision: () => false,
+    // The route grid a tap is planned on: an open field of 32 px cells with the
+    // body box of `map.ts` left out (a point, as the walk here is), so a tap
+    // three tiles east is a route east and nothing in this file is about walls.
+    // The walls of a real map are `path-test.mjs`'s business.
+    nav: openNav(MAP_W, MAP_H),
   };
   const canvas = fakeCanvas();
   windowListeners.clear();
@@ -484,6 +506,83 @@ function dragIgnoresOtherPointer(canvas, view) {
     (canvas.listeners.get('pointerdown') || []).length === 0,
   );
   check('destroy unhooks the key events', (windowListeners.get('keydown') || []).length === 0);
+}
+
+// ---- (h) a tap walks a guest; a drag still only looks
+// The same press is one thing or the other and only the release decides: a
+// press that stayed within the slop is a tap and asks the walker for a route, a
+// press that travelled is a drag and moves the window. Both run through the real
+// handlers, so what is checked is the page's own path and not a copy of it.
+{
+  const { view, canvas, world } = build();
+  const at = follow();
+  const walker = new Walker(world, { x: AX, y: AY });
+  view.local.walker = walker;
+  // The map point under the middle of the window is the avatar's own place,
+  // which is what makes the arithmetic checkable by hand.
+  const middle = { x: W / 2 + at.x, y: H / 2 + at.y };
+  // A press and a release in one place is a tap.
+  canvas.fire('pointerdown', pointer('pointerdown', { target: canvas, x: W / 2, y: H / 2 }));
+  check('a tap has not walked yet', walker.route.on === false);
+  canvas.fire('pointerup', pointer('pointerup', { target: canvas, x: W / 2, y: H / 2 }));
+  // The avatar stands in the middle cell, so a tap on it asks for nothing: the
+  // route is empty and the walk is already over. What this proves is that the
+  // handler ran and turned the screen point into the right map point.
+  check('a tap on the guest own tile plans no walk', walker.route.on === false);
+  // A tap three tiles east of the avatar is a route east.
+  const east = { x: W / 2 + 3 * 32, y: H / 2 };
+  canvas.fire('pointerdown', pointer('pointerdown', { target: canvas, x: east.x, y: east.y }));
+  canvas.fire('pointerup', pointer('pointerup', { target: canvas, x: east.x, y: east.y }));
+  check('a tap east of the guest starts a walk east', walker.route.on === true);
+  const mark = walker.route.at();
+  // A waypoint is the cell's middle, not the pixel pressed: the route is drawn
+  // in cells, and the aim of a cell is what the loader's grid was filled at.
+  const cellAim = (x, y) => ({
+    x: Math.floor(x / 32) * 32 + 16,
+    y: Math.floor(y / 32) * 32 + 16 + 4,
+  });
+  const want = cellAim(middle.x + 3 * 32, middle.y);
+  check(
+    'the waypoint is the middle of the cell three tiles east',
+    mark && mark.x === want.x && mark.y === want.y,
+    { mark, want },
+  );
+  // A press that travelled is a drag, and a drag walks nobody.
+  walker.stop();
+  canvas.fire('pointerdown', pointer('pointerdown', { target: canvas, x: 40, y: 40 }));
+  canvas.fire('pointermove', pointer('pointermove', { target: canvas, x: 10, y: 10 }));
+  canvas.fire('pointerup', pointer('pointerup', { target: canvas, x: 10, y: 10 }));
+  check('a drag is a look and walks nobody', walker.route.on === false);
+  check('the drag moved the window instead', view.panX === 30 && view.panY === 30, {
+    panX: view.panX,
+    panY: view.panY,
+  });
+  // A cancelled pointer is not a tap: the browser took the gesture away.
+  view.panTo(0, 0);
+  canvas.fire('pointerdown', pointer('pointerdown', { target: canvas, x: 200, y: 200 }));
+  canvas.fire('pointercancel', pointer('pointercancel', { target: canvas, x: 200, y: 200 }));
+  check('a cancelled press asks for nothing', walker.route.on === false);
+  // A press on a control is still the control's, taps included.
+  const padKey = {
+    closest: (sel) => (sel.includes('.world-pad') ? { className: 'world-pad' } : null),
+  };
+  canvas.fire('pointerdown', pointer('pointerdown', { target: padKey, x: 200, y: 200 }));
+  canvas.fire('pointerup', pointer('pointerup', { target: padKey, x: 200, y: 200 }));
+  check('a press on the pad is not a tap', walker.route.on === false);
+  // A tap while the walk keys are held asks nothing either.
+  view.holdKeys(60000);
+  canvas.fire('pointerdown', pointer('pointerdown', { target: canvas, x: 200, y: 200 }));
+  canvas.fire('pointerup', pointer('pointerup', { target: canvas, x: 200, y: 200 }));
+  check('a tap during a hold is refused, not queued', walker.route.on === false);
+  view.releaseKeys();
+  // And the camera comes back under the avatar on a tap: a guest that looked
+  // around and then tapped meant to go there.
+  view.panTo(60, 0);
+  clock += 16;
+  frame(view, clock);
+  canvas.fire('pointerdown', pointer('pointerdown', { target: canvas, x: W / 2 + 96, y: H / 2 }));
+  canvas.fire('pointerup', pointer('pointerup', { target: canvas, x: W / 2 + 96, y: H / 2 }));
+  check('a tap puts the camera back under the avatar', view.panX === 0 && view.panY === 0);
 }
 
 if (fails) {
