@@ -17,6 +17,13 @@ var errRoomUnavailable = errors.New("room unavailable")
 // last twenty percent stays a working margin for calls that are already up.
 var roomHeadroom = struct{ num, den int }{8, 10}
 
+// roomShare is how many rooms one client address may hold open at once. The
+// headroom caps the map; without this, one address holding a few dozen sockets
+// reaches it alone and the headroom is a handful of sources away. Four is more
+// than one person's tabs and far less than the map. It counts rooms a client
+// made, so a guest joining somebody else's room never spends it.
+const roomShare = 4
+
 // roomIdleTimeout is how long a room may stay open with no sign of life from
 // its guests before it is dropped and its peers are disconnected. Every frame a
 // guest sends counts, and so does every keepalive the socket answers: the
@@ -84,6 +91,9 @@ func (r *Room) freePeerID() (string, error) {
 type Room struct {
 	id    string
 	peers map[string]*Peer
+	// owner is the client address that made this room, so the share it spent
+	// goes back when the room dies. It is bookkeeping, never a log field.
+	owner string
 	// lastSeen is when this room last carried a frame. It is written under
 	// the hub lock, from any peer of the room, and read by the sweep.
 	lastSeen time.Time
@@ -93,8 +103,12 @@ type Room struct {
 }
 
 type Hub struct {
-	mu        sync.Mutex
-	rooms     map[string]*Room
+	mu    sync.Mutex
+	rooms map[string]*Room
+	// made counts the rooms each client address holds open. It is the same
+	// key as the per address socket cap, and it goes down where a room goes,
+	// so an address that lets its rooms die can make new ones again.
+	made      map[string]int
 	maxPeers  int
 	maxRooms  int
 	lastWarn  time.Time // when the headroom warning last reached the log
@@ -112,6 +126,7 @@ func newHub(cfg *Config) *Hub {
 	now := time.Now()
 	return &Hub{
 		rooms:     make(map[string]*Room),
+		made:      make(map[string]int),
 		maxPeers:  cfg.MaxPeers,
 		maxRooms:  cfg.MaxRooms,
 		warnEvery: time.Minute,
@@ -128,11 +143,20 @@ func (h *Hub) roomLimit() int {
 }
 
 // join attaches a peer to a room. A room that does not exist yet is created by
-// the first join. The passphrase is not a server matter: a wrong one fails the
-// sealed handshake between the guests and costs them one attempt, while this
-// function only sees a room id, so a malformed id and a full room still fail
-// with the same error and nothing else is distinguishable.
+// the first join, on behalf of the address that peer came from. The passphrase
+// is not a server matter: a wrong one fails the sealed handshake between the
+// guests and costs them one attempt, while this function only sees a room id,
+// so a malformed id, a full room and an address at its share still fail with
+// the same error and nothing else is distinguishable.
 func (h *Hub) join(roomID string, p *Peer) (*Room, error) {
+	return h.joinFrom(roomID, p, "")
+}
+
+// joinFrom is join with the client address the room is made on behalf of. An
+// empty owner spends no share, so a caller that has no address to give still
+// joins: a tool, a benchmark, and the hub's own tests do. The socket handler
+// always has one.
+func (h *Hub) joinFrom(roomID string, p *Peer, owner string) (*Room, error) {
 	roomID = strings.ToLower(strings.TrimSpace(roomID))
 	if !validRoomName(roomID) {
 		return nil, errRoomUnavailable
@@ -146,26 +170,34 @@ func (h *Hub) join(roomID string, p *Peer) (*Room, error) {
 	if !ok {
 		// A new room costs a slot; an existing one only costs a seat. The
 		// headroom keeps a flood of one-socket rooms from evicting the calls
-		// that are already inside the cap.
+		// that are already inside the cap, and the share keeps one address
+		// from being the whole flood.
 		if len(h.rooms) >= h.roomLimit() {
 			h.warnLocked()
+			return nil, errRoomUnavailable
+		}
+		if owner != "" && h.made[owner] >= roomShare {
 			return nil, errRoomUnavailable
 		}
 		now := time.Now()
 		room = &Room{
 			id:       roomID,
 			peers:    make(map[string]*Peer),
+			owner:    owner,
 			lastSeen: now,
 			started:  now,
 		}
 		h.rooms[roomID] = room
+		if owner != "" {
+			h.made[owner]++
+		}
 		created = true
 	}
 	// Full rooms fail exactly like malformed ids. An unset cap is an empty
 	// room: no seat fits, and the join fails rather than trivially passing.
 	if len(room.peers) >= h.maxPeers {
 		if created {
-			delete(h.rooms, roomID)
+			h.dropLocked(room)
 		}
 		return nil, errRoomUnavailable
 	}
@@ -174,7 +206,7 @@ func (h *Hub) join(roomID string, p *Peer) (*Room, error) {
 		if err != nil {
 			// A room made by this call and left empty is not a room.
 			if created {
-				delete(h.rooms, roomID)
+				h.dropLocked(room)
 			}
 			return nil, errRoomUnavailable
 		}
@@ -204,6 +236,25 @@ func (h *Hub) warnLocked() {
 	h.log(len(h.rooms), h.roomLimit())
 }
 
+// dropLocked removes a room from the map and gives its creator's share back.
+// Every place that takes a room goes through here, so the count cannot drift
+// away from the map it counts. It names nothing: a room is only ever dropped
+// for its own reasons, and no refusal above says why.
+func (h *Hub) dropLocked(room *Room) {
+	if h.rooms[room.id] != room {
+		return
+	}
+	delete(h.rooms, room.id)
+	if room.owner == "" {
+		return
+	}
+	if n := h.made[room.owner]; n > 1 {
+		h.made[room.owner] = n - 1
+	} else {
+		delete(h.made, room.owner)
+	}
+}
+
 // touch records that a room carried a frame, so the sweep does not take a
 // quiet-but-live call. It is called from the read path, so it does not take the
 // hub lock for a room that has nothing to update.
@@ -227,11 +278,13 @@ func (h *Hub) sweepIdle(now time.Time) int {
 	// detector reports as a map read during a write.
 	var stale [][]*Peer
 	h.mu.Lock()
-	for id, room := range h.rooms {
+	for _, room := range h.rooms {
 		if now.Sub(room.lastSeen) < roomIdleTimeout {
 			continue
 		}
-		delete(h.rooms, id)
+		// The share of the address that made this room goes back with it, so
+		// an abandoned room cannot hold one client's allowance for good.
+		h.dropLocked(room)
 		gone := make([]*Peer, 0, len(room.peers))
 		for _, p := range room.peers {
 			p.room = nil
@@ -282,10 +335,8 @@ func (h *Hub) leave(p *Peer) *Room {
 	delete(room.peers, p.id)
 	if len(room.peers) == 0 {
 		// The last peer takes the room with it, and a later join starts
-		// from nothing.
-		if h.rooms[room.id] == room {
-			delete(h.rooms, room.id)
-		}
+		// from nothing. The share the room spent goes back with it.
+		h.dropLocked(room)
 		p.leaveRoom = room.id
 		p.room = nil
 		return nil
