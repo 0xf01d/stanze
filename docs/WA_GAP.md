@@ -94,7 +94,7 @@ all live behind it).
 |---|---|---|
 | Direct messages / private conversation | **shipped** | the room log itself is a room log only (`addChatLine`, `chatEmpty`, `clearChat`), but a private conversation is the whisper of §2.3: a sealed `side` frame on the pair channel, one conversation per page, bounded by `SIDE_MAX`, text only and never routed as audio. `docs/WORLD_CONTRACT.md` §1 is the shape, `client/tools/whisper-test.mjs` is the test |
 | Images, videos, arbitrary files inline in chat | partial | `files.ts` sends bytes over a data channel; no inline preview, no paste-image |
-| Chat persistence across a reload | **missing** | the log is in memory |
+| Chat persistence across a reload | done, locally | `chat.ts` `addChatLine`/`chatRestore`/`clearChat` keep this browser's own copy of one room's log under `rooms.chat.<room>`, bounded on both ends and cleared when the call ends (`chatstore.ts`). Unencrypted at rest and never the sealed channel: the relay still keeps no history (`docs/WORLD_CONTRACT.md` §1) |
 | Availability status (busy, away) on the avatar | partial | same bit as 2.2 |
 | Mute on tab hidden | **missing** | WA gates the mic on a hidden tab; this tree only stops the stats poll and parks the drawn camera (`boot.ts` `visibilitychange`) |
 | Virtual background: blur or replace | **missing** | `look.ts` is a drawn face mesh and masks, not a background segmenter |

@@ -12,7 +12,7 @@ import { dropPeerCamera, dropPeerScreen, paintPeerScreen, paintPeerVideo } from 
 import { paintHandQueue } from './audio.js';
 import { dropPeer } from './peers.js';
 import { leave } from './room.js';
-import { addChatLine } from './chat.js';
+import { chatSay } from './chat.js';
 import { playSfx } from './sfx.js';
 import {
   b64e,
@@ -732,7 +732,7 @@ export function sendSealedChat() {
   if (!text || !state.self || state.waiting) return;
   input.value = '';
   canary(text);
-  addChatLine(state.name, text, Date.now());
+  chatSay(state.name, text, Date.now());
   state.chatSent++;
   toSealed({ k: 'chat', n: state.name, x: text, ts: Date.now() });
 }

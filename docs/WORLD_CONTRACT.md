@@ -210,6 +210,49 @@ incoming `evt` is dropped after one bound check, and a room whose map names no
 frame. The handler cap is a page matter, not a wire one: one frame registers at
 most **32** distinct event names.
 
+### The room log's local copy (not a wire frame)
+
+This is the one thing in this document that is **not** a frame and **not** the
+sealed channel, so it is written down before anyone reads it as one.
+
+The room log stays sealed end to end and the relay still keeps **no history**: a
+line goes to the pairs of the room and to nowhere else, and a guest that joins
+later has missed everything said before it. What a page does keep is its **own**
+copy of the log it drew, so a reload lands in the room it left.
+
+- **Not encrypted at rest, and not the sealed channel.** It is a local note in
+  `localStorage` under the page's `rooms.` prefix. Any script on this origin, and
+  anyone who opens the browser profile, reads it. Nothing in it is a secret the
+  sealed channel holds: no key, no fingerprint, no SDP, no peer id. A row is
+  `{ n: <display name>, x: <text>, ts: <ms> }` and nothing else.
+- **One key per room.** `chatStoreKey(room)` is `chat.<room id>`, and the id has
+  to match `ROOM_RE`, so a value off the fragment can not name an entry of its
+  own choosing. A log is read only under the key of the room being joined, and
+  the document carries the room id it was written for; a document for another
+  room is refused, so room A's log never appears in room B.
+- **Bounded on the way out and again on the way in.** At most `CHAT_STORE_MAX`
+  (**200**, equal to `CHAT_MAX`), a name of 32 and a text of 500, and a document
+  larger than the largest one this build writes is refused before it is parsed.
+  Everything read back out of the store is attacker-controlled — `localStorage`
+  is writable by any script on the origin — so a field that is not a string is
+  dropped, not coerced, and a line that does not fit is dropped, not repaired.
+  A restored line goes through the same `chatRow` a live line does: `textContent`
+  and an anchor, never `innerHTML`.
+- **Bounded per browser.** At most `CHAT_ROOMS_MAX` (**8**) rooms' logs are kept;
+  over the cap the least recently written room goes, on the write that would go
+  over and never on a read.
+- **A `clear` really clears.** `clearChat` drops the room's key as well as the
+  box, so the log a guest emptied does not come back on the next load. `leave`
+  calls it, so an explicit leave takes this room's copy with it and a door takes
+  the copy of the room it left. A **reload** does not call `leave` — the browser
+  tears the page down — which is exactly why the copy is still there when the
+  guest rejoins the same room. That is the one difference: reload keeps, leave
+  clears.
+- **The rules are a module of their own.** `client/src/chatstore.ts` holds them
+  and touches no browser API, so `client/tools/chatstore-test.mjs` pins them
+  without a browser: the key per room, the caps, the type checks and the refusal
+  of a foreign or torn document.
+
 ---
 
 ## 2. Zone object schema (Tiled object layer -> runtime)

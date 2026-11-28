@@ -411,6 +411,26 @@
       return "";
     }
   }
+  function drop(key) {
+    if (!window.localStorage) return;
+    try {
+      localStorage.removeItem("rooms." + key);
+    } catch {
+    }
+  }
+  function keys(prefix) {
+    if (!window.localStorage) return [];
+    const out = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) || "";
+        if (key.startsWith("rooms." + prefix)) out.push(key.slice("rooms.".length));
+      }
+    } catch {
+      return [];
+    }
+    return out;
+  }
 
   // src/audit.ts
   function canary(value) {
@@ -4544,13 +4564,13 @@
     // step advances the avatar by one frame of time with the keys held now. A
     // diagonal is normalised, so a corner is not walked twice as fast, and each
     // axis is tried alone, so a wall on one side still lets the other slide.
-    step(dt, keys) {
+    step(dt, keys2) {
       let dx = 0;
       let dy = 0;
-      if (keys.has("ArrowLeft") || keys.has("a")) dx -= 1;
-      if (keys.has("ArrowRight") || keys.has("d")) dx += 1;
-      if (keys.has("ArrowUp") || keys.has("w")) dy -= 1;
-      if (keys.has("ArrowDown") || keys.has("s")) dy += 1;
+      if (keys2.has("ArrowLeft") || keys2.has("a")) dx -= 1;
+      if (keys2.has("ArrowRight") || keys2.has("d")) dx += 1;
+      if (keys2.has("ArrowUp") || keys2.has("w")) dy -= 1;
+      if (keys2.has("ArrowDown") || keys2.has("s")) dy += 1;
       this.moving = dx !== 0 || dy !== 0;
       if (!this.moving) {
         this.clock = 0;
@@ -9280,6 +9300,7 @@
         applyImmersive();
         document.title = "stanze - " + room;
         $("chat-note").hidden = false;
+        chatRestore();
         updatePinCount();
         setHash(room);
         startCallClock();
@@ -9779,11 +9800,11 @@
       sealedRefuse(peer, "is banned from this room");
       return;
     }
-    const keys = sealedInstallKeys(peer);
-    peer.keyPromise = keys;
+    const keys2 = sealedInstallKeys(peer);
+    peer.keyPromise = keys2;
     sealedSetE2E(peer, "ready");
-    Promise.resolve(keys).then((ok) => {
-      if (peer.keyPromise === keys) peer.keyPromise = null;
+    Promise.resolve(keys2).then((ok) => {
+      if (peer.keyPromise === keys2) peer.keyPromise = null;
       if (!ok || !state.peers.has(peer.id) || state.leaving) return;
       sealedFlushApp(peer);
       if (startPassNow(peer)) sealedOfferPass(peer);
@@ -11005,6 +11026,93 @@
     await onDescription(target2, "offer", sdp);
   }
 
+  // src/chatstore.ts
+  var CHAT_STORE_MAX = 200;
+  var CHAT_NAME_MAX2 = 32;
+  var CHAT_TEXT_MAX2 = 500;
+  var CHAT_STORE_V = 1;
+  var CHAT_ROOMS_MAX = 4;
+  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX2 + CHAT_NAME_MAX2 + 64) + 512;
+  function chatClean(text) {
+    let out = "";
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      if (code <= 31 || code === 127) continue;
+      if (code === 8206 || code === 8207) continue;
+      if (code >= 8234 && code <= 8238) continue;
+      if (code >= 8294 && code <= 8297) continue;
+      out += ch;
+    }
+    return out.trim();
+  }
+  function chatStoreKey(room) {
+    const id = String(room || "");
+    return ROOM_RE.test(id) ? "chat." + id : "";
+  }
+  function chatStoreLine(entry, now) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const one = entry;
+    if (typeof one.n !== "string" || typeof one.x !== "string") return null;
+    if (!Number.isSafeInteger(one.ts)) return null;
+    const ts = one.ts;
+    if (ts <= 0 || ts > now + 864e5) return null;
+    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX2);
+    if (!text) return null;
+    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX2), x: text, ts };
+  }
+  function chatStoreAppend(list, entry, now) {
+    const kept = [];
+    for (const old of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
+      const line2 = chatStoreLine(old, now);
+      if (line2) kept.push(line2);
+    }
+    const line = chatStoreLine(entry, now);
+    if (line) kept.push(line);
+    return kept.length > CHAT_STORE_MAX ? kept.slice(kept.length - CHAT_STORE_MAX) : kept;
+  }
+  function chatStoreParse(raw, room, now) {
+    const out = [];
+    const text = typeof raw === "string" ? raw : "";
+    if (!text || text.length > CHAT_STORE_BYTES) return out;
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      return out;
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return out;
+    const shape = doc;
+    if (shape.v !== CHAT_STORE_V) return out;
+    if (shape.r !== String(room || "")) return out;
+    const lines = Array.isArray(shape.lines) ? shape.lines.slice(-CHAT_STORE_MAX) : [];
+    for (const entry of lines) {
+      const line = chatStoreLine(entry, now);
+      if (line) out.push(line);
+    }
+    return out;
+  }
+  function chatStorePack(list, room, now) {
+    const lines = [];
+    for (const entry of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
+      const line = chatStoreLine(entry, now);
+      if (line) lines.push(line);
+    }
+    return JSON.stringify({ v: CHAT_STORE_V, r: String(room || ""), at: now, lines });
+  }
+  function chatStoreAt(raw) {
+    const text = typeof raw === "string" ? raw : "";
+    if (!text || text.length > CHAT_STORE_BYTES) return 0;
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      return 0;
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
+    const at = doc.at;
+    return Number.isSafeInteger(at) && at > 0 ? at : 0;
+  }
+
   // src/chat.ts
   var CHAT_MAX = 200;
   function chatTime(ts = null) {
@@ -11097,12 +11205,66 @@
     addLine(log, name, text, ts);
     chatEmpty(log);
   }
+  function chatSay(name, text, ts) {
+    addChatLine(name, text, ts);
+    chatKeep(name, text, ts);
+  }
+  var chatBook = [];
+  var chatRoom = "";
+  function chatSweep(keep) {
+    const all = keys("chat.");
+    if (all.length <= CHAT_ROOMS_MAX) return;
+    const held = all.map((key) => ({ key, at: key === keep ? Date.now() : chatStoreAt(load(key)) })).sort((a, b) => a.at - b.at);
+    for (const one of held.slice(0, held.length - CHAT_ROOMS_MAX)) {
+      if (one.key !== keep) drop(one.key);
+    }
+  }
+  function chatFlush() {
+    const key = chatStoreKey(chatRoom);
+    if (!key) return;
+    if (!chatBook.length) {
+      drop(key);
+      return;
+    }
+    store(key, chatStorePack(chatBook, chatRoom, Date.now()));
+    chatSweep(key);
+  }
+  function chatKeep(name, text, ts) {
+    if (!chatRoom || !chatStoreKey(chatRoom)) return;
+    chatBook = chatStoreAppend(
+      chatBook,
+      { n: String(name || ""), x: String(text || ""), ts },
+      Date.now()
+    );
+    if (chatBook.length > CHAT_MAX) chatBook = chatBook.slice(chatBook.length - CHAT_MAX);
+    chatFlush();
+  }
+  function chatRestore() {
+    const log = $("chat-log");
+    const room = String(state.room || "");
+    chatRoom = chatStoreKey(room) ? room : "";
+    chatBook = [];
+    const key = chatStoreKey(room);
+    if (!key) return;
+    const lines = chatStoreParse(load(key), room, Date.now());
+    if (!log || !lines.length) return;
+    for (const line of lines) {
+      addLine(log, line.n, line.x, line.ts);
+      chatBook.push(line);
+    }
+    chatEmpty(log);
+  }
+  function chatForget() {
+    const key = chatStoreKey(chatRoom);
+    chatBook = [];
+    if (key) drop(key);
+  }
   var heardSink = null;
   function chatOnHeard(fn) {
     heardSink = fn;
   }
   function chatHeard(name, text, ts) {
-    addChatLine(name, text, ts);
+    chatSay(name, text, ts);
     const sink = heardSink;
     if (!sink) return;
     try {
@@ -11116,6 +11278,8 @@
   }
   function clearChat() {
     const log = $("chat-log");
+    chatForget();
+    chatRoom = "";
     if (!log) return;
     log.replaceChildren();
     chatEmpty(log);
@@ -12317,8 +12481,8 @@
   function noteLine(label, frames, ms, dropped) {
     if (!frames) return `${label}, warming up`;
     const per = ms / frames;
-    const drop = dropped / frames > 5e-4 ? `, ${(100 * dropped / frames).toFixed(1)}% drop` : "";
-    return `${label} ${per.toFixed(per < 1 ? 2 : 1)} ms/frame${drop}`;
+    const drop2 = dropped / frames > 5e-4 ? `, ${(100 * dropped / frames).toFixed(1)}% drop` : "";
+    return `${label} ${per.toFixed(per < 1 ? 2 : 1)} ms/frame${drop2}`;
   }
   function paintFilterNote() {
     const out = $("noise-note-out");
@@ -13792,7 +13956,7 @@
     if (!text || !state.self || state.waiting) return;
     input.value = "";
     canary(text);
-    addChatLine(state.name, text, Date.now());
+    chatSay(state.name, text, Date.now());
     state.chatSent++;
     toSealed({ k: "chat", n: state.name, x: text, ts: Date.now() });
   }
@@ -14009,15 +14173,15 @@
       if (!grab || event.pointerId !== grab.id) return;
       lobbyPlace(win2, event.clientX - grab.dx, event.clientY - grab.dy);
     });
-    const drop = (event) => {
+    const drop2 = (event) => {
       if (!grab || event.pointerId !== grab.id) return;
       grab = null;
       win2.classList.remove("dragging");
       keep(at());
       if (!bar.matches(":hover")) focusable(false);
     };
-    bar.addEventListener("pointerup", drop);
-    bar.addEventListener("pointercancel", drop);
+    bar.addEventListener("pointerup", drop2);
+    bar.addEventListener("pointercancel", drop2);
     const focusable = (on) => {
       if (on) {
         bar.tabIndex = 0;
@@ -14498,10 +14662,10 @@
       for (const file of list) fileOffer(file);
     });
     panel.addEventListener("drop", (event) => {
-      const drop = event;
-      drop.preventDefault();
+      const drop2 = event;
+      drop2.preventDefault();
       panel.classList.remove("drop");
-      for (const file of drop.dataTransfer?.files || []) fileOffer(file);
+      for (const file of drop2.dataTransfer?.files || []) fileOffer(file);
     });
   }
   function wireSwitches() {
