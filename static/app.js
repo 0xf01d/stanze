@@ -3418,6 +3418,7 @@
   var FLAG_DND = 1;
   var FLAG_BACK_SOON = 2;
   var POS_MAX_FLAGS = 255;
+  var IDLE_AFTER = 12e4;
   function statusFlags() {
     return Number(state.status) & (FLAG_DND | FLAG_BACK_SOON);
   }
@@ -3469,6 +3470,10 @@
   function remoteStatus(id) {
     const sample = remotes.get(id);
     return sample ? statusWord(sample.f) : "";
+  }
+  function remoteIdle(id, now) {
+    const sample = remotes.get(id);
+    return !!sample && now - sample.stillAt >= IDLE_AFTER;
   }
   function posFrame(x, y, d, a, f = statusFlags()) {
     return {
@@ -3552,6 +3557,10 @@
       f: frame.f,
       mv: moved,
       at: now,
+      // A first frame starts the still clock: a pair that has just spoken is not
+      // a guest that has been standing there. A frame that did not change place
+      // keeps the clock it had, which is what makes a stop measurable at all.
+      stillAt: before && !moved ? before.stillAt : now,
       n,
       fx: before && moved ? before.fx : null,
       fy: before && moved ? before.fy : null
@@ -11333,6 +11342,9 @@
   function statusDeclared(peerId) {
     return remoteStatus(peerId);
   }
+  function idleNow(peerId, now) {
+    return remoteIdle(peerId, now);
+  }
   var SET_STATUS = {
     online: 0,
     busy: FLAG_DND,
@@ -11343,7 +11355,7 @@
     const bits = Object.hasOwn(SET_STATUS, key) ? SET_STATUS[key] : 0;
     state.status = bits;
     store("status", Object.hasOwn(SET_STATUS, key) ? key : "online");
-    paintStatus(ownTile(), statusWord(bits));
+    paintStatus(ownTile(), statusWord(bits), false);
     statusChanged();
     paintPresence();
     return statusWord(bits) || "online";
@@ -11357,8 +11369,10 @@
   function statusHook(fn) {
     statusChanged = fn;
   }
-  function statusLine(peerId) {
-    return statusDeclared(peerId);
+  function statusLine(peerId, now) {
+    const word2 = statusDeclared(peerId);
+    if (word2) return word2;
+    return idleNow(peerId, now) ? "idle" : "";
   }
   function paintPresence() {
     const room = $("presence-room");
@@ -11374,7 +11388,7 @@
       const peer = state.peers.get(id);
       if (!peer) continue;
       const name = peerName(peer);
-      const mark = statusLine(id);
+      const mark = statusLine(id, performance.now());
       mine.push(name + " [" + channelOf(id) + (mark ? ", " + mark : "") + "]");
       const list = [];
       for (const other of talks.get(id) || []) {
@@ -12947,12 +12961,12 @@
     const mark = row.querySelector(".row-hand");
     if (mark) mark.hidden = !hand;
   }
-  function paintStatus(tile, word2) {
+  function paintStatus(tile, word2, idle) {
     if (!tile) return;
     const row = rowOf.get(tile);
-    for (const [host2, chipSel] of [
-      [tile, ".status-word"],
-      [row, ".row-status-word"]
+    for (const [host2, chipSel, dotSel] of [
+      [tile, ".status-word", ".status-idle"],
+      [row, ".row-status-word", ".row-status-idle"]
     ]) {
       if (!host2) continue;
       const chip = host2.querySelector(chipSel);
@@ -12962,6 +12976,8 @@
         if (word2) chip.dataset.status = word2;
         else delete chip.dataset.status;
       }
+      const dot = host2.querySelector(dotSel);
+      if (dot) dot.hidden = !!word2 || !idle;
     }
     if (word2) tile.dataset.status = word2;
     else delete tile.dataset.status;
@@ -12973,10 +12989,12 @@
   var statusOf = /* @__PURE__ */ new WeakMap();
   function paintStatusFor(tile, id) {
     if (!tile) return;
-    const word2 = id ? remoteStatus(id) : statusWord(state.status);
+    const declared = id ? remoteStatus(id) : statusWord(state.status);
+    const idle = declared || !id ? false : remoteIdle(id, performance.now());
+    const word2 = declared || (idle ? "idle" : "");
     if (statusOf.get(tile) === word2) return;
     statusOf.set(tile, word2);
-    paintStatus(tile, word2);
+    paintStatus(tile, declared, idle);
   }
   function tileId(tile) {
     const id = tile.dataset.peer || (tile.dataset.local ? "self" : "");
@@ -13056,10 +13074,10 @@
         "div",
         { class: "tag" },
         el("span", { class: "name" }),
-        // The availability mark sits right after the name, where WorkAdventure
-        // draws its dot: the word the guest declared about itself. It starts
-        // hidden, so a room where nobody sets a status is laid out and painted
-        // exactly as before.
+        // The availability marks sit right after the name, where WorkAdventure
+        // draws its dot: the word the guest declared about itself, then the idle
+        // dot this page measured. Both start hidden, so a room where nobody sets
+        // a status is laid out and painted exactly as before.
         el("span", { class: "status-word", hidden: true }),
         el("span", {
           class: "status-idle",

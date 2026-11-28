@@ -75,7 +75,7 @@ all live behind it).
 | Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
 | Rebindable keys | **missing** | hardcoded `WASD`/arrows in `world.ts` `KEYS` |
-| Idle / away status shown on the avatar | done | `busy`/`away` are a choice in the status byte of the `pos` frame (`you` menu, `presence.ts` `setStatus`); drawn as a chip on the tile, its row and the presence line |
+| Idle / away status shown on the avatar | done | `busy`/`away` are a choice in the status byte of the `pos` frame (`you` menu, `presence.ts` `setStatus`); `idle` is measured by each receiver on its own clock after 120 s with no change of place, and costs no bit. Drawn as a chip or a dot on the tile, its row and the presence line |
 
 ### 2.3 Conversation at scale
 

@@ -8,7 +8,7 @@ import { state } from './state.js';
 import { load, store } from './prefs.js';
 import { wireAdmit, wireDots } from './host.js';
 import { updateButtons } from './audio.js';
-import { remoteStatus, statusWord } from './positions.js';
+import { remoteIdle, remoteStatus, statusWord } from './positions.js';
 
 // ---------------------------------------------------------------- tiles
 // rowOf maps a tile to its row in the member list. Both nodes live as long as
@@ -49,18 +49,20 @@ export function paintRowHand(row, hand) {
   if (mark) mark.hidden = !hand;
 }
 
-// paintStatus writes the availability word of one member on its tile and on its
-// row: `word` is what the guest declared about itself (busy, away). An empty
-// word leaves both marks hidden, which is the shape of a tile from before this
-// file knew about them.
-export function paintStatus(tile, word) {
+// paintStatus writes the two availability marks of one member on its tile and
+// on its row: `word` is what the guest declared about itself (busy, away) and
+// `idle` is what this page measured. The declared word wins: a busy guest is
+// never also drawn as idle, because the two say different things and only one
+// of them was chosen. `word` empty and `idle` false leaves both marks hidden,
+// which is the shape of a tile from before this file knew about them.
+export function paintStatus(tile, word, idle) {
   if (!tile) return;
   const row = rowOf.get(tile);
-  // The tile and the row carry the mark under different class names: the tile is
-  // a picture at the width of a tag, the row is a line of the rail.
-  for (const [host, chipSel] of [
-    [tile, '.status-word'],
-    [row, '.row-status-word'],
+  // The tile and the row carry the marks under different class names: the tile
+  // is a picture at the width of a tag, the row is a line of the rail.
+  for (const [host, chipSel, dotSel] of [
+    [tile, '.status-word', '.status-idle'],
+    [row, '.row-status-word', '.row-status-idle'],
   ]) {
     if (!host) continue;
     const chip = host.querySelector(chipSel);
@@ -70,6 +72,8 @@ export function paintStatus(tile, word) {
       if (word) chip.dataset.status = word;
       else delete chip.dataset.status;
     }
+    const dot = host.querySelector(dotSel);
+    if (dot) dot.hidden = !!word || !idle;
   }
   if (word) tile.dataset.status = word;
   else delete tile.dataset.status;
@@ -79,20 +83,24 @@ export function paintStatus(tile, word) {
   }
 }
 
-// paintStatusFor is the whole decision of the availability mark of one tile:
-// `busy` and `away` are the guest's own word in the status byte of the frame
-// that already travels. An empty or unknown id is this page's own tile and reads
-// the local byte. The decision lives here, and not in the callers, so a tile in
-// a call grid with no map and a tile on a map are painted the same way. The last
-// word is remembered per tile, so a still room repaints nothing.
+// paintStatusFor is the whole decision of the two availability marks of one
+// tile: `busy` and `away` are the guest's own word in the status byte of the
+// frame that already travels, and `idle` is this page's clock against the last
+// frame in which that guest changed place. An empty or unknown id is this
+// page's own tile and reads the local byte. The decision lives here, and not in
+// the callers, so a tile in a call grid with no map and a tile on a map are
+// painted the same way. The last word is remembered per tile, so a still room
+// repaints nothing.
 const statusOf = new WeakMap<HTMLElement, string>();
 
 export function paintStatusFor(tile, id) {
   if (!tile) return;
-  const word = id ? remoteStatus(id) : statusWord(state.status);
+  const declared = id ? remoteStatus(id) : statusWord(state.status);
+  const idle = declared || !id ? false : remoteIdle(id, performance.now());
+  const word = declared || (idle ? 'idle' : '');
   if (statusOf.get(tile) === word) return;
   statusOf.set(tile, word);
-  paintStatus(tile, word);
+  paintStatus(tile, declared, idle);
 }
 
 // tileId is the spotlight key of one tile: the peer id, or 'self'. The screen
@@ -192,10 +200,10 @@ export function makeTile(id, name, local = false, screen = false) {
       'div',
       { class: 'tag' },
       el('span', { class: 'name' }),
-      // The availability mark sits right after the name, where WorkAdventure
-      // draws its dot: the word the guest declared about itself. It starts
-      // hidden, so a room where nobody sets a status is laid out and painted
-      // exactly as before.
+      // The availability marks sit right after the name, where WorkAdventure
+      // draws its dot: the word the guest declared about itself, then the idle
+      // dot this page measured. Both start hidden, so a room where nobody sets
+      // a status is laid out and painted exactly as before.
       el('span', { class: 'status-word', hidden: true }),
       el('span', {
         class: 'status-idle',

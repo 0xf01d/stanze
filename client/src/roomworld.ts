@@ -552,10 +552,15 @@ function step() {
   view.mark();
 }
 
-// paintStatusMarks writes the availability mark of every tile and row: this
-// page's own status from its own byte. It runs on the world tick (five a second)
-// and paints only where the word changed, so a still room pays one comparison
-// per guest.
+// paintStatusMarks writes the availability marks of every tile and row: this
+// page's own status from its own byte, and a call grid row is not part of the
+// world so the stage is `stageTiles` and not the view's avatars. The marks are
+// painted on the world tick (five a second) and only where they changed, so a
+// still room pays one comparison per guest.
+//
+// The two words are the guest's own: `busy` and `away` are declared in the
+// frame that already travels, and `idle` is measured here, on this page's clock,
+// from the last frame in which that guest changed place.
 function paintStatusMarks(peers: any[]) {
   paintStatusFor(ownTile(), '');
   for (const peer of peers) {

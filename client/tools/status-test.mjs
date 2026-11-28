@@ -1,17 +1,26 @@
-/* Availability: the word a guest puts about itself beside its name.
+/* Availability and idle: two marks on an avatar, and where each one comes from.
  *
- * Issue 31 asks for a manual busy/away. There is no new wire field for it: the
- * position frame has carried a status byte since the contract was written
- * (`docs/WORLD_CONTRACT.md` section 1, bits 0x01 dnd and 0x02 back-soon), and
- * nothing had ever set one of those bits.
+ * Issue 31 asks for a manual busy/away a guest picks, issue 22 for an idle mark
+ * that appears when a guest has not moved for a while. Neither is a new wire
+ * field: the position frame has carried a status byte since the contract was
+ * written (`docs/WORLD_CONTRACT.md` section 1, bits 0x01 dnd and 0x02
+ * back-soon), and only the local microphone had ever set a bit of it.
  *
- * The rule this test pins, which is the opsec half of the feature: the byte is
- * the sender's own word and a receiver reads it to DRAW and for nothing else.
- * No route, no pair and no right follows from it, so a page that lies in it
- * gains a word beside its name and never a listener.
+ * The split this test pins:
  *
- * The frame path is driven through the real `posOnMessage`, sealed stub and all,
- * so a field that never left the sender is a failed check here.
+ *   busy / away   the guest's own choice, in the byte of its frame. Every page
+ *                 reads the same number about the same guest and none of them
+ *                 guesses. A page cannot make it mean anything but a word
+ *                 beside a name: it is read for drawing and nothing else.
+ *   idle          NOT on the wire. The receiver measures it from its own clock
+ *                 and the last frame in which that guest changed place. The
+ *                 byte is full and its bits are frozen, so spending one on a
+ *                 fact the receiver can already see would be a lie by
+ *                 committee: two pages could disagree about the same still
+ *                 body.
+ *
+ * The frame path is driven through the real `posOnMessage`, sealed stub and
+ * all, so a field that never left the sender is a failed check here.
  *
  *   node client/tools/status-test.mjs
  */
@@ -86,6 +95,45 @@ function frame(over) {
   positions.posForget(peer.id);
 }
 
+// ---- idle is measured here, on this page's clock, from the frames that arrive
+{
+  fresh();
+  const peer = pair(OTHER);
+  answerWith(frame({ x: 10, y: 20, f: 0, n: 0 }));
+  positions.posOnMessage(peer, { s: 'sealed' });
+  check('a guest that has just spoken is not idle', positions.remoteIdle(peer.id, performance.now()) === false);
+  check(
+    'the same guest reads idle once the still clock passes the threshold',
+    positions.remoteIdle(peer.id, performance.now() + positions.IDLE_AFTER) === true,
+  );
+  check(
+    'one millisecond under the threshold is not idle',
+    positions.remoteIdle(peer.id, performance.now() + positions.IDLE_AFTER - 1) === false,
+  );
+  // A heartbeat that says the same place is not a step, so the clock it was
+  // measured from must survive it. Without that a standing guest could never
+  // read as idle at all, because it sends once a second.
+  answerWith(frame({ x: 10, y: 20, f: 0, n: 1 }));
+  positions.posOnMessage(peer, { s: 'sealed' });
+  check(
+    'a still heartbeat does not restart the idle clock',
+    positions.remoteIdle(peer.id, performance.now() + positions.IDLE_AFTER) === true,
+  );
+  // A step is a step: the clock starts again, so the guest is not idle now and
+  // becomes idle only once the new still time passes the threshold.
+  answerWith(frame({ x: 40, y: 20, f: 0, n: 2 }));
+  positions.posOnMessage(peer, { s: 'sealed' });
+  check(
+    'a step clears the idle mark at once',
+    positions.remoteIdle(peer.id, performance.now()) === false,
+  );
+  check(
+    'a stepped guest reads idle again only after the threshold from the step',
+    positions.remoteIdle(peer.id, performance.now() + positions.IDLE_AFTER) === true,
+  );
+  positions.posForget(peer.id);
+}
+
 // ---- the guest's own word: masked, stored, and only three values
 {
   state.status = 0;
@@ -107,22 +155,29 @@ function frame(over) {
     flags: positions.statusFlags(),
   });
   state.status = 0;
-  // A paint with no tile is the shape of a room whose stage does not exist yet:
-  // the pick is wired before any call, so this must not throw.
-  tiles.paintStatusFor(null, '');
+  // paintStatus on no tile is the shape of a room with no stage yet: it must
+  // not throw, because the pick is wired before a call exists.
+  tiles.paintStatus(null, 'busy', false);
   check('painting a mark with no tile is a no-op', true);
 }
 
-// ---- the presence line adds the same word the tile draws
+// ---- the presence line adds the same word it draws
 {
   fresh();
   const peer = pair(OTHER);
   answerWith(frame({ x: 10, y: 20, f: 0x01, n: 0 }));
   positions.posOnMessage(peer, { s: 'sealed' });
-  check('a busy guest reads busy on the line', presence.statusLine(peer.id) === 'busy');
+  check('a busy guest reads busy on the line', presence.statusLine(peer.id, performance.now()) === 'busy');
   answerWith(frame({ x: 10, y: 20, f: 0, n: 1 }));
   positions.posOnMessage(peer, { s: 'sealed' });
-  check('a guest that declared nothing reads nothing on the line', presence.statusLine(peer.id) === '');
+  check(
+    'a guest with no word and no movement reads idle on the line',
+    presence.statusLine(peer.id, performance.now() + positions.IDLE_AFTER) === 'idle',
+  );
+  check(
+    'a guest with no word and a fresh step reads nothing on the line',
+    presence.statusLine(peer.id, performance.now()) === '',
+  );
   positions.posForget(peer.id);
 }
 

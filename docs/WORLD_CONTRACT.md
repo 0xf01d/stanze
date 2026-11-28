@@ -119,6 +119,14 @@ row order is a *separate* mapping, through `SHEET_ROW` in section 3.
   its own name**. `0x04` is *not* an availability word, and a receiver that reads
   it as one would draw a muted microphone as a status.
 
+**Idle is not a bit and not a field.** A guest that has not *changed place* for
+`IDLE_AFTER` (120 s, `positions.ts`) reads as idle, and that is measured by each
+receiver on **its own clock** against the last frame in which the sender's `x`/`y`
+differs from the frame before. It costs no wire byte — the once-a-second
+heartbeat already carries the evidence — and it cannot be forged or disagreed on
+by two pages, which a bit could. The status byte is full and frozen anyway: there
+is no free bit to spend on it.
+
 ### The `side` frame (whisper: a private side conversation)
 
 A whisper is **not** a map feature and has **no map or zone field**. Nothing in

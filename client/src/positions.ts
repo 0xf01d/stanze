@@ -105,6 +105,16 @@ export const FLAG_DND = 0x01; // busy
 export const FLAG_BACK_SOON = 0x02; // away
 const POS_MAX_FLAGS = 0xff;
 
+// IDLE_AFTER is how long a guest reads as idle on somebody else's page: no
+// movement in the frames that arrive, counted on the receiver's own clock. It
+// is deliberately not a wire field and not a bit of the status byte: the byte
+// is full and frozen (see `docs/WORLD_CONTRACT.md` section 1), and "has not
+// moved for a while" is a fact the receiver can measure from the heartbeat it
+// already gets, one frame a second from a guest that stands still. A sender
+// stops sending entirely when its tab is hidden, which is the one case where the
+// mark is more true than the guest would like.
+export const IDLE_AFTER = 120000;
+
 // statusFlags answers the bits this page puts in the frame for its own guest:
 // the one choice the guest made about itself, masked to the two bits this tree
 // reads. A bit outside them is not a bit this page may set.
@@ -133,8 +143,8 @@ export function statusWord(flags: number): string {
 
 // Sample is what a receiver keeps: the place the sender reported, the clock it
 // arrived on, whether it moved since the frame before, the availability the
-// sender declared, and the filter that draws it. The receiver's clock, never
-// the sender's: two tabs are two machines.
+// sender declared, when it last changed place, and the filter that draws it.
+// The receiver's clock, never the sender's: two tabs are two machines.
 type Sample = {
   x: number;
   y: number;
@@ -143,6 +153,7 @@ type Sample = {
   f: number;
   mv: boolean;
   at: number;
+  stillAt: number;
   n: number;
   fx: OneEuro | null;
   fy: OneEuro | null;
@@ -210,6 +221,17 @@ export function remoteSheet(id: string): number {
 export function remoteStatus(id: string): string {
   const sample = remotes.get(id);
   return sample ? statusWord(sample.f) : '';
+}
+
+// remoteIdle answers whether a remote guest has not moved for IDLE_AFTER, from
+// this page's own clock and the frames that arrived. A guest that walks clears
+// it on its next frame; a guest that stops keeps sending its once-a-second
+// heartbeat, so the still time is measured against the receiver's clock and
+// never against a number the sender chose. Only a guest with a first frame can
+// read as idle: a pair that never spoke is not a guest that stood still.
+export function remoteIdle(id: string, now: number): boolean {
+  const sample = remotes.get(id);
+  return !!sample && now - sample.stillAt >= IDLE_AFTER;
 }
 
 // posFrame builds the frame of one tick from the local avatar. The status byte
@@ -327,6 +349,10 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
     f: frame.f,
     mv: moved,
     at: now,
+    // A first frame starts the still clock: a pair that has just spoken is not
+    // a guest that has been standing there. A frame that did not change place
+    // keeps the clock it had, which is what makes a stop measurable at all.
+    stillAt: before && !moved ? before.stillAt : now,
     n,
     fx: before && moved ? before.fx : null,
     fy: before && moved ? before.fy : null,

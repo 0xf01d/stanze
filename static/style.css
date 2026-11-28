@@ -1490,9 +1490,10 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .plist-row .row-deaf[hidden] { display: none; }
 .plist-row .row-deaf img { width: 15px; height: 15px; }
 /* The availability of a member on its row: the word the guest declared about
-   itself (busy, away). It is hidden until it has something to say, so a room
-   where nobody sets a status is laid out exactly as it was before it existed.
-   The colours are WorkAdventure's own, drawn at this tree's contrast. */
+   itself (busy, away) and the idle dot this page measured. Both are hidden
+   until they have something to say, so a room where nobody sets a status is
+   laid out exactly as it was before they existed. The colours are the four
+   WorkAdventure uses for its dot, drawn at this tree's contrast. */
 .plist-row .row-status-word,
 .tile .status-word {
   flex: none;
@@ -1511,6 +1512,21 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .tile .status-word[data-status="busy"] { background: #f0b8b8; border-color: #7a1f1f; }
 .plist-row .row-status-word[hidden],
 .tile .status-word[hidden] { display: none; }
+/* The idle dot: a small disc, blue like WorkAdventure's "back in a moment",
+   where the word would be. It is a measurement and not a choice, so it is
+   never shown beside a word the guest picked. */
+.plist-row .row-status-idle,
+.tile .status-idle {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px;
+  border-radius: 50%;
+  background: #24507a;
+  border: 1px solid #141414;
+}
+.plist-row .row-status-idle[hidden],
+.tile .status-idle[hidden] { display: none; }
 .plist-row .vol-range {
   flex: 0 0 62px;
   width: 62px;
