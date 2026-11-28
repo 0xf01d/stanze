@@ -31,22 +31,17 @@
  person by the proximity rule.
 */
 
-// NPC_MAX is the host's ceiling, imported rather than written again: the record
-// and the draw read one script's request and must agree on it, or a figure the
-// host kept is one the draw refuses without either side saying so. It is
-// re-exported because this module is the one that names a figure's bounds.
-import { NPC_MAX } from './scripthost.js';
+// NPC_MAX is the ceiling on the figures one script may draw, and NPC_ID_MAX and
+// NPC_NAME_MAX are the two strings each one carries. All three are the bounds of
+// the scripting channel, declared once in `bounds.ts`: the host records a request
+// and this module draws it, and a figure the host kept must not be one the draw
+// refuses without either side saying so.
+import { NPC_ID_MAX, NPC_MAX, NPC_NAME_MAX } from './bounds.js';
 export { NPC_MAX };
 
 // NPC_KEY is the prefix of every figure's avatar key. It holds a character no
 // guest id can carry, so the two namespaces can not meet.
 export const NPC_KEY = 'npc:';
-
-// NPC_ID_MAX and NPC_NAME_MAX are the host's sizes (src/scripthost.ts): a
-// figure's id and name are the same strings on both sides of the channel or a
-// test can not tell one from the other.
-const NPC_ID_MAX = 24;
-const NPC_NAME_MAX = 24;
 
 // One figure, as the view draws it: a fixed place on the map, the name a script
 // gave it, and the avatar key it is drawn under.

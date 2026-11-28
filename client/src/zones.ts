@@ -49,21 +49,33 @@ export type Zone = {
 // to a second copy of it that could drift.
 export const ZONE_ID = /^[a-z0-9-]{1,32}$/;
 
+// ZONE_ID_MAX is the length ZONE_ID accepts, as a number. The quantifier above is
+// a literal because the page builds no regexp from a string, so this is the copy
+// a `.slice()` uses and the two are read together.
+export const ZONE_ID_MAX = 32;
+
+// ZONE_NAME_MAX is how long a zone's display name may be. It is exported because
+// the name crosses into a map's script and the frame cuts it to the same size, so
+// a name a map is allowed to write is never dropped after the trip.
+export const ZONE_NAME_MAX = 64;
+
 // zoneCleanId makes a legal id out of whatever an author typed.
 export function zoneCleanId(raw: string): string {
   return String(raw || '')
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
+    .slice(0, ZONE_ID_MAX);
 }
 
-// zoneCleanName keeps the display name printable and short.
+// zoneCleanName keeps the display name printable and short, cut where the frame
+// cuts it (zones.ts ZONE_NAME_MAX, which is the frame's size too), so a name is
+// never shortened after the trip into a map's script.
 export function zoneCleanName(raw: string): string {
   return String(raw || '')
     .replace(/[^\p{L}\p{N}\p{P}\p{Zs}]+/gu, ' ')
     .trim()
-    .slice(0, 64);
+    .slice(0, ZONE_NAME_MAX);
 }
 
 function rectOf(raw: any): Rect | null {

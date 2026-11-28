@@ -53,15 +53,26 @@ func TestBundleCarriesNpcFigures(t *testing.T) {
 			t.Errorf("static/app.js does not carry %q: the bundle is stale, run npm --prefix client run build", needle)
 		}
 	}
-	// The ceiling is one number on both sides of the channel: eight. A second
-	// copy that drifted would be a figure the host keeps and the page drops.
-	host := mustRead(t, "client/src/scripthost.ts")
-	if !regexp.MustCompile(`NPC_MAX\s*=\s*8\b`).MatchString(host) {
-		t.Error("client/src/scripthost.ts no longer caps a script's figures at 8")
+	// The ceiling is one number on both sides of the channel: eight. It is
+	// declared once in client/src/bounds.ts, and both the host that records a
+	// request and the draw that places it import it rather than keeping a copy
+	// that could drift. The frame's own `NPC_MAX` is not this one: a frame is
+	// capped by its host, and static/script-host.js does not name a figure cap.
+	bounds := mustRead(t, "client/src/bounds.ts")
+	if !regexp.MustCompile(`NPC_MAX\s*=\s*8\b`).MatchString(bounds) {
+		t.Error("client/src/bounds.ts no longer caps a script's figures at 8")
 	}
-	figures := mustRead(t, "client/src/npcs.ts")
-	if !strings.Contains(figures, "import { NPC_MAX }") {
-		t.Error("client/src/npcs.ts keeps its own copy of the cap instead of importing the host's")
+	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
+		if !strings.Contains(mustRead(t, module), "NPC_MAX") {
+			t.Errorf("%s does not name NPC_MAX: the cap is read from bounds.ts", module)
+		}
+	}
+	// And a module that names it has to import it, never declare it: a second
+	// `const NPC_MAX = 8` is the copy this test used to have to prove agreed.
+	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
+		if regexp.MustCompile(`(?m)^(export )?const NPC_MAX\s*=`).MatchString(mustRead(t, module)) {
+			t.Errorf("%s declares its own NPC_MAX instead of importing the one in bounds.ts", module)
+		}
 	}
 }
 

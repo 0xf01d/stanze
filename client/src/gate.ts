@@ -38,6 +38,10 @@ import {
   updatePinCount,
 } from './identity.js';
 import { canary } from './audit.js';
+// The counter ceiling is one number on every order this page computes: a claim,
+// the waiting switch and the state counter in mapstate.ts. It is the scripting
+// channel's bound too, so it is declared once in bounds.ts.
+import { COUNT_MAX } from './bounds.js';
 import { store } from './prefs.js';
 import { setChrome } from './phone.js';
 import { setGuestFlags } from './presence.js';
@@ -276,7 +280,7 @@ export function onHandover(peer) {
 export function sealedOnClaim(peer, obj) {
   if (!peer.proven || !peer.pub || !peer.pub.id) return;
   const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
   if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return;
   if (obj.admins.some((id) => typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id))) return;
   if (typeof obj.sig !== 'string' || !obj.sig) return;
@@ -348,7 +352,7 @@ export function resealOnLeave(id) {
 export function sealedOnWait(peer, obj) {
   if (!isAdmin(peer.id)) return;
   const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
   const on = !!obj.on;
   if (n < state.wait.n) return;
   if (n === state.wait.n && (on === state.wait.on || String(peer.id) >= String(state.self))) return;
