@@ -35,9 +35,11 @@
 // NPC_NAME_MAX are the two strings each one carries. All three are the bounds of
 // the scripting channel, declared once in `bounds.ts`: the host records a request
 // and this module draws it, and a figure the host kept must not be one the draw
-// refuses without either side saying so.
-import { NPC_ID_MAX, NPC_MAX, NPC_NAME_MAX } from './bounds.js';
-export { NPC_MAX };
+// refuses without either side saying so. The two rules themselves — `npcSlug`
+// and `npcCleanName` — are imported from the same file for the same reason: this
+// module used to keep a second copy and a comment saying the copies matched.
+import { NPC_MAX, npcCleanName, npcSlug } from './bounds.js';
+export { NPC_MAX, npcCleanName, npcSlug };
 
 // NPC_KEY is the prefix of every figure's avatar key. It holds a character no
 // guest id can carry, so the two namespaces can not meet.
@@ -57,29 +59,6 @@ export type NpcSpot = {
 // the key a guest's own square is held under, so the two tests agree.
 export function npcCell(x: number, y: number): string {
   return Math.round(Number(x) || 0) + ',' + Math.round(Number(y) || 0);
-}
-
-// npcSlug is the id normalisation of the host, repeated: lowercase, everything
-// outside `[a-z0-9-]` collapsed to one dash, the dashes at either end dropped so
-// two spellings of one name do not become two keys, and cut to the host's size.
-function npcSlug(raw: unknown): string {
-  return String(raw ?? '')
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, NPC_ID_MAX);
-}
-
-// npcName cleans a script-supplied name: control characters out, trimmed, cut
-// to the host's size, and the id when nothing readable is left.
-function npcName(raw: unknown, id: string): string {
-  if (typeof raw !== 'string') return id;
-  const clean = raw
-    .replace(/[\p{C}]/gu, '')
-    .trim()
-    .slice(0, NPC_NAME_MAX)
-    .trim();
-  return clean || id;
 }
 
 // npcSpots turns what the host recorded into the list the view draws.
@@ -125,7 +104,7 @@ export function npcSpots(
     if (cells.has(cell) || (held && held.has(cell))) continue;
     ids.add(id);
     cells.add(cell);
-    out.push({ key: NPC_KEY + id, id, name: npcName(record.name, id), x: px, y: py });
+    out.push({ key: NPC_KEY + id, id, name: npcCleanName(record.name, id), x: px, y: py });
   }
   return out;
 }

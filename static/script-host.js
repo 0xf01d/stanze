@@ -297,6 +297,13 @@ const WA = {
   },
   // A named figure the map draws. The page owns every position, so this only
   // asks for one avatar at one point and never claims where anyone stands.
+  //
+  // The id and the name cross as the script wrote them, and the page bounds both
+  // (`bounds.ts` npcSlug and npcCleanName, the one rule the draw uses too). This
+  // frame could not apply that rule if it wanted to: it is an opaque origin with
+  // no module graph of the page's, so a copy here would be the second copy that
+  // drifts. Forwarding and letting the page decide is what makes it one rule, and
+  // client/tools/npc-test.mjs runs this file against the page to pin it.
   room: {
     addNpc: (id, name, x, y) =>
       send({

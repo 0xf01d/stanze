@@ -114,6 +114,212 @@ check('the cell key is the rounded place', npcCell(100.4, 99.6) === '100,100', n
 // message, and this runs again on what it recorded.
 check('a record that is not a record is dropped', npcSpots([null, 7, 'x'], MAP, NONE).length === 0);
 
+// --------------------------------------------------- one record is one figure
+//
+// The point of the module above: an id a script writes reaches the map as the
+// same figure the page recorded, or it does not. Two files used to normalise it
+// — `scripthost.ts` on the way in and this module on the way out — and a comment
+// in each said the two copies agreed. They did not, in one direction that
+// mattered: the host's copy cut to 24 characters *after* collapsing runs of
+// junk to a dash, so an id whose 24th character was that dash came back one
+// character shorter here and two figures the host kept apart met in the draw.
+// Nothing reported it; the map simply drew one figure where the script asked
+// for two.
+//
+// So the rule lives once, in `bounds.ts`, and what is pinned here is the
+// property that let the copies drift in the first place: normalising what has
+// already been normalised is a no-op. A host that slugs and a draw that slugs
+// a slug are only safe if this holds, and it is the reason `npcSlug` drops the
+// trailing dash the cut can expose rather than leaving it to the next run.
+//
+// The two functions are named on the module's surface deliberately: the rule is
+// one export of the page, and a module that stops exporting it has grown a
+// private second copy again. So a missing export is a failure with a sentence,
+// not a crash later in this file.
+const npcModule = await import(bundle);
+const { npcCleanName, npcSlug } = npcModule;
+const hasRules = typeof npcSlug === 'function' && typeof npcCleanName === 'function';
+check('npcs.ts exports the one id slug and name clean', hasRules, {
+  npcSlug: typeof npcSlug,
+  npcCleanName: typeof npcCleanName,
+});
+
+const wouldSlug = [
+  'The Guide!',
+  'a.b',
+  'naïve café',
+  'tab\there',
+  'MIXED Case',
+  'x\u0000y',
+  '  padded  ',
+  'a--b',
+  'aaaaaaaaaaaaaaaaaaaaaaa-b',
+  'n'.repeat(23) + ' b',
+  'q' + 'z'.repeat(22) + ' w',
+];
+if (hasRules) {
+  for (const raw of wouldSlug) {
+    const once = npcSlug(raw);
+    check('a slug is already a slug: ' + JSON.stringify(raw), npcSlug(once) === once, [once, npcSlug(once)]);
+    const name = npcCleanName(raw, once);
+    check('a clean name is already clean: ' + JSON.stringify(raw), npcCleanName(name, once) === name, [
+      name,
+      npcCleanName(name, once),
+    ]);
+  }
+  // And the two inputs that slug to one id are told apart only by the dash this
+  // rule refuses to leave at the end of a cut: both are 23 `a`s plus a suffix, so
+  // both would be the bare 23 `a`s without the second `replace`.
+  check(
+    'a cut does not leave a trailing dash',
+    !npcSlug('a'.repeat(23) + '-b').endsWith('-'),
+    npcSlug('a'.repeat(23) + '-b'),
+  );
+  check(
+    'a name cut on a space is not left with one',
+    !npcCleanName('x'.repeat(23) + ' tail', 'gid').endsWith(' '),
+    npcCleanName('x'.repeat(23) + ' tail', 'gid'),
+  );
+}
+
+// ------------------------------------------- the frame's half of the channel
+//
+// `static/script-host.js` is the file a map's script actually sees, and it can
+// not import `bounds.ts`: the frame is sandboxed to `allow-scripts`, which is an
+// opaque origin with no module graph of this page's. So the two ends are wired
+// with a loopback of `postMessage` and the shipped file is run as the frame, the
+// way zone-script-test.mjs runs it: what crosses is what is asserted, not a
+// second copy of the code under test.
+//
+// The frame's own hand on a figure is deliberately light — it forwards the id
+// and the name a script wrote and lets the page bound both — so the invariant
+// here is the stronger one that makes that safe: whatever the frame forwards,
+// the id and the name the page records are the id and the name the map draws.
+// A figure the host kept is a figure the draw draws, one for one.
+const repoDir = path.resolve(clientDir, '..');
+const frameDir = fs.mkdtempSync(path.join(os.tmpdir(), 'npcframe-'));
+const frameFile = path.join(frameDir, 'script-host.mjs');
+fs.copyFileSync(path.join(repoDir, 'static/script-host.js'), frameFile);
+fs.writeFileSync(path.join(frameDir, 'map.mjs'), 'globalThis.__npcFrameRan = true;\n');
+
+const pageListeners = [];
+const frameWindow = {
+  sent: [],
+  postMessage(msg) {
+    this.sent.push(msg);
+    for (const fn of pageListeners.slice()) fn({ source: frameWindow, data: msg });
+  },
+};
+const pageWindow = {
+  addEventListener(type, fn) {
+    if (type === 'message') pageListeners.push(fn);
+  },
+  removeEventListener() {},
+};
+
+// The page end, built after the windows exist: `startScript` reaches for
+// `window` and `document` at call time, and the frame is an element with the
+// shape of an iframe and nothing else.
+globalThis.window = pageWindow;
+globalThis.document = {
+  createElement(tag) {
+    if (tag !== 'iframe') throw new Error('unexpected element ' + tag);
+    return {
+      style: {},
+      tabIndex: 0,
+      parentNode: null,
+      src: '',
+      contentWindow: frameWindow,
+      setAttribute() {},
+      removeAttribute() {},
+    };
+  },
+};
+
+const hostEntry = path.join(clientDir, 'src/scripthost.ts');
+const hostBundle = path.join(frameDir, 'host.mjs');
+execFileSync(
+  path.join(clientDir, 'node_modules/.bin/esbuild'),
+  [hostEntry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + hostBundle],
+  { stdio: 'inherit' },
+);
+const { startScript } = await import(hostBundle);
+const host = startScript('/world/maps/fixture-script.js');
+check('the page made a frame for the map script', host.phase() === 'loading', host.phase());
+
+// The frame's globals: its `parent` is the page, and its listeners are its own.
+globalThis.parent = {
+  postMessage(msg) {
+    for (const fn of pageListeners.slice()) fn({ source: frameWindow, data: msg });
+  },
+};
+globalThis.location = {
+  href: 'file://' + frameDir + '/script-host.html?src=./map.mjs',
+};
+const frameListeners = [];
+globalThis.addEventListener = (type, fn) => {
+  if (type === 'message') frameListeners.push(fn);
+};
+
+await import(frameFile);
+check('the bridge publishes WA', !!globalThis.WA);
+check('the frame listens for the page', frameListeners.length === 1, frameListeners.length);
+check('the frame said ready', host.phase() === 'ready', host.phase());
+
+// The names a script may write that a slug or a clean changes: a space, upper
+// case, a dot, a non-ASCII letter, a control character, and the two cuts that
+// expose a dash or a space at the boundary. Each one goes through the frame's
+// own `addNpc`, so what is measured is the shipped channel and not this test's
+// idea of it. Eight of them exactly: NPC_MAX is the cap, and a request past it
+// is dropped by the host for a reason that has nothing to do with this test.
+const CUT = 'a'.repeat(23);
+const ask = (id, name, x) => globalThis.WA.room.addNpc(id, name, x, 8);
+const asked = [
+  ['The Guide!', 'The Guide!'],
+  ['a.b', 'a.b'],
+  ['naïve café', 'naïve café'],
+  ['x\u0000y', 'x\u0000y'],
+  // The bare id, then the two that only a trailing dash told apart. All three
+  // are 24 characters until the cut does its work.
+  [CUT, 'g'],
+  [CUT + '-b', 'g'],
+  [CUT + '-c', 'g'],
+  ['n'.repeat(23) + ' b', 'n'.repeat(23) + ' b'],
+];
+asked.forEach(([id, name], i) => ask(id, name, 8 + i * 24));
+
+const recordedNpcs = host.npcs();
+check('the frame reached the page at all', recordedNpcs.length > 0, recordedNpcs.length);
+const wideMap = { width: 4096, height: 256 };
+const drawnNpcs = npcSpots(recordedNpcs, wideMap, NONE);
+check('one record is one figure', drawnNpcs.length === recordedNpcs.length, [
+  recordedNpcs.length,
+  drawnNpcs.length,
+]);
+// Per record, by place: the draw drops a figure on a held cell or a repeated id,
+// so a mismatch here is a figure the host kept and the map refused.
+const drawnByCell = new Map(drawnNpcs.map((s) => [s.x + ',' + s.y, s]));
+for (const record of recordedNpcs) {
+  const spot = drawnByCell.get(record.x + ',' + record.y);
+  check(
+    'the drawn figure is the recorded figure: ' + JSON.stringify([record.id, record.name]),
+    !!spot && spot.id === record.id && spot.name === record.name,
+    [record, spot],
+  );
+}
+
+// The two figures the host's own slug once told apart and this module's did not:
+// 23 `a`s and a suffix, where the suffix is all a single run of dashes erases.
+// The frame forwards both; the page must either keep two figures apart or fold
+// them into one *before* recording, never keep two and draw one.
+const twins = recordedNpcs.filter((one) => one.id.startsWith('a'.repeat(23)));
+check('an id at the cut is recorded once', twins.length === 1, twins);
+check(
+  'and it is drawn, once',
+  drawnNpcs.filter((one) => one.id.startsWith('a'.repeat(23))).length === 1,
+  drawnNpcs.map((one) => one.id),
+);
+
 if (fails) {
   console.log(fails + ' check(s) failed');
   process.exit(1);
