@@ -185,8 +185,13 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
       connectWS();
       // The world loads beside the mesh: it is a map over HTTP, and a room
       // without one keeps the call grid. A door that named a start area lands
-      // the guest there instead of on the map's own spawn.
-      worldEnter(room, worldStart).catch(() => {});
+      // the guest there instead of on the map's own spawn. This is the join of the
+      // call, which is the one mount that may roll the character: a move inside a
+      // room does not come through here at all (`roomworld.ts` `movePart`), and a
+      // move between rooms is this page's next join of a browser that already has
+      // its character stored, so the roll is spent once per browser and not once
+      // per door.
+      worldEnter(room, worldStart, '', true).catch(() => {});
     } catch (err) {
       leave('');
       state.leaving = false;
