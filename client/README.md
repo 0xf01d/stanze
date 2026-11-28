@@ -77,7 +77,7 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/world.ts](src/world.ts) | 1220 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
+| [src/world.ts](src/world.ts) | 1246 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/map.ts](src/map.ts) | 1386 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
 | [src/path.ts](src/path.ts) | 407 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
@@ -116,6 +116,7 @@ module in `src` has no row yet.
 | [tools/overview.mjs](tools/overview.mjs) | Rewrites the counts in this file and names a module that has no row yet. |
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
+| [tools/click-walk-test.mjs](tools/click-walk-test.mjs) | Pins the click half of a route on the real view and walker: a click on floor plans a walk one waypoint a frame, a click on a wall or off the map plans nothing and moves nobody, and a key or a pad press cancels a pending route on the press. |
 
 ## Checks
 

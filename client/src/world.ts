@@ -56,7 +56,7 @@ export {
 export type { MoveKeys } from './keys.js';
 import { load, store } from './prefs.js';
 import { loadImage } from './map.js';
-import { Follower, findPath } from './path.js';
+import { cellAt, Follower, findPath, free } from './path.js';
 // The loader left this file for `map.js`, and every name it exported from here
 // is exported from here again, under the same name and from the same path:
 // `boot.ts`, `roomworld.ts` and the test tools that bundle this file by path
@@ -674,6 +674,10 @@ export class WorldView {
     // through a hold that stopped their fingers.
     if (down && this.heldKeys()) return;
     if (down) {
+      // A pad press takes the controls: a route a tap left pending ends here and
+      // not on the next frame, so a press and release between two frames is
+      // still a guest walking by hand.
+      this.cancelRoute();
       if (document.visibilityState === 'visible') this.held.add(key);
       // A pad press is a walk: the same snap back the keyboard gets.
       this.panBack();
@@ -782,10 +786,28 @@ export class WorldView {
     const cy = (clientY - box.top) * sx;
     const x = cx / this.scale + this.camX / this.scale;
     const y = cy / this.scale + this.camY / this.scale;
+    // A click on a wall asks for nothing. The router answers the nearest cell a
+    // body fits in, which is what a script naming a point wants, but a hand
+    // pointing at a wall is a hand that missed: the guest stays where it stands
+    // rather than setting off for a tile nobody asked for. A point off the map
+    // is read the same way, because a cell off the edge is never free.
+    const cell = cellAt(this.world.nav, x, y);
+    if (!free(this.world.nav, cell.cx, cell.cy)) return;
     if (!walker.walkTo(x, y)) return;
     // A tap is a walk, so the map comes back under the avatar the way a key
     // does: a guest that looked around and then tapped meant to go there.
     this.panBack();
+    this.dirty = true;
+  }
+
+  // cancelRoute ends a tap's route the moment a hand takes the controls. The
+  // walker's own step would drop it too, on the next frame; doing it on the
+  // input is what makes a key pressed and released between two frames count as
+  // a guest walking by hand rather than as a tap that was quietly resumed.
+  private cancelRoute() {
+    const walker = this.localWalker();
+    if (!walker || !walker.route.on) return;
+    walker.stop();
     this.dirty = true;
   }
 
@@ -898,6 +920,10 @@ export class WorldView {
       return;
     }
     if (down) {
+      // A walk key takes the controls on the press and not on the next step: a
+      // key tapped between two frames must not leave a tap's route to walk on
+      // once both keys are up again.
+      if (key !== RUN_KEY) this.cancelRoute();
       this.held.add(key);
       // A walk key is a walk: the map comes back under the avatar.
       this.panBack();
