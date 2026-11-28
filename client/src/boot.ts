@@ -95,7 +95,8 @@ import { runLab } from './lab.js';
 import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook, worldToggle } from './roomworld.js';
-import { isRouted } from './presence.js';
+import { isRouted, setStatus, statusRestore } from './presence.js';
+import { statusWord } from './positions.js';
 
 import {
   MOVE_AXES,
@@ -408,6 +409,11 @@ function restorePrefs() {
   // The model of the outgoing filter is its own choice; no stored value is GTCRN.
   state.noiseEngine = load('noiseengine') === 'fastenhancer' ? 'fastenhancer' : 'gtcrn';
   $('noise-engine').value = state.noiseEngine;
+  // The availability a guest picked survives a reload, the way WorkAdventure's
+  // does. No stored value is online, which is the empty byte.
+  statusRestore();
+  const statusPick = $('status-pick');
+  if (statusPick) statusPick.value = statusWord(state.status) || 'online';
   // The own picture stays a small preview in the next visit too, if the guest
   // left it that way.
   state.selfPip = load('selfpip') === '1';
@@ -877,6 +883,19 @@ function wireStage() {
     });
   }
   wireMoveKeys();
+  // The availability a guest picks about itself. It is the guest's own word and
+  // it rides the position frame that already travels, so this wiring does one
+  // thing: hand the word to the presence layer, which stores it and paints it.
+  const statusPick = $('status-pick');
+  if (statusPick) {
+    statusPick.value = statusWord(state.status) || 'online';
+    statusPick.addEventListener('change', () => {
+      setStatus(statusPick.value);
+      // The pick reads back from the byte, so a word this tree does not know
+      // falls back to online instead of staying on a row that does nothing.
+      statusPick.value = statusWord(state.status) || 'online';
+    });
+  }
   document.addEventListener('click', closeMenus);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

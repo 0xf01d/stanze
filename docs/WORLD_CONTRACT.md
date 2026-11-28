@@ -65,7 +65,7 @@ type PosFrame = {
   a: number;   // sheet index the SENDER picked, 0..63, clamped by the receiver
   mv: 0|1;     // moving this tick
   z: string[]; // ids of zones the SENDER believes it is inside, <= 8, each <= 32 chars
-  f: number;   // status bitfield, see FLAGS
+  f: number;   // status bitfield, see FLAGS. This build sends it; a receiver draws it and nothing else
   ts: number;  // Date.now() of the sender
   n: number;   // sender's position seq, starts at 0 at pair establishment, rises by 1
 };
@@ -103,6 +103,29 @@ row order is a *separate* mapping, through `SHEET_ROW` in section 3.
 0x08 in-meeting     0x10 hand            0x20 megaphone-on-air
 0x40 locked-bubble  0x80 blocked(local, never sent)
 ```
+
+**Who sets a bit, and what a bit may do** (settled 2026-11-28):
+
+- A guest sets **its own** bits, in the frame it sends, and a receiver reads them
+  to **draw**. Nothing else follows: no route, no pair, no right, no conversation
+  set. `judge` (`proximity.ts:41`) stays decided by place alone, so a page that
+  lies in this byte gains a word beside its name and never a listener.
+- This build sets two: **`0x01` busy** and **`0x02` away**, from the `you` menu
+  (`client/src/presence.ts` `setStatus`, `SET_STATUS`). The pick is kept in the
+  browser (`rooms.status`) and restored at the join. `0x04` onward are named here
+  and set by nobody: they are WorkAdventure's vocabulary and this tree has no
+  writer for them yet.
+- The byte is clamped to `0xff` on both ends and **no bit is read as anything but
+  its own name**. `0x04` is *not* an availability word, and a receiver that reads
+  it as one would draw a muted microphone as a status.
+
+**Idle is not a bit and not a field.** A guest that has not *changed place* for
+`IDLE_AFTER` (120 s, `positions.ts`) reads as idle, and that is measured by each
+receiver on **its own clock** against the last frame in which the sender's `x`/`y`
+differs from the frame before. It costs no wire byte — the once-a-second
+heartbeat already carries the evidence — and it cannot be forged or disagreed on
+by two pages, which a bit could. The status byte is full and frozen anyway: there
+is no free bit to spend on it.
 
 ### The `side` frame (whisper: a private side conversation)
 
@@ -533,6 +556,8 @@ WA.state.loadVariables(keys: string[]): Record<string, string|number|boolean>
 WA.state.saveVariables(bag: Record<string, unknown>): void
 WA.state.onVariableChange(fn: (value, previous, meta: { key: string }) => void): void
 WA.player.state.*                     // the same five, on this page's own table
+WA.room.onEnterZone(key: string, fn: (zone: { id: string; name: string }) => void): void
+WA.room.onLeaveZone(key: string, fn: (zone: { id: string; name: string }) => void): void
 ```
 
 The two `WA.state` halves are the variables section below in §1; both are bounded
@@ -559,6 +584,8 @@ not name is dropped:
 | `chat` | `name`, `text` | `chatHeard` in `client/src/chat.ts`, the one function a sealed `chat` frame from **another guest** goes through |
 | `state` | `n`, `v` | `mapstate.ts` `stIn` on an adopted shared value, and `stSeed` for what the page already held |
 | `pstate` | `d: {n,v}[]` | `stSeed` once per frame start: the per-player table, ≤ 64 entries, restored across a reload |
+| `event` | `name`, `data` | `events.ts` `eventIn`, one `evt` frame from a proven pair, already re-bounded |
+| `zone` | `side`, `id`, `name` | `roomworld.ts` `zonesToScript`, called from the world tick with what `ZoneWatch.update` just reported |
 
 - `name` is cut to **32** characters and `text` to **500** before the message is
   built, and a line that is not a string, or is empty after the cut, is dropped:
@@ -638,6 +665,48 @@ line that finishes this is in `drawAvatar`:
 It is left out here because that function is another change's region; a figure
 that is grey is drawn, placed, named and bounded, which is the behaviour this
 section settles.
+
+**Zone boundaries** (`WA.room.onEnterZone` / `onLeaveZone`). The geometry is
+already settled: `zones.ts` `ZoneGrid.at` / `ZoneWatch.update` compute what a
+place is inside and report a boundary once per change, and `roomworld.ts` `step`
+is the one tick that runs them for this page's own walk. The script hook is a
+delivery of that answer, not a second zone test, so a script can never decide
+what a zone is or where a guest stands.
+
+- A handler is registered by **key**, and the key is the zone's **id or its
+  display name**, exactly as the map spells it: WorkAdventure names zones by
+  their `name`, and a map that writes the id in its script works here too. A key
+  is never trimmed, lowered or transliterated — two spellings do not meet half
+  way — and a key that is empty after control characters are stripped is not
+  registered. A handler is called with `{ id, name }`, which is WA's zone object
+  with the parts this frame has no way to know left out.
+- At most **8** handlers per side per frame. A map that registers more in a loop
+  gets no more registrations rather than growing the frame.
+- The page sends one `zone` message per boundary, **leave before enter**, with
+  `side` one of `enter` / `leave`. The id is matched against the **same
+  alphabet** `zones.ts` uses (`/^[a-z0-9-]{1,32}$/`, exported as `ZONE_ID`) and
+  the name is cut to **64** with control characters stripped; a field that fails
+  either is dropped at the page and again in the frame. A script cannot name a
+  zone the map does not have, because the page never reads an id out of the
+  script — it only matches one the tick already computed.
+- A boundary that arrives before the frame says `ready` waits in the **same
+  queue** as a chat line, under the same cap of 20, and goes out when it does. A
+  guest whose first tick is already inside a zone therefore hears the `enter`
+  once the map's script has registered its handlers.
+- The hookup is `zonesToScript` in `client/src/roomworld.ts`, called from `step`
+  right after `door`. A map with no script has the inert host, whose `zone`
+  answers false, so a room that never uses this pays one call per boundary
+  reported and behaves exactly as before.
+- The observable is `host.zones()`, the last 20 boundaries in order, surfaced by
+  the browser hook as `world.script().zones`. `client/tools/zone-script-test.mjs`
+  drives the real host and the real bridge through one loopback and pins the
+  shape end to end; the draw is unverified without a browser.
+
+`WA.room.load` (a map change) and `WA.room.setTiles` (a tile write the view
+repaints) are **not** implemented: the first is a room move, which is the door
+path and would have to be decided as one, and the second needs the loader's
+paint to be addressable per cell after load, which it is not. Both are recorded
+as missing in `docs/WA_GAP.md` rather than half done here.
 
 ---
 

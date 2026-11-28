@@ -40,10 +40,18 @@ import {
   remoteMoving,
   remotePoints,
   remoteSheet,
+  statusFlags,
 } from './positions.js';
-import { layoutStage } from './tiles.js';
+import { layoutStage, ownTile, paintStatusFor } from './tiles.js';
 import { updateCount } from './host.js';
-import { isRouted, paintPresence, proxNote, setRouted, stageLayoutSoon } from './presence.js';
+import {
+  isRouted,
+  paintPresence,
+  proxNote,
+  setRouted,
+  stageLayoutSoon,
+  statusHook,
+} from './presence.js';
 import { sealedSend } from './gate.js';
 import { peerName } from './sealed.js';
 
@@ -80,6 +88,9 @@ let lastPosX = 0;
 let lastPosY = 0;
 let lastPosDir = 0;
 let lastPosMoving = false;
+// lastPosFlags is the availability byte as the last frame carried it, so a
+// change of the guest's own status is an edge the idle clock cannot hold back.
+let lastPosFlags = 0;
 let generation = 0;
 // The conversation set as the last tick judged it, for the test hook and for
 // the change detection that keeps a still room from repainting.
@@ -293,6 +304,8 @@ export function worldLeave() {
   posReset();
   sheets = [];
   worldStats.npcs = 0;
+
+  lastPosFlags = 0;
   paintPresence();
   const box = document.getElementById('world-view');
   if (box) box.hidden = true;
@@ -357,20 +370,29 @@ function startLoop() {
 // sendPos is the position cadence on its own: the frame goes out at the walker's
 // rate, not the world's, so a walking guest is not held to five a second. A
 // stop or a turn is an edge and goes at once, so the last step of a walk and a
-// new facing are never swallowed by the clock.
+// new facing are never swallowed by the clock. A change of the availability
+// byte is an edge too: the guest picked a word about itself and the room should
+// see it on the next frame rather than on the next second.
 function sendPos(now: number) {
   if (!walker) return;
   const moved = walker.x !== lastPosX || walker.y !== lastPosY;
   const turned = walker.dir !== lastPosDir;
-  const edge = (moved && !walker.moving) || turned || walker.moving !== lastPosMoving;
+  const flags = statusFlags();
+  const edge =
+    (moved && !walker.moving) ||
+    turned ||
+    walker.moving !== lastPosMoving ||
+    flags !== lastPosFlags;
   if (!shouldSend(now, lastPosAt, walker.moving, edge)) return;
   lastPosAt = now;
   lastPosX = walker.x;
   lastPosY = walker.y;
   lastPosDir = walker.dir;
   lastPosMoving = walker.moving;
-  // The sheet rides every frame: a menu change is seen at once.
-  posSend(state.peers.values(), posFrame(walker.x, walker.y, walker.dir, avatarIndex()));
+  lastPosFlags = flags;
+  // The sheet and the status byte ride every frame: a menu change of either is
+  // seen at once.
+  posSend(state.peers.values(), posFrame(walker.x, walker.y, walker.dir, avatarIndex(), flags));
   worldStats.sent++;
   worldStats.lastSentAt = now;
 }
@@ -379,6 +401,14 @@ function stopLoop() {
   if (raf) cancelAnimationFrame(raf);
   raf = 0;
 }
+
+// The status byte is the guest's own word, and a word that changed is an edge
+// the idle clock must not hold back. The presence layer owns the byte and this
+// file owns the clock, so the presence calls in here and nothing is imported
+// back into it: one press of the menu puts a frame on the wire at once.
+statusHook(() => {
+  lastPosAt = 0;
+});
 
 // guestOf is what the pair rule needs to know about one avatar: where it stands
 // and which areas that place is in. Occupancy is counted here, on this page,
@@ -471,6 +501,23 @@ function door(enter: Zone[], leave: Zone[]) {
   leaveRoom(to, typeof pass === 'string' ? pass : '');
 }
 
+// zonesToScript is the one line the script of the map hears from the walk: the
+// boundaries ZoneWatch just reported, each as its own message. It is called from
+// the tick that already computed them and it reads `host` at the moment of the
+// call, so a room that has moved on feeds the script of the room it is in. A map
+// with no script has an inert host, whose zone answers false and costs one call.
+//
+// `door` runs first, and a zone with an exitUrl may have begun leaving the room
+// by the time this runs; the boundary still goes to this map's script in the
+// same tick, because the frame is only closed once the room is actually left.
+// Nothing here fires a door, moves a guest or decides anything: it reports what
+// the zone test already decided.
+function zonesToScript(enter: Zone[], leave: Zone[]) {
+  if (!host) return;
+  for (const zone of leave) host.zone('leave', zone.id, zone.name);
+  for (const zone of enter) host.zone('enter', zone.id, zone.name);
+}
+
 // step is one world tick: walk the zones, send the position frame when its own
 // clock says so, judge the pairs, and route the media.
 function step() {
@@ -486,6 +533,7 @@ function step() {
   // standing still costs nothing and a boundary says enter once.
   const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
+  zonesToScript(walked.enter, walked.leave);
   const zoneIds = watch ? watch.ids() : [];
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
   const peers = [...state.peers.values()];
@@ -549,7 +597,25 @@ function step() {
   const cams = new Map<string, boolean>();
   for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
   view.marks(cams);
+  paintStatusMarks(peers);
   view.mark();
+}
+
+// paintStatusMarks writes the availability marks of every tile and row: this
+// page's own status from its own byte, and a call grid row is not part of the
+// world so the stage is `stageTiles` and not the view's avatars. The marks are
+// painted on the world tick (five a second) and only where they changed, so a
+// still room pays one comparison per guest.
+//
+// The two words are the guest's own: `busy` and `away` are declared in the
+// frame that already travels, and `idle` is measured here, on this page's clock,
+// from the last frame in which that guest changed place.
+function paintStatusMarks(peers: any[]) {
+  paintStatusFor(ownTile(), '');
+  for (const peer of peers) {
+    if (!peer.tile) continue;
+    paintStatusFor(peer.tile, peer.id);
+  }
 }
 
 // route turns the strands on and off and keeps the presence line true. A pair
@@ -570,6 +636,10 @@ export function route(peers: any[], nearIds: string[] = peers.map((one) => one.i
 // worldOnPos is the one entry the files channel calls for a position frame. It
 // keeps the avatar list in step with the frames that arrive.
 export function worldOnPos(peer: any) {
+  // The availability a guest declared travels in this frame, so this is where it
+  // is painted — before the view is checked, because a room with no map still
+  // has tiles and a guest that sets `busy` should read busy there too.
+  paintStatusFor(peer && peer.tile, peer ? peer.id : '');
   if (!view || !peer) return;
   worldStats.recv++;
   view.mark();
@@ -815,6 +885,9 @@ export function worldHook() {
       said: host ? host.says() : [],
       npcs: host ? host.npcs() : [],
       events: host ? host.events() : [],
+      // zones is every boundary the tick handed to the script, so a test can
+      // prove a walk crossed a zone without a browser reading the frame.
+      zones: host ? host.zones() : [],
     }),
     // figures is what the map actually draws for the script's npc requests: the
     // avatar key, the place after the clamp, and the name after the clean. It is

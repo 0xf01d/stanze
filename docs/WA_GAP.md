@@ -50,7 +50,7 @@ ahead; on the map-authoring surface it is behind.
 | `script` property on the map, a JS file run in the page | **missing** | the single biggest gap. WA maps carry behaviour in a script: NPCs, FTUE popups, custom UI, item pickups. A WA map with a script loads here and is silently inert |
 | `WA.chat.sendChatMessage`, `WA.chat.onChatMessage` | done | `static/script-host.js` publishes both on the bridge; a line the script says is drawn in the room log as `map script`, and a sealed line from **another guest** is handed to every registered handler, cut to 500 with the name to 32. A script never hears its own page, so answering every line can not echo. The option bag is accepted and ignored: this tree has one log and no bubble scope (`docs/WORLD_CONTRACT.md` §2) |
 | `WA.player.*` (position, moveTo, setProperty, tags) | **missing** | |
-| `WA.room.*` (load, setTiles, onEnterZone/onLeaveZone) | **missing** | zone enter/leave *is* in `zones.ts` `ZoneWatch`; the script hook is what is absent |
+| `WA.room.*` (load, setTiles, onEnterZone/onLeaveZone) | partial | `onEnterZone`/`onLeaveZone` are done: `zones.ts` `ZoneWatch` already computes the boundary, `roomworld.ts` `zonesToScript` hands it to the script host and `static/script-host.js` calls the handlers registered under a zone's id or name. Ids are matched against `zones.ts` `ZONE_ID`, names are cut to 64, at most 8 handlers per side (`docs/WORLD_CONTRACT.md` §2). `load` and `setTiles` are still missing: `load` is a room move and belongs with the door path, `setTiles` needs the loader's paint addressable per cell |
 | `WA.state` variables, shared and per-player | done | `mapstate.ts`, `static/script-host.js` `WA.state` and `WA.player.state`; `st`/`stq` frames in `WORLD_CONTRACT` §1. A shared value lives in every page and a joiner is seeded over the sealed pair channel, one frame per key, last write wins by a per-key counter with a tie to the lower peer id. A value is one scalar, not JSON |
 | `WA.ui.*` (popup, modal, menu commands, registerMenuCommand) | **missing** | |
 | `WA.nav.*`, `WA.controls.*` (disable controls, camera lock) | **missing** | |
@@ -75,7 +75,7 @@ all live behind it).
 | Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster. **Settled as a decision, not a port**: `WORLD_CONTRACT.md` §3, pinned by `client/tools/walk-speed-test.mjs` |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
 | Rebindable keys | done | `world.ts` `moveKeys`/`setMoveKeys`, stored under `rooms.walk`; four rows in the you menu, the arrows and `Shift` always kept |
-| Idle / away status shown on the avatar | partial | a status bitfield travels; only the local mic sets a bit (`presence.ts`) |
+| Idle / away status shown on the avatar | done | `busy`/`away` are a choice in the status byte of the `pos` frame (`you` menu, `presence.ts` `setStatus`); `idle` is measured by each receiver on its own clock after 120 s with no change of place, and costs no bit. Drawn as a chip or a dot on the tile, its row and the presence line |
 
 ### 2.3 Conversation at scale
 
@@ -95,8 +95,8 @@ all live behind it).
 | Direct messages / private conversation | **shipped** | the room log itself is a room log only (`addChatLine`, `chatEmpty`, `clearChat`), but a private conversation is the whisper of §2.3: a sealed `side` frame on the pair channel, one conversation per page, bounded by `SIDE_MAX`, text only and never routed as audio. `docs/WORLD_CONTRACT.md` §1 is the shape, `client/tools/whisper-test.mjs` is the test |
 | Images, videos, arbitrary files inline in chat | partial | `files.ts` sends bytes over a data channel; no inline preview, no paste-image |
 | Chat persistence across a reload | done, locally | `chat.ts` `addChatLine`/`chatRestore`/`clearChat` keep this browser's own copy of one room's log under `rooms.chat.<room>`, bounded on both ends and cleared when the call ends (`chatstore.ts`). Unencrypted at rest and never the sealed channel: the relay still keeps no history (`docs/WORLD_CONTRACT.md` §1) |
-| Availability status (busy, away) on the avatar | partial | same bit as 2.2 |
-| Mute on tab hidden | **missing** | WA gates the mic on a hidden tab; this tree only stops the stats poll and parks the drawn camera (`boot.ts` `visibilitychange`) |
+| Availability status (busy, away) on the avatar | done | same bits as 2.2: `0x01` busy, `0x02` away, in the frame that already travels. The pick is kept across a reload; no route or right follows from the byte, so a lying page gains a word and never a listener |
+| Mute on tab hidden | done | `boot.ts` `visibilitychange` calls `devices.ts` `setAway`, which disables the microphone while the tab is hidden and restores it only if the tab hid it (a mute the guest chose is not undone by coming back); `state.muteOnHidden` is the switch. The reason shows on the button, so `off` is not read as a fault |
 | Virtual background: blur or replace | **missing** | `look.ts` is a drawn face mesh and masks, not a background segmenter |
 
 ### 2.5 The person

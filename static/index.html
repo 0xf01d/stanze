@@ -240,6 +240,18 @@
         <button class="menu-item" id="move-right" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk right</span><span class="menu-note" id="move-right-key">d</span></button>
         <button class="menu-item" id="move-reset" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk keys, default</span></button>
         <p class="menu-note" id="move-note">a click on a row, then the key. the arrows always walk, and shift runs.</p>
+
+        <!-- The availability a guest picks about itself. It rides the status
+             byte of the position frame that already travels, so every page
+             draws the same word about the same guest. Online is the empty
+             byte: a guest that never touches this sends what it always sent. -->
+        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">status</span>
+          <select id="status-pick" aria-label="your availability status">
+            <option value="online">online</option>
+            <option value="busy">busy</option>
+            <option value="away">back in a moment</option>
+          </select>
+        </label>
       </div>
     </div>
     <div class="menubar-slot menubar-right">
