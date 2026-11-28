@@ -283,6 +283,18 @@
         <div id="world-view" class="world-view" hidden>
           <canvas id="world-canvas" class="world-canvas"></canvas>
           <p id="world-note" class="world-note" hidden></p>
+          <!-- The one link a map may offer (WA.nav.openTab). It is a button and
+               not a window: the script arms it, this is what the guest reads,
+               and the tab opens on the click. It shows the host and never the
+               whole URL, because the host is what a guest judges a link by. -->
+          <button id="world-link" class="world-link" type="button" hidden>
+            <span class="world-link-what">open</span>
+            <span id="world-link-host" class="world-link-host"></span>
+          </button>
+          <!-- A hold on the walk keys (WA.controls disablePlayerControls) is
+               always visible while it lasts: a guest whose keys do nothing has
+               to be able to read why, and how long it has left. -->
+          <p id="world-hold" class="world-hold" hidden role="status" aria-live="polite"></p>
           <!-- The pictures of the room beside the map: a narrow strip of
                small tiles on one edge, so a walk never hides a face. Empty and
                collapsed until somebody in the conversation has a picture. -->
