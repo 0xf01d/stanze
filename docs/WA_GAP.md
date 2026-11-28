@@ -92,7 +92,7 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Direct messages / private conversation | **missing** | `chat.ts` is a room log only: `addChatLine`, `chatEmpty`, `clearChat`. WA has DMs and group chat |
+| Direct messages / private conversation | **shipped** | the room log itself is a room log only (`addChatLine`, `chatEmpty`, `clearChat`), but a private conversation is the whisper of §2.3: a sealed `side` frame on the pair channel, one conversation per page, bounded by `SIDE_MAX`, text only and never routed as audio. `docs/WORLD_CONTRACT.md` §1 is the shape, `client/tools/whisper-test.mjs` is the test |
 | Images, videos, arbitrary files inline in chat | partial | `files.ts` sends bytes over a data channel; no inline preview, no paste-image |
 | Chat persistence across a reload | **missing** | the log is in memory |
 | Availability status (busy, away) on the avatar | partial | same bit as 2.2 |

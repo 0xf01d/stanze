@@ -280,6 +280,7 @@ fs.writeFileSync(
     `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
     `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
+    `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
     `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
   ].join('\n'),
   'utf8',

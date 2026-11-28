@@ -130,6 +130,12 @@ transport:
   ends apply the same bounds (`proximity.ts` `sideClean`, `sideSet`): legal
   12-hex peer id, no self, no repeat, at most **`SIDE_MAX` = 4**, sorted so two
   pages told in a different order hold the same list.
+- An `open` is applied only when the pair that carried it **is** the `w` it
+  names, and only while no other conversation is open on the page: the owner is
+  the only guest that speaks for its own membership, so a member cannot send an
+  `open` that widens a conversation it does not own, and a second owner cannot
+  seize a page that is already in one. `say` and `leave` are checked against the
+  membership and the owner the page already holds, as before.
 - `x` is text, capped at 500 characters on both ends, and goes **only to the
   members** — `toSealed` is never called for a side frame.
 
@@ -137,9 +143,14 @@ transport:
 guest's conversation set and never touches `judge`. `judge` (`proximity.ts:41`)
 is decided by place alone so a page that lies in a frame cannot make itself
 heard; a whisper is decided by consent, which is a different question asked of a
-different set of people. A whisper is therefore text only, and it cannot reach a
-guest the map does not already put you beside — the pair it would need does not
-exist.
+different set of people. A whisper is therefore text only.
+
+A whisper **does** reach a guest out of earshot. Every guest in the room has a
+proved pair with every other guest, whatever `judge` says about the two of them,
+so a direct message does not depend on being beside somebody — that is what
+makes it a direct message, and it is why a whisper can not be used to make
+anybody *heard*. What it can not do is reach a guest that is not in the room:
+a guest held in the waiting room has no keys and gets nothing.
 
 **Lifecycle.** One whisper per page at a time (the panel is one box). The owner
 leaving or closing ends it for everybody; any other member leaving is the list
