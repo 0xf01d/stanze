@@ -117,7 +117,7 @@ export async function startShare() {
   try {
     display = await navigator.mediaDevices.getDisplayMedia({ video: shareVideo(), audio: true });
   } catch (err) {
-    if (err && err.name === 'NotAllowedError') return;
+    if (err && (err as Error).name === 'NotAllowedError') return;
     say('screen sharing failed');
     return;
   }

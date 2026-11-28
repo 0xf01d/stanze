@@ -93,7 +93,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
         await ensureReady();
         $('sealed-note').textContent = 'pq-e2e ready, ' + deviceNote();
       } catch (err) {
-        const why = err && err.message ? err.message : String(err);
+        const why = err && (err as Error).message ? (err as Error).message : String(err);
         $('sealed-note').textContent = 'the sealed client did not start: ' + why;
         // No silent fallback to an unsealed room: the lobby says what failed.
         state.room = '';
@@ -195,7 +195,10 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     } catch (err) {
       leave('');
       state.leaving = false;
-      say('cannot open a sealed room: ' + (err && err.message ? err.message : String(err)));
+      say(
+        'cannot open a sealed room: ' +
+          (err && (err as Error).message ? (err as Error).message : String(err)),
+      );
     } finally {
       state.entering = false;
       const button = $('enter-btn');

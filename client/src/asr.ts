@@ -601,7 +601,7 @@ async function asrStart() {
     if (signal.aborted) return;
     asrStop();
     asrNote(
-      `Transcription could not start: ${err && err.message ? err.message : 'the download failed'}. The call is not affected.`,
+      `Transcription could not start: ${err && (err as Error).message ? (err as Error).message : 'the download failed'}. The call is not affected.`,
     );
   }
 }
@@ -712,7 +712,7 @@ async function omniStart() {
     omni.worker = omniSpawn();
   } catch (err) {
     omniFail(
-      `the engine could not start: ${err && err.message ? err.message : 'the worker was refused'}`,
+      `the engine could not start: ${err && (err as Error).message ? (err as Error).message : 'the worker was refused'}`,
     );
   }
 }
