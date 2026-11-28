@@ -270,7 +270,6 @@
         <button id="hand-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F590.svg" alt="" width="22" height="22"><span>raise hand</span></button>
         <button id="world-btn" type="button" class="ctrl" aria-pressed="true" aria-label="show the call grid"><img class="ico" src="/openmoji/1F5BC.svg" alt="" width="22" height="22"><span>call grid</span></button>
         <button id="stats-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F4C9.svg" alt="" width="22" height="22"><span>stats</span></button>
-        <button id="sfx-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F514.svg" alt="" width="22" height="22"><span>cues</span></button>
         <label class="pick perf-pick">performance
           <input id="perf-live" type="range" min="0" max="3" step="1" value="3" aria-label="performance: picture quality against bandwidth and compute" aria-describedby="perf-live-text">
           <span id="perf-live-text" class="perf-name"></span>
@@ -312,20 +311,6 @@
               aria-label="packet loss as a line over the last minute"></canvas>
           </div>
           <div id="stats-body" class="stats-body"></div>
-        </div>
-      </aside>
-
-      <aside id="sfx-panel" class="sfx-panel" hidden aria-label="notification cues">
-        <div class="sfx-head">
-          <span>cues</span>
-          <button id="sfx-close" type="button" aria-label="close the cues" title="close">&times;</button>
-        </div>
-        <div id="sfx-grid" class="sfx-grid" role="group" aria-label="notification cue buttons"></div>
-        <div class="sfx-foot">
-          <label class="sfx-vol">volume
-            <input id="sfx-vol" type="range" min="0" max="100" step="1" value="80" aria-label="cue volume">
-          </label>
-          <button id="sfx-stop" type="button">stop</button>
         </div>
       </aside>
 

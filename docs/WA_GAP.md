@@ -86,7 +86,7 @@ all live behind it).
 | Raise hand, ordered queue, host gives the floor | partial | a hand bit exists; no queue order, no floor grant (`host.ts` `hand-e2e.js`) |
 | Whisper / private side conversation | shipped, not a WA gap | WA has no whisper, so no ported map can break on it: this row is **out of scope for parity** and is not counted as a missing feature. stanze ships one anyway, as a side conversation over the sealed pair channel (`chat.ts` `sideOpen`, `tools/whisper-e2e.js`); it is text only and never routes audio, because `judge` in `proximity.ts` stays the only decider of who is heard |
 | Multi-party video beyond a small room | not ported | WA's own mesh is similar; both lean on a group size. `maxPeers` 8 |
-| Live streaming (RTMP out) | **missing** | Business tier only in WA |
+| Live streaming (RTMP out) | refused, out of scope | Business tier only in WA. Decided against on purpose (issue 27): RTMP out sends every guest's media to a third party that can record it, which contradicts the pair rule every other media path here is built on. Not a missing feature, and not deferred - a map that wants to record asks each guest to do it on their own machine |
 
 ### 2.4 Chat, files, presence
 
@@ -117,7 +117,7 @@ all live behind it).
 | SSO-protected access | **missing** | passphrase only. WA has SSO, and `idm.lkl.li` exists on this box |
 | Visitors list with consent and a privacy policy per world | **missing** | nothing records a visitor |
 | Analytics (who came, when, how long) | **missing** | nothing is counted, on purpose so far |
-| Signed webhooks, Zapier / n8n triggers | **missing** | |
+| Signed webhooks, Zapier / n8n triggers | refused, out of scope | Decided against on purpose (issue 42): a signed webhook means the server holds a credential a third party is told to call, and a stable URL that proves the room is live. That is an outbound identity this design does not have. A map that wants to call out does it from `WA.event` in a guest's own browser, where the credential is the guest's and this server never sees it |
 | Team/Outlook/Google Calendar integration | not ported | out of scope for a self-hosted tree |
 
 ### 2.7 The map, the last few percent
@@ -172,7 +172,10 @@ Ordered by what unblocks the most, and by risk:
 9. **SSO.** `idm.lkl.li` already exists; the passphrase gate is the thing to
    put behind it.
 10. **Integrations** (Teams, calendar, webhooks). Only meaningful with an admin
-    surface, which the tree does not have.
+    surface, which the tree does not have. Webhooks and RTMP out are refused
+    rather than deferred (issues 42, 27): both need the server to hold an
+    outbound identity, which is the one thing this design spends everywhere else
+    avoiding.
 
 Item 1 is the decision point. Everything in 2.1 and half of 2.3 through 2.6 is
 "a script could do this"; without a script host each one has to be built into

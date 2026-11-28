@@ -73,7 +73,7 @@ export const state = {
   quality: '1280x720@30',
   shareQuality: '1920x1080@30', // the screen has its own quality step
   perf: 0, // performance step, 0 = full quality (the default)
-  sounds: true, // the four cues and the lost connection chime
+  sounds: true, // the room's event cues and the lost connection chime
   statsBytes: false, // the stats panel reads its rates in kibibytes and mebibytes
   waitingRoom: false, // the room switch an admin sets
   waiting: false, // this guest is held outside until a member lets it in

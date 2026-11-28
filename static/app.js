@@ -166,7 +166,7 @@
     perf: 0,
     // performance step, 0 = full quality (the default)
     sounds: true,
-    // the four cues and the lost connection chime
+    // the room's event cues and the lost connection chime
     statsBytes: false,
     // the stats panel reads its rates in kibibytes and mebibytes
     waitingRoom: false,
@@ -3423,12 +3423,12 @@
     step(target3, now) {
       const dt = Math.max(1e-3, Math.min(0.25, (now - this.at) / 1e3));
       this.at = now;
-      const rate3 = 1 / dt;
-      const dx = (target3 - this.hat) * rate3;
-      const aD = 1 / (1 + rate3 / (2 * Math.PI * D_CUTOFF));
+      const rate2 = 1 / dt;
+      const dx = (target3 - this.hat) * rate2;
+      const aD = 1 / (1 + rate2 / (2 * Math.PI * D_CUTOFF));
       this.dhat = aD * dx + (1 - aD) * this.dhat;
       const cutoff = MIN_CUTOFF + BETA * Math.abs(this.dhat);
-      const a = 1 / (1 + rate3 / (2 * Math.PI * cutoff));
+      const a = 1 / (1 + rate2 / (2 * Math.PI * cutoff));
       this.hat = a * target3 + (1 - a) * this.hat;
       return this.hat;
     }
@@ -7102,8 +7102,8 @@
     if (rec.status === "offered") return "waiting for you";
     if (rec.status === "receiving") {
       const pct = rec.size ? Math.round(rec.got / rec.size * 100) : 0;
-      const rate3 = fileRateText(rec.rate);
-      return "receiving " + pct + " percent" + (rate3 ? ", " + rate3 : "");
+      const rate2 = fileRateText(rec.rate);
+      return "receiving " + pct + " percent" + (rate2 ? ", " + rate2 : "");
     }
     if (rec.status === "done") return fileInDone(rec);
     if (rec.status === "refused") return "refused";
@@ -7217,8 +7217,8 @@
         accepted.map((s) => {
           const pct = out.size ? Math.round(Math.min(out.size, s.sent * FILE_CHUNK) / Math.max(1, out.size) * 100) : s.status === "done" ? 100 : 0;
           const sent = Math.min(out.size, s.sent * FILE_CHUNK);
-          const rate3 = s.status === "done" ? fileAverageRate(sent, s.rateAt, performance.now()) : fileRateText(s.rate);
-          return s.peer.name + " " + (s.status === "done" ? "done" : pct + " percent") + (rate3 ? ", " + rate3 : "");
+          const rate2 = s.status === "done" ? fileAverageRate(sent, s.rateAt, performance.now()) : fileRateText(s.rate);
+          return s.peer.name + " " + (s.status === "done" ? "done" : pct + " percent") + (rate2 ? ", " + rate2 : "");
         }).join(", ")
       );
     }
@@ -7354,7 +7354,22 @@
   }
 
   // src/sfx.ts
-  var SFX_NAMES = ["joined", "left", "knock", "raisehand", "msg", "unmuted", "muted"];
+  var SFX_NAMES = [
+    "joined",
+    "left",
+    "knock",
+    "raisehand",
+    "msg",
+    "unmuted",
+    "muted",
+    // The deafen toggle. Both files ship in `static/sfx/`, and `playSfx` drops a
+    // name it does not list here, so leaving them out was a toggle that went
+    // silent with no error anywhere. `client/tools/sfx-names-test.mjs` pins the
+    // rule that every file in the sound directory is playable.
+    "hammer",
+    "timp"
+  ];
+  var PAD_NAMES = ["lost"];
   var SFX_RATE = 0.35;
   var LOST_RATE = 0.2;
   var LOST_LOOP_START = 0.16;
@@ -7386,7 +7401,7 @@
     const ctx = state.sfxCtx;
     if (!ctx) return;
     const ext = pickSfxExt();
-    for (const name of SFX_NAMES) {
+    for (const name of [...SFX_NAMES, ...PAD_NAMES]) {
       if (sfxCache.has(name)) continue;
       fetch(`sfx/${name}.${ext}`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buffer) => {
         sfxCache.set(name, buffer);
@@ -7394,7 +7409,7 @@
       });
     }
   }
-  function playSfx(name, rate3 = 1) {
+  function playSfx(name, rate2 = 1) {
     if (!state.sounds) return;
     if (!state.sfxCtx || !SFX_NAMES.includes(name)) return;
     const ctx = state.sfxCtx;
@@ -7409,7 +7424,7 @@
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = SFX_RATE * Math.max(0, Math.min(1, rate3));
+      gain.gain.value = SFX_RATE * Math.max(0, Math.min(1, rate2));
       src.connect(gain);
       gain.connect(ctx.destination);
       src.onended = () => {
@@ -8180,9 +8195,9 @@
   function omniSync() {
     syncTaps(omni, omniTap, omniUntap);
   }
-  function omniDown(input, rate3) {
-    if (rate3 === 16e3) return new Float32Array(input);
-    const ratio = rate3 / 16e3;
+  function omniDown(input, rate2) {
+    if (rate2 === 16e3) return new Float32Array(input);
+    const ratio = rate2 / 16e3;
     const n = Math.max(0, Math.floor(input.length / ratio));
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -8922,8 +8937,8 @@
     const drops = seen > 0 ? `, ${(100 * fe.dropped / seen).toFixed(1)}% drop` : "";
     out.push(["filter ", `out ${state.denoiseOn ? state.denoiseEngine : "off"}${drops}`]);
     const ctx = state.playCtx;
-    const play2 = ctx ? ctx.state : "none";
-    if (play2 !== "running") out.push(["sound ", `${play2}, tap the page once`, false]);
+    const play = ctx ? ctx.state : "none";
+    if (play !== "running") out.push(["sound ", `${play}, tap the page once`, false]);
     return out;
   }
   function peerPairs(peer, s) {
@@ -14735,69 +14750,6 @@
     return button;
   }
 
-  // src/board.ts
-  var CUES = [
-    { name: "joined", label: "joined" },
-    { name: "left", label: "left" },
-    { name: "knock", label: "knock" },
-    { name: "raisehand", label: "raise hand" },
-    { name: "msg", label: "message" },
-    { name: "unmuted", label: "mic on" },
-    { name: "muted", label: "mic off" },
-    { name: "lost", label: "lost" }
-  ];
-  var rate2 = 0.8;
-  function boardOpen() {
-    return !$("sfx-panel").hidden;
-  }
-  function setBoardOpen(open) {
-    $("sfx-panel").hidden = !open;
-    $("sfx-btn").setAttribute("aria-pressed", String(open));
-    if (open) ensureSfx();
-  }
-  function play(i) {
-    if (i < 0 || i >= CUES.length) return;
-    playSfx(CUES[i].name, rate2);
-  }
-  function wireBoard() {
-    const grid = $("sfx-grid");
-    CUES.forEach((cue, i) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sfx-cue";
-      button.textContent = cue.label;
-      button.title = "play this cue (key " + (i + 1) + ")";
-      button.setAttribute("aria-label", "play the " + cue.label + " cue");
-      button.addEventListener("click", () => play(i));
-      grid.appendChild(button);
-    });
-    $("sfx-btn").addEventListener("click", () => setBoardOpen(!boardOpen()));
-    $("sfx-close").addEventListener("click", () => setBoardOpen(false));
-    $("sfx-stop").addEventListener("click", () => stopSfx());
-    const volume = $("sfx-vol");
-    rate2 = Number(volume.value) / 100;
-    volume.addEventListener("input", () => {
-      rate2 = Number(volume.value) / 100;
-    });
-    document.addEventListener("keydown", (event) => {
-      if (!boardOpen()) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key === "Escape") {
-        setBoardOpen(false);
-        return;
-      }
-      const target3 = event.target;
-      if (target3 && (target3.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target3.tagName))) {
-        return;
-      }
-      if (!/^[1-9]$/.test(event.key)) return;
-      const i = Number(event.key) - 1;
-      if (i >= CUES.length) return;
-      event.preventDefault();
-      play(i);
-    });
-  }
-
   // src/lobby.ts
   var LOBBY_STEP = 16;
   function lobbyPlace(win2, x, y) {
@@ -15533,7 +15485,6 @@
     paintGate();
     $("stats-btn").addEventListener("click", () => setStatsOpen(!statsOpen()));
     $("stats-close").addEventListener("click", () => setStatsOpen(false));
-    wireBoard();
     paintFilterNote();
   }
   function wireStage() {
