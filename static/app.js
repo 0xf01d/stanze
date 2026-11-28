@@ -5182,6 +5182,8 @@
   var STATE_TEXT_MAX = 256;
   var STATE_NUM_MAX = 1e9;
   var STATE_LIST_MAX = 64;
+  var ZONE_NAME_MAX = 64;
+  var ZONES_KEPT = 20;
   function inert(reason) {
     return {
       url: "",
@@ -5194,6 +5196,8 @@
       event: () => false,
       state: () => false,
       playerState: () => false,
+      zone: () => false,
+      zones: () => [],
       chat: () => {
       },
       close: () => {
@@ -5252,6 +5256,7 @@
     const said = [];
     const npcs = [];
     const events = [];
+    const zonesSent = [];
     const pending = [];
     const pendingState = [];
     const frame = document.createElement("iframe");
@@ -5392,6 +5397,32 @@
           return true;
         }
         win2.postMessage(msg, "*");
+        return true;
+      },
+      zones: () => zonesSent.map((one) => ({ ...one })),
+      // A boundary is decided by the tick that already knows the map and this
+      // guest's own place: nothing here trusts the id or the name, and both are
+      // re-bounded to the loader's own sizes before they go near the frame. A
+      // boundary that arrives before the frame said hello waits with the chat
+      // lines it missed, so a script that sets its handlers on the first tick
+      // still hears where the guest is standing.
+      zone(side2, id, name) {
+        const dir = side2 === "leave" ? "leave" : side2 === "enter" ? "enter" : "";
+        if (!dir || typeof id !== "string") return false;
+        const zoneId = id.slice(0, 32);
+        if (!/^[a-z0-9-]{1,32}$/.test(zoneId)) return false;
+        const clean = typeof name === "string" ? name.replace(/\p{C}/gu, "").slice(0, ZONE_NAME_MAX).trim() : "";
+        const shown = clean || zoneId;
+        const msg = { k: "zone", side: dir, id: zoneId, name: shown };
+        zonesSent.push({ side: dir, id: zoneId, name: shown });
+        if (zonesSent.length > ZONES_KEPT) zonesSent.shift();
+        if (phase !== "ready") {
+          pending.push(msg);
+          if (pending.length > CHAT_QUEUE_MAX) pending.shift();
+          return false;
+        }
+        if (!frame.contentWindow) return false;
+        frame.contentWindow.postMessage(msg, "*");
         return true;
       },
       chat(name, text) {
@@ -5974,6 +6005,11 @@
     const pass = st.pass;
     leaveRoom(to, typeof pass === "string" ? pass : "");
   }
+  function zonesToScript(enter, leave2) {
+    if (!host) return;
+    for (const zone of leave2) host.zone("leave", zone.id, zone.name);
+    for (const zone of enter) host.zone("enter", zone.id, zone.name);
+  }
   function step() {
     if (!view || !walker || !proximity) return;
     const local = view.local;
@@ -5985,6 +6021,7 @@
     }
     const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
     door(walked.enter, walked.leave);
+    zonesToScript(walked.enter, walked.leave);
     const zoneIds = watch ? watch.ids() : [];
     if (worldStats.zones.join(",") !== zoneIds.join(",")) worldStats.zones = zoneIds;
     const peers = [...state.peers.values()];
@@ -6237,7 +6274,10 @@
         phase: host ? host.phase() : "idle",
         said: host ? host.says() : [],
         npcs: host ? host.npcs() : [],
-        events: host ? host.events() : []
+        events: host ? host.events() : [],
+        // zones is every boundary the tick handed to the script, so a test can
+        // prove a walk crossed a zone without a browser reading the frame.
+        zones: host ? host.zones() : []
       }),
       // figures is what the map actually draws for the script's npc requests: the
       // avatar key, the place after the clamp, and the name after the clean. It is

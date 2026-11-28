@@ -44,8 +44,10 @@ export type Zone = {
 };
 
 // ZONE_ID is the shape of a zone id: it names a hash fragment, so it is checked
-// before a map's ids are believed.
-const ZONE_ID = /^[a-z0-9-]{1,32}$/;
+// before a map's ids are believed. It is exported because a zone id also crosses
+// into a map's script, and the frame is held to this same alphabet rather than
+// to a second copy of it that could drift.
+export const ZONE_ID = /^[a-z0-9-]{1,32}$/;
 
 // zoneCleanId makes a legal id out of whatever an author typed.
 export function zoneCleanId(raw: string): string {
