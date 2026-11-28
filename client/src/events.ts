@@ -19,6 +19,7 @@
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
 import { forEachReachable } from './sealed.js';
+import { rateWindow, type RateCounter } from './util.js';
 
 // The event name alphabet, the payload cap and the rate are the scripting
 // channel's bounds, not this file's: `bounds.ts` holds the one copy the page
@@ -37,23 +38,10 @@ export const eventStats = { sent: 0, recv: 0, refused: 0 };
 type Target = { event(name: string, payload: string): boolean };
 
 let target: Target | null = null;
-let outStart = 0;
-let outCount = 0;
-let inStart = 0;
-let inCount = 0;
-
-// allow spends one slot of a one second window and answers whether the window
-// had one left. It is a counter and a clock, never a timer: a page that stops
-// emitting pays nothing for the window it no longer uses.
-function allow(
-  start: number,
-  count: number,
-  now: number,
-): { start: number; count: number; ok: boolean } {
-  if (now - start >= 1000) return { start: now, count: 1, ok: true };
-  const next = count + 1;
-  return { start, count: next, ok: next <= EVENTS_PER_SEC };
-}
+// The outbound and inbound windows, one object each: `rateWindow` answers the
+// whole window, so there is no second copy of the counter to keep in step.
+let outWindow: RateCounter = { start: 0, count: 0 };
+let inWindow: RateCounter = { start: 0, count: 0 };
 
 // eventBind names the host that hears incoming events. roomworld binds it with
 // the map's script and unbinds it when the room is left, so an event that
@@ -92,9 +80,8 @@ export function eventSend(name: unknown, payload: unknown): boolean {
     eventStats.refused++;
     return false;
   }
-  const gate = allow(outStart, outCount, Date.now());
-  outStart = gate.start;
-  outCount = gate.count;
+  const gate = rateWindow(outWindow.start, outWindow.count, EVENTS_PER_SEC, Date.now());
+  outWindow = gate;
   if (!gate.ok) {
     eventStats.refused++;
     return false;
@@ -119,9 +106,8 @@ export function eventIn(obj: unknown) {
     eventStats.refused++;
     return;
   }
-  const gate = allow(inStart, inCount, Date.now());
-  inStart = gate.start;
-  inCount = gate.count;
+  const gate = rateWindow(inWindow.start, inWindow.count, EVENTS_PER_SEC, Date.now());
+  inWindow = gate;
   if (!gate.ok) {
     eventStats.refused++;
     return;

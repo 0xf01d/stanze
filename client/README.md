@@ -25,7 +25,7 @@ module in `src` has no row yet.
 | [src/bounds.ts](src/bounds.ts) | 120 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 53 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
-| [src/util.ts](src/util.ts) | 107 | Small helpers that touch nothing but their arguments and storage. |
+| [src/util.ts](src/util.ts) | 127 | Small helpers that touch nothing but their arguments and storage. |
 | [src/buildtag.ts](src/buildtag.ts) | 19 | The build label in the corner, read from `/version.txt`. |
 | [src/dom.ts](src/dom.ts) | 125 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
 | [src/globals.d.ts](src/globals.d.ts) | 20 | Optional globals the loader sets at run time: the wasm glue, the transcriber, the test hook. |
@@ -92,18 +92,18 @@ module in `src` has no row yet.
 | [src/positions.ts](src/positions.ts) | 413 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 <<<<<<< HEAD
 | [src/scripthost.ts](src/scripthost.ts) | 511 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
-| [src/events.ts](src/events.ts) | 130 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
+| [src/events.ts](src/events.ts) | 116 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 =======
 | [src/scripthost.ts](src/scripthost.ts) | 511 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
-| [src/events.ts](src/events.ts) | 130 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
+| [src/events.ts](src/events.ts) | 116 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 >>>>>>> clarity/startscript
 =======
 | [src/positions.ts](src/positions.ts) | 413 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 511 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
-| [src/events.ts](src/events.ts) | 130 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
+| [src/events.ts](src/events.ts) | 116 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 >>>>>>> clarity/dirty
 | [src/npcs.ts](src/npcs.ts) | 131 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
-| [src/mapstate.ts](src/mapstate.ts) | 309 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
+| [src/mapstate.ts](src/mapstate.ts) | 297 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 <<<<<<< HEAD
 | [src/roomworld.ts](src/roomworld.ts) | 1032 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
@@ -113,9 +113,9 @@ module in `src` has no row yet.
 =======
 | [src/positions.ts](src/positions.ts) | 413 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 511 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
-| [src/events.ts](src/events.ts) | 130 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
+| [src/events.ts](src/events.ts) | 116 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 | [src/npcs.ts](src/npcs.ts) | 131 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
-| [src/mapstate.ts](src/mapstate.ts) | 309 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
+| [src/mapstate.ts](src/mapstate.ts) | 297 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 | [src/roomworld.ts](src/roomworld.ts) | 1032 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 >>>>>>> clarity/bounds

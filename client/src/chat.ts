@@ -21,7 +21,7 @@ import { state } from './state.js';
 import { drop, keys, load, store } from './prefs.js';
 // The box and this browser's copy of it share one cap, so it is declared once in
 // bounds.ts; CHAT_MAX is re-exported below for the modules that read it here.
-import { CHAT_MAX, CHAT_ROOMS_MAX, CHAT_TEXT_MAX } from './bounds.js';
+import { CHAT_MAX, CHAT_ROOMS_MAX } from './bounds.js';
 import {
   chatStoreAppend,
   chatStoreAt,
