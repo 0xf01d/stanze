@@ -21,3 +21,11 @@ range detection, FaceMesh V2 with 478 landmarks, and Blendshape V2.
 The wasm binary is the SIMD build. A browser without wasm SIMD can not open the
 landmarker; the client then keeps its colour based face patch, so no mask is
 lost, only the landmarks.
+
+The segmenter is selfie_segmenter.tflite, from
+https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float32/latest/selfie_segmenter.tflite
+249537 bytes, sha256 191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b
+Apache License, Version 2.0, in LICENSE
+It labels 0 background and 1 person; the client reads category 1 as the person and
+draws the room behind the rest. Without it the frame goes out unprocessed and the
+effects menu says so, because a whole frame blur would blur the person too.
