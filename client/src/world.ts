@@ -98,8 +98,6 @@ const ARRIVE_PX = 0.5;
 // must not leave the guest grinding at a mark it can never reach. It is far
 // narrower than a tile, so the guest is still inside the cell the mark names.
 const WAYPOINT_PX = 1;
-// An avatar's depth is its foot, and two avatars are told apart by it.
-export const AVATAR_SORT_OFFSET = 0;
 // The halo under a guest is an ellipse this wide and this tall, and its rim is
 // the lowest pixel the guest draws: the depth rule reads it so the halo can
 // never be painted over the row the guest stands in.
