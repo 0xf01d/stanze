@@ -19,16 +19,15 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1048 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
-| [src/state.ts](src/state.ts) | 223 | The client state, one object per page. |
+| [src/boot.ts](src/boot.ts) | 1058 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/state.ts](src/state.ts) | 225 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
-| [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room — world or call — as the room decided it: the two words, the default, the lobby's request and the answer off the `joined` frame. |
 | [src/bounds.ts](src/bounds.ts) | 299 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 53 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
 | [src/util.ts](src/util.ts) | 127 | Small helpers that touch nothing but their arguments and storage. |
 | [src/buildtag.ts](src/buildtag.ts) | 19 | The build label in the corner, read from `/version.txt`. |
-| [src/dom.ts](src/dom.ts) | 129 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
+| [src/dom.ts](src/dom.ts) | 131 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
 | [src/globals.d.ts](src/globals.d.ts) | 20 | Optional globals the loader sets at run time: the wasm glue, the transcriber, the test hook. |
 
 ## Room, signalling and panels
@@ -76,8 +75,7 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/map.ts](src/map.ts) | 1306 | The map loader: one Tiled file into a `World` — its tilesets and layers, the collision grid, the zones, the spawn, the animation of its tiles, its parallax and the script URL its properties name. |
-| [src/world.ts](src/world.ts) | 1059 | The world on screen: the character sheets and the avatar pick, the walking avatar of this page, and the canvas view with its camera and its drag. Re-exports the loader, so `world.js` is still the whole world surface. |
+| [src/world.ts](src/world.ts) | 1059 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 219 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 164 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
@@ -97,7 +95,7 @@ module in `src` has no row yet.
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1290 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
-| [src/look.ts](src/look.ts) | 2438 | The drawn camera: the face mesh, the masks and the custom effect. |
+| [src/look.ts](src/look.ts) | 2463 | The drawn camera: the face mesh, the masks and the custom effect. |
 | [src/devices.ts](src/devices.ts) | 905 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1097 | File offers and the data channel that carries the bytes. |
 
