@@ -313,7 +313,8 @@ PW=/tmp/pw/node_modules/playwright-core ROOMSBASE=http://127.0.0.1:8095 \
 
 `make` targets: `build`, `client`, `selftest`, `run`, `test` (selftest against
 `ADDR`), `typecheck` (the TypeScript client), `lint`, `format`, `deps` (client
-dependencies behind the registry), `smoke`, `tabmute` (the microphone on a hidden
+dependencies behind the registry), `vuln` (known advisories against a Go
+dependency the tree calls), `smoke`, `tabmute` (the microphone on a hidden
 tab, two browsers), `sealed`, `check` (typecheck, lint,
 then smoke). `tools/wsjoin.py` is a dependency-free WebSocket client
 for a one-shot join. With gcc present, `go test -race ./...` also runs.

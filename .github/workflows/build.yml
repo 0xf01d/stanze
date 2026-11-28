@@ -228,6 +228,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # The scanner is a tool this job runs and not a dependency of the module,
+      # so it is not in go.mod and `go mod tidy` cannot pull it into a release.
+      # Cached on the pin rather than on go.sum, which it does not appear in: a
+      # bump of tools/govulncheck.env is a new key and a fresh install, and a
+      # run on the same pin costs a restore.
+      - name: govulncheck cache
+        uses: actions/cache@v4
+        with:
+          path: tools/govulncheck
+          key: govulncheck-${{ runner.os }}-${{ hashFiles('tools/govulncheck.env') }}
       - uses: actions/download-artifact@v4
         with:
           name: client-artifacts
@@ -257,6 +267,25 @@ jobs:
             grep -E '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log >&2
             exit 1
           fi
+      # govulncheck answers a question vet and test cannot: does a dependency we
+      # actually call have a published advisory against it? It is its own step
+      # so a finding is a named failure rather than a line inside a green
+      # "vet and test", and it is a gate and not a warning — the script returns
+      # the scanner's status whole, so 3 (a reachable vulnerability) fails this
+      # job and so does a scan that could not run. npm audit covers the client
+      # the same way in `quality`, and the two halves of what ships are then
+      # both scanned.
+      #
+      # Nothing here suppresses a finding. The database is live, so this can go
+      # red on a tree nobody touched; that is the job working, and the fix is a
+      # version bump in go.mod, not a flag here.
+      #
+      # Last in the job, like `audit` in `quality`: it is the slowest step and
+      # the only one that needs the network, so it does not hold vet and test
+      # up, and a scan that could not reach the database is not reported as a
+      # test failure.
+      - name: govulncheck
+        run: tools/govulncheck.sh
 
   binaries:
     name: stanze ${{ matrix.label }}

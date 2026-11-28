@@ -15,7 +15,7 @@ NODEBIN ?= $(patsubst %/node,%,$(shell command -v node 2>/dev/null))
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check smoke tabmute sealed wam gate world maps door check clean
+.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check smoke tabmute sealed wam gate world maps door vuln check clean
 
 all: build
 
@@ -73,6 +73,14 @@ lint:
 # what is left to check is that it stays out.
 artifacts-check:
 	tools/artifacts-check.sh
+
+# Known advisories against a dependency this tree calls. Not in `check`: it
+# reads vuln.go.dev live, and a check that needs the network is one a
+# contributor offline cannot run. CI runs it on every push, which is where the
+# gate belongs; this target is the same script, so the local answer and the
+# pipeline's answer cannot differ.
+vuln:
+	tools/govulncheck.sh
 
 # Refresh the line counts in client/README.md; a module that is missing from
 # the table is named and the target fails.
