@@ -366,6 +366,8 @@ script named in the query — because the page's policy refuses a srcdoc and a
 WA.chat.sendChatMessage(text: string, options?: unknown): void
 WA.chat.onChatMessage(fn: (text: string, event: { name: string }) => void): void
 WA.room.addNpc(id: string, name: string, x: number, y: number): void
+WA.room.onEnterZone(key: string, fn: (zone: { id: string; name: string }) => void): void
+WA.room.onLeaveZone(key: string, fn: (zone: { id: string; name: string }) => void): void
 ```
 
 **Messages the frame sends** — every one is checked and bounded by the host
@@ -384,6 +386,8 @@ not name is dropped:
 | `k` | fields | where it comes from |
 |---|---|---|
 | `chat` | `name`, `text` | `chatHeard` in `client/src/chat.ts`, the one function a sealed `chat` frame from **another guest** goes through |
+| `event` | `name`, `data` | `events.ts` `eventIn`, one `evt` frame from a proven pair, already re-bounded |
+| `zone` | `side`, `id`, `name` | `roomworld.ts` `zonesToScript`, called from the world tick with what `ZoneWatch.update` just reported |
 
 - `name` is cut to **32** characters and `text` to **500** before the message is
   built, and a line that is not a string, or is empty after the cut, is dropped:
@@ -405,6 +409,48 @@ not name is dropped:
   for a map that has a script and cleared on `worldLeave`. A map with no script
   sets no sink, so a room that never uses this costs one null check per heard
   line and behaves exactly as before.
+
+**Zone boundaries** (`WA.room.onEnterZone` / `onLeaveZone`). The geometry is
+already settled: `zones.ts` `ZoneGrid.at` / `ZoneWatch.update` compute what a
+place is inside and report a boundary once per change, and `roomworld.ts` `step`
+is the one tick that runs them for this page's own walk. The script hook is a
+delivery of that answer, not a second zone test, so a script can never decide
+what a zone is or where a guest stands.
+
+- A handler is registered by **key**, and the key is the zone's **id or its
+  display name**, exactly as the map spells it: WorkAdventure names zones by
+  their `name`, and a map that writes the id in its script works here too. A key
+  is never trimmed, lowered or transliterated — two spellings do not meet half
+  way — and a key that is empty after control characters are stripped is not
+  registered. A handler is called with `{ id, name }`, which is WA's zone object
+  with the parts this frame has no way to know left out.
+- At most **8** handlers per side per frame. A map that registers more in a loop
+  gets no more registrations rather than growing the frame.
+- The page sends one `zone` message per boundary, **leave before enter**, with
+  `side` one of `enter` / `leave`. The id is matched against the **same
+  alphabet** `zones.ts` uses (`/^[a-z0-9-]{1,32}$/`, exported as `ZONE_ID`) and
+  the name is cut to **64** with control characters stripped; a field that fails
+  either is dropped at the page and again in the frame. A script cannot name a
+  zone the map does not have, because the page never reads an id out of the
+  script — it only matches one the tick already computed.
+- A boundary that arrives before the frame says `ready` waits in the **same
+  queue** as a chat line, under the same cap of 20, and goes out when it does. A
+  guest whose first tick is already inside a zone therefore hears the `enter`
+  once the map's script has registered its handlers.
+- The hookup is `zonesToScript` in `client/src/roomworld.ts`, called from `step`
+  right after `door`. A map with no script has the inert host, whose `zone`
+  answers false, so a room that never uses this pays one call per boundary
+  reported and behaves exactly as before.
+- The observable is `host.zones()`, the last 20 boundaries in order, surfaced by
+  the browser hook as `world.script().zones`. `client/tools/zone-script-test.mjs`
+  drives the real host and the real bridge through one loopback and pins the
+  shape end to end; the draw is unverified without a browser.
+
+`WA.room.load` (a map change) and `WA.room.setTiles` (a tile write the view
+repaints) are **not** implemented: the first is a room move, which is the door
+path and would have to be decided as one, and the second needs the loader's
+paint to be addressable per cell after load, which it is not. Both are recorded
+as missing in `docs/WA_GAP.md` rather than half done here.
 
 ---
 

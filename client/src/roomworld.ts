@@ -445,6 +445,23 @@ function door(enter: Zone[], leave: Zone[]) {
   leaveRoom(to, typeof pass === 'string' ? pass : '');
 }
 
+// zonesToScript is the one line the script of the map hears from the walk: the
+// boundaries ZoneWatch just reported, each as its own message. It is called from
+// the tick that already computed them and it reads `host` at the moment of the
+// call, so a room that has moved on feeds the script of the room it is in. A map
+// with no script has an inert host, whose zone answers false and costs one call.
+//
+// `door` runs first, and a zone with an exitUrl may have begun leaving the room
+// by the time this runs; the boundary still goes to this map's script in the
+// same tick, because the frame is only closed once the room is actually left.
+// Nothing here fires a door, moves a guest or decides anything: it reports what
+// the zone test already decided.
+function zonesToScript(enter: Zone[], leave: Zone[]) {
+  if (!host) return;
+  for (const zone of leave) host.zone('leave', zone.id, zone.name);
+  for (const zone of enter) host.zone('enter', zone.id, zone.name);
+}
+
 // step is one world tick: walk the zones, send the position frame when its own
 // clock says so, judge the pairs, and route the media.
 function step() {
@@ -460,6 +477,7 @@ function step() {
   // standing still costs nothing and a boundary says enter once.
   const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
+  zonesToScript(walked.enter, walked.leave);
   const zoneIds = watch ? watch.ids() : [];
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
   const peers = [...state.peers.values()];
@@ -735,6 +753,9 @@ export function worldHook() {
       said: host ? host.says() : [],
       npcs: host ? host.npcs() : [],
       events: host ? host.events() : [],
+      // zones is every boundary the tick handed to the script, so a test can
+      // prove a walk crossed a zone without a browser reading the frame.
+      zones: host ? host.zones() : [],
     }),
     // start is the zone this room lands a guest on, if the map names one.
     start: () => (view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : []),

@@ -56,8 +56,20 @@ const CHAT_NAME_MAX = 32;
 const CHAT_TEXT_MAX = 500;
 // CHAT_QUEUE_MAX is how many lines a script that has not answered yet may miss
 // and still get. A frame that never answers keeps the tail of the conversation
-// and nothing else, so a broken script cannot grow this page's memory.
+// and nothing else, so a broken script cannot grow this page's memory. The same
+// queue carries a zone boundary that arrives while the script is loading, so the
+// cap is the cap on both kinds of news held before `ready`.
 const CHAT_QUEUE_MAX = 20;
+// The bounds on a zone boundary handed to the script. They are the loader's own
+// (`zones.ts` IDs and display names), so a field that is legal in a map is never
+// dropped after the trip and a field that is not never reaches the frame.
+const ZONE_NAME_MAX = 64;
+// ZONES_KEPT is how many boundaries this page remembers handing over, so a test
+// can read what the script was told without the page accumulating a walk.
+const ZONES_KEPT = 20;
+
+// One message held for a frame that has not said hello yet.
+type Held = { k: string; name?: string; text?: string; side?: string; id?: string };
 
 export type ScriptHost = {
   // url is the script the map named, or an empty string for a map that named
@@ -84,6 +96,14 @@ export type ScriptHost = {
   // event posts one event into the frame, so the handler the script registered
   // runs. It answers false when there is no frame to deliver to.
   event(name: string, data: string): boolean;
+  // zone hands the script one zone boundary: `enter` or `leave`, the zone's id
+  // and its display name. It is called by the world tick and never by the
+  // script, and it answers false when there is no frame to deliver to.
+  zone(side: string, id: string, name: string): boolean;
+  // zones is every boundary this page has handed to the script, oldest first:
+  // the side, the id and the name as the frame received them. It is the
+  // observable a test reads, and it is capped.
+  zones(): { side: string; id: string; name: string }[];
   // chat hands the script one line another guest said. It is called by the room
   // log and never by the script, so the feed can not be turned into an echo. A
   // line that arrives before the frame says ready waits in a short queue and
@@ -105,6 +125,8 @@ function inert(reason: string): ScriptHost {
     npcs: () => [],
     events: () => [],
     event: () => false,
+    zone: () => false,
+    zones: () => [],
     chat: () => {},
     close: () => {},
   };
@@ -155,11 +177,13 @@ export function startScript(
   const said: string[] = [];
   const npcs: { id: string; name: string; x: number; y: number }[] = [];
   const events: { name: string; data: string }[] = [];
+  const zonesSent: { side: string; id: string; name: string }[] = [];
   // The conversation as the frame has not taken it yet. A line that arrives
   // while the frame is still loading is held here for the moment it says hello;
   // past CHAT_QUEUE_MAX the oldest goes, because the frame that is not reading
-  // is not a reason to keep a room's whole history on this page.
-  const pending: { k: string; name: string; text: string }[] = [];
+  // is not a reason to keep a room's whole history on this page. A zone
+  // boundary waits in the same queue: it is the same news, and the same cap.
+  const pending: Held[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -269,11 +293,38 @@ export function startScript(
       win.postMessage({ k: 'event', name, data: payload }, '*');
       return true;
     },
+    zones: () => zonesSent.map((one) => ({ ...one })),
+    // A boundary is decided by the tick that already knows the map and this
+    // guest's own place: nothing here trusts the id or the name, and both are
+    // re-bounded to the loader's own sizes before they go near the frame. A
+    // boundary that arrives before the frame said hello waits with the chat
+    // lines it missed, so a script that sets its handlers on the first tick
+    // still hears where the guest is standing.
+    zone(side: string, id: string, name: string) {
+      const dir = side === 'leave' ? 'leave' : side === 'enter' ? 'enter' : '';
+      if (!dir || typeof id !== 'string') return false;
+      const zoneId = id.slice(0, 32);
+      if (!/^[a-z0-9-]{1,32}$/.test(zoneId)) return false;
+      const clean =
+        typeof name === 'string' ? name.replace(/\p{C}/gu, '').slice(0, ZONE_NAME_MAX).trim() : '';
+      const shown = clean || zoneId;
+      const msg: Held = { k: 'zone', side: dir, id: zoneId, name: shown };
+      zonesSent.push({ side: dir, id: zoneId, name: shown });
+      if (zonesSent.length > ZONES_KEPT) zonesSent.shift();
+      if (phase !== 'ready') {
+        pending.push(msg);
+        if (pending.length > CHAT_QUEUE_MAX) pending.shift();
+        return false;
+      }
+      if (!frame.contentWindow) return false;
+      frame.contentWindow.postMessage(msg, '*');
+      return true;
+    },
     chat(name: string, text: string) {
       const who = typeof name === 'string' ? name.slice(0, CHAT_NAME_MAX).trim() : '';
       const line = typeof text === 'string' ? text.slice(0, CHAT_TEXT_MAX) : '';
       if (!line.trim()) return;
-      const msg = { k: 'chat', name: who, text: line };
+      const msg: Held = { k: 'chat', name: who, text: line };
       // A frame that has said hello holds the handlers; one that has not is
       // still loading, and the line waits with the others it missed.
       if (phase !== 'ready') {

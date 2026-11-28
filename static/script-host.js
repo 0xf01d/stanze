@@ -29,6 +29,16 @@ const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
 const EVENT_MAX = 1024;
 const HANDLERS_MAX = 32;
 
+// The bound on a zone id and on the name handed to a handler. A zone id is the
+// same alphabet the page's loader uses (`client/src/zones.ts` `ZONE_ID`), so a
+// script that stays inside it is never dropped after the trip; the name is the
+// printable display name and is cut to the same 64 the loader cuts it to. A
+// map that registers more listeners than ZONE_HANDLERS for one side gets no
+// more registrations rather than growing this frame without bound.
+const ZONE_ID = /^[a-z0-9-]{1,32}$/;
+const ZONE_NAME_MAX = 64;
+const ZONE_HANDLERS = 8;
+
 // The chat listeners this frame holds, in registration order, and the event
 // listeners by name. Two tables because a line and an event are two kinds of
 // news: every chat listener hears every line, while an event listener hears
@@ -37,6 +47,10 @@ const HANDLERS_MAX = 32;
 // without bound.
 const chatHandlers = [];
 const eventHandlers = new Map();
+
+// The zone listeners, one list per side, in registration order: a guest
+// standing still hears nothing, and a boundary is one message and not a feed.
+const zoneHandlers = { enter: [], leave: [] };
 
 // eventData turns the payload of an emit into text, or answers an empty string
 // when it can not cross a frame boundary: a function, a cycle, a BigInt, or a
@@ -97,6 +111,49 @@ function onEvent(msg) {
   }
 }
 
+// onZone is one boundary the page computed from this guest's own walk: it knows
+// the map and the position, and this frame only decides which handlers asked
+// for that zone. The id is matched against the loader's alphabet and the name is
+// cut where the loader cuts it, so a field the page got wrong is dropped here
+// rather than handed to a script as an unbounded string. A handler is called
+// under the name it registered with and with the zone's id and name, which is
+// WorkAdventure's zone object with the parts this frame can not know left out.
+function onZone(msg) {
+  if (!msg || typeof msg !== 'object' || msg.k !== 'zone') return;
+  const side = msg.side === 'leave' ? 'leave' : msg.side === 'enter' ? 'enter' : '';
+  if (!side) return;
+  const id = typeof msg.id === 'string' && ZONE_ID.test(msg.id) ? msg.id : '';
+  if (!id) return;
+  const name =
+    typeof msg.name === 'string'
+      ? msg.name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, ZONE_NAME_MAX)
+      : '';
+  const zone = { id, name: name || id };
+  for (const one of zoneHandlers[side].slice()) {
+    if (one.key !== id && one.key !== zone.name) continue;
+    try {
+      one.fn({ id: zone.id, name: zone.name });
+    } catch (err) {
+      console.error(err);
+    }
+  }
+}
+
+// zoneOn is the shared body of onEnterZone and onLeaveZone: a key the handler
+// answers to and the function itself. A key is the zone's id or its displayed
+// name, exactly as the map spells it, because that is what an author typed; it
+// is not trimmed or lowered, so two spellings never meet half way. The list per
+// side is capped, so a map that registers in a loop can not grow this frame.
+function zoneOn(side) {
+  return (key, fn) => {
+    if (typeof key !== 'string' || typeof fn !== 'function') return;
+    const clean = key.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, ZONE_NAME_MAX);
+    if (!clean) return;
+    if (zoneHandlers[side].length >= ZONE_HANDLERS) return;
+    zoneHandlers[side].push({ key: clean, fn });
+  };
+}
+
 // One listener for the one channel: the page is the only window allowed to
 // speak to this frame, and the kind of the message decides which table it goes
 // to. A kind this frame does not name is dropped.
@@ -106,6 +163,7 @@ globalThis.addEventListener('message', (event) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.k === 'chat') onChat(msg);
   else if (msg.k === 'event') onEvent(msg);
+  else if (msg.k === 'zone') onZone(msg);
 });
 
 // The document a map script gets. Everything here is a message the page checks:
@@ -130,6 +188,14 @@ const WA = {
         x: Number(x),
         y: Number(y),
       }),
+    // A boundary of this guest's own walk, the page's to decide: this frame has
+    // no position and no map, so it registers a function and nothing more. The
+    // key is the zone's id or its display name, exactly as the map spells it;
+    // WorkAdventure names zones by their display name, and a map that writes its
+    // id in the script works here too, which is the one place this tree is
+    // looser than WA.
+    onEnterZone: zoneOn('enter'),
+    onLeaveZone: zoneOn('leave'),
   },
   // A named event every other guest's copy of this script hears. It is a
   // broadcast and not a variable: nothing is stored, so a guest that joins later
