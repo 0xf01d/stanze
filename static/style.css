@@ -972,6 +972,31 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 /* The touch pad over the map: four arrow buttons on a screen without a hover,
    and nothing at all with a mouse or a keyboard. */
 .world-pad { display: none; }
+/* How wide the strip of pictures beside the map is: one number, so the note on
+   the map and the own preview that keep clear of the strip can not disagree
+   with the strip itself. The base is the box a lone camera has always had: the
+   188 px column is a 178 px tile, so 174 x 77 of picture — the thumbnail the
+   issue complains about.
+   The second width is attention, not head count. The gate asks for a tile in
+   the strip that is not mine and that is drawing a picture right now
+   (`.playing`, set by `paintPeerVideo` and cleared by `dropPeerCamera`), and a
+   guest picture is drawn only while its pair is routed — the rule
+   `proximity.ts` judges and `isRouted` answers. So the wider column is exactly
+   "somebody this page is in a conversation with has a face on screen": the
+   same pair the conversation, the gain and the presence line already use, and
+   not a second notion of near. A guest across the map has no picture at all and
+   is only the grey avatar on the canvas, and a guest with no camera never
+   reaches the strip, so the picture budget follows attention and never head
+   count, and the wider column can not be an empty box.
+   The family rules live on #grid because the own preview is a sibling of the
+   map and inherits nothing from inside it. */
+.grid {
+  --rail-w: clamp(132px, 24%, 188px);
+  --rail-w-loud: clamp(200px, 30%, 360px);
+}
+.grid:has(.world-rail:not([hidden]) .tile.playing:not([data-local])) {
+  --rail-w: var(--rail-w-loud);
+}
 .world-view {
   position: relative;
   flex: 1 1 auto;
@@ -988,7 +1013,7 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
    the right edge, so the note ends before it; on a narrow box the strip holds
    the bottom edge, so the note floats above it. It never covers a picture and a
    picture never covers it. */
-.world-view:has(.world-rail:not([hidden])) .world-note { right: calc(clamp(132px, 24%, 188px) + 14px); }
+.world-view:has(.world-rail:not([hidden])) .world-note { right: calc(var(--rail-w) + 14px); }
 @media (max-width: 760px), (max-aspect-ratio: 5/4) {
   .world-view:has(.world-rail:not([hidden])) .world-note { right: 8px; bottom: auto; top: 8px; }
 }
@@ -1013,13 +1038,14 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .world-rail[hidden] { display: none; }
 .world-rail {
   flex-direction: column;
-  width: clamp(132px, 24%, 188px);
+  width: var(--rail-w);
   max-height: 100%;
   align-items: stretch;
 }
-/* A tile in the strip is one small picture with its name bar: the strip sets
-   the height, the tile keeps the 16:9 of a camera and the screen shape of a
-   share instead of the stage's whole frame. */
+/* A tile in the strip is one picture with its name bar: the strip sets the
+   width, the tile keeps the 16:9 of a camera and the screen shape of a share
+   instead of the stage's whole frame. The height follows the width, so a wider
+   column is a bigger face and not a taller one. */
 .world-rail .tile {
   flex: 0 0 auto;
   min-height: 0;
@@ -1028,9 +1054,14 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   aspect-ratio: 16 / 9;
 }
 .world-rail .tile.screenshare { aspect-ratio: 4 / 3; }
-/* One guest in the strip takes the room a single small picture needs, so the
-   map keeps nearly all of its box. */
-.world-rail[data-count="1"] { width: clamp(132px, 24%, 188px); }
+/* One picture in the strip takes no more room than the column needs: the width
+   is `--rail-w` for every plaque in the strip, and `data-count` no longer sets
+   it. What decides the width is *which* tile is in the strip (see the two
+   numbers on #grid above): my own camera alone keeps the narrow column, a face
+   this page is talking to widens it. A guest with no camera is not in the strip
+   at all (`layoutWorldRail` takes only tiles that hold a picture), so a
+   voice-only guest is still a 22 px row in the member list and never a black
+   box beside the map. */
 .world-rail[data-count="1"] .tile { align-self: flex-start; }
 /* The picture of the strip is cropped, like a thumbnail: the name bar and the
    talking light carry the identity, the face is what the map can not show. */
@@ -1047,7 +1078,10 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .world-rail .tile .avatar { inset: 0 0 19px 0; padding: 4px 6px; font-size: var(--fs-smaller); }
 /* A narrow box puts the strip along the bottom edge as a row: a column of
    thumbnails would leave the map a sliver. A horizontal scroll keeps every
-   picture one size, so a fifth guest costs a scroll and never a smaller face. */
+   picture one size, so a fifth guest costs a scroll and never a smaller face.
+   The row keeps its 34 % here: on this box the tile is sized by the height of
+   the strip and a wider row would only scroll more pictures, not draw a bigger
+   one, so the attention width above is a column rule and nothing else. */
 @media (max-width: 760px), (max-aspect-ratio: 5/4) {
   .world-view { flex-direction: column; }
   .world-rail {
@@ -1149,7 +1183,7 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 }
 .room-row:has(.world-view:not([hidden])) .self-pip[data-corner="tr"],
 .room-row:has(.world-view:not([hidden])) .self-pip[data-corner="br"] {
-  right: calc(clamp(132px, 24%, 188px) + 14px);
+  right: calc(var(--rail-w) + 14px);
 }
 @media (max-width: 760px), (max-aspect-ratio: 5/4) {
   /* The strip holds the bottom edge there, so the preview sits on top. */
