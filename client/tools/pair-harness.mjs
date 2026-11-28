@@ -281,6 +281,7 @@ fs.writeFileSync(
     `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
     `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
+    `export * as whisper from ${JSON.stringify(srcFile('whisper.ts'))};`,
 
     `export * as positions from ${JSON.stringify(srcFile('positions.ts'))};`,
     `export * as tiles from ${JSON.stringify(srcFile('tiles.ts'))};`,

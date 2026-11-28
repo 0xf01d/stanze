@@ -434,6 +434,271 @@
     return out;
   }
 
+  // src/chatstore.ts
+  var CHAT_STORE_MAX = 200;
+  var CHAT_NAME_MAX = 32;
+  var CHAT_TEXT_MAX = 500;
+  var CHAT_STORE_V = 1;
+  var CHAT_ROOMS_MAX = 4;
+  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX + CHAT_NAME_MAX + 64) + 512;
+  function chatClean(text) {
+    let out = "";
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      if (code <= 31 || code === 127) continue;
+      if (code === 8206 || code === 8207) continue;
+      if (code >= 8234 && code <= 8238) continue;
+      if (code >= 8294 && code <= 8297) continue;
+      out += ch;
+    }
+    return out.trim();
+  }
+  function chatStoreKey(room) {
+    const id = String(room || "");
+    return ROOM_RE.test(id) ? "chat." + id : "";
+  }
+  function chatStoreLine(entry, now) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const one = entry;
+    if (typeof one.n !== "string" || typeof one.x !== "string") return null;
+    if (!Number.isSafeInteger(one.ts)) return null;
+    const ts = one.ts;
+    if (ts <= 0 || ts > now + 864e5) return null;
+    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX);
+    if (!text) return null;
+    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX), x: text, ts };
+  }
+  function chatStoreAppend(list, entry, now) {
+    const kept = [];
+    for (const old of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
+      const line2 = chatStoreLine(old, now);
+      if (line2) kept.push(line2);
+    }
+    const line = chatStoreLine(entry, now);
+    if (line) kept.push(line);
+    return kept.length > CHAT_STORE_MAX ? kept.slice(kept.length - CHAT_STORE_MAX) : kept;
+  }
+  function chatStoreParse(raw, room, now) {
+    const out = [];
+    const text = typeof raw === "string" ? raw : "";
+    if (!text || text.length > CHAT_STORE_BYTES) return out;
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      return out;
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return out;
+    const shape = doc;
+    if (shape.v !== CHAT_STORE_V) return out;
+    if (shape.r !== String(room || "")) return out;
+    const lines = Array.isArray(shape.lines) ? shape.lines.slice(-CHAT_STORE_MAX) : [];
+    for (const entry of lines) {
+      const line = chatStoreLine(entry, now);
+      if (line) out.push(line);
+    }
+    return out;
+  }
+  function chatStorePack(list, room, now) {
+    const lines = [];
+    for (const entry of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
+      const line = chatStoreLine(entry, now);
+      if (line) lines.push(line);
+    }
+    return JSON.stringify({ v: CHAT_STORE_V, r: String(room || ""), at: now, lines });
+  }
+  function chatStoreAt(raw) {
+    const text = typeof raw === "string" ? raw : "";
+    if (!text || text.length > CHAT_STORE_BYTES) return 0;
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      return 0;
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
+    const at = doc.at;
+    return Number.isSafeInteger(at) && at > 0 ? at : 0;
+  }
+
+  // src/chat.ts
+  var CHAT_MAX = 200;
+  function chatTime(ts = null) {
+    const d = ts ? new Date(ts) : /* @__PURE__ */ new Date();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  var LINK_RE = /https?:\/\/[^\s<>"']+/gi;
+  function splitLink(raw) {
+    let url = raw;
+    let tail = "";
+    for (; ; ) {
+      const last = url[url.length - 1];
+      if (!last) break;
+      let cut = `.,;:!?'"`.includes(last);
+      if (!cut && (last === ")" || last === "]" || last === "}")) {
+        const open = { ")": "(", "]": "[", "}": "{" }[last];
+        cut = url.split(last).length > url.split(open).length;
+      }
+      if (!cut) break;
+      tail = last + tail;
+      url = url.slice(0, -1);
+    }
+    return { url, tail };
+  }
+  function safeLink(text) {
+    let u;
+    try {
+      u = new URL(text);
+    } catch {
+      return null;
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (!u.hostname || u.username || u.password) return null;
+    return u;
+  }
+  function linkify(text) {
+    const out = document.createDocumentFragment();
+    let at = 0;
+    for (const m of text.matchAll(LINK_RE)) {
+      const { url } = splitLink(m[0]);
+      const u = safeLink(url);
+      if (!u) continue;
+      if (m.index > at) out.appendChild(document.createTextNode(text.slice(at, m.index)));
+      const a = document.createElement("a");
+      a.textContent = url;
+      a.href = u.href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer nofollow";
+      a.referrerPolicy = "no-referrer";
+      a.title = `opens ${u.href}`;
+      a.className = "chat-link";
+      out.appendChild(a);
+      at = m.index + url.length;
+    }
+    if (at < text.length) out.appendChild(document.createTextNode(text.slice(at)));
+    return out;
+  }
+  function blankLine(log, empty) {
+    if (!log || !empty) return;
+    empty.hidden = log.children.length > 0;
+  }
+  function chatEmpty(log) {
+    blankLine(log, document.getElementById("chat-empty"));
+  }
+  function chatRow(name, text, ts) {
+    const li = document.createElement("li");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = chatTime(ts);
+    li.appendChild(when);
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = `${name || "guest"}:`;
+    li.appendChild(who);
+    li.appendChild(document.createTextNode(" "));
+    li.appendChild(linkify(String(text)));
+    return li;
+  }
+  function addLine(log, name, text, ts) {
+    if (!log) return null;
+    const li = chatRow(name, text, ts);
+    log.appendChild(li);
+    while (log.children.length > CHAT_MAX) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+    return li;
+  }
+  function addChatLine(name, text, ts) {
+    const log = $("chat-log");
+    if (!log) return;
+    addLine(log, name, text, ts);
+    chatEmpty(log);
+  }
+  function chatSay(name, text, ts) {
+    addChatLine(name, text, ts);
+    chatKeep(name, text, ts);
+  }
+  var chatBook = [];
+  var chatRoom = "";
+  function chatSweep(keep) {
+    const all = keys("chat.");
+    if (all.length <= CHAT_ROOMS_MAX) return;
+    const held = all.map((key) => ({ key, at: key === keep ? Date.now() : chatStoreAt(load(key)) })).sort((a, b) => a.at - b.at);
+    for (const one of held.slice(0, held.length - CHAT_ROOMS_MAX)) {
+      if (one.key !== keep) drop(one.key);
+    }
+  }
+  function chatFlush() {
+    const key = chatStoreKey(chatRoom);
+    if (!key) return;
+    if (!chatBook.length) {
+      drop(key);
+      return;
+    }
+    store(key, chatStorePack(chatBook, chatRoom, Date.now()));
+    chatSweep(key);
+  }
+  function chatKeep(name, text, ts) {
+    if (!chatRoom || !chatStoreKey(chatRoom)) return;
+    chatBook = chatStoreAppend(
+      chatBook,
+      { n: String(name || ""), x: String(text || ""), ts },
+      Date.now()
+    );
+    if (chatBook.length > CHAT_MAX) chatBook = chatBook.slice(chatBook.length - CHAT_MAX);
+    chatFlush();
+  }
+  function chatRestore() {
+    const log = $("chat-log");
+    const room = String(state.room || "");
+    chatRoom = chatStoreKey(room) ? room : "";
+    chatBook = [];
+    const key = chatStoreKey(room);
+    if (!key) return;
+    const lines = chatStoreParse(load(key), room, Date.now());
+    if (!log || !lines.length) return;
+    for (const line of lines) {
+      addLine(log, line.n, line.x, line.ts);
+      chatBook.push(line);
+    }
+    chatEmpty(log);
+  }
+  function chatForget() {
+    const key = chatStoreKey(chatRoom);
+    chatBook = [];
+    if (key) drop(key);
+  }
+  var heardSink = null;
+  function chatOnHeard(fn) {
+    heardSink = fn;
+  }
+  function chatHeard(name, text, ts) {
+    chatSay(name, text, ts);
+    const sink = heardSink;
+    if (!sink) return;
+    try {
+      sink(typeof name === "string" ? name : "", typeof text === "string" ? text : "");
+    } catch {
+    }
+  }
+  var clearHooks = [];
+  function chatOnClear(fn) {
+    clearHooks.push(fn);
+  }
+  function clearChat() {
+    const log = $("chat-log");
+    chatForget();
+    chatRoom = "";
+    if (!log) return;
+    log.replaceChildren();
+    chatEmpty(log);
+    for (const fn of clearHooks) {
+      try {
+        fn();
+      } catch {
+      }
+    }
+  }
+
   // src/audit.ts
   function canary(value) {
     const s = String(value || "");
@@ -5212,8 +5477,8 @@
   var EVENT_MAX = 1024;
   var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
   var EVENTS_KEPT = 50;
-  var CHAT_NAME_MAX = 32;
-  var CHAT_TEXT_MAX = 500;
+  var CHAT_NAME_MAX2 = 32;
+  var CHAT_TEXT_MAX2 = 500;
   var CHAT_QUEUE_MAX = 20;
   var STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
   var STATE_TEXT_MAX = 256;
@@ -5463,8 +5728,8 @@
         return true;
       },
       chat(name, text) {
-        const who = typeof name === "string" ? name.slice(0, CHAT_NAME_MAX).trim() : "";
-        const line = typeof text === "string" ? text.slice(0, CHAT_TEXT_MAX) : "";
+        const who = typeof name === "string" ? name.slice(0, CHAT_NAME_MAX2).trim() : "";
+        const line = typeof text === "string" ? text.slice(0, CHAT_TEXT_MAX2) : "";
         if (!line.trim()) return;
         const msg = { k: "chat", name: who, text: line };
         if (phase !== "ready") {
@@ -7259,100 +7524,6 @@
     state.fileCancelled = 0;
   }
 
-  // src/water.ts
-  var WATER_ML_PER_HOUR = 250;
-  var WATER_STEP_ML = 50;
-  var WATER_CAP_ML = 3e3;
-  var WATER_GLASS_ML = 1e3;
-  var HOUR_MS = 36e5;
-  var rate = WATER_ML_PER_HOUR;
-  var drankAt = 0;
-  function waterSince(now) {
-    const from = Math.max(state.callStart || 0, drankAt || 0);
-    return from ? Math.max(0, now - from) : 0;
-  }
-  function waterMl(now = Date.now()) {
-    return waterReading(waterSince(now)).ml;
-  }
-  function waterText(ml = waterMl()) {
-    if (ml > WATER_CAP_ML) return `${litres(WATER_CAP_ML)} l+`;
-    if (ml >= 1e3) return `${litres(ml)} l`;
-    return `${ml} ml`;
-  }
-  function litres(ml) {
-    return (ml / 1e3).toFixed(2).replace(/\.?0+$/, "");
-  }
-  function waterTick(now = Date.now()) {
-    const box = $("call-water");
-    if (!box) return;
-    const ml = waterMl(now);
-    const text = waterText(ml);
-    const num = $("call-water-num");
-    if (num && num.textContent !== text) num.textContent = text;
-    const fill = box.querySelector(".water-fill");
-    if (fill) {
-      const height = `${Math.round(Math.min(1, ml / WATER_GLASS_ML) * 100)}%`;
-      if (fill.style.height !== height) fill.style.height = height;
-    }
-  }
-  function waterReading(ms) {
-    const raw = Math.max(0, ms) / HOUR_MS * rate;
-    const ml = Math.round(raw / WATER_STEP_ML) * WATER_STEP_ML;
-    return { ml, text: waterText(ml), fill: Math.min(1, ml / WATER_GLASS_ML) };
-  }
-  function waterDrink(now = Date.now()) {
-    if (!state.callStart) return;
-    drankAt = now;
-    waterTick(now);
-  }
-  function waterReset() {
-    drankAt = 0;
-    waterTick();
-  }
-  function waterSetRate(mlPerHour) {
-    const next = Number(mlPerHour);
-    if (Number.isFinite(next) && next > 0) rate = next;
-    waterTick();
-  }
-  function waterState() {
-    const ml = waterMl();
-    return { ml, text: waterText(ml), rate, drankAt, capped: ml > WATER_CAP_ML };
-  }
-  function waterWire() {
-    const btn = $("call-water-drink");
-    if (!btn) return;
-    btn.addEventListener("click", () => waterDrink());
-  }
-
-  // src/clock.ts
-  function clockText(ms) {
-    const total = Math.max(0, Math.floor(ms / 1e3));
-    const h = Math.floor(total / 3600);
-    const m = Math.floor(total % 3600 / 60);
-    const s = total % 60;
-    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  }
-  function startCallClock() {
-    stopCallClock();
-    state.callStart = Date.now();
-    $("call-timer").textContent = clockText(0);
-    waterReset();
-    state.callTimer = setInterval(() => {
-      if (!state.callStart) return;
-      const now = Date.now();
-      $("call-timer").textContent = clockText(now - state.callStart);
-      waterTick(now);
-    }, 1e3);
-  }
-  function stopCallClock() {
-    if (state.callTimer) clearInterval(state.callTimer);
-    state.callTimer = null;
-    state.callStart = 0;
-    const el2 = $("call-timer");
-    if (el2) el2.textContent = "";
-    waterReset();
-  }
-
   // src/sfx.ts
   var SFX_NAMES = [
     "joined",
@@ -7496,6 +7667,295 @@
     if (!src) return;
     stopQuietly(src);
     disconnectQuietly(src);
+  }
+
+  // src/whisper.ts
+  var side = null;
+  var sideNote = "";
+  function sidePeer(id) {
+    const peer = state.peers.get(id);
+    return peer && !peer.waiting ? peer : null;
+  }
+  function sideName(id) {
+    if (id === state.self) return "you";
+    const peer = sidePeer(id);
+    return peer ? peerName(peer) : shortPeer(id);
+  }
+  function sideMembers() {
+    if (!side) return [];
+    return side.members.filter((id) => id === state.self || !!sidePeer(id));
+  }
+  function sideOn() {
+    if (!side) return false;
+    const members = sideMembers();
+    return sideAlive(state.self, members, new Set(state.peers.keys()));
+  }
+  function sideOwner() {
+    return side ? side.owner : "";
+  }
+  function sidePanel() {
+    const box = document.getElementById("side-panel");
+    if (!box) return;
+    const log = document.getElementById("side-log");
+    const head = document.getElementById("side-who");
+    const empty = document.getElementById("side-empty");
+    const members = sideMembers();
+    const on = members.length > 1;
+    box.hidden = !on;
+    if (head) head.textContent = on ? members.map(sideName).join(", ") : "";
+    if (empty) {
+      empty.textContent = sideNote;
+      blankLine(log, empty);
+    }
+    const open = document.getElementById("side-open");
+    if (open) {
+      open.textContent = on ? "leave" : "whisper";
+      open.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    if (on) {
+      document.dispatchEvent(new CustomEvent("sidepanel"));
+    }
+  }
+  function sideSay(name, text, ts) {
+    const log = document.getElementById("side-log");
+    if (!log) return;
+    addLine(log, name, text, ts);
+    const empty = document.getElementById("side-empty");
+    if (empty) empty.hidden = true;
+    const box = document.getElementById("side-panel");
+    if (box) box.hidden = false;
+  }
+  function sideNoteTo(text) {
+    sideNote = String(text || "");
+    const empty = document.getElementById("side-empty");
+    const log = document.getElementById("side-log");
+    if (!empty) return;
+    empty.textContent = sideNote;
+    blankLine(log, empty);
+  }
+  function sideClose(reason) {
+    if (!side) return;
+    side = null;
+    sideNoteTo(reason);
+    sidePanel();
+  }
+  function sideApply(owner, ids) {
+    const members = sideSet(state.self, owner, ids);
+    if (!members.includes(state.self)) {
+      sideClose("closed by " + sideName(owner));
+      return;
+    }
+    const before = side ? side.members.join(",") : "";
+    side = { owner, members };
+    if (before !== members.join(",")) sideNoteTo("");
+    sidePanel();
+  }
+  function sideOpen(ids) {
+    if (!state.self || state.leaving || state.waiting) return false;
+    const others = sideClean(state.self, ids);
+    if (!others.length) {
+      say("a whisper needs a name: open one from the menu of a guest beside you");
+      return false;
+    }
+    const members = sideSet(state.self, state.self, others);
+    side = { owner: state.self, members };
+    sideNoteTo("");
+    sidePanel();
+    for (const id of others) {
+      const peer = sidePeer(id);
+      if (peer) sealedSide(peer, { k: "side", o: "open", w: state.self, m: members });
+    }
+    playSfx("knock");
+    return true;
+  }
+  function sideLeave() {
+    if (!side) return;
+    const members = sideMembers();
+    const owner = side.owner;
+    sideClose("you left the whisper");
+    for (const id of members) {
+      if (id === state.self) continue;
+      const peer = sidePeer(id);
+      if (peer) sealedSide(peer, { k: "side", o: "leave", f: state.self, w: owner });
+    }
+  }
+  function sideSend() {
+    const input = document.getElementById("side-text");
+    const text = String(input && input.value || "").trim();
+    if (!text || !sideOn()) return;
+    if (input) input.value = "";
+    canary(text);
+    sideSay(state.name || "you", text, Date.now());
+    state.sideSent++;
+    const owner = side ? side.owner : "";
+    for (const id of sideMembers()) {
+      if (id === state.self) continue;
+      const peer = sidePeer(id);
+      if (peer) sealedSide(peer, { k: "side", o: "say", w: owner, x: text, ts: Date.now() });
+    }
+  }
+  function sideOnFrame(peer, obj) {
+    const owner = String(obj.w || "");
+    if (!owner) return;
+    if (obj.k !== "side") return;
+    if (peer.waiting) return;
+    if (state.leaving) return;
+    if (obj.o === "open") {
+      if (peer.id !== owner) return;
+      if (side && side.owner !== owner && sideOn()) return;
+      sideApply(owner, obj.m);
+      if (sideOn()) playSfx("msg");
+      return;
+    }
+    if (!side || side.owner !== owner) return;
+    if (!side.members.includes(peer.id)) return;
+    if (obj.o === "leave") {
+      if (peer.id === owner || side.members.length <= 2) {
+        sideClose(sideName(peer.id) + " closed the whisper");
+        return;
+      }
+      side = { owner: side.owner, members: side.members.filter((id) => id !== peer.id) };
+      sideNoteTo("");
+      sidePanel();
+      return;
+    }
+    if (obj.o === "say") {
+      const text = String(obj.x || "").slice(0, 500);
+      if (!text) return;
+      state.sideRecv++;
+      sideSay(sideName(peer.id), text, Number(obj.ts) || Date.now());
+    }
+  }
+  function sideWire() {
+    const form = document.getElementById("side-form");
+    if (form) {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        sideSend();
+      });
+    }
+    const open = document.getElementById("side-open");
+    if (open) {
+      open.addEventListener("click", () => {
+        if (sideOn()) {
+          sideLeave();
+          return;
+        }
+        sideNoteTo("open a whisper from the menu of a guest beside you");
+        sidePanel();
+      });
+    }
+    const close = document.getElementById("side-close");
+    if (close) close.addEventListener("click", () => sideLeave());
+    chatOnClear(() => {
+      side = null;
+      sideNote = "";
+      const log = document.getElementById("side-log");
+      if (log) log.replaceChildren();
+      sidePanel();
+    });
+    sidePanel();
+  }
+  var sideSealer = null;
+  function sideSetSealer(fn) {
+    sideSealer = fn;
+  }
+  function sealedSide(peer, obj) {
+    if (sideSealer) sideSealer(peer, obj);
+  }
+
+  // src/water.ts
+  var WATER_ML_PER_HOUR = 250;
+  var WATER_STEP_ML = 50;
+  var WATER_CAP_ML = 3e3;
+  var WATER_GLASS_ML = 1e3;
+  var HOUR_MS = 36e5;
+  var rate = WATER_ML_PER_HOUR;
+  var drankAt = 0;
+  function waterSince(now) {
+    const from = Math.max(state.callStart || 0, drankAt || 0);
+    return from ? Math.max(0, now - from) : 0;
+  }
+  function waterMl(now = Date.now()) {
+    return waterReading(waterSince(now)).ml;
+  }
+  function waterText(ml = waterMl()) {
+    if (ml > WATER_CAP_ML) return `${litres(WATER_CAP_ML)} l+`;
+    if (ml >= 1e3) return `${litres(ml)} l`;
+    return `${ml} ml`;
+  }
+  function litres(ml) {
+    return (ml / 1e3).toFixed(2).replace(/\.?0+$/, "");
+  }
+  function waterTick(now = Date.now()) {
+    const box = $("call-water");
+    if (!box) return;
+    const ml = waterMl(now);
+    const text = waterText(ml);
+    const num = $("call-water-num");
+    if (num && num.textContent !== text) num.textContent = text;
+    const fill = box.querySelector(".water-fill");
+    if (fill) {
+      const height = `${Math.round(Math.min(1, ml / WATER_GLASS_ML) * 100)}%`;
+      if (fill.style.height !== height) fill.style.height = height;
+    }
+  }
+  function waterReading(ms) {
+    const raw = Math.max(0, ms) / HOUR_MS * rate;
+    const ml = Math.round(raw / WATER_STEP_ML) * WATER_STEP_ML;
+    return { ml, text: waterText(ml), fill: Math.min(1, ml / WATER_GLASS_ML) };
+  }
+  function waterDrink(now = Date.now()) {
+    if (!state.callStart) return;
+    drankAt = now;
+    waterTick(now);
+  }
+  function waterReset() {
+    drankAt = 0;
+    waterTick();
+  }
+  function waterSetRate(mlPerHour) {
+    const next = Number(mlPerHour);
+    if (Number.isFinite(next) && next > 0) rate = next;
+    waterTick();
+  }
+  function waterState() {
+    const ml = waterMl();
+    return { ml, text: waterText(ml), rate, drankAt, capped: ml > WATER_CAP_ML };
+  }
+  function waterWire() {
+    const btn = $("call-water-drink");
+    if (!btn) return;
+    btn.addEventListener("click", () => waterDrink());
+  }
+
+  // src/clock.ts
+  function clockText(ms) {
+    const total = Math.max(0, Math.floor(ms / 1e3));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor(total % 3600 / 60);
+    const s = total % 60;
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  function startCallClock() {
+    stopCallClock();
+    state.callStart = Date.now();
+    $("call-timer").textContent = clockText(0);
+    waterReset();
+    state.callTimer = setInterval(() => {
+      if (!state.callStart) return;
+      const now = Date.now();
+      $("call-timer").textContent = clockText(now - state.callStart);
+      waterTick(now);
+    }, 1e3);
+  }
+  function stopCallClock() {
+    if (state.callTimer) clearInterval(state.callTimer);
+    state.callTimer = null;
+    state.callStart = 0;
+    const el2 = $("call-timer");
+    if (el2) el2.textContent = "";
+    waterReset();
   }
 
   // src/asr.ts
@@ -11614,464 +12074,6 @@
     for (const cand of target3.candEarly || []) onCandidate(target3, cand);
     target3.candEarly = [];
     await onDescription(target3, "offer", sdp);
-  }
-
-  // src/chatstore.ts
-  var CHAT_STORE_MAX = 200;
-  var CHAT_NAME_MAX2 = 32;
-  var CHAT_TEXT_MAX2 = 500;
-  var CHAT_STORE_V = 1;
-  var CHAT_ROOMS_MAX = 4;
-  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX2 + CHAT_NAME_MAX2 + 64) + 512;
-  function chatClean(text) {
-    let out = "";
-    for (const ch of text) {
-      const code = ch.codePointAt(0);
-      if (code <= 31 || code === 127) continue;
-      if (code === 8206 || code === 8207) continue;
-      if (code >= 8234 && code <= 8238) continue;
-      if (code >= 8294 && code <= 8297) continue;
-      out += ch;
-    }
-    return out.trim();
-  }
-  function chatStoreKey(room) {
-    const id = String(room || "");
-    return ROOM_RE.test(id) ? "chat." + id : "";
-  }
-  function chatStoreLine(entry, now) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
-    const one = entry;
-    if (typeof one.n !== "string" || typeof one.x !== "string") return null;
-    if (!Number.isSafeInteger(one.ts)) return null;
-    const ts = one.ts;
-    if (ts <= 0 || ts > now + 864e5) return null;
-    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX2);
-    if (!text) return null;
-    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX2), x: text, ts };
-  }
-  function chatStoreAppend(list, entry, now) {
-    const kept = [];
-    for (const old of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
-      const line2 = chatStoreLine(old, now);
-      if (line2) kept.push(line2);
-    }
-    const line = chatStoreLine(entry, now);
-    if (line) kept.push(line);
-    return kept.length > CHAT_STORE_MAX ? kept.slice(kept.length - CHAT_STORE_MAX) : kept;
-  }
-  function chatStoreParse(raw, room, now) {
-    const out = [];
-    const text = typeof raw === "string" ? raw : "";
-    if (!text || text.length > CHAT_STORE_BYTES) return out;
-    let doc;
-    try {
-      doc = JSON.parse(text);
-    } catch {
-      return out;
-    }
-    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return out;
-    const shape = doc;
-    if (shape.v !== CHAT_STORE_V) return out;
-    if (shape.r !== String(room || "")) return out;
-    const lines = Array.isArray(shape.lines) ? shape.lines.slice(-CHAT_STORE_MAX) : [];
-    for (const entry of lines) {
-      const line = chatStoreLine(entry, now);
-      if (line) out.push(line);
-    }
-    return out;
-  }
-  function chatStorePack(list, room, now) {
-    const lines = [];
-    for (const entry of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
-      const line = chatStoreLine(entry, now);
-      if (line) lines.push(line);
-    }
-    return JSON.stringify({ v: CHAT_STORE_V, r: String(room || ""), at: now, lines });
-  }
-  function chatStoreAt(raw) {
-    const text = typeof raw === "string" ? raw : "";
-    if (!text || text.length > CHAT_STORE_BYTES) return 0;
-    let doc;
-    try {
-      doc = JSON.parse(text);
-    } catch {
-      return 0;
-    }
-    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
-    const at = doc.at;
-    return Number.isSafeInteger(at) && at > 0 ? at : 0;
-  }
-
-  // src/chat.ts
-  var CHAT_MAX = 200;
-  function chatTime(ts = null) {
-    const d = ts ? new Date(ts) : /* @__PURE__ */ new Date();
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  }
-  var LINK_RE = /https?:\/\/[^\s<>"']+/gi;
-  function splitLink(raw) {
-    let url = raw;
-    let tail = "";
-    for (; ; ) {
-      const last = url[url.length - 1];
-      if (!last) break;
-      let cut = `.,;:!?'"`.includes(last);
-      if (!cut && (last === ")" || last === "]" || last === "}")) {
-        const open = { ")": "(", "]": "[", "}": "{" }[last];
-        cut = url.split(last).length > url.split(open).length;
-      }
-      if (!cut) break;
-      tail = last + tail;
-      url = url.slice(0, -1);
-    }
-    return { url, tail };
-  }
-  function safeLink(text) {
-    let u;
-    try {
-      u = new URL(text);
-    } catch {
-      return null;
-    }
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    if (!u.hostname || u.username || u.password) return null;
-    return u;
-  }
-  function linkify(text) {
-    const out = document.createDocumentFragment();
-    let at = 0;
-    for (const m of text.matchAll(LINK_RE)) {
-      const { url } = splitLink(m[0]);
-      const u = safeLink(url);
-      if (!u) continue;
-      if (m.index > at) out.appendChild(document.createTextNode(text.slice(at, m.index)));
-      const a = document.createElement("a");
-      a.textContent = url;
-      a.href = u.href;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer nofollow";
-      a.referrerPolicy = "no-referrer";
-      a.title = `opens ${u.href}`;
-      a.className = "chat-link";
-      out.appendChild(a);
-      at = m.index + url.length;
-    }
-    if (at < text.length) out.appendChild(document.createTextNode(text.slice(at)));
-    return out;
-  }
-  function blankLine(log, empty) {
-    if (!log || !empty) return;
-    empty.hidden = log.children.length > 0;
-  }
-  function chatEmpty(log) {
-    blankLine(log, document.getElementById("chat-empty"));
-  }
-  function chatRow(name, text, ts) {
-    const li = document.createElement("li");
-    const when = document.createElement("span");
-    when.className = "when";
-    when.textContent = chatTime(ts);
-    li.appendChild(when);
-    const who = document.createElement("span");
-    who.className = "who";
-    who.textContent = `${name || "guest"}:`;
-    li.appendChild(who);
-    li.appendChild(document.createTextNode(" "));
-    li.appendChild(linkify(String(text)));
-    return li;
-  }
-  function addLine(log, name, text, ts) {
-    if (!log) return null;
-    const li = chatRow(name, text, ts);
-    log.appendChild(li);
-    while (log.children.length > CHAT_MAX) log.removeChild(log.firstChild);
-    log.scrollTop = log.scrollHeight;
-    return li;
-  }
-  function addChatLine(name, text, ts) {
-    const log = $("chat-log");
-    if (!log) return;
-    addLine(log, name, text, ts);
-    chatEmpty(log);
-  }
-  function chatSay(name, text, ts) {
-    addChatLine(name, text, ts);
-    chatKeep(name, text, ts);
-  }
-  var chatBook = [];
-  var chatRoom = "";
-  function chatSweep(keep) {
-    const all = keys("chat.");
-    if (all.length <= CHAT_ROOMS_MAX) return;
-    const held = all.map((key) => ({ key, at: key === keep ? Date.now() : chatStoreAt(load(key)) })).sort((a, b) => a.at - b.at);
-    for (const one of held.slice(0, held.length - CHAT_ROOMS_MAX)) {
-      if (one.key !== keep) drop(one.key);
-    }
-  }
-  function chatFlush() {
-    const key = chatStoreKey(chatRoom);
-    if (!key) return;
-    if (!chatBook.length) {
-      drop(key);
-      return;
-    }
-    store(key, chatStorePack(chatBook, chatRoom, Date.now()));
-    chatSweep(key);
-  }
-  function chatKeep(name, text, ts) {
-    if (!chatRoom || !chatStoreKey(chatRoom)) return;
-    chatBook = chatStoreAppend(
-      chatBook,
-      { n: String(name || ""), x: String(text || ""), ts },
-      Date.now()
-    );
-    if (chatBook.length > CHAT_MAX) chatBook = chatBook.slice(chatBook.length - CHAT_MAX);
-    chatFlush();
-  }
-  function chatRestore() {
-    const log = $("chat-log");
-    const room = String(state.room || "");
-    chatRoom = chatStoreKey(room) ? room : "";
-    chatBook = [];
-    const key = chatStoreKey(room);
-    if (!key) return;
-    const lines = chatStoreParse(load(key), room, Date.now());
-    if (!log || !lines.length) return;
-    for (const line of lines) {
-      addLine(log, line.n, line.x, line.ts);
-      chatBook.push(line);
-    }
-    chatEmpty(log);
-  }
-  function chatForget() {
-    const key = chatStoreKey(chatRoom);
-    chatBook = [];
-    if (key) drop(key);
-  }
-  var heardSink = null;
-  function chatOnHeard(fn) {
-    heardSink = fn;
-  }
-  function chatHeard(name, text, ts) {
-    chatSay(name, text, ts);
-    const sink = heardSink;
-    if (!sink) return;
-    try {
-      sink(typeof name === "string" ? name : "", typeof text === "string" ? text : "");
-    } catch {
-    }
-  }
-  var clearHooks = [];
-  function chatOnClear(fn) {
-    clearHooks.push(fn);
-  }
-  function clearChat() {
-    const log = $("chat-log");
-    chatForget();
-    chatRoom = "";
-    if (!log) return;
-    log.replaceChildren();
-    chatEmpty(log);
-    for (const fn of clearHooks) {
-      try {
-        fn();
-      } catch {
-      }
-    }
-  }
-  var side = null;
-  var sideNote = "";
-  function sidePeer(id) {
-    const peer = state.peers.get(id);
-    return peer && !peer.waiting ? peer : null;
-  }
-  function sideName(id) {
-    if (id === state.self) return "you";
-    const peer = sidePeer(id);
-    return peer ? peerName(peer) : shortPeer(id);
-  }
-  function sideMembers() {
-    if (!side) return [];
-    return side.members.filter((id) => id === state.self || !!sidePeer(id));
-  }
-  function sideOn() {
-    if (!side) return false;
-    const members = sideMembers();
-    return sideAlive(state.self, members, new Set(members));
-  }
-  function sideOwner() {
-    return side ? side.owner : "";
-  }
-  function sidePanel() {
-    const box = document.getElementById("side-panel");
-    if (!box) return;
-    const log = document.getElementById("side-log");
-    const head = document.getElementById("side-who");
-    const empty = document.getElementById("side-empty");
-    const members = sideMembers();
-    const on = members.length > 1;
-    box.hidden = !on;
-    if (head) head.textContent = on ? members.map(sideName).join(", ") : "";
-    if (empty) {
-      empty.textContent = sideNote;
-      blankLine(log, empty);
-    }
-    const open = document.getElementById("side-open");
-    if (open) {
-      open.textContent = on ? "leave" : "whisper";
-      open.setAttribute("aria-pressed", on ? "true" : "false");
-    }
-    if (on) {
-      document.dispatchEvent(new CustomEvent("sidepanel"));
-    }
-  }
-  function sideSay(name, text, ts) {
-    const log = document.getElementById("side-log");
-    if (!log) return;
-    addLine(log, name, text, ts);
-    const empty = document.getElementById("side-empty");
-    if (empty) empty.hidden = true;
-    const box = document.getElementById("side-panel");
-    if (box) box.hidden = false;
-  }
-  function sideNoteTo(text) {
-    sideNote = String(text || "");
-    const empty = document.getElementById("side-empty");
-    const log = document.getElementById("side-log");
-    if (!empty) return;
-    empty.textContent = sideNote;
-    blankLine(log, empty);
-  }
-  function sideClose(reason) {
-    if (!side) return;
-    side = null;
-    sideNoteTo(reason);
-    sidePanel();
-  }
-  function sideApply(owner, ids) {
-    const members = sideSet(state.self, owner, ids);
-    if (!members.includes(state.self)) {
-      sideClose("closed by " + sideName(owner));
-      return;
-    }
-    const before = side ? side.members.join(",") : "";
-    side = { owner, members };
-    if (before !== members.join(",")) sideNoteTo("");
-    sidePanel();
-  }
-  function sideOpen(ids) {
-    if (!state.self || state.leaving || state.waiting) return false;
-    const others = sideClean(state.self, ids);
-    if (!others.length) {
-      say("a whisper needs a name: open one from the menu of a guest beside you");
-      return false;
-    }
-    const members = sideSet(state.self, state.self, others);
-    side = { owner: state.self, members };
-    sideNoteTo("");
-    sidePanel();
-    for (const id of others) {
-      const peer = sidePeer(id);
-      if (peer) sealedSide(peer, { k: "side", o: "open", w: state.self, m: members });
-    }
-    playSfx("knock");
-    return true;
-  }
-  function sideLeave() {
-    if (!side) return;
-    const members = sideMembers();
-    const owner = side.owner;
-    sideClose("you left the whisper");
-    for (const id of members) {
-      if (id === state.self) continue;
-      const peer = sidePeer(id);
-      if (peer) sealedSide(peer, { k: "side", o: "leave", f: state.self, w: owner });
-    }
-  }
-  function sideSend() {
-    const input = document.getElementById("side-text");
-    const text = String(input && input.value || "").trim();
-    if (!text || !sideOn()) return;
-    if (input) input.value = "";
-    canary(text);
-    sideSay(state.name || "you", text, Date.now());
-    state.sideSent++;
-    const owner = side ? side.owner : "";
-    for (const id of sideMembers()) {
-      if (id === state.self) continue;
-      const peer = sidePeer(id);
-      if (peer) sealedSide(peer, { k: "side", o: "say", w: owner, x: text, ts: Date.now() });
-    }
-  }
-  function sideOnFrame(peer, obj) {
-    const owner = String(obj.w || "");
-    if (!owner) return;
-    if (obj.k !== "side") return;
-    if (peer.waiting) return;
-    if (state.leaving) return;
-    if (obj.o === "open") {
-      if (peer.id !== owner) return;
-      if (side && side.owner !== owner && sideOn()) return;
-      sideApply(owner, obj.m);
-      if (sideOn()) playSfx("msg");
-      return;
-    }
-    if (!side || side.owner !== owner) return;
-    if (!side.members.includes(peer.id)) return;
-    if (obj.o === "leave") {
-      if (peer.id === owner || side.members.length <= 2) {
-        sideClose(sideName(peer.id) + " closed the whisper");
-        return;
-      }
-      side = { owner: side.owner, members: side.members.filter((id) => id !== peer.id) };
-      sideNoteTo("");
-      sidePanel();
-      return;
-    }
-    if (obj.o === "say") {
-      const text = String(obj.x || "").slice(0, 500);
-      if (!text) return;
-      state.sideRecv++;
-      sideSay(sideName(peer.id), text, Number(obj.ts) || Date.now());
-    }
-  }
-  function sideWire() {
-    const form = document.getElementById("side-form");
-    if (form) {
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        sideSend();
-      });
-    }
-    const open = document.getElementById("side-open");
-    if (open) {
-      open.addEventListener("click", () => {
-        if (sideOn()) {
-          sideLeave();
-          return;
-        }
-        sideNoteTo("open a whisper from the menu of a guest beside you");
-        sidePanel();
-      });
-    }
-    const close = document.getElementById("side-close");
-    if (close) close.addEventListener("click", () => sideLeave());
-    chatOnClear(() => {
-      side = null;
-      sideNote = "";
-      const log = document.getElementById("side-log");
-      if (log) log.replaceChildren();
-      sidePanel();
-    });
-    sidePanel();
-  }
-  var sideSealer = null;
-  function sideSetSealer(fn) {
-    sideSealer = fn;
-  }
-  function sealedSide(peer, obj) {
-    if (sideSealer) sideSealer(peer, obj);
   }
 
   // src/presence.ts

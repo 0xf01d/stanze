@@ -59,7 +59,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1101 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1102 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 257 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
 | [src/identity.ts](src/identity.ts) | 552 | The pinned identity of a peer and its fingerprint rows. |
@@ -85,7 +85,8 @@ module in `src` has no row yet.
 | [src/chatstore.ts](src/chatstore.ts) | 159 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 | [src/roomworld.ts](src/roomworld.ts) | 950 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/presence.ts](src/presence.ts) | 285 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
-| [src/chat.ts](src/chat.ts) | 652 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
+| [src/chat.ts](src/chat.ts) | 337 | The room log, its links, and this browser's own copy of it across a reload. |
+| [src/whisper.ts](src/whisper.ts) | 329 | The whisper: a private side conversation over the sealed pair channel, with its own panel and membership. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1096 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |

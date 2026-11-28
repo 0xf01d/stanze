@@ -21,7 +21,10 @@
 
 import { check, client, element, report, state, useState } from './pair-harness.mjs';
 
-const { chat } = client;
+// The whisper moved out of chat.ts into whisper.ts, and every frame it can send
+// still goes through the same `side` frames: the test reads the module it lives
+// in now and asserts exactly what it asserted before the move.
+const { whisper: chat } = client;
 
 // The panel announces itself to the page when a conversation is on. Nothing in
 // this test listens, but the call has to exist: the harness stubs the DOM the
