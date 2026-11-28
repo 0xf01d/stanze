@@ -51,7 +51,7 @@ ahead; on the map-authoring surface it is behind.
 | `WA.chat.sendChatMessage`, `WA.chat.onChatMessage` | done | `static/script-host.js` publishes both on the bridge; a line the script says is drawn in the room log as `map script`, and a sealed line from **another guest** is handed to every registered handler, cut to 500 with the name to 32. A script never hears its own page, so answering every line can not echo. The option bag is accepted and ignored: this tree has one log and no bubble scope (`docs/WORLD_CONTRACT.md` §2) |
 | `WA.player.*` (position, moveTo, setProperty, tags) | **missing** | |
 | `WA.room.*` (load, setTiles, onEnterZone/onLeaveZone) | **missing** | zone enter/leave *is* in `zones.ts` `ZoneWatch`; the script hook is what is absent |
-| `WA.state` variables, shared and per-player | **missing** | a script cannot share state between guests |
+| `WA.state` variables, shared and per-player | done | `mapstate.ts`, `static/script-host.js` `WA.state` and `WA.player.state`; `st`/`stq` frames in `WORLD_CONTRACT` §1. A shared value lives in every page and a joiner is seeded over the sealed pair channel, one frame per key, last write wins by a per-key counter with a tie to the lower peer id. A value is one scalar, not JSON |
 | `WA.ui.*` (popup, modal, menu commands, registerMenuCommand) | **missing** | |
 | `WA.nav.*`, `WA.controls.*` (disable controls, camera lock) | **missing** | |
 | `WA.event` broadcast between guests | done | `events.ts`, `static/script-host.js` `WA.event`; `evt` frame in `WORLD_CONTRACT` §1 |

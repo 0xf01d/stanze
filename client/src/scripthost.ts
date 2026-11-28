@@ -23,6 +23,14 @@
  the name and the payload are bounded here before they leave this file and
  again when an event comes back in from another page: a script is untrusted
  code and so is every guest that speaks to it.
+
+ A map script may also keep variables: WA.state, which is a value with a current
+ value and therefore crosses between guests in a way an event does not, and
+ WA.player.state, which is this page's own and crosses nothing. The frame sends
+ a write as `sv` or `pv` and the page sends an adopted value back as `state`, so
+ a script reads a shared value that another guest wrote. Every field is bounded
+ here on both sides, and the page bounds it again: the key alphabet and length,
+ a scalar value, and a cap on how many keys one frame may name at once.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -62,6 +70,18 @@ const CHAT_TEXT_MAX = 500;
 // and still get. A frame that never answers keeps the tail of the conversation
 // and nothing else, so a broken script cannot grow this page's memory.
 const CHAT_QUEUE_MAX = 20;
+// A variable is bounded harder than a line of chat and closer to an event: it is
+// small, it crosses to another guest, and a peer writes it as well as this
+// page's script. The key alphabet is the same one events.ts and mapstate.ts
+// match, and the value is one scalar of at most 256 characters: a script that
+// wants to move a document wants a file, not a variable.
+const STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
+const STATE_TEXT_MAX = 256;
+const STATE_NUM_MAX = 1e9;
+// STATE_LIST_MAX is how many values one `state` message hands the frame at
+// once: the seed of a table, and the cap that keeps a busy room from building
+// one enormous message.
+const STATE_LIST_MAX = 64;
 
 export type ScriptHost = {
   // url is the script the map named, or an empty string for a map that named
@@ -88,6 +108,15 @@ export type ScriptHost = {
   // event posts one event into the frame, so the handler the script registered
   // runs. It answers false when there is no frame to deliver to.
   event(name: string, data: string): boolean;
+  // state hands the frame one shared value another guest wrote, or its own
+  // written back after a seed. It is called by mapstate and never by the
+  // script, so a value the page adopted is the only one that arrives. It
+  // answers false when there is no frame to deliver to.
+  state(name: string, value: string | number | boolean): boolean;
+  // playerState hands the frame the per-player table it owned before the map
+  // was reloaded, so a reload does not read as a fresh guest. Values that break
+  // a bound are dropped one by one and the rest still arrive.
+  playerState(entries: { n: string; v: string | number | boolean }[]): boolean;
   // chat hands the script one line another guest said. It is called by the room
   // log and never by the script, so the feed can not be turned into an echo. A
   // line that arrives before the frame says ready waits in a short queue and
@@ -109,6 +138,8 @@ function inert(reason: string): ScriptHost {
     npcs: () => [],
     events: () => [],
     event: () => false,
+    state: () => false,
+    playerState: () => false,
     chat: () => {},
     close: () => {},
   };
@@ -142,15 +173,50 @@ function eventText(data: unknown): string {
   return typeof text === 'string' && text.length <= EVENT_MAX ? text : '';
 }
 
+// stateValue answers a value that may cross this channel, or undefined for one
+// that may not: the exact rule the page's mapstate.ts applies, so a value this
+// file accepts is never dropped after the trip.
+function stateValue(raw: unknown): string | number | boolean | undefined {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
+  }
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
+  return undefined;
+}
+
+// stateEntries bounds one `state`/`pstate` list: a key that does not match the
+// alphabet and a value that is not a scalar are dropped one by one, so one bad
+// entry does not cost the frame the rest of the table.
+function stateEntries(raw: unknown): { n: string; v: string | number | boolean }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { n: string; v: string | number | boolean }[] = [];
+  for (const one of raw) {
+    if (out.length >= STATE_LIST_MAX) break;
+    if (!one || typeof one !== 'object') continue;
+    const key = (one as Record<string, unknown>).n;
+    if (typeof key !== 'string' || !STATE_KEY.test(key)) continue;
+    const v = stateValue((one as Record<string, unknown>).v);
+    if (v === undefined) continue;
+    out.push({ n: key, v });
+  }
+  return out;
+}
+
 // start builds the frame of one map's script and wires the one channel it has.
 // onSay is called for every line the script asks the room to say, so the room
 // log is written by the page and never by the frame. onEmit is called for every
 // event the script broadcasts, already bounded: what the page does with it is
 // its own decision, and a map that names no script never runs this at all.
+// onState and onPlayerState are the two halves of WA.state, already bounded the
+// same way: a shared write is the page's to send on every pair, and a per-player
+// write never leaves the page at all.
 export function startScript(
   url: string,
   onSay?: (text: string) => void,
   onEmit?: (name: string, data: string) => void,
+  onState?: (name: string, value: string | number | boolean) => void,
+  onPlayerState?: (name: string, value: string | number | boolean) => void,
 ): ScriptHost {
   if (!url) return inert('idle');
   if (typeof document === 'undefined') return inert('idle');
@@ -164,6 +230,11 @@ export function startScript(
   // past CHAT_QUEUE_MAX the oldest goes, because the frame that is not reading
   // is not a reason to keep a room's whole history on this page.
   const pending: { k: string; name: string; text: string }[] = [];
+  // The values the page adopted before the frame said hello. A seed is written
+  // by mapstate at the moment the script starts, which is before the frame has
+  // run its body, so without this queue a joiner would read an empty table: one
+  // entry per key, capped, and only the newest of one key survives.
+  const pendingState: { k: string; n?: string; v?: string | number | boolean; d?: unknown }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -196,6 +267,13 @@ export function startScript(
         const one = pending.shift();
         if (one && frame.contentWindow) frame.contentWindow.postMessage(one, '*');
       }
+      // The table comes next, so a script's own body has run and its reads see
+      // the values this page already held. One state message replaces an older
+      // one of the same key, so a queue of twenty-one writes costs twenty-one
+      // entries at most.
+      const held = pendingState.slice();
+      pendingState.length = 0;
+      for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, '*');
       return;
     }
     if (kind === 'say') {
@@ -217,6 +295,27 @@ export function startScript(
       const payload = eventText(data.data);
       if (!payload) return;
       if (onEmit) onEmit(name, payload);
+      return;
+    }
+    if (kind === 'sv') {
+      // A write the script asked to share. The key is matched and the value is
+      // bounded before the page sees either, so a script can not make a peer
+      // hold a key outside the alphabet or a value that is not a scalar.
+      const key = typeof data.name === 'string' ? data.name : '';
+      if (!STATE_KEY.test(key)) return;
+      const v = stateValue(data.value);
+      if (v === undefined) return;
+      if (onState) onState(key, v);
+      return;
+    }
+    if (kind === 'pv') {
+      // A write the script keeps for itself. The same bounds, and the page holds
+      // it in its own table: this one never crosses a pair at all.
+      const key = typeof data.name === 'string' ? data.name : '';
+      if (!STATE_KEY.test(key)) return;
+      const v = stateValue(data.value);
+      if (v === undefined) return;
+      if (onPlayerState) onPlayerState(key, v);
       return;
     }
     if (kind === 'npc') {
@@ -281,6 +380,50 @@ export function startScript(
       win.postMessage({ k: 'event', name, data: payload }, '*');
       return true;
     },
+    // A shared value the page adopted, handed to the frame as text or a number
+    // it already holds. A value the page would not hold never reaches here, and
+    // the frame checks it once more: two bounds, because the frame has no way
+    // to know the page was the one that bounded it.
+    state(name: string, value: string | number | boolean) {
+      const win = frame.contentWindow;
+      if (!win) return false;
+      const key = typeof name === 'string' ? name : '';
+      if (!STATE_KEY.test(key)) return false;
+      const v = stateValue(value);
+      if (v === undefined) return false;
+      const msg = { k: 'state', n: key, v };
+      // A value adopted while the script is still loading waits for `ready`:
+      // the frame has no table yet and a dropped seed is a joiner that reads
+      // empty. The newest of one key is the only one worth keeping.
+      if (phase !== 'ready') {
+        const at = pendingState.findIndex((one) => one.k === 'state' && one.n === key);
+        if (at >= 0) pendingState.splice(at, 1);
+        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+        return true;
+      }
+      win.postMessage(msg, '*');
+      return true;
+    },
+    // The per-player table, handed over in one message when the frame starts:
+    // one message rather than one per key, because a reload of the map is one
+    // moment and the table is already capped at STATE_LIST_MAX entries.
+    playerState(entries: { n: string; v: string | number | boolean }[]) {
+      const win = frame.contentWindow;
+      if (!win) return false;
+      const list = stateEntries(entries);
+      if (!list.length) return false;
+      const msg = { k: 'pstate', d: list };
+      // The whole table is one message, so it waits as one and replaces any
+      // earlier one: a second seed of the same table is the same table.
+      if (phase !== 'ready') {
+        const at = pendingState.findIndex((one) => one.k === 'pstate');
+        if (at >= 0) pendingState.splice(at, 1);
+        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+        return true;
+      }
+      win.postMessage(msg, '*');
+      return true;
+    },
     chat(name: string, text: string) {
       const who = typeof name === 'string' ? name.slice(0, CHAT_NAME_MAX).trim() : '';
       const line = typeof text === 'string' ? text.slice(0, CHAT_TEXT_MAX) : '';
@@ -301,6 +444,7 @@ export function startScript(
       window.removeEventListener('message', onMessage);
       if (frame.parentNode) frame.parentNode.removeChild(frame);
       pending.length = 0;
+      pendingState.length = 0;
       phase = 'idle';
     },
   };

@@ -13,6 +13,12 @@
  sending `say`, and the page hands it the lines of the other guests as `chat`;
  the script's own lines never come back, because the page writes `chat` where a
  line from another guest lands and nowhere else.
+
+ WA.state and WA.player.state are the two halves of WorkAdventure's variables.
+ A shared variable has a value now, so the page holds the table and hands a
+ value back as `state` when another guest's write wins; a per-player variable
+ never leaves the page at all and comes back as one `pstate`. Both tables live
+ here too, so a script's read is its own table and not a round trip.
 */
 
 const send = (msg) => parent.postMessage(msg, '*');
@@ -29,6 +35,16 @@ const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
 const EVENT_MAX = 1024;
 const HANDLERS_MAX = 32;
 
+// The bounds a variable is held to inside this frame, the same ones the page
+// applies: a key of 32 characters out of one alphabet, a value that is one
+// scalar of 256 characters or a finite number within 1e9, and at most 64 keys in
+// a table. A key is matched and never repaired, so two scripts that spell one
+// differently never meet half way.
+const STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
+const STATE_TEXT_MAX = 256;
+const STATE_NUM_MAX = 1e9;
+const STATE_MAX = 64;
+
 // The chat listeners this frame holds, in registration order, and the event
 // listeners by name. Two tables because a line and an event are two kinds of
 // news: every chat listener hears every line, while an event listener hears
@@ -37,6 +53,71 @@ const HANDLERS_MAX = 32;
 // without bound.
 const chatHandlers = [];
 const eventHandlers = new Map();
+// The two variable tables and the listeners each one calls. A shared write goes
+// out as `sv` and comes back as `state`; a per-player write stays here and goes
+// out as `pv` so the page can keep it for a reload. The listener lists are the
+// WA shape: one table of listeners per table of values.
+const shared = new Map();
+const perPlayer = new Map();
+const sharedHandlers = [];
+const playerHandlers = [];
+// One listener may be registered per table per registration; a script that
+// registers a thousand of them is capped like the event handlers are.
+const STATE_HANDLERS_MAX = 8;
+
+// stateValue answers a value this frame may send or hold, or undefined for one
+// it may not: the exact rule the page applies, so a value accepted here is never
+// dropped after the trip.
+const stateValue = (raw) => {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
+  }
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
+  return undefined;
+};
+
+// fire hands one value to every listener of a table, under the WA signature
+// (value, previousValue, { key }). A listener that throws is this frame's own
+// console and the other listeners still run.
+const fire = (handlers, value, previous, key) => {
+  for (const fn of handlers.slice()) {
+    try {
+      fn(value, previous, { key });
+    } catch (err) {
+      console.error(err);
+    }
+  }
+};
+
+// writeShared puts one value in the shared table, tells the listeners and asks
+// the page to carry it to the other guests. The page bounds it again and may
+// refuse - over the rate, over the key cap - and a refusal is silence, because
+// a script's complaint belongs in its own console.
+const writeShared = (key, value) => {
+  if (typeof key !== 'string' || !STATE_KEY.test(key)) return;
+  const v = stateValue(value);
+  if (v === undefined) return;
+  if (!shared.has(key) && shared.size >= STATE_MAX) return;
+  const previous = shared.get(key);
+  shared.set(key, v);
+  send({ k: 'sv', name: key, value: v });
+  fire(sharedHandlers, v, previous, key);
+};
+
+// writePlayer is the same for the table that never crosses a pair. The page is
+// still told, so a map that is reloaded under a running room gets its values
+// back instead of reading as a fresh guest.
+const writePlayer = (key, value) => {
+  if (typeof key !== 'string' || !STATE_KEY.test(key)) return;
+  const v = stateValue(value);
+  if (v === undefined) return;
+  if (!perPlayer.has(key) && perPlayer.size >= STATE_MAX) return;
+  const previous = perPlayer.get(key);
+  perPlayer.set(key, v);
+  send({ k: 'pv', name: key, value: v });
+  fire(playerHandlers, v, previous, key);
+};
 
 // eventData turns the payload of an emit into text, or answers an empty string
 // when it can not cross a frame boundary: a function, a cycle, a BigInt, or a
@@ -97,6 +178,40 @@ function onEvent(msg) {
   }
 }
 
+// onState is one value the page adopted, from another guest's write or from the
+// seed this page already held. The key and the value are checked again here
+// because the page parsed them from a sealed frame another page wrote: the
+// frame does not know the page bounded them, and a second bound costs nothing.
+function onState(msg) {
+  if (!msg || typeof msg !== 'object' || msg.k !== 'state') return;
+  const key = typeof msg.n === 'string' ? msg.n : '';
+  if (!STATE_KEY.test(key)) return;
+  const v = stateValue(msg.v);
+  if (v === undefined) return;
+  if (!shared.has(key) && shared.size >= STATE_MAX) return;
+  const previous = shared.get(key);
+  shared.set(key, v);
+  fire(sharedHandlers, v, previous, key);
+}
+
+// onPState is the per-player table the page kept for this guest across a reload.
+// One message with a bounded list, so a map that reloads does not read as a
+// stranger and a table does not arrive one key at a time.
+function onPState(msg) {
+  if (!msg || typeof msg !== 'object' || msg.k !== 'pstate') return;
+  const list = Array.isArray(msg.d) ? msg.d : [];
+  for (const one of list) {
+    if (perPlayer.size >= STATE_MAX) return;
+    if (!one || typeof one !== 'object') continue;
+    const key = typeof one.n === 'string' ? one.n : '';
+    if (!STATE_KEY.test(key)) continue;
+    const v = stateValue(one.v);
+    if (v === undefined) continue;
+    perPlayer.set(key, v);
+    fire(playerHandlers, v, undefined, key);
+  }
+}
+
 // One listener for the one channel: the page is the only window allowed to
 // speak to this frame, and the kind of the message decides which table it goes
 // to. A kind this frame does not name is dropped.
@@ -106,6 +221,8 @@ globalThis.addEventListener('message', (event) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.k === 'chat') onChat(msg);
   else if (msg.k === 'event') onEvent(msg);
+  else if (msg.k === 'state') onState(msg);
+  else if (msg.k === 'pstate') onPState(msg);
 });
 
 // The document a map script gets. Everything here is a message the page checks:
@@ -151,6 +268,68 @@ const WA = {
         return;
       }
       if (list.length < 8) list.push(fn);
+    },
+  },
+  // WA.state: the variables every guest running this map shares. A read is the
+  // value this frame holds now, a write is stored here and sent as one sealed
+  // frame per pair, and a value another guest wrote arrives as `state`. It is a
+  // variable and not an event: a guest that joins later is seeded with what the
+  // room holds, which is the whole difference from WA.event. A value is one
+  // scalar, so a map that stores an object gets nothing back: this tree will not
+  // carry a graph a sender chose, and WORLD_CONTRACT says so.
+  state: {
+    loadVariable: (key) => {
+      if (typeof key !== 'string' || !STATE_KEY.test(key)) return undefined;
+      return shared.get(key);
+    },
+    saveVariable: writeShared,
+    // The array form of the WA API, in and out, so a ported map that reads a
+    // list of keys does not have to be rewritten.
+    loadVariables: (keys) => {
+      const out = {};
+      if (!Array.isArray(keys)) return out;
+      for (const key of keys.slice(0, STATE_MAX)) {
+        if (typeof key !== 'string' || !STATE_KEY.test(key)) continue;
+        if (shared.has(key)) out[key] = shared.get(key);
+      }
+      return out;
+    },
+    saveVariables: (bag) => {
+      if (!bag || typeof bag !== 'object') return;
+      for (const key of Object.keys(bag).slice(0, STATE_MAX)) writeShared(key, bag[key]);
+    },
+    onVariableChange: (fn) => {
+      if (typeof fn !== 'function' || sharedHandlers.length >= STATE_HANDLERS_MAX) return;
+      sharedHandlers.push(fn);
+    },
+  },
+  // WA.player.state: this guest's own variables. Nothing is agreed with anyone,
+  // so there is no wire, no counter and no tie: the page keeps the table so a
+  // reload of the map does not read as a fresh guest.
+  player: {
+    state: {
+      loadVariable: (key) => {
+        if (typeof key !== 'string' || !STATE_KEY.test(key)) return undefined;
+        return perPlayer.get(key);
+      },
+      saveVariable: writePlayer,
+      loadVariables: (keys) => {
+        const out = {};
+        if (!Array.isArray(keys)) return out;
+        for (const key of keys.slice(0, STATE_MAX)) {
+          if (typeof key !== 'string' || !STATE_KEY.test(key)) continue;
+          if (perPlayer.has(key)) out[key] = perPlayer.get(key);
+        }
+        return out;
+      },
+      saveVariables: (bag) => {
+        if (!bag || typeof bag !== 'object') return;
+        for (const key of Object.keys(bag).slice(0, STATE_MAX)) writePlayer(key, bag[key]);
+      },
+      onVariableChange: (fn) => {
+        if (typeof fn !== 'function' || playerHandlers.length >= STATE_HANDLERS_MAX) return;
+        playerHandlers.push(fn);
+      },
     },
   },
 };
