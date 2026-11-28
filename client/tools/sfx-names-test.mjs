@@ -116,6 +116,7 @@ test('every name the source plays is listed', () => {
   // reason: a typo at a call site is a sound that never happens.
   const others = [
     'chat.ts',
+    'whisper.ts',
     'handshake.ts',
     'host.ts',
     'signaling.ts',

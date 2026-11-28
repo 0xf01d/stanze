@@ -12,7 +12,7 @@ import { paintHandQueue, sendState, setPeerNoise } from './audio.js';
 import { playSfx } from './sfx.js';
 import { updatePinCount } from './identity.js';
 import { banOf, banPeer, unbanPeer } from './bans.js';
-import { sideOn, sideOpen } from './chat.js';
+import { sideOn, sideOpen } from './whisper.js';
 import { asrAnnounce } from './asr.js';
 import {
   admitAllHeld,

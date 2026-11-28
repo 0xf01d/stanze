@@ -89,7 +89,7 @@ import {
   sideSend,
   sideSetSealer,
   sideWire,
-} from './chat.js';
+} from './whisper.js';
 import { runLab } from './lab.js';
 import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';

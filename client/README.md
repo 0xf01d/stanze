@@ -65,10 +65,10 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 <<<<<<< HEAD
-| [src/handshake.ts](src/handshake.ts) | 1104 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 297 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 =======
-| [src/handshake.ts](src/handshake.ts) | 1104 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 297 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 >>>>>>> clarity/bounds
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
@@ -120,7 +120,8 @@ module in `src` has no row yet.
 | [src/roomworld.ts](src/roomworld.ts) | 1032 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 >>>>>>> clarity/bounds
 | [src/presence.ts](src/presence.ts) | 280 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
-| [src/chat.ts](src/chat.ts) | 658 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
+| [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
+| [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1096 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
