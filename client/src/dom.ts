@@ -55,12 +55,6 @@ export interface Elements {
   'share-btn': HTMLButtonElement;
   'stats-btn': HTMLButtonElement;
   'stats-close': HTMLButtonElement;
-  'sfx-btn': HTMLButtonElement;
-  'sfx-panel': HTMLElement;
-  'sfx-close': HTMLButtonElement;
-  'sfx-grid': HTMLElement;
-  'sfx-vol': HTMLInputElement;
-  'sfx-stop': HTMLButtonElement;
   'leave-btn': HTMLButtonElement;
   'call-timer': HTMLElement;
   'call-water': HTMLElement;

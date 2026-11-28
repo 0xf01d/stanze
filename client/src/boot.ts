@@ -64,7 +64,6 @@ import { startShare, stopShare } from './screen.js';
 import { enterRoom, leave } from './room.js';
 import { fileOffer } from './files.js';
 import { setSounds, startLost, stopLost } from './sfx.js';
-import { wireBoard } from './board.js';
 import { setStatsOpen, startStats, statsOpen, stopStats, updateStats } from './stats.js';
 import { win } from './sealed.js';
 import {
@@ -760,7 +759,6 @@ function wirePanels() {
   paintGate();
   $('stats-btn').addEventListener('click', () => setStatsOpen(!statsOpen()));
   $('stats-close').addEventListener('click', () => setStatsOpen(false));
-  wireBoard();
   paintFilterNote();
 }
 

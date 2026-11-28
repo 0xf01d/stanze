@@ -57,7 +57,8 @@ export function ensureSfx() {
   if (!state.sfxCtx) state.sfxCtx = newAudioCtx();
 }
 
-// preloadSfx decodes the cues once, so a click never waits for a fetch.
+// preloadSfx decodes the cues once, so the first event that plays one does not
+// wait for a fetch.
 export function preloadSfx() {
   ensureSfx();
   const ctx = state.sfxCtx;
@@ -107,8 +108,8 @@ export function playSfx(name, rate = 1) {
   }
 }
 
-// stopSfx cuts the one shot that plays now, if any.
-export function stopSfx() {
+// stopSfx cuts the one shot that plays now, if any: the next cue replaces it.
+function stopSfx() {
   if (!state.sfxSource) return;
   stopQuietly(state.sfxSource);
   state.sfxSource = null;
