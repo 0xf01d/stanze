@@ -60,7 +60,7 @@ import {
   maskSet,
   setFreeze,
 } from './look.js';
-import { startShare, stopShare } from './screen.js';
+import { screenCeiling, startShare, stopShare } from './screen.js';
 import { backdropSet } from './backdrop.js';
 import { enterRoom, leave } from './room.js';
 import { fileOffer } from './files.js';
@@ -174,6 +174,27 @@ win().e2eApp = {
     const peer = state.peers.get(peerId);
     return peer ? resetDevice(peer, label) : 'no peer';
   },
+  // screens is the share state of this page: how many shares the stage holds,
+  // whether this page is sharing, what ceiling its own share is allowed, and
+  // what each pair's screen sender actually carries. A browser test reads the
+  // ceiling from the state the code works from, not from a bitrate it guesses.
+  screens: () => ({
+    count:
+      (state.screenTile ? 1 : 0) +
+      [...state.peers.values()].filter((peer) => peer.screenTile).length,
+    share: !!state.screen,
+    ceiling: screenCeiling(),
+    capped: [...state.peers.values()].map((peer) => {
+      const tr = peer.tx && peer.tx.screen;
+      if (!tr || !tr.sender) return 0;
+      try {
+        const enc = tr.sender.getParameters().encodings;
+        return enc && enc[0] ? enc[0].maxBitrate || 0 : 0;
+      } catch {
+        return 0;
+      }
+    }),
+  }),
   rename: (peerId, label) => {
     const peer = state.peers.get(peerId);
     return peer ? renamePin(peer, label) : 'no peer';

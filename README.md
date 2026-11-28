@@ -49,6 +49,14 @@ page, so nothing of a real room is in the pictures.
 - **Optional transcription.** Vosk (per-language models) or a single
   multilingual Omnilingual ASR model, both running in the guest's tab. Off
   unless the server is given the model directory.
+- **Several screens at once.** The mesh carries one share per guest in each
+  direction, so two guests can share at the same time and neither replaces the
+  other. The cost is bounded on the sender: one share gets the chosen screen
+  step, and a room with two or more holds every screen sender to 1280x720, which
+  is 1.5 Mbit/s. The count is the sealed `screen` flag of each pair plus the
+  page's own share, so no count and no index travels and two sharers reach the
+  same ceiling with no order between them. The capture is untouched: a 1080p
+  display stays 1080p and is only encoded smaller.
 
 ## Architecture
 

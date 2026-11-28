@@ -115,7 +115,11 @@ export async function ask(constraints) {
 // come back from the sender and are copied, because a sender refuses a reused
 // object. A sender has no encodings until its description exists, so an empty
 // list is skipped; the same call runs again when the pair connects.
-export async function capVideoSender(sender) {
+//
+// A caller that names a ceiling means it and gets no frame cap: that is the
+// screen path, which has a quality of its own and no performance step. The
+// camera passes nothing and takes the chosen steps.
+export async function capVideoSender(sender, ceiling?: number) {
   if (!sender || !sender.getParameters || !sender.setParameters) return true;
   let params;
   try {
@@ -126,9 +130,10 @@ export async function capVideoSender(sender) {
   if (!params || !Array.isArray(params.encodings) || params.encodings.length === 0) return true;
   const q = qualityNow();
   const p = perfNow();
+  const named = typeof ceiling === 'number' && ceiling > 0;
   // Step 0 sets the same ceiling and no frame cap, which is the default path.
-  const max = Math.round(q.max * p.bits);
-  const fps = p.fps ? perfFps(q, p) : 0;
+  const max = named ? Math.round(ceiling) : Math.round(q.max * p.bits);
+  const fps = named ? 0 : p.fps ? perfFps(q, p) : 0;
   const next = {
     ...params,
     encodings: params.encodings.map((enc) => {
