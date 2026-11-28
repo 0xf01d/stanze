@@ -549,6 +549,142 @@ const YELLOW = [224, 200, 48];
     check('no page error in the parallax room', para.errors.length === 0, para.errors.slice(0, 4));
     await para.page.close();
 
+    // ---- a map's event reaches the other guests, and a hostile one does not
+    // WA.event is a broadcast a map script makes to every other guest running the
+    // same map. Two guests on evtshare: both run the same script, so both emit a
+    // tick every 400 ms and both hear the other's, and each says the first two it
+    // hears in the room log so the handler is observable and not only the frame.
+    const evtA = await join(browser, 'evtshare', 'evt-a');
+    const evtB = await join(browser, 'evtshare', 'evt-b');
+    await pairIds(evtB);
+    // The two are put in opposite corners of the 12x8 map, further apart than the
+    // conversation bubble, so "reaches a guest out of earshot" is a real reading
+    // and not a spawn that happened to be close.
+    await place(evtA.page, 24, 24);
+    await place(evtB.page, 360, 232);
+
+    // A guest never hears its own event: what B holds is what A's script sent.
+    const heard = await until(
+      evtB.page,
+      () => {
+        const s = window.e2eApp.world.script();
+        if (s.phase !== 'ready') return null;
+        const ticks = s.events.filter((one) => one.name === 'tick');
+        return ticks.length >= 2 ? ticks : null;
+      },
+      null,
+      40000,
+      'an event from the other guest',
+    ).catch(() => []);
+    check('an event one guest emits reaches the other', heard.length >= 2, {
+      count: heard.length,
+      events: heard.slice(0, 3),
+    });
+    check(
+      'the event arrives as the script wrote it',
+      heard.length > 0 && typeof JSON.parse(heard[0].data).n === 'number',
+      heard.slice(0, 2),
+    );
+    // The handler ran inside B's frame: the script said the count in the room.
+    const evtRows = await evtB.page.evaluate(() =>
+      [...document.querySelectorAll('#chat-log li')]
+        .map((li) => (li.textContent || '').trim())
+        .filter((one) => one.includes('heard tick')),
+    );
+    check('the handler of the other guest runs', evtRows.length >= 1, evtRows.slice(0, 3));
+    // A broadcast goes to the room and not to the conversation: the two guests
+    // were put out of earshot and still share the event. This is the decision
+    // WORLD_CONTRACT §1 records for `evt`, and it is what WA does.
+    const evtNear = await evtB.page.evaluate(() => ({
+      near: window.e2eApp.world.near().length,
+      sent: window.e2eApp.world.stats().eventsSent,
+    }));
+    check('an event reaches a guest out of earshot', heard.length >= 2 && evtNear.near === 0, {
+      near: evtNear.near,
+      events: heard.length,
+    });
+    check('the emitting guest counted its own broadcasts', evtNear.sent > 0, evtNear);
+    check('no page error in the event guest', evtB.errors.length === 0, evtB.errors.slice(0, 4));
+    check('no page error in the event source', evtA.errors.length === 0, evtA.errors.slice(0, 4));
+    await evtA.page.close();
+    await evtB.page.close();
+
+    // The hostile room: a script that breaks the payload cap, the name alphabet,
+    // the serialisation and the handler count. None of it may reach another guest.
+    const bad = await join(browser, 'evtbad', 'evt-bad');
+    const badB = await join(browser, 'evtbad', 'evt-bad-b');
+    await pairIds(badB);
+    const badInfo = await until(
+      bad.page,
+      () => {
+        const s = window.e2eApp.world.script();
+        return s.phase === 'ready' ? s : null;
+      },
+      null,
+      30000,
+      'the hostile script to answer',
+    ).catch(() => ({ phase: 'none', said: [], events: [] }));
+    check('the hostile script runs', badInfo.phase === 'ready', badInfo);
+    // The one legal event of that script is the control: it does go out.
+    const badHeard = await until(
+      badB.page,
+      () => {
+        const s = window.e2eApp.world.script();
+        if (s.phase !== 'ready') return null;
+        const door = s.events.filter((one) => one.name === 'door');
+        return door.length >= 2 ? door : null;
+      },
+      null,
+      40000,
+      'the legal event of the hostile script',
+    ).catch(() => []);
+    check(
+      'the one legal event of a hostile script still arrives',
+      badHeard.length >= 2,
+      badHeard.slice(0, 3),
+    );
+    // Three of the four emits of that script are illegal, and they repeat. So a
+    // receiver must hold only copies of the legal one: the oversized payload and
+    // the unserialisable function were dropped at the sender, and the name that
+    // is not a name never became a frame at all.
+    check(
+      'the oversized payload and the unserialisable one were dropped',
+      badHeard.length >= 2 && badHeard.every((one) => one.data === '{"ok":true}'),
+      badHeard.slice(0, 3),
+    );
+    check(
+      'every event that arrived is inside the payload cap',
+      badHeard.every((one) => one.data.length <= 1024),
+      badHeard.map((one) => one.data.length),
+    );
+    const badNames = badHeard.filter((one) => !/^[a-z0-9._-]{1,32}$/i.test(one.name));
+    check('no event outside the name alphabet reached the other guest', badNames.length === 0, {
+      names: badHeard.map((one) => one.name),
+    });
+    check('no page error in the hostile room', bad.errors.length === 0, bad.errors.slice(0, 4));
+    check('no page error in the hostile guest', badB.errors.length === 0, badB.errors.slice(0, 4));
+    await bad.page.close();
+    await badB.page.close();
+
+    // ---- a map with no script sends and receives no event at all
+    // The office names no runnable script, so there is no frame, no handler and
+    // therefore no event: a room that never opted in must not pay for a delivery
+    // it can not make, and nothing may appear on its pairs either.
+    const plainEvt = await join(browser, 'office', 'evt-none');
+    const plainScript = await plainEvt.page.evaluate(() => ({
+      script: window.e2eApp.world.script(),
+      sent: window.e2eApp.world.stats().eventsSent,
+      frames: document.querySelectorAll('#world-view iframe').length,
+    }));
+    check('a map with no script receives no event', plainScript.script.events.length === 0, {
+      events: plainScript.script.events,
+    });
+    check('a map with no script emits no event', plainScript.sent === 0, plainScript.sent);
+    check('a map with no script has no frame to deliver into', plainScript.frames === 0, {
+      frames: plainScript.frames,
+    });
+    await plainEvt.page.close();
+
     // ---- a map's script runs, and a map with none runs nothing
     // The scripted room names ./fixture-script.js beside its map. The script runs
     // in a sandboxed frame of an opaque origin and reaches the page only through

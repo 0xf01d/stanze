@@ -152,6 +152,53 @@ and painted exactly as before. A page from an older build receives `k: 'side'`
 and drops it at the `default` arm of `sealedDispatchApp`, which is already the
 behaviour for any kind it does not know.
 
+### The `evt` frame (a map script's event broadcast)
+
+`WA.event` is a broadcast, not a variable: a map script emits a name and a JSON
+payload, every **other** guest running the same map hears it, and nothing is
+stored. A guest that joins later has missed every earlier event, which is what a
+map that counts or latches on one expects. It is a third use of the pair channel
+that already exists.
+
+```
+{ k: 'evt', n: '<event name>', d: '<JSON text>' }
+```
+
+- Sealed with the pair's chat key and `chatAAD`, inside the same `app` envelope
+  and the same strict counter as every other sealed frame.
+- `n` is matched against `/^[a-z0-9._-]{1,32}$/i` and is **never** trimmed,
+  lowercased or transliterated: a name is either the one a handler registered
+  under or it is dropped. Cleaning a name up would make two spellings of it meet
+  half way, which is a delivery nobody asked for.
+- `d` is the payload as **JSON text**, not as an object. A receiver then holds a
+  string it can bound by length, and never walks a nested shape the sender chose.
+  The cap is **1024 characters** of serialised form, enforced in the frame
+  (`static/script-host.js`), in the page that forwards it (`events.ts`
+  `eventWire`) and again in the page that receives it. `undefined` serialises as
+  `null`; a function, a cycle and a BigInt do not serialise at all and are
+  dropped in the sending frame.
+- One page forwards at most **20** events a second and then drops the rest,
+  without telling the script. A loop in a map script must not turn a pair's
+  sealed channel into a queue.
+
+**Where it goes.** To **every proven pair** of the page, in and out of earshot:
+this is the one sealed kind that is not decided by the conversation. A guest held
+outside the room has no keys and gets nothing. That is WorkAdventure's own rule —
+its event bus is the room, not the proximity bubble — and it is why a map can use
+an event as a room-wide counter while the talk stays local.
+
+**What an event may not do.** It never carries a place, never touches `positions`,
+`near`, `judge` or `route`, and is never rebroadcast: a page that receives one
+delivers it to its own script frame and stops. So a guest that lies in a sealed
+frame can move its own avatar with a position frame at worst, and still cannot
+make an event mean anything this page trusts.
+
+**Ties to the map.** A page with no script frame has nothing to deliver to: an
+incoming `evt` is dropped after one bound check, and a room whose map names no
+`script` produces no `evt` at all, because the emit arm exists only inside a
+frame. The handler cap is a page matter, not a wire one: one frame registers at
+most **32** distinct event names.
+
 ---
 
 ## 2. Zone object schema (Tiled object layer -> runtime)

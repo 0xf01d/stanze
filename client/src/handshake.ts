@@ -33,6 +33,7 @@ import { banRead } from './bans.js';
 import { scriptURL } from './trust.js';
 import { setTalks } from './presence.js';
 import { asrAnnounce, asrOnMessage } from './asr.js';
+import { eventIn } from './events.js';
 import {
   PAD_KEY,
   maybeAdmitHeld,
@@ -884,6 +885,12 @@ function sealedDispatchApp(peer, obj) {
     // never rebroadcast, so a member of a side conversation is the only page
     // that reads it. The bounds and the membership are checked in chat.ts.
     sideOnFrame(peer, obj);
+  } else if (obj.k === 'evt') {
+    // A map script of another guest broadcast an event. The sender proved this
+    // room, but its script wrote the payload, so both fields are bounded again
+    // in events.ts before they reach the frame of this page's map. An event
+    // never carries a place and never reaches the position state.
+    eventIn(obj);
   }
 }
 

@@ -24,6 +24,7 @@ import {
 import { Guest, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
+import { eventBind, eventSend, eventStats } from './events.js';
 import { addChatLine } from './chat.js';
 import { ROOM_RE } from './config.js';
 import {
@@ -179,10 +180,22 @@ export async function worldEnter(room: string, start?: string) {
     // nothing here serves, so the file is checked before a frame is made for it.
     // A miss costs one HEAD and no console line.
     if (world.script) {
-      host = startScript(world.script, (text) => addChatLine('map script', text, Date.now()));
+      host = startScript(
+        world.script,
+        (text) => addChatLine('map script', text, Date.now()),
+        // An event the script broadcasts goes to the room as a sealed frame on
+        // every pair. A map with no script never reaches this, so a room that
+        // names none pays for no framing at all.
+        (name, data) => {
+          eventSend(name, data);
+        },
+      );
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
     }
+    // Only a map with a frame hears events; a null binding is a room where an
+    // incoming event costs one check and no delivery.
+    eventBind(host.frame ? host : null);
     lastPosAt = 0;
     lastJudgeAt = 0;
     lastPosX = walker.x;
@@ -237,9 +250,11 @@ export function worldLeave() {
   watch = null;
   near = [];
   // The script of the old room goes with the map: a second room's script is a
-  // different file and must not inherit the first one's frame.
+  // different file and must not inherit the first one's frame. The event
+  // binding goes with it, so an event that arrives for the old map finds nobody.
   if (host) host.close();
   host = null;
+  eventBind(null);
   posReset();
   sheets = [];
   paintPresence();
@@ -600,7 +615,7 @@ function aboveFilled(above: Above): number {
 // world does: it reads and it walks.
 export function worldHook() {
   return {
-    stats: () => ({ ...worldStats, frames: view ? view.frames : 0 }),
+    stats: () => ({ ...worldStats, frames: view ? view.frames : 0, eventsSent: eventStats.sent }),
     pos: () =>
       view && view.local
         ? {
@@ -702,13 +717,14 @@ export function worldHook() {
             .map((one) => ({ id: one.id, room: roomOfExit(one.exit as string) }))
         : [],
     // script is the map's script as the page sees it: the file it named, whether
-    // the frame answered, and the lines it asked the room to say. A map with no
-    // script reports an empty url and the idle phase.
+    // the frame answered, the lines it asked the room to say, and the events it
+    // received. A map with no script reports an empty url and the idle phase.
     script: () => ({
       url: view ? view.world.script : '',
       phase: host ? host.phase() : 'idle',
       said: host ? host.says() : [],
       npcs: host ? host.npcs() : [],
+      events: host ? host.events() : [],
     }),
     // start is the zone this room lands a guest on, if the map names one.
     start: () => (view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : []),

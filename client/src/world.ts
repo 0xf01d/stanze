@@ -631,7 +631,10 @@ function scriptUrl(raw: string, roomBase: string): string {
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
 // tools/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
-const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted)$/;
+// evtshare and evtbad are its two scripted rooms: one map script that
+// broadcasts an event the other guests hear, and one that breaks every bound of
+// the broadcast on purpose.
+const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure

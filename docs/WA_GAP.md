@@ -54,7 +54,7 @@ ahead; on the map-authoring surface it is behind.
 | `WA.state` variables, shared and per-player | **missing** | a script cannot share state between guests |
 | `WA.ui.*` (popup, modal, menu commands, registerMenuCommand) | **missing** | |
 | `WA.nav.*`, `WA.controls.*` (disable controls, camera lock) | **missing** | |
-| `WA.event` broadcast between guests | **missing** | the mesh is there; the API is not |
+| `WA.event` broadcast between guests | done | `events.ts`, `static/script-host.js` `WA.event`; `evt` frame in `WORLD_CONTRACT` §1 |
 | iframe areas: a URL opened on a zone | **missing** | see 2.4 |
 | NPCs driven by a script | **missing** | |
 | Inline map editor (place objects, define areas, live) | **missing** | WA authors without Tiled have no path here |

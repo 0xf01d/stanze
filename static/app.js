@@ -547,8 +547,8 @@
       });
     }
     document.addEventListener("click", (event) => {
-      const target = event.target;
-      if (target.closest("#menubar")) return;
+      const target2 = event.target;
+      if (target2.closest("#menubar")) return;
       const inside2 = document.activeElement && document.activeElement.closest(".menubar-menu");
       menuSet(false);
       const owner = inside2 ? inside2.closest(".menubar-slot") : null;
@@ -3397,16 +3397,16 @@
       this.dhat = 0;
       this.at = now;
     }
-    step(target, now) {
+    step(target2, now) {
       const dt = Math.max(1e-3, Math.min(0.25, (now - this.at) / 1e3));
       this.at = now;
       const rate2 = 1 / dt;
-      const dx = (target - this.hat) * rate2;
+      const dx = (target2 - this.hat) * rate2;
       const aD = 1 / (1 + rate2 / (2 * Math.PI * D_CUTOFF));
       this.dhat = aD * dx + (1 - aD) * this.dhat;
       const cutoff = MIN_CUTOFF + BETA * Math.abs(this.dhat);
       const a = 1 / (1 + rate2 / (2 * Math.PI * cutoff));
-      this.hat = a * target + (1 - a) * this.hat;
+      this.hat = a * target2 + (1 - a) * this.hat;
       return this.hat;
     }
   };
@@ -3993,7 +3993,7 @@
     if (!/\.m?js$/i.test(path)) return "";
     return path;
   }
-  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted)$/;
+  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
@@ -4235,15 +4235,15 @@
     const cells = /* @__PURE__ */ new Map();
     const animated = /* @__PURE__ */ new Set();
     const canvasName = /* @__PURE__ */ new Map();
-    const cellKey = (target, i) => {
-      let name = canvasName.get(target);
+    const cellKey = (target2, i) => {
+      let name = canvasName.get(target2);
       if (!name) {
         name = "c" + canvasName.size;
-        canvasName.set(target, name);
+        canvasName.set(target2, name);
       }
       return name + ":" + i;
     };
-    const paint = (target, layer, data) => {
+    const paint = (target2, layer, data) => {
       const opacity = layer.opacity === void 0 ? 1 : Number(layer.opacity);
       const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
       const count = Math.min(data.length, width * height);
@@ -4252,7 +4252,7 @@
         if (!gid) continue;
         const dx = i % width * tw;
         const dy = Math.floor(i / width) * th;
-        target.globalAlpha = alpha;
+        target2.globalAlpha = alpha;
         const hit = lookup(gid);
         if (!hit) continue;
         const { frame, set } = hit;
@@ -4266,13 +4266,13 @@
             h: frame.h,
             alpha
           };
-          target.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+          target2.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
         } else if (set) {
           const index = gid - set.firstgid;
           const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
           const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
           op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
-          target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+          target2.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
           const list = set.anim.get(index);
           if (list) {
             const frames = [];
@@ -4288,16 +4288,16 @@
             }
             op.frames = frames;
             op.runs = runs;
-            animated.add(cellKey(target, i));
+            animated.add(cellKey(target2, i));
           }
         }
         if (!op || !animates) continue;
-        const at = cellKey(target, i);
+        const at = cellKey(target2, i);
         const cell = cells.get(at);
         if (cell) cell.ops.push(op);
-        else cells.set(at, { ctx: target, x: dx, y: dy, ops: [op] });
+        else cells.set(at, { ctx: target2, x: dx, y: dy, ops: [op] });
       }
-      target.globalAlpha = 1;
+      target2.globalAlpha = 1;
     };
     for (const layer of tiles) {
       const data = await layerData(layer);
@@ -4587,10 +4587,10 @@
   var KEYS = /* @__PURE__ */ new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"]);
   var TYPING = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
   function typing(event) {
-    const target = event.target;
-    if (!target) return false;
+    const target2 = event.target;
+    if (!target2) return false;
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
-    return TYPING.has(target.tagName) || !!target.isContentEditable;
+    return TYPING.has(target2.tagName) || !!target2.isContentEditable;
   }
   function makePad(host2, hold) {
     const box = document.createElement("div");
@@ -5031,6 +5031,9 @@
   var SAY_MAX = 500;
   var NPC_MAX = 8;
   var NAME_MAX = 24;
+  var EVENT_MAX = 1024;
+  var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
+  var EVENTS_KEPT = 50;
   function inert(reason) {
     return {
       url: "",
@@ -5039,16 +5042,42 @@
       says: () => [],
       first: () => "",
       npcs: () => [],
+      events: () => [],
+      event: () => false,
       close: () => {
       }
     };
   }
-  function startScript(url, onSay) {
+  function eventText(data) {
+    if (typeof data === "string") {
+      if (!data.length || data.length > EVENT_MAX) return "";
+      try {
+        JSON.parse(data);
+      } catch {
+        return "";
+      }
+      return data;
+    }
+    let size = 0;
+    let text;
+    try {
+      text = JSON.stringify(data, (_key, value) => {
+        size += typeof value === "string" ? value.length : 1;
+        if (size > EVENT_MAX) throw new Error("over the cap");
+        return value;
+      });
+    } catch {
+      return "";
+    }
+    return typeof text === "string" && text.length <= EVENT_MAX ? text : "";
+  }
+  function startScript(url, onSay, onEmit) {
     if (!url) return inert("idle");
     if (typeof document === "undefined") return inert("idle");
     let phase = "loading";
     const said = [];
     const npcs = [];
+    const events = [];
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("referrerpolicy", "no-referrer");
@@ -5077,6 +5106,14 @@
         if (onSay) onSay(text);
         return;
       }
+      if (kind === "emit") {
+        const name = typeof data.name === "string" ? data.name : "";
+        if (!EVENT_NAME.test(name)) return;
+        const payload = eventText(data.data);
+        if (!payload) return;
+        if (onEmit) onEmit(name, payload);
+        return;
+      }
       if (kind === "npc") {
         if (npcs.length >= NPC_MAX) return;
         const x = Number(data.x);
@@ -5100,6 +5137,23 @@
       says: () => said.slice(),
       first: () => said[0] || "",
       npcs: () => npcs.map((one) => ({ ...one })),
+      events: () => events.map((one) => ({ ...one })),
+      // The payload is passed as a parsed value, never as text a script could
+      // make the frame eval: the frame parses it itself and calls the handlers.
+      event(name, data) {
+        const win2 = frame.contentWindow;
+        if (!win2) return false;
+        let payload;
+        try {
+          payload = JSON.parse(data);
+        } catch {
+          return false;
+        }
+        events.push({ name, data });
+        if (events.length > EVENTS_KEPT) events.shift();
+        win2.postMessage({ k: "event", name, data: payload }, "*");
+        return true;
+      },
       close() {
         clearTimeout(timer);
         window.removeEventListener("message", onMessage);
@@ -5107,6 +5161,73 @@
         phase = "idle";
       }
     };
+  }
+
+  // src/events.ts
+  var EVENT_NAME2 = /^[a-z0-9._-]{1,32}$/i;
+  var EVENT_DATA_MAX = 1024;
+  var EVENTS_PER_SEC = 20;
+  var eventStats = { sent: 0, recv: 0, refused: 0 };
+  var target = null;
+  var outStart = 0;
+  var outCount = 0;
+  var inStart = 0;
+  var inCount = 0;
+  function allow(start, count, now) {
+    if (now - start >= 1e3) return { start: now, count: 1, ok: true };
+    const next = count + 1;
+    return { start, count: next, ok: next <= EVENTS_PER_SEC };
+  }
+  function eventBind(host2) {
+    target = host2;
+  }
+  function eventName(name) {
+    return typeof name === "string" && EVENT_NAME2.test(name) ? name : "";
+  }
+  function eventWire(name, payload) {
+    const n = eventName(name);
+    if (!n || typeof payload !== "string" || !payload || payload.length > EVENT_DATA_MAX) return null;
+    return { n, d: payload };
+  }
+  function eventSend(name, payload) {
+    const ev = eventWire(name, payload);
+    if (!ev || !state.self || state.leaving) {
+      eventStats.refused++;
+      return false;
+    }
+    const gate = allow(outStart, outCount, Date.now());
+    outStart = gate.start;
+    outCount = gate.count;
+    if (!gate.ok) {
+      eventStats.refused++;
+      return false;
+    }
+    let sent = 0;
+    for (const peer of state.peers.values()) {
+      if (!peer.keys || peer.waiting) continue;
+      sealedSend(peer, { k: "evt", n: ev.n, d: ev.d });
+      sent++;
+    }
+    eventStats.sent += sent;
+    return sent > 0;
+  }
+  function eventIn(obj) {
+    if (!target) return;
+    const frame = obj && typeof obj === "object" ? obj : null;
+    if (!frame) return;
+    const ev = eventWire(frame.n, frame.d);
+    if (!ev) {
+      eventStats.refused++;
+      return;
+    }
+    const gate = allow(inStart, inCount, Date.now());
+    inStart = gate.start;
+    inCount = gate.count;
+    if (!gate.ok) {
+      eventStats.refused++;
+      return;
+    }
+    if (target.event(ev.n, ev.d)) eventStats.recv++;
   }
 
   // src/roomworld.ts
@@ -5200,10 +5321,20 @@
       host = startScript("", () => {
       });
       if (world.script) {
-        host = startScript(world.script, (text) => addChatLine("map script", text, Date.now()));
+        host = startScript(
+          world.script,
+          (text) => addChatLine("map script", text, Date.now()),
+          // An event the script broadcasts goes to the room as a sealed frame on
+          // every pair. A map with no script never reaches this, so a room that
+          // names none pays for no framing at all.
+          (name, data) => {
+            eventSend(name, data);
+          }
+        );
         const hold = document.getElementById("world-view");
         if (hold && host.frame) hold.appendChild(host.frame);
       }
+      eventBind(host.frame ? host : null);
       lastPosAt = 0;
       lastJudgeAt = 0;
       lastPosX = walker.x;
@@ -5246,6 +5377,7 @@
     near = [];
     if (host) host.close();
     host = null;
+    eventBind(null);
     posReset();
     sheets = [];
     paintPresence();
@@ -5327,7 +5459,7 @@
       if (!/^[A-Za-z0-9._-]{1,64}$/.test(seg)) return "";
       return seg.replace(/\.(tmj|json|png)$/i, "").toLowerCase();
     };
-    let target;
+    let target2;
     const lower = raw.toLowerCase();
     if (raw.startsWith("//") || lower.startsWith("http://") || lower.startsWith("https://")) {
       let url;
@@ -5337,11 +5469,11 @@
         return null;
       }
       if (url.host !== location.host) return null;
-      target = pick(url.pathname + url.hash);
+      target2 = pick(url.pathname + url.hash);
     } else {
-      target = pick(raw);
+      target2 = pick(raw);
     }
-    return ROOM_RE.test(target) ? target : null;
+    return ROOM_RE.test(target2) ? target2 : null;
   }
   function openDoor(zone) {
     if (!zone || !zone.exit) return false;
@@ -5499,7 +5631,7 @@
   }
   function worldHook() {
     return {
-      stats: () => ({ ...worldStats, frames: view ? view.frames : 0 }),
+      stats: () => ({ ...worldStats, frames: view ? view.frames : 0, eventsSent: eventStats.sent }),
       pos: () => view && view.local ? {
         x: Math.round(view.local.x),
         y: Math.round(view.local.y),
@@ -5588,13 +5720,14 @@
       // doors is every door zone of this map with the room it names.
       doors: () => view ? view.world.zones.filter((one) => !!one.exit).map((one) => ({ id: one.id, room: roomOfExit(one.exit) })) : [],
       // script is the map's script as the page sees it: the file it named, whether
-      // the frame answered, and the lines it asked the room to say. A map with no
-      // script reports an empty url and the idle phase.
+      // the frame answered, the lines it asked the room to say, and the events it
+      // received. A map with no script reports an empty url and the idle phase.
       script: () => ({
         url: view ? view.world.script : "",
         phase: host ? host.phase() : "idle",
         said: host ? host.says() : [],
-        npcs: host ? host.npcs() : []
+        npcs: host ? host.npcs() : [],
+        events: host ? host.events() : []
       }),
       // start is the zone this room lands a guest on, if the map names one.
       start: () => view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : [],
@@ -9815,6 +9948,8 @@
       fileOnMessage(peer, obj);
     } else if (obj.k === "side") {
       sideOnFrame(peer, obj);
+    } else if (obj.k === "evt") {
+      eventIn(obj);
     }
   }
   function sealedOnGate(peer, obj) {
@@ -10710,10 +10845,10 @@
       return;
     }
     if (!state.peers.has(peer.id)) return;
-    const target = connectPeer(peer.id, false);
-    for (const cand of target.candEarly || []) onCandidate(target, cand);
-    target.candEarly = [];
-    await onDescription(target, "offer", sdp);
+    const target2 = connectPeer(peer.id, false);
+    for (const cand of target2.candEarly || []) onCandidate(target2, cand);
+    target2.candEarly = [];
+    await onDescription(target2, "offer", sdp);
   }
 
   // src/chat.ts
@@ -12554,13 +12689,13 @@
           if (peer2) sealedMute(peer2);
         });
         add("remove from room", () => sealedKick(host2.dataset.peer));
-        const target = state.peers.get(host2.dataset.peer);
-        if (target && target.fp && banOf(target.fp)) {
-          add("lift the ban on this identity", () => void unbanPeer(target.fp));
-        } else if (target && target.fp) {
+        const target2 = state.peers.get(host2.dataset.peer);
+        if (target2 && target2.fp && banOf(target2.fp)) {
+          add("lift the ban on this identity", () => void unbanPeer(target2.fp));
+        } else if (target2 && target2.fp) {
           add("ban for 30 days", () => {
-            void banPeer(target.fp, target.name);
-            sealedKick(target.id);
+            void banPeer(target2.fp, target2.name);
+            sealedKick(target2.id);
           });
         }
       }
@@ -12983,8 +13118,8 @@
     box.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      const target = event.target;
-      if (target.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
+      const target2 = event.target;
+      if (target2.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
         return;
       const rect = box.getBoundingClientRect();
       const frame = grid.getBoundingClientRect();
@@ -13418,9 +13553,9 @@
       throw new Error("the padding key is reserved");
     const withPad = Object.assign({}, obj, { [PAD_KEY]: "" });
     const bytes = sealUtf8.encode(JSON.stringify(withPad)).length;
-    let target = PAD_BUCKETS.find((n) => n >= bytes);
-    if (!target) target = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
-    const need = target - bytes;
+    let target2 = PAD_BUCKETS.find((n) => n >= bytes);
+    if (!target2) target2 = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
+    const need = target2 - bytes;
     if (need > 0) withPad[PAD_KEY] = "A".repeat(need);
     return JSON.stringify(withPad);
   }
@@ -13651,8 +13786,8 @@
         setBoardOpen(false);
         return;
       }
-      const target = event.target;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+      const target2 = event.target;
+      if (target2 && (target2.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target2.tagName))) {
         return;
       }
       if (!/^[1-9]$/.test(event.key)) return;
@@ -14302,20 +14437,20 @@
     const touch = window.matchMedia ? window.matchMedia("(hover: none)") : { matches: false };
     $("grid").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
-      const target = event.target;
-      if (target.closest("#self-pip")) {
+      const target2 = event.target;
+      if (target2.closest("#self-pip")) {
         state.selfPip = false;
         store("selfpip", 0);
         updateButtons();
         layoutStage();
         return;
       }
-      const tile = target.closest(".tile");
+      const tile = target2.closest(".tile");
       if (!tile) {
         setSpotlight("");
         return;
       }
-      if (target.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
+      if (target2.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
       if (pairStage()) {
         state.selfPip = !state.selfPip;
         store("selfpip", state.selfPip ? 1 : 0);
@@ -14326,7 +14461,7 @@
       const el2 = tile;
       const id = tileId(el2);
       if (!id) return;
-      if (touch.matches && !target.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
+      if (touch.matches && !target2.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
         for (const open of document.querySelectorAll(".tile.ctl")) open.classList.remove("ctl");
         el2.classList.add("ctl");
         clearTimeout(el2.ctlTimer);
@@ -14338,8 +14473,8 @@
     $("stage").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
       if (!$("stage").classList.contains("immersive")) return;
-      const target = event.target;
-      if (target.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
+      const target2 = event.target;
+      if (target2.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
       setChrome(!$("stage").classList.contains("chrome"));
     });
     $("chrome-btn").addEventListener("click", () => setChrome(true));
@@ -14347,9 +14482,9 @@
     const railEl = $("stage-rail");
     if (railEl) {
       railEl.addEventListener("click", (event) => {
-        const target = event.target;
-        if (target.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
-        const row = target.closest(".plist-row");
+        const target2 = event.target;
+        if (target2.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
+        const row = target2.closest(".plist-row");
         if (!row) return;
         const id = tileId(row);
         if (id) setSpotlight(id);

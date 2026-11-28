@@ -164,6 +164,8 @@ func TestFloorArtCoversEveryPixel(t *testing.T) {
 		{name: "anim", mapPath: "static/world/maps/anim.tmj", artDir: "static/world/maps"},
 		{name: "ellipse", mapPath: "static/world/maps/ellipse.tmj", artDir: "static/world/maps"},
 		{name: "parallax", mapPath: "static/world/maps/parallax.tmj", artDir: "static/world/maps"},
+		{name: "evtshare", mapPath: "static/world/maps/evtshare.tmj", artDir: "static/world/maps"},
+		{name: "evtbad", mapPath: "static/world/maps/evtbad.tmj", artDir: "static/world/maps"},
 	}
 	for _, c := range cases {
 		c := c

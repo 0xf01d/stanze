@@ -10,6 +10,12 @@
  closed shape this file checks before it acts on it.
 
  A map with no script keeps a null host, and the page runs nothing.
+
+ A map script may also broadcast a named event, which WorkAdventure hands to
+ every other guest running the same map. That crosses between guests, so both
+ the name and the payload are bounded here before they leave this file and
+ again when an event comes back in from another page: a script is untrusted
+ code and so is every guest that speaks to it.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -28,6 +34,14 @@ const HOST_PAGE = '/script-host.html';
 const SAY_MAX = 500;
 const NPC_MAX = 8;
 const NAME_MAX = 24;
+// One event is bounded here harder than a line of chat, because it crosses to
+// every other guest: a name of 32 characters out of a slug alphabet, and a
+// payload whose serialised form is at most a kilobyte. A frame keeps its last
+// few of them, so a test can read what arrived without this page accumulating
+// what a script chose to broadcast.
+const EVENT_MAX = 1024;
+const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
+const EVENTS_KEPT = 50;
 
 export type ScriptHost = {
   // url is the script the map named, or an empty string for a map that named
@@ -47,6 +61,13 @@ export type ScriptHost = {
   // npcs is the avatars a script asked to be drawn, as it named them. The map
   // draws them; this file only carries the request.
   npcs(): { id: string; name: string; x: number; y: number }[];
+  // events is every event this page has handed to the script, oldest first: the
+  // name and the JSON text as the script received them. It is the observable the
+  // browser suite reads, and it is capped so a busy room cannot grow it.
+  events(): { name: string; data: string }[];
+  // event posts one event into the frame, so the handler the script registered
+  // runs. It answers false when there is no frame to deliver to.
+  event(name: string, data: string): boolean;
   // close takes the frame out of the page and stops listening.
   close(): void;
 };
@@ -61,20 +82,57 @@ function inert(reason: string): ScriptHost {
     says: () => [],
     first: () => '',
     npcs: () => [],
+    events: () => [],
+    event: () => false,
     close: () => {},
   };
 }
 
+// eventText answers the JSON text of one event payload, or an empty string when
+// it can not cross this channel: too long, not serialisable, or not even JSON
+// when a script handed over text. The length is counted while the walk runs, so
+// a script that passes a deep or huge object costs the cap and no more.
+function eventText(data: unknown): string {
+  if (typeof data === 'string') {
+    if (!data.length || data.length > EVENT_MAX) return '';
+    try {
+      JSON.parse(data);
+    } catch {
+      return '';
+    }
+    return data;
+  }
+  let size = 0;
+  let text: string;
+  try {
+    text = JSON.stringify(data, (_key, value) => {
+      size += typeof value === 'string' ? value.length : 1;
+      if (size > EVENT_MAX) throw new Error('over the cap');
+      return value;
+    });
+  } catch {
+    return '';
+  }
+  return typeof text === 'string' && text.length <= EVENT_MAX ? text : '';
+}
+
 // start builds the frame of one map's script and wires the one channel it has.
 // onSay is called for every line the script asks the room to say, so the room
-// log is written by the page and never by the frame.
-export function startScript(url: string, onSay?: (text: string) => void): ScriptHost {
+// log is written by the page and never by the frame. onEmit is called for every
+// event the script broadcasts, already bounded: what the page does with it is
+// its own decision, and a map that names no script never runs this at all.
+export function startScript(
+  url: string,
+  onSay?: (text: string) => void,
+  onEmit?: (name: string, data: string) => void,
+): ScriptHost {
   if (!url) return inert('idle');
   if (typeof document === 'undefined') return inert('idle');
 
   let phase = 'loading';
   const said: string[] = [];
   const npcs: { id: string; name: string; x: number; y: number }[] = [];
+  const events: { name: string; data: string }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -110,6 +168,18 @@ export function startScript(url: string, onSay?: (text: string) => void): Script
       // A script that keeps talking is bounded: the oldest line goes.
       if (said.length > 50) said.shift();
       if (onSay) onSay(text);
+      return;
+    }
+    if (kind === 'emit') {
+      // A broadcast the script asked for. The name is matched and the payload is
+      // bounded before anything is sent, so a script can not choose what a peer
+      // spends on the frame. A refused event is dropped in silence: a script is
+      // untrusted code and its complaint belongs in its own frame.
+      const name = typeof data.name === 'string' ? data.name : '';
+      if (!EVENT_NAME.test(name)) return;
+      const payload = eventText(data.data);
+      if (!payload) return;
+      if (onEmit) onEmit(name, payload);
       return;
     }
     if (kind === 'npc') {
@@ -149,6 +219,23 @@ export function startScript(url: string, onSay?: (text: string) => void): Script
     says: () => said.slice(),
     first: () => said[0] || '',
     npcs: () => npcs.map((one) => ({ ...one })),
+    events: () => events.map((one) => ({ ...one })),
+    // The payload is passed as a parsed value, never as text a script could
+    // make the frame eval: the frame parses it itself and calls the handlers.
+    event(name: string, data: string) {
+      const win = frame.contentWindow;
+      if (!win) return false;
+      let payload: unknown;
+      try {
+        payload = JSON.parse(data);
+      } catch {
+        return false;
+      }
+      events.push({ name, data });
+      if (events.length > EVENTS_KEPT) events.shift();
+      win.postMessage({ k: 'event', name, data: payload }, '*');
+      return true;
+    },
     close() {
       clearTimeout(timer);
       window.removeEventListener('message', onMessage);
