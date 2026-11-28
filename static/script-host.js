@@ -27,6 +27,14 @@ page walks the goal through the map's collision, so a script can ask a guest to
 walk and can not put it through a wall; `tags` is the page's own word from the
 sealed claim; and `setProperty`/`getProperty` are `WA.player.state` under the
 other spelling WorkAdventure gives it, one table and not two.
+
+WA.room is the map this guest is standing on. `onEnterZone`/`onLeaveZone` keep
+the handlers a boundary is delivered to; `load` asks the page to walk to another
+room and posts the text a script wrote, which the page's door reads through the
+same rule a map's own exitUrl goes through — this frame resolves no URL and
+names no room; `setTiles` posts a bounded list of whole cells of one layer, which
+the page paints on the map it holds and refuses whole when one cell is outside
+it. Nothing a script sends from here reaches a sealed pair or routes audio.
 */
 
 const send = (msg) => parent.postMessage(msg, '*');
@@ -107,6 +115,18 @@ const UI_BUTTONS_MAX = 4;
 const UI_PANELS_MAX = 3;
 const UI_ROWS_MAX = 5;
 const UI_ID = /^[A-Za-z0-9_.-]{1,32}$/;
+
+// The bounds WA.room.load and WA.room.setTiles are held to inside this frame,
+// the same ones the page applies (`client/src/bounds.ts`): a room ask is a short
+// printable string, a layer name is matched against one alphabet, and a repaint
+// is at most ROOM_TILES_MAX whole cells whose tile ids stay inside
+// ROOM_GID_MAX. The page's numbers and these are held to each other by
+// room_bounds_test.go, so a request this frame accepts is never refused after
+// the trip and one it refuses is a refusal the script can see.
+const ROOM_LOAD_MAX = 256;
+const ROOM_TILES_MAX = 32;
+const ROOM_GID_MAX = 0x1fffffff;
+const ROOM_LAYER = /^[A-Za-z0-9 _-]{1,32}$/;
 
 // The chat listeners this frame holds, in registration order, and the event
 // listeners by name. Two tables because a line and an event are two kinds of
@@ -321,6 +341,66 @@ function zoneOn(side) {
     if (zoneHandlers[side].length >= ZONE_HANDLERS) return;
     zoneHandlers[side].push({ key: clean, fn });
   };
+}
+
+// roomLoad is `WA.room.load(roomId)`. It bounds the text a script wrote and
+// posts it as `rdl`; the room it names is the page's decision, and the page
+// makes it with the same rule a map's exitUrl goes through (`roomworld.ts`
+// roomOfExit, then `config.ts` ROOM_RE). This frame never resolves a path, never
+// builds a URL and never names a room, because a script that could pick the URL
+// the page walks to would be a script that routes a guest anywhere. A value that
+// is not a string, or one carrying a control character, is refused here so the
+// script's own bad call reads as its own bad call.
+function roomLoad(room) {
+  if (typeof room !== 'string') return;
+  const text = room.length > ROOM_LOAD_MAX ? '' : room;
+  if (!text) return;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return;
+  }
+  send({ k: 'rdl', room: text });
+}
+
+// roomTiles is `WA.room.setTiles(tiles, layer)`: a small, closed subset of
+// WorkAdventure's call. The list is at most ROOM_TILES_MAX whole cells, each a
+// tile id inside ROOM_GID_MAX, in one layer (or the map's own floor when the
+// script names none). The whole list is refused for one bad entry rather than
+// sent short, so a script never gets a map half painted and the page never has
+// to guess which half was meant. Both WA spellings are read here: `[[x, y,
+// tile], ...]` and `[{ x, y, tile }, ...]`.
+function roomTiles(tiles, layer) {
+  if (!Array.isArray(tiles) || !tiles.length || tiles.length > ROOM_TILES_MAX) return;
+  let named = '';
+  if (layer !== undefined && layer !== null && layer !== '') {
+    if (typeof layer !== 'string' || !ROOM_LAYER.test(layer)) return;
+    named = layer;
+  }
+  const cells = [];
+  for (const one of tiles) {
+    let x;
+    let y;
+    let gid;
+    if (Array.isArray(one)) {
+      x = one[0];
+      y = one[1];
+      gid = one[2];
+    } else if (one && typeof one === 'object') {
+      x = one.x;
+      y = one.y;
+      gid = one.tile === undefined ? one.gid : one.tile;
+    } else {
+      return;
+    }
+    // A field has to be a number and is never coerced into one: `Number('')` is
+    // 0, so a coercion would turn a typo in a cell into a write on the map's
+    // corner. The page refuses the same shapes again.
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof gid !== 'number') return;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) return;
+    if (!Number.isInteger(gid) || gid < 0 || gid > ROOM_GID_MAX) return;
+    cells.push({ x, y, gid });
+  }
+  send({ k: 'rtl', layer: named, cells });
 }
 
 // wa:player is the read and the ask, and both are about this guest alone.
@@ -695,6 +775,20 @@ const WA = {
     // looser than WA.
     onEnterZone: zoneOn('enter'),
     onLeaveZone: zoneOn('leave'),
+    // Ask the page to walk this guest to another room. `load` takes the text
+    // WorkAdventure's own call takes (a map beside this one, a page of this
+    // site, a full address) and posts it; the page's door decides whether it
+    // names a room here. This frame resolves nothing, so a script can not choose
+    // the URL the page walks to. Nothing is loaded and nothing navigates before
+    // that answer, and a text that is not a room on this host is one refused
+    // line and no movement.
+    load: roomLoad,
+    // Repaint cells of the map this guest is standing on. This is the small
+    // honest subset of WA's call: one layer, at most ROOM_TILES_MAX whole cells,
+    // each a tile id the map can draw. The page paints them on the map it holds
+    // and refuses the whole list when one cell is outside it, so a repaint can
+    // not write outside the map or allocate more than one bounded array.
+    setTiles: roomTiles,
   },
   // A named event every other guest's copy of this script hears. It is a
   // broadcast and not a variable: nothing is stored, so a guest that joins later

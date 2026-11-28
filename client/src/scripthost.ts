@@ -57,6 +57,14 @@
  click on one is a message back into the frame and the map's own function runs
  there. Both die with the frame. The members this tree refuses, and why, are in
  WA_UI_INVENTORY.md.
+
+ A script may also ask for a different room: `WA.room.load` names one and
+ `WA.room.setTiles` repaints cells of the map it is standing on. Both are a
+ message this file bounds, and neither is a new route out of this page: a load
+ is handed to the same door a map's `exitUrl` goes through, which applies the
+ same normalisation and the same allowlist, and a repaint is a small closed list
+ of cells of the map in front of the guest, refused whole when one is outside it.
+ Nothing a script sends here reaches the sealed pair channel or routes audio.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -78,6 +86,9 @@ import {
   CHAT_NAME_MAX,
   CHAT_QUEUE_MAX,
   CHAT_TEXT_MAX,
+  CONTROLS_HOLD_MS_DEFAULT,
+  CONTROLS_HOLD_MS_MAX,
+  CONTROLS_HOLD_MS_MIN,
   EVENTS_KEPT,
   EVENT_DATA_MAX,
   EVENT_NAME,
@@ -88,12 +99,13 @@ import {
   PLAYER_POS_MAX,
   PLAYER_SPEED_MAX,
   PLAYER_SPEED_MIN,
-  CONTROLS_HOLD_MS_DEFAULT,
-  CONTROLS_HOLD_MS_MAX,
-  CONTROLS_HOLD_MS_MIN,
   navUrl,
   PLAYER_TAGS_MAX,
   PLAYER_TAG_MAX,
+  ROOM_LOADS_KEPT,
+  ROOM_TILES_KEPT,
+  roomAsk,
+  roomTiles,
   SAYS_KEPT,
   STATE_KEY,
   STATE_LIST_MAX,
@@ -106,6 +118,7 @@ import {
   uiLabel,
   uiText,
   ZONES_KEPT,
+  type RoomCell,
 } from './bounds.js';
 // A zone's id alphabet and display name size are the loader's own: an id a map
 // is allowed to write must not be dropped after the trip into a frame, and the
@@ -153,6 +166,14 @@ export type ScriptHost = {
   // this file's check: the observable a test reads to prove a repaired id never
   // reached the door, and capped the same way.
   rooms(): { id: string }[];
+  // loads is every room a script asked to walk to with `WA.room.load`, oldest
+  // first, as this file bounded it: the observable a test reads to prove a
+  // `javascript:` string or an address of another host never reached the door.
+  roomLoads(): { room: string }[];
+  // paints is every repaint a script asked for with `WA.room.setTiles`, oldest
+  // first, after this file's check: the layer, the cells and how many of them
+  // this file passed on. A refused list never appears here at all.
+  roomPaints(): { layer: string; cells: RoomCell[] }[];
   // holds is every walk-key hold a script asked for, oldest first: what it asked
   // for and what this file passed on, so a test can prove a huge request was
   // clamped rather than granted, and capped like the rest.
@@ -232,6 +253,8 @@ function inert(reason: string): ScriptHost {
     moves: () => [],
     offers: () => [],
     rooms: () => [],
+    roomLoads: () => [],
+    roomPaints: () => [],
     holds: () => [],
     events: () => [],
     event: () => false,
@@ -342,6 +365,17 @@ export type ScriptSink = {
   // the client's own alphabet. The page hands it to the door, which leaves this
   // room and joins that one; nothing is repaired into an id.
   room?: (id: string) => boolean;
+  // load is `WA.room.load`: the text of a room a script asked to walk to, held
+  // to a length and to printable characters by this file. The page hands it to
+  // the door, which applies the same `roomOfExit` normalisation and the same
+  // `ROOM_RE` allowlist a map's `exitUrl` goes through, and answers whether it
+  // walked. Nothing here resolves a URL and nothing here remembers one.
+  load?: (text: string) => boolean;
+  // tiles is `WA.room.setTiles`: one layer name and a closed list of whole
+  // cells, all bounded by this file. The page paints them on the map it is
+  // showing and refuses the whole list when a cell is outside it; the answer is
+  // how many cells it changed, and 0 for a refusal.
+  tiles?: (layer: string, cells: RoomCell[]) => number;
   // hold is a pause on this guest's walk keys, already clamped into the band the
   // page allows. It answers how many milliseconds were granted, and 0 for a
   // refusal: the page caps how many holds a map may take, so a script that
@@ -413,6 +447,12 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   const offers: { url: string }[] = [];
   const roomsAsked: { id: string }[] = [];
   const holdsAsked: { ms: number }[] = [];
+  // What `WA.room.load` and `WA.room.setTiles` asked for, as this file bounded
+  // it. Two records rather than one, because a load is a string and a repaint is
+  // a list, and both are capped: a script that asks in a loop is acted on and
+  // forgotten past the cap, never accumulated.
+  const roomLoadsAsked: { room: string }[] = [];
+  const roomPaintsAsked: { layer: string; cells: RoomCell[] }[] = [];
   // Every click on a box button or a menu row this host has posted back into the
   // frame, oldest first and capped like the rest. It is the one record here: the
   // boxes and the rows themselves are the drawing module's ("uiapi.ts"), so
@@ -442,6 +482,8 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     move: onMove,
     tab: onTab,
     room: onRoom,
+    load: onLoad,
+    tiles: onTiles,
     hold: onHold,
     release: onRelease,
     popup: onPopup,
@@ -567,6 +609,34 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       roomsAsked.push({ id });
       if (roomsAsked.length > PLAYER_MOVES_KEPT) roomsAsked.shift();
       if (onRoom) onRoom(id);
+    },
+    rdl(data) {
+      // `WA.room.load`: a room a script asked this guest to walk to. The text is
+      // bounded here to a short printable string and nothing else is decided:
+      // the room it names is the door's rule (`roomworld.ts` roomOfExit), which
+      // applies the same normalisation and the same allowlist a map's `exitUrl`
+      // goes through. That is deliberate — a script must not be able to name a
+      // URL this page then walks to, and a second normalisation here would be a
+      // second router that could disagree with the door's.
+      const text = roomAsk(data.room);
+      if (!text) return;
+      roomLoadsAsked.push({ room: text });
+      if (roomLoadsAsked.length > ROOM_LOADS_KEPT) roomLoadsAsked.shift();
+      if (onLoad) onLoad(text);
+    },
+    rtl(data) {
+      // `WA.room.setTiles`: a layer and a list of cells the script wants
+      // repainted. `roomTiles` refuses the whole list for one bad entry, one
+      // tile id past ROOM_GID_MAX, or more than ROOM_TILES_MAX entries, so a
+      // page never sees a request it has to bound again to be safe — it bounds
+      // it again anyway, because the map it holds is what decides which cells
+      // are inside it. Nothing here allocates more than the cap, and the record
+      // keeps the newest few.
+      const paint = roomTiles(data.cells, data.layer);
+      if (!paint) return;
+      roomPaintsAsked.push({ layer: paint.layer, cells: paint.cells });
+      if (roomPaintsAsked.length > ROOM_TILES_KEPT) roomPaintsAsked.shift();
+      if (onTiles) onTiles(paint.layer, paint.cells);
     },
     hold(data) {
       // A pause on this guest's walk keys. It is clamped here into the band the
@@ -767,6 +837,9 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     moves: () => moves.map((one) => ({ ...one })),
     offers: () => offers.map((one) => ({ ...one })),
     rooms: () => roomsAsked.map((one) => ({ ...one })),
+    roomLoads: () => roomLoadsAsked.map((one) => ({ ...one })),
+    roomPaints: () =>
+      roomPaintsAsked.map((one) => ({ layer: one.layer, cells: one.cells.map((c) => ({ ...c })) })),
     holds: () => holdsAsked.map((one) => ({ ...one })),
     picked: () => picksHeld.map((one) => ({ ...one })),
     // One click on one box button or one row, posted into the frame so the map's
@@ -888,6 +961,8 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       moves.length = 0;
       offers.length = 0;
       roomsAsked.length = 0;
+      roomLoadsAsked.length = 0;
+      roomPaintsAsked.length = 0;
       holdsAsked.length = 0;
       picksHeld.length = 0;
       lastPos = '';
