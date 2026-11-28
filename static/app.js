@@ -5569,12 +5569,10 @@
       eventStats.refused++;
       return false;
     }
-    let sent = 0;
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, { k: "evt", n: ev.n, d: ev.d });
-      sent++;
-    }
+    const sent = forEachReachable(
+      state.peers,
+      (peer) => sealedSend(peer, { k: "evt", n: ev.n, d: ev.d })
+    );
     eventStats.sent += sent;
     return sent > 0;
   }
@@ -5657,12 +5655,7 @@
       return false;
     }
     shared.set(key, { v, c, by: state.self });
-    let sent = 0;
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, { k: "st", n: key, v, c });
-      sent++;
-    }
+    const sent = forEachReachable(state.peers, (peer) => sealedSend(peer, { k: "st", n: key, v, c }));
     mapStateStats.sent += sent;
     return true;
   }
@@ -5710,11 +5703,11 @@
     if (target2) target2.state(key, v);
   }
   function stAsk(peer) {
-    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self) return;
+    if (!target2 || !reachable(peer) || !state.self) return;
     sealedSend(peer, { k: "stq" });
   }
   function stAnswer(peer) {
-    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self || state.leaving) return;
+    if (!target2 || !reachable(peer) || !state.self || state.leaving) return;
     const gate = allow2(outStart2, outCount2, FRAMES_PER_SEC, Date.now());
     outStart2 = gate.start;
     outCount2 = gate.count;
@@ -6383,7 +6376,7 @@
     return { k: "talks", ids };
   }
   function sendTalks(peer, ids) {
-    if (!peer || !peer.keys || peer.waiting) return;
+    if (!reachable(peer)) return;
     sealedSend(peer, talksFrame(ids));
   }
 
@@ -6612,11 +6605,10 @@
     const type = String(file.type || "").slice(0, 64);
     const x = fileID();
     const out = { x, file, name, size, type, peers: /* @__PURE__ */ new Map(), cancelled: false, el: null };
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
+    forEachReachable(state.peers, (peer) => {
       out.peers.set(peer.id, { peer, status: "offered", sent: 0, dead: false, wake: null });
       sealedSend(peer, { k: "file", a: "offer", x, n: name, z: size, m: type });
-    }
+    });
     if (!out.peers.size) {
       addChatLine(state.name, "no sealed peer for " + name, Date.now());
       return;
@@ -7802,7 +7794,7 @@
     toSealed({ k: "asr", ...obj });
   }
   function asrAnnounce(peer) {
-    if (!asr.on && !omni.on || !peer.keys || peer.waiting) return;
+    if (!asr.on && !omni.on || !reachable(peer)) return;
     sealedSend(peer, { k: "asr", s: "on" });
   }
   function tapVoice(peer, onBlock) {
@@ -11549,6 +11541,21 @@
   function pairLabel(peerId) {
     return [state.self, peerId].sort().join("|");
   }
+  function reachable(peer) {
+    return !!peer && !!peer.keys && !peer.waiting;
+  }
+  function announceable(peer) {
+    return !!peer && !!peer.keys;
+  }
+  function forEachReachable(peers, fn) {
+    let n = 0;
+    for (const peer of peers.values()) {
+      if (!reachable(peer)) continue;
+      fn(peer);
+      n++;
+    }
+    return n;
+  }
   function verifyEmojis(code) {
     const out = [];
     for (const ch of String(code || "").toLowerCase()) {
@@ -13402,13 +13409,10 @@
   function sendState() {
     refreshSelf();
     if (!state.self || state.leaving) return;
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, stateFrame(peer));
-    }
+    forEachReachable(state.peers, (peer) => sealedSend(peer, stateFrame(peer)));
   }
   function sealedSendState(peer) {
-    if (!peer.keys || peer.waiting) return;
+    if (!reachable(peer)) return;
     sealedSend(peer, stateFrame(peer));
   }
   function setHand(on) {
@@ -14308,7 +14312,7 @@
     return list;
   }
   function handOver(peer, why) {
-    if (!peer || !peer.keys || peer.waiting) return;
+    if (!reachable(peer)) return;
     const root = rootFingerprint(state.room);
     if (!root || root === (state.idKey && state.idKey.fp)) return;
     peer.handAsks = (peer.handAsks || 0) + 1;
@@ -14549,14 +14553,14 @@
     const self2 = ownTile();
     if (self2) paintName(self2, name, true);
     for (const peer of state.peers.values()) {
-      if (!peer.keys) continue;
+      if (!announceable(peer)) continue;
       peer.announcedName = "";
       sealedAnnounceName(peer);
     }
     return true;
   }
   function sealedAnnounceName(peer) {
-    if (!peer.keys || !state.name || peer.announcedName === state.name) return;
+    if (!announceable(peer) || !state.name || peer.announcedName === state.name) return;
     peer.announcedName = state.name;
     sealedSend(peer, { k: "name", n: state.name });
   }
@@ -14601,16 +14605,16 @@
     return out.w;
   }
   function sealedSendSdp(peer, kind, sdp) {
-    if (!peer.keys || !sdp) return;
+    if (!announceable(peer) || !sdp) return;
     sealedSend(peer, { k: "sdp", d: kind, s: sdp });
   }
   function sealedSendCand(peer, cand) {
-    if (!peer.keys || !cand) return;
+    if (!announceable(peer) || !cand) return;
     sealedSend(peer, { k: "cand", c: cand });
   }
   var ENC_MAX = 96 * 1024 + 2;
   function sealedSend(peer, obj) {
-    if (!peer.keys) return;
+    if (!announceable(peer)) return;
     const seq = peer.seqOut + 1;
     const out = pqCall((json) => pqModule().seal(json), {
       key: b64e(peer.keys.sendChat),
@@ -14627,10 +14631,7 @@
     sealedSendOpaque(peer.id, { k: "app", q: seq, b: out.b });
   }
   function toSealed(obj) {
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, obj);
-    }
+    forEachReachable(state.peers, (peer) => sealedSend(peer, obj));
   }
   function sendSealedChat() {
     const input = $("chat-text");

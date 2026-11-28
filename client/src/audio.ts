@@ -11,6 +11,7 @@ import { applyFlags, volGain } from './volume.js';
 import { refreshSelf } from './devices.js';
 import { isRouted } from './presence.js';
 import { sealedSend } from './gate.js';
+import { forEachReachable, reachable } from './sealed.js';
 import { scriptURL } from './trust.js';
 
 // ------------------------------------------------------------- talking light
@@ -578,16 +579,14 @@ function stateFrame(peer) {
 export function sendState() {
   refreshSelf();
   if (!state.self || state.leaving) return;
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
-    sealedSend(peer, stateFrame(peer));
-  }
+  forEachReachable(state.peers, (peer) => sealedSend(peer, stateFrame(peer)));
 }
 
 // sealedSendState hands the current flags to one pair that has just proved the
-// passphrase, so a guest that joins later still learns the toggles.
+// passphrase, so a guest that joins later still learns the toggles. A pair the
+// room holds out waits for admitPeer's sendState instead.
 export function sealedSendState(peer) {
-  if (!peer.keys || peer.waiting) return;
+  if (!reachable(peer)) return;
   sealedSend(peer, stateFrame(peer));
 }
 

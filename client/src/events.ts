@@ -18,6 +18,7 @@
 
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
+import { forEachReachable } from './sealed.js';
 
 // The bound on an event name. It is a slug a map author types and it crosses a
 // frame boundary, a sealed frame and back into another frame, so it is short and
@@ -112,12 +113,9 @@ export function eventSend(name: unknown, payload: unknown): boolean {
     eventStats.refused++;
     return false;
   }
-  let sent = 0;
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
-    sealedSend(peer, { k: 'evt', n: ev.n, d: ev.d });
-    sent++;
-  }
+  const sent = forEachReachable(state.peers, (peer) =>
+    sealedSend(peer, { k: 'evt', n: ev.n, d: ev.d }),
+  );
   eventStats.sent += sent;
   return sent > 0;
 }

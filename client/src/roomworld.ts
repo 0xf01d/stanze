@@ -53,7 +53,7 @@ import {
   statusHook,
 } from './presence.js';
 import { sealedSend } from './gate.js';
-import { peerName } from './sealed.js';
+import { peerName, reachable } from './sealed.js';
 
 // The nodes of the world, built on demand and kept across a call: a view that
 // is torn down and rebuilt on every join would leave listeners behind.
@@ -945,6 +945,6 @@ export function talksFrame(ids: string[]): { k: 'talks'; ids: string[] } {
 }
 
 function sendTalks(peer: any, ids: string[]) {
-  if (!peer || !peer.keys || peer.waiting) return;
+  if (!reachable(peer)) return;
   sealedSend(peer, talksFrame(ids));
 }
