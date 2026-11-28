@@ -5,9 +5,10 @@
  WorkAdventure has two area classes, "zone" and "area", and both are a rectangle
  with a name, an occupancy cap and a bubble radius. A zone here is that, and it
  is where guests talk; a zone that names an exitUrl carries a guest to the room
- the map names, and a zone marked start is where that room lands one. stanze has
- no megaphone, so there is no podium. An author property this file does not name
- is ignored, never guessed at.
+ the map names, and a zone marked start is where that room lands one. A speaker
+ zone is the podium: the guest standing in it is heard by the whole room, which
+ is `megaphone.ts`'s rule and the one kind that reaches past the bubble. An
+ author property this file does not name is ignored, never guessed at.
 */
 
 // ZONE_CLASS is the one class a map object may carry to become a zone.
@@ -19,9 +20,19 @@ export const ZONE_CLASS = 'zone';
 // start and exit fields of a zone, so it works with any kind. A desk is
 // WorkAdventure's personal area: it is not a talk rule at all (the proximity
 // judge knows meeting and silent and treats a desk like any other area), it is
-// here because a route pays to cross one (issue #17). A kind the table does not
-// know is a plain area.
-export const ZONE_KINDS = ['meeting', 'silent', 'desk'] as const;
+// here because a route pays to cross one (issue #17). A speaker zone is the
+// podium, and its rule is not a distance at all: a guest standing in one is
+// heard across the map, one way, which is the megaphone of `megaphone.ts`. A
+// kind the table does not know is a plain area.
+export const SPEAKER_KIND = 'speaker';
+export const ZONE_KINDS = ['meeting', 'silent', 'desk', SPEAKER_KIND] as const;
+
+// speakerZone is the one predicate the megaphone rule reads. It takes the kind
+// of a zone and not a word a page sent: the kind comes off the map, through
+// `map.ts`, and is checked against ZONE_KINDS above before it survives.
+export function speakerZone(zone: { kind: string }): boolean {
+  return !!zone && zone.kind === SPEAKER_KIND;
+}
 
 // DEFAULT_PROXIMITY is the bubble of a zone that names none: WorkAdventure's
 // own conversation bubble.
