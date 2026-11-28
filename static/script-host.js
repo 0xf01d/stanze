@@ -95,6 +95,19 @@ const CONTROLS_HOLD_MS_MIN = 1000;
 const CONTROLS_HOLD_MS_MAX = 30000;
 const CONTROLS_HOLD_MS_DEFAULT = 10000;
 
+// The bounds WA.ui is held to inside this frame, the same ones the page applies
+// (`client/src/bounds.ts`): one message box or one menu row carries at most this
+// much text, a row or a button label at most this much, a box at most this many
+// buttons, and a map at most this many boxes and rows at once. The id alphabet is
+// the page's own, so an id a script writes is never dropped after the trip.
+// ui_bounds_test.go holds these to the page's declarations.
+const UI_TEXT_MAX = 500;
+const UI_LABEL_MAX = 40;
+const UI_BUTTONS_MAX = 4;
+const UI_PANELS_MAX = 3;
+const UI_ROWS_MAX = 5;
+const UI_ID = /^[A-Za-z0-9_.-]{1,32}$/;
+
 // The chat listeners this frame holds, in registration order, and the event
 // listeners by name. Two tables because a line and an event are two kinds of
 // news: every chat listener hears every line, while an event listener hears
@@ -467,7 +480,183 @@ globalThis.addEventListener('message', (event) => {
   else if (msg.k === 'zone') onZone(msg);
   else if (msg.k === 'pos') onPos(msg);
   else if (msg.k === 'tags') onTags(msg);
+  else if (msg.k === 'pick') onPick(msg);
 });
+
+// ---------------------------------------------------------------- WA.ui
+// The two members of WorkAdventure's UI this tree takes, and the refusal that
+// goes with them. Everything here is bounded in this frame and again in the page
+// (`client/src/bounds.ts`, `client/src/uiapi.ts`): the page is the end that
+// draws, and an opaque origin can not import the page's module, so the numbers
+// are written twice and held to each other by ui_bounds_test.go.
+//
+// A box and a row are ids and words on the wire, never code. The callbacks a map
+// hands in stay in this frame, in the two tables below, and a click arrives as
+// `pick` with the ids it names: the map's own function runs where the map's code
+// already lives and never in the page that draws the box. That is the whole
+// reason a popup is safe to take and a third-party iframe is not.
+
+// The id a box or a row is known by. A map names its own when it names one (a
+// menu's `key`, a box's `id` option) and that word is matched, never repaired: an
+// id outside the alphabet is this frame's refusal, because an id the page would
+// read differently from the map's spelling is an id the map cannot close. A map
+// that names none gets a counter word this frame makes up, which is the one case
+// where a word is invented instead of read.
+let uiSeq = 0;
+const uiKey = (raw, prefix) => {
+  if (raw === undefined || raw === null) {
+    uiSeq++;
+    return prefix + uiSeq;
+  }
+  return typeof raw === 'string' && UI_ID.test(raw) ? raw : '';
+};
+
+// The boxes and the rows this frame has told the page about, and the callbacks
+// that belong to them. Each table is capped so a script in a loop can not grow
+// this frame without bound; the page holds its own cap and is the authority on
+// how many of each a guest actually sees.
+const UI_TABLE_MAX = 32;
+const boxCallbacks = new Map();
+const rowCallbacks = new Map();
+
+// uiText is this frame's copy of the page's `uiText`: printable, trimmed, cut.
+// A control character is dropped rather than drawn, because a message is read in
+// the page and a newline or an escape there is at best noise.
+const uiText = (raw, max) => {
+  if (typeof raw !== 'string' || !raw) return '';
+  let out = '';
+  for (let i = 0; i < raw.length && out.length <= max; i++) {
+    const c = raw.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) continue;
+    out += raw[i];
+  }
+  return out.trim().slice(0, max);
+};
+
+// The handle a popup is: WA's `Popup` has one method, and it is a message. The
+// same object comes back for the same box, so a map that keeps a handle and a
+// callback that is handed one are holding one thing.
+const popupHandles = new Map();
+const popupHandle = (id) => {
+  let handle = popupHandles.get(id);
+  if (!handle) {
+    handle = {
+      id,
+      close: () => {
+        send({ k: 'unpop', id });
+        popupHandles.delete(id);
+        boxCallbacks.delete(id);
+      },
+    };
+    popupHandles.set(id, handle);
+  }
+  return handle;
+};
+
+// openPopup is `WA.ui.openPopup(target, message, buttons, options)`. WA's first
+// argument names a Tiled rectangle the box is anchored to; this tree does not
+// carry object geometry into the client, so the anchor is accepted and ignored
+// and the box is placed over the map. `options` is this tree's small extension:
+// an `id` to reopen one box in place, and a `link` a guest may follow. The link
+// is held to the page's own allowlist below, before it is sent at all, so a
+// `javascript:` link is this frame's refusal and not a page's silence.
+function openPopup(target, message, buttons, options) {
+  const bag = options && typeof options === 'object' ? options : {};
+  const id = uiKey(bag.id, 'box-');
+  // An id the map named wrongly is a box this frame does not open: the map gets a
+  // handle that closes nothing, and its own console is where the mistake is its to
+  // see. Silence would be a box the map could never close.
+  if (!id) return { id: '', close: () => {} };
+  const text = uiText(message, UI_TEXT_MAX);
+  if (!text) return popupHandle(id);
+  const list = [];
+  const calls = [];
+  for (const one of Array.isArray(buttons) ? buttons : []) {
+    if (list.length >= UI_BUTTONS_MAX) break;
+    if (!one || typeof one !== 'object') continue;
+    const label = uiText(one.label, UI_LABEL_MAX);
+    if (!label) continue;
+    const which = typeof one.id === 'string' && UI_ID.test(one.id) ? one.id : 'b' + (list.length + 1);
+    list.push({ id: which, label, className: typeof one.className === 'string' ? one.className : '' });
+    calls.push({ id: which, fn: typeof one.callback === 'function' ? one.callback : null });
+  }
+  const link = navUrl(bag.link);
+  if (boxCallbacks.size >= UI_TABLE_MAX && !boxCallbacks.has(id)) return popupHandle(id);
+  boxCallbacks.set(id, calls);
+  send({ k: 'pop', id, text, buttons: list, link });
+  return popupHandle(id);
+}
+
+// registerMenuCommand is `WA.ui.registerMenuCommand(text, options)`: the row
+// exists until the map is unloaded or the handle's `remove()` is called, which
+// is what WA promises. `options.iframe` is refused here rather than drawn
+// somewhere else: a menu whose body is somebody else's page is the third-party
+// frame this tree declined, and the author gets one line naming it.
+function registerMenuCommand(text, options) {
+  const bag = options && typeof options === 'object' ? options : {};
+  const id = uiKey(bag.key, 'row-');
+  if (!id) return { id: '', open: () => {}, remove: () => {} };
+  const handle = {
+    id,
+    // WA's `open` shows the menu's own iframe; this tree has no such iframe, so
+    // a click the guest makes is the only thing that opens a callback row. It
+    // takes nothing and does nothing, which is honest: there is nothing to open.
+    open: () => {},
+    remove: () => {
+      send({ k: 'unmenu', id });
+      rowCallbacks.delete(id);
+    },
+  };
+  if (bag.iframe !== undefined) {
+    console.warn(
+      'stanze: WA.ui.registerMenuCommand with an `iframe` is refused; there is no third-party frame in this tree. See WA_UI_INVENTORY.md.',
+    );
+    return handle;
+  }
+  const words = uiText(text, UI_LABEL_MAX);
+  if (!words) return handle;
+  if (rowCallbacks.size >= UI_TABLE_MAX && !rowCallbacks.has(id)) return handle;
+  rowCallbacks.set(id, { fn: typeof bag.callback === 'function' ? bag.callback : null, text: words });
+  send({ k: 'menu', id, text: words });
+  return handle;
+}
+
+// refusedUi is a member this tree declines on principle, published as a no-op
+// that says why in the script's own console so an author reads a reason rather
+// than a TypeError that looks like a broken bridge.
+const refusedUi = (name, why) => () => {
+  console.warn('stanze: ' + name + ' is refused; ' + why + ' See WA_UI_INVENTORY.md.');
+};
+
+// onPick is one click the guest made, arriving back from the page: the ids the
+// page drew, looked up in this frame's own tables. A box button is called with
+// the popup handle WA's signature promises; a row callback with the row's words,
+// which is what WA passes it. A throw in a map's function is this frame's
+// console and never the page's, and it does not stop the page drawing.
+function onPick(msg) {
+  const id = typeof msg.id === 'string' ? msg.id : '';
+  const which = typeof msg.b === 'string' ? msg.b : '';
+  if (!id) return;
+  if (which) {
+    const calls = boxCallbacks.get(id);
+    if (!calls) return;
+    const one = calls.find((b) => b.id === which);
+    if (!one || !one.fn) return;
+    try {
+      one.fn(popupHandle(id));
+    } catch (err) {
+      console.error(err);
+    }
+    return;
+  }
+  const row = rowCallbacks.get(id);
+  if (!row || !row.fn) return;
+  try {
+    row.fn(row.text);
+  } catch (err) {
+    console.error(err);
+  }
+}
 
 // The document a map script gets. Everything here is a message the page checks:
 // the frame has no guest, no position and no access to the page it speaks to.
@@ -707,8 +896,69 @@ const WA = {
     disableRightClick: noop,
     restoreRightClick: noop,
   },
+  // WA.ui: the two members this tree takes, and the ones it declines in writing.
+  //
+  // A message box is text and buttons the page builds; a menu row is one row
+  // under a slot the page already has. Both are ids and words on the wire and
+  // both die with the frame, so a map that uses neither costs a guest nothing and
+  // a map that uses them can not draw markup, open a window or cover the room.
+  //
+  // The iframe members (the modal, the websites) are refused for the reason #145
+  // recorded: frame-src is this origin, and a frame of someone else's page makes
+  // every guest fetch a URL the operator does not control on entering a room.
+  // `displayActionMessage` is refused because the space bar is a walk key here.
+  ui: {
+    openPopup,
+    // WA's `Popup` handle has `close()`; a script that kept the object it was
+    // given calls it there, and this closes every box this frame opened, which is
+    // the only shape a call with no argument can mean here.
+    closePopup: () => {
+      for (const id of Array.from(popupHandles.keys())) {
+        send({ k: 'unpop', id });
+        popupHandles.delete(id);
+        boxCallbacks.delete(id);
+      }
+    },
+    registerMenuCommand,
+    // A row this page does not hold answers null rather than hanging: a script
+    // that awaits it keeps running.
+    getMenuCommand: () => Promise.resolve(null),
+    displayActionMessage: refusedUi(
+      'WA.ui.displayActionMessage',
+      'the space bar is a walk key in this tree, and a page that took it for a map callback would be taking a walking key away from the guest.',
+    ),
+    modal: {
+      openModal: refusedUi(
+        'WA.ui.modal.openModal',
+        'a modal is an iframe of a third-party page, and there is no third-party frame in this tree.',
+      ),
+      closeModal: () => {},
+    },
+    website: {
+      open: refusedUi(
+        'WA.ui.website.open',
+        'a UI website is an iframe of a third-party page, and there is no third-party frame in this tree.',
+      ),
+      close: () => {},
+      getAll: () => Promise.resolve([]),
+      getById: () => Promise.resolve(null),
+    },
+    // The members that name a UI this tree does not have at all. They are no-ops
+    // and not refusals: there is nothing to disable, and a silent no-op is a lie
+    // only if it claims to work.
+    actionBar: {
+      addButton: noop,
+      removeButton: noop,
+    },
+    banner: {
+      openBanner: noop,
+      closeBanner: noop,
+    },
+    playVideo: () => Promise.resolve({ stop: noop }),
+  },
 };
 globalThis.WA = WA;
+
 
 // A script that 404s or throws is a map that draws and says nothing: the page
 // is told it failed and keeps walking, because a broken map script is not a

@@ -222,6 +222,15 @@
         </div>
       </div>
     </div>
+    <!-- The rows a map registers (WA.ui.registerMenuCommand). The slot is
+         hidden until a row exists, so a map that registers nothing leaves the
+         menu bar exactly as it was: same width, same order, no gap. -->
+    <div class="menubar-slot" id="menu-map-slot" hidden>
+      <button id="menu-map-btn" class="menubar-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-map">map</button>
+      <div id="menu-map" class="menubar-menu" role="menu" aria-labelledby="menu-map-btn" hidden>
+        <div id="menu-map-list"></div>
+      </div>
+    </div>
     <div class="menubar-slot">
       <button id="menu-you-btn" class="menubar-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-you">you</button>
       <div id="menu-you" class="menubar-menu" role="menu" aria-labelledby="menu-you-btn" hidden>
@@ -295,6 +304,12 @@
                always visible while it lasts: a guest whose keys do nothing has
                to be able to read why, and how long it has left. -->
           <p id="world-hold" class="world-hold" hidden role="status" aria-live="polite"></p>
+          <!-- The message boxes a map asks for (WA.ui.openPopup). The page
+               builds every node inside this one container out of text and
+               buttons, so a map's message is text and never markup, and an
+               empty container draws nothing and costs nothing. -->
+          <div id="world-box" class="world-box" aria-live="polite"></div>
+
           <!-- The pictures of the room beside the map: a narrow strip of
                small tiles on one edge, so a walk never hides a face. Empty and
                collapsed until somebody in the conversation has a picture. -->
