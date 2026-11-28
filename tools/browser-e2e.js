@@ -437,7 +437,7 @@ async function stats(page) {
       offSwitch.quiet.mic === true && offSwitch.quiet.away === false, JSON.stringify(offSwitch.quiet));
 
     // Toggling an effect on a live pipeline must not swap the sender track:
-    // a swap costs a keyframe and the picture blinks (katia, 2026-11-23).
+    // a swap costs a keyframe and the picture blinks.
     const swapsBefore = await pageA.evaluate(() => window.e2eApp.effects().swaps);
     await pageA.evaluate(() => window.e2eApp.setLook('mono'));
     await sleep(300);

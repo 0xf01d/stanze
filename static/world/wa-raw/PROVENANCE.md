@@ -18,10 +18,7 @@ below on 2026-11-26; every hash matched.
 The repository is licensed **AGPLv3 plus Commons Clause**
 (`play/LICENSE.txt`, `desktop/LICENSE.txt`; GitHub reports `license: null`).
 Several art files carry their own third-party notices which override that.
-See `researchB_assets.md` for the full review. Katia has ruled this project an
-academic study, so upstream licences are recorded here for traceability rather
-than treated as a redistribution blocker; the published set under
-`static/world/` is a redraw, not the copied sheets.
+See `researchB_assets.md` for the full review. The published set under `static/world/` is a redraw rather than the copied sheets; that reasoning does not cover the originals kept here.
 
 ## Files (repo path, bytes, sha256)
 

@@ -18,7 +18,7 @@ import (
 var b32Lower = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
 func main() {
-	base := flag.String("base", "https://stanze.ch-test.katia.sh", "https base url")
+	base := flag.String("base", "", "https base url to probe (required)")
 	room := flag.String("room", "", "room id (created when empty)")
 	flag.Parse()
 

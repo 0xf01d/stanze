@@ -13,7 +13,11 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require(process.env.PW);
 
-const BASE = (process.env.BASE || 'https://stanze.ch-test.katia.sh').replace(/\/+$/, '');
+const BASE = (process.env.BASE || '').replace(/\/+$/, '');
+if (!BASE) {
+  console.error('shots: set BASE to the server to photograph, for example BASE=http://127.0.0.1:8096');
+  process.exit(2);
+}
 const OUT = process.env.OUT || path.join(__dirname, '..', 'scripts-out');
 const W = 1280;
 const H = 800;
