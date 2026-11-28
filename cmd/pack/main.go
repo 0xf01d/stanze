@@ -72,7 +72,7 @@ func main() {
 	}
 	// The page fetches these at run time and a missing one is a broken feature
 	// only the browser notices, so the packer refuses to ship without them.
-	for _, must := range []string{"fe.wasm", "fe.q8"} {
+	for _, must := range []string{"fe.wasm", "fe.q8", "facemesh/selfie_segmenter.tflite"} {
 		p := filepath.Join(*src, filepath.FromSlash(must))
 		st, err := os.Stat(p)
 		if err != nil {
