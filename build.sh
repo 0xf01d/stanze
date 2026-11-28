@@ -117,6 +117,11 @@ stage_fe() {
 	TIER="$tier" CC="$FE_CC" "$here/tools/fewasm/build.sh" "$here/tools/fewasm/out" >/dev/null
 	cp "$here/tools/fewasm/out/fe.wasm" static/fe.wasm
 	cp "$here/tools/fewasm/engine/weights/fe.q8" static/fe.q8
+	# The bake's own record of which tier produced the module goes with it: the
+	# module is committed, so a clone has to be able to say which bake it holds
+	# without having run this stage. tools/fe-check.mjs reads it to prove the
+	# module and the tier in tools/fewasm/tier agree.
+	cp "$here/tools/fewasm/out/fe.tier" static/fe.tier
 	# The builder leaves the debug and name sections in; the page never reads
 	# them and they double the module.
 	FE_STRIP="$(dirname "$FE_CC")/llvm-strip"

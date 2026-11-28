@@ -33,6 +33,13 @@ import (
 	"sort"
 )
 
+// notClient is the one file under static/ that is not a client file: the
+// module's own record of the bake that produced it. It is committed beside the
+// module so a clone can say which bake it holds, and tools/fe-check.mjs reads
+// it; the page never asks for it, so it is kept out of the archive and out of
+// the bundle key.
+var notClient = map[string]bool{"fe.tier": true}
+
 func main() {
 	src := flag.String("src", "static", "directory of client files")
 	out := flag.String("out", "packed/static.tgz", "output archive")
@@ -50,7 +57,11 @@ func main() {
 		if err != nil {
 			return err
 		}
-		names = append(names, filepath.ToSlash(rel))
+		rel = filepath.ToSlash(rel)
+		if notClient[rel] {
+			return nil
+		}
+		names = append(names, rel)
 		return nil
 	})
 	if err != nil {
