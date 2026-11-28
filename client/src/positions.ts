@@ -36,9 +36,9 @@ export const IDLE_DELAY = 1000;
 // (30 Hz walking, 1 Hz standing, a burst after a stall) needs no guess about
 // the gap and no second mechanism to hide one.
 //
-// The three constants are the paper's, tuned for a map in pixels at the tree's
-// WALK_SPEED of 160 px/s: a still guest sits at MIN_CUTOFF, and a walk puts the
-// cutoff near 4 Hz, which is about 40 ms of lag and no visible ripple.
+// The three constants are the paper's, tuned for a map in pixels at this tree's
+// WALK_SPEED of 200 px/s (keys.ts): a still guest sits at MIN_CUTOFF, and a walk
+// lifts the cutoff with the speed of its motion.
 export const MIN_CUTOFF = 1.2;
 export const BETA = 0.02;
 export const D_CUTOFF = 1.0;
