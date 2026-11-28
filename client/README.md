@@ -40,9 +40,9 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/room.ts](src/room.ts) | 383 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/signaling.ts](src/signaling.ts) | 219 | The websocket frames, both directions. |
+| [src/signaling.ts](src/signaling.ts) | 236 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 382 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 912 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/gate.ts](src/gate.ts) | 1019 | The room gate: the passphrase, the sealed claims, and the admission record the server keeps — a seat is a permission, and one page holds the door. |
 | [src/host.ts](src/host.ts) | 289 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |

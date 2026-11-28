@@ -5,6 +5,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { clamp, isAdmin, say, setAdmins } from './util.js';
+import { send } from './menu.js';
 import { ownTile, paintName, paintRowDeaf, paintStatusFor, rowOf } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { admitPeer, hostMenu, markAdmins, paintWaiting } from './host.js';
@@ -317,21 +318,15 @@ export function sealedOnClaim(peer, obj) {
   adoptClaim(obj);
 }
 
-// startAuthSeed lets a page into a room it is alone in, and gives a rooted room
-// a first admin before anyone else joins: the page that made the room. The two
-// are separate decisions. Admission to an empty room is a waiting-room matter
-// and happens for any page; the first role is a root matter, so a page whose
-// identity is not in the room id seeds no claim and asks the root for one
-// instead. An unrooted room therefore has no admin until it is handed a root,
-// and README says so.
+// startAuthSeed gives a rooted room a first admin before anyone else joins: the
+// page that made the room. Admission is not part of it any more — that is the
+// server's record, and a page is in when its own join frame says so — so this is
+// purely the role.
 export function startAuthSeed() {
   if (state.authTimer) clearTimeout(state.authTimer);
   state.authTimer = setTimeout(() => {
     state.authTimer = null;
     if (state.leaving || !state.self) return;
-    // A room with nobody else in it has no member to let this page in, so the
-    // first guest takes the room.
-    if (!state.peers.size && state.waiting) admitPeer(state.self);
     if (state.auth.n >= 0) return;
     if (!isRootOwner(rootFingerprint(state.room))) return;
     void issueClaim(0, [state.self]);
@@ -362,27 +357,22 @@ export function sealedOnWait(peer, obj) {
   state.wait = { on, n };
   state.waitingRoom = on;
   paintWaiting();
-  // A switch that goes off opens the room: every held guest is let in now,
-  // because a held guest only asks a few times and then waits in silence.
-  if (!on) admitAllHeld();
+  // The switch itself is the server's now: a sealed frame says what an admin
+  // asked for, and the record is what the room obeys. Nothing is admitted here.
 }
 
-// setWaitingRoom is the admin switch: one sealed commit to every pair. A page
-// with no role can not move it, and no page obeys a sender that holds none. It
-// asks the page that made the room for the role first, so a member of a rooted
-// room is never locked out of its own switch.
+// setWaitingRoom is the admin switch. The decision is the server's — it keeps
+// the record and it decides who may move the door — so this page asks, and the
+// servers answer is the frame that changes anything. A page that does not hold
+// the door says so rather than pretending it moved a switch.
 export function setWaitingRoom(on) {
   if (state.waiting) return;
-  if (!isAdmin(state.self)) {
+  if (!askHold(on)) {
     askRoot('the waiting room');
-    return;
+    say(
+      "the server does not give this page the door; only the room's first guest can open or close it",
+    );
   }
-  const n = state.wait.n + 1;
-  state.wait = { on: !!on, n };
-  state.waitingRoom = !!on;
-  toSealed({ k: 'wait', on: !!on, n });
-  paintWaiting();
-  if (!on) admitAllHeld();
 }
 
 // askRoot sends the hand-over request over every proved pair: only the page
@@ -393,88 +383,205 @@ export function askRoot(why) {
   }
 }
 
-// sealedAdmit lets one held guest in. Any member may do it: the gate proof
-// already showed that both pages hold the room, so no server has a say.
-export function sealedAdmit(peer) {
-  if (!peer || state.waiting) return;
-  sealedSend(peer, { k: 'admit' });
+// ---------------------------------------------------------------- admission
+//
+// Being in the room is a permission the server grants, not a hint a member
+// sends. The waiting room used to be a race between whichever members pressed
+// the button: any member could seal an admit, two members could admit two
+// different guests, and the set of pages inside depended on which of those
+// frames arrived. The record is the server's now (hub.go: the room's first
+// joiner holds the door, `admit` from any other page is dropped), and this page
+// reads that record and nothing else:
+//
+//   seats    id -> whether that page may speak in the room. Written only by
+//            applySeat, from the server's frame, so no sealed message can put a
+//            page inside it.
+//   doorId   the id of the page that may admit. This page asks only when it
+//            holds it, and it never acts on an admit from anybody else.
+//   waiting  this page's own seat: true until the server says it is in.
+//
+// The sealed frames the guests exchange still carry news of the room — chat,
+// flags, the role claim — but admission is not one of them. `in` over a sealed
+// pair is a guest saying "I am inside, ask the server", never a permission: a
+// page that reads it as one has handed the door back to whoever holds a pair.
+
+// seats is the record as this page last read it: one entry per peer it was told
+// about, and nothing for a peer it was not. It is filled from the server's frame
+// alone, so a page can be inside here only because the relay said so.
+export const seats = new Map<string, boolean>();
+
+// doorId is the page the server says may admit. Empty until the first frame.
+let doorId = '';
+
+// resetAdmission empties the record on a new join: every join is a new socket
+// and a new peer id, so a seat from the last one says nothing about this one.
+export function resetAdmission() {
+  seats.clear();
+  doorId = '';
 }
 
-// admitAllHeld lets every guest still outside in. A guest asks only a few times
-// and then goes quiet, so the room must not rely on another ask. The admit is
-// idempotent, so every page may send it.
+// applySeat installs one seat off the server's record. It is the only writer of
+// seats and doorId, so no path can move the door except the server's frame
+// doing it.
+export function applySeat(of, right, inside) {
+  if (typeof right === 'string') doorId = right;
+  if (!of) return;
+  seats.set(of, !!inside);
+  // The switch reads off the record: a room that is holding somebody is a room
+  // whose door is shut, and nothing else says so. So the box follows the server
+  // and not the click that asked for it.
+  let holding = false;
+  for (const [id, inRoom] of seats) if (id !== state.self && !inRoom) holding = true;
+  if (holding !== state.waitingRoom) {
+    state.waitingRoom = holding;
+    state.wait = { on: holding, n: state.wait.n + 1 };
+  }
+  if (of === state.self && !state.waiting && !inside) {
+    // This page was inside and the switch held it again: it keeps its pairs and
+    // stops being sent room news, which is what held means.
+    state.waiting = true;
+    paintWaiting();
+    paintHandQueue();
+    return;
+  }
+  if (of === state.self && state.waiting && inside) {
+    // The server let this page in. admitPeer hands over the media and the flags
+    // that were held back, and says so on every pair — which is news, not a
+    // permission: no page reads `in` as one.
+    admitPeer(state.self);
+    toSealed({ k: 'in' });
+    return;
+  }
+  paintWaiting();
+}
+
+// holdsDoor answers whether this page may admit anybody. It is the server's
+// answer off the record and never a local guess: a page whose frame named no
+// door holds none, whatever its role claim says.
+export function holdsDoor() {
+  return !!state.self && doorId === state.self;
+}
+
+// doorHolder is the page the server says may admit, for painting.
+export function doorHolder() {
+  return doorId;
+}
+
+// insideOf reads one peer's seat. A peer this page was told nothing about is not
+// inside: silence is not a yes.
+export function insideOf(id) {
+  return seats.get(id) === true;
+}
+
+// askAdmit asks the server to let one guest in. It is the whole of the admit
+// path from this page: a page that does not hold the door sends nothing, because
+// the server would drop the frame and the room would learn nothing from it.
+export function askAdmit(id) {
+  if (!id || !holdsDoor()) return false;
+  if (seats.get(id) === true) return false;
+  send({ t: 'admit', to: id });
+  return true;
+}
+
+// askHold asks the server to move the waiting room switch. Only the page that
+// holds the door may move it, and the server enforces exactly that. The box is
+// painted from state.waitingRoom, which the server's record sets, so this does
+// not flip it here: a switch that did nothing must not read as moved.
+export function askHold(on) {
+  if (!holdsDoor()) return false;
+  send({ t: 'hold', action: 'hold', on: !!on });
+  return true;
+}
+
+// sealedAdmit is the "let in" button. It asks the server, which is the only
+// thing that admits: the name is kept because the panel's button has always
+// called it that, and the sealed frame it used to send is exactly what the
+// finding was about.
+export function sealedAdmit(peer) {
+  if (!peer || state.waiting) return;
+  askAdmit(peer.id);
+}
+
+// admitAllHeld asks for every guest still outside at once. A guest that is held
+// asks only a few times and then goes quiet, so the room must not rely on another
+// ask; the server answers each one, and a second ask for an admitted guest is
+// harmless because it changes nothing.
 export function admitAllHeld() {
   if (state.waiting) return;
   for (const peer of state.peers.values()) {
-    if (!peer.waiting) continue;
-    sealedAdmit(peer);
-    admitPeer(peer.id);
+    if (insideOf(peer.id)) continue;
+    askAdmit(peer.id);
   }
 }
 
-// maybeAdmitHeld runs when a held guest says so. A member with the switch off
-// lets it in; with no member inside, the lower id keeps the room and lets the
-// other in, so a room never stays shut with nobody inside.
+// maybeAdmitHeld runs when a held guest says so. The server decides, so what
+// this page does depends on whether it holds the door: the holder asks the server
+// to let the guest in, and every other page asks nothing and waits for the
+// record. That is the whole of the fix: a guest can no longer be let in by
+// whichever member happened to answer first, because only one page may answer.
 export function maybeAdmitHeld(peer) {
   if (!peer || !peer.waiting) return;
-  if (!state.waiting) {
-    if (!state.waitingRoom || (peer.fp && state.insideFps.has(peer.fp))) {
-      // The member decides, and its own view follows at once: a page that keeps
-      // holding a guest it has just let in holds its media back as well, and the
-      // let in notice alone never clears it here.
-      sealedAdmit(peer);
-      admitPeer(peer.id);
-    }
-    return;
-  }
-  if (String(state.self) < String(peer.id)) {
-    admitPeer(state.self);
-    sealedAdmit(peer);
-    return;
-  }
-  // The lower id keeps the room and lets the other in, so this page waits for
-  // that news. Ask again a few times, because the one note can go out before
-  // the pair that carries it exists.
-  askHeldAgain(peer);
+  // The guest is already in by the record: nothing to ask for.
+  if (insideOf(peer.id)) return;
+  if (askAdmit(peer.id)) return;
+  // Not this page's door. The one page that holds it is told, over the sealed
+  // pair, that a guest is still outside — that is a nudge to ask the server, and
+  // the server decides. A page with no door sends nothing.
+  if (holdsDoor()) return;
+  askDoorHolder(peer);
 }
 
-// askHeldAgain repeats the held note on one pair. It is idempotent on the far
-// side and stops with the room; the count is capped so a silent room stays quiet.
-function askHeldAgain(peer) {
+// askDoorHolder passes a held guest's note to the page that holds the door. It
+// is news and not an order: the far side asks the server, and the server is what
+// admits. It is capped so a silent room stays quiet.
+function askDoorHolder(peer) {
   if (!peer || !state.waiting) return;
-  if ((peer.heldAsks || 0) >= 6) return;
+  if ((peer.heldAsks || 0) >= 3) return;
   peer.heldAsks = (peer.heldAsks || 0) + 1;
   const timer = setTimeout(() => {
     peer.heldTimers = (peer.heldTimers || []).filter((t) => t !== timer);
     if (state.leaving || !state.peers.has(peer.id) || !state.waiting) return;
-    sealedSend(peer, { k: 'held' });
+    // Told to the page that holds the door if this one has a pair with it,
+    // because the nudge is worth one frame and not a broadcast.
+    const house = state.peers.get(doorHolder());
+    if (house && house !== peer) sealedSend(house, { k: 'held' });
+    else sealedSend(peer, { k: 'held' });
   }, 2000);
   (peer.heldTimers = peer.heldTimers || []).push(timer);
 }
 
 // sealedOnHeld is a guest telling its pair that the room still holds it out.
+// The seat itself comes from the record, so this only nudges the page that holds
+// the door to ask for it.
 export function sealedOnHeld(peer) {
   if (!peer) return;
-  if (!peer.waiting) {
-    peer.waiting = true;
-    paintWaiting();
-    paintHandQueue();
-  }
   maybeAdmitHeld(peer);
 }
 
-// sealedOnAdmit is the news that a member let this page in.
+// sealedOnAdmit is a member saying it let this page in. It is news, not a
+// permission: the seat it acts on is the server's frame, and a page that took
+// this as the door would be back where the finding started. What it does say is
+// worth hearing — a pair that believes this page is inside — so the page paints
+// and waits for the record.
 export function sealedOnAdmit(peer) {
-  if (!state.waiting || !peer) return;
-  admitPeer(state.self);
-  toSealed({ k: 'in' });
+  if (!peer) return;
+  if (!insideOf(state.self) && !state.waiting) {
+    // The record holds this page out while a member says it is in: the two
+    // disagree, and the record wins. Nothing is admitted here.
+    paintWaiting();
+  }
 }
 
-// sealedOnIn is a guest saying it is inside. The claim is a hint, not a
-// permission: the room applies its own waiting rule.
+// sealedOnIn is a guest saying it is inside. It is a hint and not a permission,
+// and this page has no use for the hint: the seat it acts on comes from the
+// server's frame alone. Nothing here admits anybody on another page's word.
 export function sealedOnIn(peer) {
-  if (state.waiting || !peer || !peer.waiting) return;
-  maybeAdmitHeld(peer);
+  if (!peer) return;
+  // The news is still worth hearing for the one thing it does say: a pair that
+  // claims to be inside while this page's record holds it out is a page whose
+  // own record disagrees. It changes no seat — the server's frame is the only
+  // writer of those — so nothing is admitted here.
+  if (insideOf(peer.id) !== !peer.waiting) paintWaiting();
 }
 
 // sealedKick removes one peer from every page, so a page that ignores the notice

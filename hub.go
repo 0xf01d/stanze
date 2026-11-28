@@ -696,7 +696,7 @@ func (h *Hub) admit(p *Peer, target string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	room := p.room
-	if room == nil || target == "" || target == p.id {
+	if room == nil || target == "" {
 		return false
 	}
 	if room.admitRight != p.id {
@@ -704,6 +704,13 @@ func (h *Hub) admit(p *Peer, target string) bool {
 	}
 	st := seatOf(room, target)
 	if st == nil {
+		return false
+	}
+	// A page may admit itself only while it holds the right and its own seat is
+	// held. That is the last resort of a room nobody is left inside of: the door
+	// is held by the oldest page, and that page can open it for the room rather
+	// than being locked out by a record nobody else can move.
+	if target == p.id && st.admitted {
 		return false
 	}
 	if st.admitted {
@@ -715,9 +722,11 @@ func (h *Hub) admit(p *Peer, target string) bool {
 }
 
 // hold is the waiting room switch, and only the page holding the right may move
-// it. Shutting the door holds every seat but the holder's; opening it lets every
-// held seat in, in join order. It returns false when the caller may not move the
-// switch, so a frame that changes nothing is not answered either.
+// it. Shutting the door holds the guests that arrive after it, and it changes no
+// seat that is already in: a guest admitted once stays admitted, which is the
+// rule the whole record exists to keep. Opening the door lets every held seat in.
+// It returns false when the caller may not move the switch, so a frame that
+// changes nothing is not answered either.
 func (h *Hub) hold(p *Peer, on bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -726,14 +735,10 @@ func (h *Hub) hold(p *Peer, on bool) bool {
 		return false
 	}
 	room.open = !on
-	for _, st := range room.seats {
-		if on {
-			if st.id != p.id {
-				st.admitted = false
-			}
-			continue
+	if !on {
+		for _, st := range room.seats {
+			st.admitted = true
 		}
-		st.admitted = true
 	}
 	admitRightLocked(room)
 	return true
