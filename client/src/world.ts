@@ -348,6 +348,45 @@ function polygonRects(obj: any, points: any[]): { x: number; y: number; w: numbe
   return rects;
 }
 
+// ellipseRects rasterises a Tiled ellipse into the same rows of rects a polygon
+// becomes, by sampling its rim: the ellipse is the object's own width and height
+// around its x and y, so its bounding box is 0..w by 0..h. An ellipse read as
+// its box is the wrong shape at every corner: an author who draws a silent
+// ellipse around a stage mutes a guest standing in the corner of the box, and a
+// meeting ellipse lets talk reach a guest who never stepped inside it.
+//
+// The rim is sampled at a point per tile of the longer axis, bounded to 64, and
+// the samples are closed as a polygon: the rasteriser above then answers the
+// rows every zone consumer already reads, so Zone.rects, ZoneGrid, ZoneWatch
+// and the position frame learn nothing new. A box too small to close is the box.
+const ELLIPSE_POINTS = 64;
+
+function ellipseRects(obj: any): { x: number; y: number; w: number; h: number }[] {
+  const w = Math.round(Number(obj.width) || 0);
+  const h = Math.round(Number(obj.height) || 0);
+  if (w <= 0 || h <= 0) return [];
+  const rx = w / 2;
+  const ry = h / 2;
+  const points: { x: number; y: number }[] = [];
+  for (let i = 0; i < ELLIPSE_POINTS; i++) {
+    const angle = (i / ELLIPSE_POINTS) * Math.PI * 2;
+    points.push({ x: rx + Math.cos(angle) * rx, y: ry + Math.sin(angle) * ry });
+  }
+  // The rects come back in the object's own frame, so the origin is added back
+  // the way polygonRects adds it for a polygon.
+  const rects = polygonRects(obj, points);
+  if (!rects.length)
+    return [{ x: Math.round(Number(obj.x) || 0), y: Math.round(Number(obj.y) || 0), w, h }];
+  // The rows are put middle first, then outward. A hit test does not care about
+  // the order, but a spawn does: startPoint lands on the centre of rects[0], and
+  // the widest row is the only one whose centre is the centre of the ellipse.
+  // Reading the rows top down would put a guest marked start on the top rim.
+  const mid = (Number(obj.y) || 0) + ry;
+  return rects.sort(
+    (a, b) => Math.abs(a.y + a.h / 2 - mid) - Math.abs(b.y + b.h / 2 - mid) || a.y - b.y,
+  );
+}
+
 // zoneObjects turns the object layers into the zone list: an object whose
 // class is zone (or area, the older word) and its property bag. The shipped
 // map writes label and maxUsers; the runtime reads name and capacity, so the
@@ -398,7 +437,8 @@ function zoneObjects(objects: any[]): any[] {
       }
       let rects: { x: number; y: number; w: number; h: number }[];
       const shape = obj.polygon || obj.polyline;
-      if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
+      if (obj.ellipse === true) rects = ellipseRects(obj);
+      else if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
       else
         rects = [
           {
@@ -527,7 +567,7 @@ async function startLayerRect(
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
 // tools/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
-const OWN_MAPS = /^(office|conference|floorlayer|anim)$/;
+const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure

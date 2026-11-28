@@ -162,6 +162,7 @@ func TestFloorArtCoversEveryPixel(t *testing.T) {
 		// so every fixture the browser suite walks belongs here.
 		{name: "floorlayer", mapPath: "static/world/maps/floorlayer.tmj", artDir: "static/world/maps"},
 		{name: "anim", mapPath: "static/world/maps/anim.tmj", artDir: "static/world/maps"},
+		{name: "ellipse", mapPath: "static/world/maps/ellipse.tmj", artDir: "static/world/maps"},
 	}
 	for _, c := range cases {
 		c := c

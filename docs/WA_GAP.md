@@ -127,7 +127,7 @@ all live behind it).
 | Animated tiles | done | `world.ts` `animTable` reads `tiles[].animation`, `loadWorld` keeps the paint stack of every animated cell and `World.anim` repairs it on the room's clock; the delay is clamped to >= 16 ms with a 100 ms fallback (`tools/map-e2e.js`) |
 | `floorLayer` split of behind/above | done | `world.ts` `walkLayers` counts the split, `loadWorld` draws every tile layer after it over the guests; a map with none keeps the name rule (`tools/map-e2e.js`) |
 | Parallax layers | **missing** | `parallaxx/y` ignored |
-| Ellipse areas as a real ellipse | partial | reads as its bounding box (`polygonRects`) |
+| Ellipse areas as a real ellipse | done | `world.ts` `ellipseRects` samples the rim into the same rows of rects a polygon becomes, so the hit test is the ellipse; a `.wam` area is still its rectangle (no shape field) |
 | Jitsi room on an area | **missing** | `world.ts` recognises `jitsiRoom` and falls back to a plain meeting area. stanze *is* the call, so the only missing part is the external-link case |
 | Web page in a side panel on an area | **missing** | `openWebsite` is not read |
 

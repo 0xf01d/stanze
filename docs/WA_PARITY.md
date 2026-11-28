@@ -50,7 +50,7 @@ Status words:
 | # | WA behaviour | status | where / why |
 |---|---|---|---|
 | 19 | Zone is a Tiled object `class: zone`/`area`, needs width and height | done | `zones.ts` `zoneFromObject` |
-| 20 | Rectangle, polygon and ellipse objects as one runtime shape | partial | `world.ts` `polygonRects` turns a polygon into rows of rects; an ellipse still reads as its bounding box |
+| 20 | Rectangle, polygon and ellipse objects as one runtime shape | done | `world.ts` `polygonRects` turns a polygon into rows of rects and `ellipseRects` samples an ellipse rim into the same rows; a `.wam` area stays a rectangle |
 | 21 | `name`, `maxUsers`, `proximity` properties | done | `zones.ts` |
 | 22 | Meeting area: talk at any distance inside it | done | `proximity.ts` `judge` |
 | 23 | Silent area: no talk inside it | done | `proximity.ts` `judge` |

@@ -194,6 +194,20 @@ taken by the id.
   `class: "zone"`, or a sidecar `static/world/maps/<room>.zones.json` with
   `{ "zones": [...] }`. If both exist the sidecar wins (the shipped tree has none).
 - Polygon support: a Tiled polygon object is rasterised into axis-aligned rects.
+- **An ellipse is rasterised at load too, not kept as a second geometry.** A Tiled
+  object with `ellipse: true` and `width`/`height` samples its rim into 64 points
+  and hands them to the same rasteriser a polygon goes through, so `Zone.rects`,
+  `ZoneGrid`, `ZoneWatch` and the position frame keep their shape and nothing
+  downstream learns an ellipse. The bounding box is what it used to be, and it is
+  wrong at every corner: a silent ellipse muted a guest standing outside it.
+- The rows of an ellipse come back **middle first**. A hit test does not care about
+  the order, but `startPoint` lands on the centre of `rects[0]`, and the widest row
+  is the only one whose centre is the centre of the ellipse, so an ellipse marked
+  `start` puts a guest in its middle and not on its top rim.
+- An ellipse in a `.wam` is still its rectangle: `wamZones` reads `areaRect` and a
+  `.wam` area carries no shape field, so the editor's own save format has nothing
+  to read. This is a decision, and the row says so; the `.tmj` is where an ellipse
+  travels.
 - Hit test: `point in rect` over `rects`, re-tested only when the tile cell
   changes (`zones.ts` `ZoneGrid`), not every frame.
 - `start` zones are the spawn targets for `#start=<zone id>`; a spawn point is the

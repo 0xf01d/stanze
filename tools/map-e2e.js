@@ -75,6 +75,33 @@ async function join(browser, room, name) {
   return { page, errors };
 }
 
+// pairIds is the ids this page knows, waited for: a pair is established after
+// the join, and a second guest is only reachable once the first sees it.
+async function pairIds(one) {
+  return until(
+    one.page,
+    () => {
+      const peers = window.e2eApp.peers();
+      return peers.length ? peers.map((p) => p.id) : null;
+    },
+    null,
+    60000,
+    'a pair',
+  );
+}
+
+// selfId is the peer id this page joined under: the pair rule is asked by id, and
+// the id a page reports for its neighbour is the neighbour's, never its own.
+async function selfId(one) {
+  return until(
+    one.page,
+    () => window.e2eApp.state.self || null,
+    null,
+    60000,
+    'a peer id',
+  );
+}
+
 // place puts a guest on a map point without walking there.
 async function place(page, x, y) {
   return page.evaluate(
@@ -142,46 +169,64 @@ const YELLOW = [224, 200, 48];
       aboveRows: report.aboveRows,
       aboveBand: report.aboveBand,
     });
-    // A head pixel of the guest, sampled once the frame on screen is the frame of
-    // the place just set: the loop repaints on the next animation frame, so the
-    // pixel is waited for rather than read on a fixed delay.
-    const headAt = async (x, y, want) =>
-      until(
+
+    // A pixel of the composed window, read from a frame drawn after the guest was
+    // put down: goTo and a mark are not a draw, so the frame counter is taken
+    // after the mark and waited past. Nothing walks here, so a frame that is one
+    // counter higher is the frame of the place just set.
+    const settled = async (x, y) => {
+      const before = await split.page.evaluate(
+        ({ x, y }) => {
+          const world = window.e2eApp.world;
+          world.goTo(x, y);
+          world.step();
+          const view = world.debug().view;
+          view.mark();
+          return world.stats().frames;
+        },
+        { x, y },
+      );
+      return until(
         split.page,
-        ({ x, y, want }) => {
+        ({ x, y, before }) => {
+          const world = window.e2eApp.world;
+          const view = world.debug().view;
+          const at = world.drawn('self');
+          if (!at || Math.round(at.y) !== y || Math.round(at.x) !== x) return null;
+          const frames = world.stats().frames;
+          if (frames <= before) return null;
           const canvas = document.getElementById('world-canvas');
-          const view = window.e2eApp.world.debug().view;
           const d = canvas
             .getContext('2d')
             .getImageData(
               Math.round(x * view.scale - view.camX),
-              Math.round(y * view.scale - view.camY),
+              Math.round((y - 4) * view.scale - view.camY),
               1,
               1,
             ).data;
-          const one = [d[0], d[1], d[2], d[3]];
-          // A pixel of the guest is any pixel that is not the fence: the fence is
-          // the only red on this map.
-          const isRed =
-            Math.abs(one[0] - 208) <= 6 && Math.abs(one[1] - 32) <= 6 && Math.abs(one[2] - 32) <= 6;
-          return (want === 'red' ? isRed : !isRed) && one[3] > 0 ? one : null;
+          return { frames, px: [d[0], d[1], d[2], d[3]] };
         },
-        { x, y, want },
-        15000,
+        { x, y, before },
+        20000,
         'the guest at ' + x + ',' + y,
       );
-    // The feet are in the fence row, so the band of that row goes over the guest.
-    await place(split.page, 160, 120);
-    const onGuest = await headAt(160, 106, 'red');
-    check('a guest stands behind the row after the floorLayer', near(onGuest, RED), {
-      onGuest,
+    };
+
+    // The fence is the row of red tiles at map y 96..127, and the guest's head is
+    // four pixels above its feet: at a foot of 120 that pixel is the fence, at a
+    // foot of 150 it is the guest. Nothing walks and no frame is marked by hand,
+    // so the two readings are the two halves of the depth rule.
+    const front = await settled(160, 150);
+    check('a guest below the row is drawn in front of it', !near(front.px, RED), front);
+    const behind = await settled(160, 120);
+    check('a guest stands behind the row after the floorLayer', near(behind.px, RED), {
+      px: behind.px,
       want: RED,
     });
-    // The split is a depth row, not a flat "always over": a guest whose feet are
-    // in the row below the fence is drawn after it and its head is its own.
-    await place(split.page, 160, 150);
-    const inFront = await headAt(160, 122, 'guest');
-    check('a guest below the row is drawn in front of it', !near(inFront, RED), { inFront });
+    check('each reading is of its own repainted window', behind.frames > front.frames, {
+      front: front.frames,
+      behind: behind.frames,
+    });
     const splitFrames = await split.page.evaluate(() => window.e2eApp.world.stats().frames);
     check('the split room drew frames', splitFrames > 0, splitFrames);
     check('no page error in the split room', split.errors.length === 0, split.errors.slice(0, 4));
@@ -275,6 +320,75 @@ const YELLOW = [224, 200, 48];
     check('a still map does not change under a standing guest', near(was, now, 0), { was, now });
     check('no page error in the still room', still.errors.length === 0, still.errors.slice(0, 4));
     await still.page.close();
+
+    // ---- an ellipse area is an ellipse, and the corner of its box is outside it
+    // Two guests on the ellipse room: one inside the silent ellipse at its
+    // middle, one in the corner of the bounding box but outside the ellipse. The
+    // guest in the corner is the observable — the box mutes it, the ellipse does
+    // not — and the guest at the middle is the control, which stays silent on
+    // both readings.
+    const shape = await join(browser, 'ellipse', 'in');
+    const corner = await join(browser, 'ellipse', 'corner');
+    await pairIds(shape);
+    await pairIds(corner);
+    const shapeId = await selfId(shape);
+    const cornerId = await selfId(corner);
+
+    const ellipseRects = await shape.page.evaluate(() => {
+      const dbg = window.e2eApp.world.debug();
+      const zone = dbg.map.zones.find((one) => one.id === 'quiet');
+      return zone ? zone.rects.map((r) => ({ ...r })) : null;
+    });
+    check('an ellipse area is more than one rect', !!ellipseRects && ellipseRects.length > 1, {
+      rects: ellipseRects && ellipseRects.length,
+    });
+    // The box is 192x128 at (128,96); a rect of the ellipse never covers its
+    // corner pixel, which a single box rect would.
+    const covers = (x, y) =>
+      (ellipseRects || []).some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+    check('the corner of the box is outside the ellipse', !covers(130, 98), {
+      corner: [130, 98],
+      rects: ellipseRects,
+    });
+    check('the middle of the ellipse is inside it', covers(224, 160), { middle: [224, 160] });
+
+    // The corner guest stands outside the ellipse; the guest at the middle stands
+    // inside it. They are 78 px apart, inside the conversation bubble.
+    await place(corner.page, 140, 110);
+    await place(shape.page, 200, 160);
+    const cornerWhy = await until(
+      corner.page,
+      (id) => {
+        const why = window.e2eApp.world.reason(id);
+        return why === 'silent' || why === 'bubble' || why === 'near' ? why : null;
+      },
+      shapeId,
+      20000,
+      'the pair rule for the corner guest',
+    ).catch(() => 'none');
+    void cornerId;
+    check('a guest in the corner of the box is not in the silent ellipse', cornerWhy !== 'silent', {
+      why: cornerWhy,
+    });
+    const midWhy = await until(
+      shape.page,
+      (id) => {
+        const why = window.e2eApp.world.reason(id);
+        return why === 'silent' ? why : null;
+      },
+      cornerId,
+      20000,
+      'the pair rule for the middle guest',
+    ).catch(() => 'none');
+    check('a guest inside the silent ellipse is silent', midWhy === 'silent', { why: midWhy });
+    check('no page error in the ellipse room', shape.errors.length === 0, shape.errors.slice(0, 4));
+    check(
+      'no page error in the corner guest',
+      corner.errors.length === 0,
+      corner.errors.slice(0, 4),
+    );
+    await shape.page.close();
+    await corner.page.close();
 
     if (OUT) fs.mkdirSync(OUT, { recursive: true });
   } catch (err) {

@@ -3843,6 +3843,26 @@
     }
     return rects;
   }
+  var ELLIPSE_POINTS = 64;
+  function ellipseRects(obj) {
+    const w = Math.round(Number(obj.width) || 0);
+    const h = Math.round(Number(obj.height) || 0);
+    if (w <= 0 || h <= 0) return [];
+    const rx = w / 2;
+    const ry = h / 2;
+    const points = [];
+    for (let i = 0; i < ELLIPSE_POINTS; i++) {
+      const angle = i / ELLIPSE_POINTS * Math.PI * 2;
+      points.push({ x: rx + Math.cos(angle) * rx, y: ry + Math.sin(angle) * ry });
+    }
+    const rects = polygonRects(obj, points);
+    if (!rects.length)
+      return [{ x: Math.round(Number(obj.x) || 0), y: Math.round(Number(obj.y) || 0), w, h }];
+    const mid2 = (Number(obj.y) || 0) + ry;
+    return rects.sort(
+      (a, b) => Math.abs(a.y + a.h / 2 - mid2) - Math.abs(b.y + b.h / 2 - mid2) || a.y - b.y
+    );
+  }
   function zoneObjects(objects) {
     const out = [];
     for (const layer of objects) {
@@ -3864,7 +3884,8 @@
         }
         let rects;
         const shape = obj.polygon || obj.polyline;
-        if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
+        if (obj.ellipse === true) rects = ellipseRects(obj);
+        else if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
         else
           rects = [
             {
@@ -3950,7 +3971,7 @@
     if (!Number.isFinite(minX)) return null;
     return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
   }
-  var OWN_MAPS = /^(office|conference|floorlayer|anim)$/;
+  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
