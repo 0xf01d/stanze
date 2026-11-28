@@ -19,8 +19,8 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1084 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
-| [src/state.ts](src/state.ts) | 225 | The client state, one object per page. |
+| [src/boot.ts](src/boot.ts) | 1131 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/state.ts](src/state.ts) | 226 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 371 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 53 | What the browser keeps between loads, under a `rooms.` prefix. |
@@ -38,7 +38,7 @@ module in `src` has no row yet.
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 219 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 382 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 899 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/gate.ts](src/gate.ts) | 912 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/host.ts](src/host.ts) | 260 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
 | [src/menu.ts](src/menu.ts) | 230 | The drop-down menu bar. |
@@ -50,7 +50,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/media.ts](src/media.ts) | 188 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
 | [src/backdrop.ts](src/backdrop.ts) | 383 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
-| [src/audio.ts](src/audio.ts) | 703 | The talking light, the remote audio graph and the noise suppression worklet. |
+| [src/audio.ts](src/audio.ts) | 713 | The talking light, the remote audio graph and the noise suppression worklet. |
 | [src/screen.ts](src/screen.ts) | 185 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 172 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 208 | The page's own sound effects, decoded once and cached. |
@@ -76,8 +76,8 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/world.ts](src/world.ts) | 1246 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
+| [src/tiles.ts](src/tiles.ts) | 584 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
+| [src/world.ts](src/world.ts) | 1280 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/map.ts](src/map.ts) | 1386 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
 | [src/path.ts](src/path.ts) | 407 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
@@ -93,8 +93,9 @@ module in `src` has no row yet.
 | [src/navapi.ts](src/navapi.ts) | 345 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/uiapi.ts](src/uiapi.ts) | 359 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/roomworld.ts](src/roomworld.ts) | 1339 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
-| [src/presence.ts](src/presence.ts) | 280 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/roomworld.ts](src/roomworld.ts) | 1364 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/presence.ts](src/presence.ts) | 292 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/status.ts](src/status.ts) | 205 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
 | [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
 | [src/stats.ts](src/stats.ts) | 1046 | The stats panel: media metrics per guest and the wire and crypto counters. |
@@ -116,7 +117,6 @@ module in `src` has no row yet.
 | [tools/overview.mjs](tools/overview.mjs) | Rewrites the counts in this file and names a module that has no row yet. |
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
-| [tools/click-walk-test.mjs](tools/click-walk-test.mjs) | Pins the click half of a route on the real view and walker: a click on floor plans a walk one waypoint a frame, a click on a wall or off the map plans nothing and moves nobody, and a key or a pad press cancels a pending route on the press. |
 
 ## Checks
 

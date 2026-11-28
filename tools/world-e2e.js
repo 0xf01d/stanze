@@ -171,6 +171,89 @@ async function pairIds(a) {
     ).catch(() => 'bubble');
     check('a guest across the map is out of the conversation', far === 'far' || far === 'full' || far === 'silent', far);
 
+    // ---- idle: a guest that walks away from the page reads away
+    //
+    // Nothing is set by hand here and no menu is touched. Beta's page is told to
+    // count a still guest as gone after a moment, and alpha must see the derived
+    // word arrive on its own: the chip on the tile, and the mark on beta's
+    // avatar on the map. A step puts beta back online, which is the half a word
+    // set by hand would never show.
+    //
+    // Beta's microphone is muted first. The page marks itself awake on a word it
+    // hears through its own analyser, and a fake capture device beeps steadily,
+    // so a page left with its microphone open is a page with a person in front
+    // of it — correctly so. A muted guest is silent, and only a step counts.
+    await place(b.page, 120, 100);
+    await b.page.evaluate(() => {
+      if (window.e2eApp.state.mic) document.getElementById('mic-btn').click();
+    });
+    await until(
+      b.page,
+      () => window.e2eApp.state.mic === false,
+      null,
+      10000,
+      'beta mutes its microphone',
+    ).catch(() => null);
+    await b.page.evaluate(() => (window.e2eApp.setIdle ? window.e2eApp.setIdle(400) : null));
+    const idlePeer = await until(
+      a.page,
+      () => {
+        const app = window.e2eApp.status();
+        const peer = app.peers[0];
+        return peer && peer.status === 'away' ? app : null;
+      },
+      null,
+      20000,
+      "beta's idle word reaching alpha",
+    ).catch(() => null);
+    check('a guest that goes idle reads away to the other guest', !!idlePeer, idlePeer);
+    const idleChip = await until(
+      a.page,
+      () => {
+        const tile = document.querySelector('.tile[data-peer]');
+        const chip = tile ? tile.querySelector('.status-word') : null;
+        return chip && !chip.hidden && chip.textContent === 'away' ? chip.textContent : null;
+      },
+      null,
+      20000,
+      'the away chip on the idle tile',
+    ).catch(() => '');
+    check('the idle guest carries the away chip', idleChip === 'away', idleChip);
+    // The mark on the map is a field of the avatar the view draws, so the view is
+    // read rather than a pixel: the word the chip shows is the word the map has.
+    const idleMark = await until(
+      a.page,
+      () => {
+        const dbg = window.e2eApp.world.debug();
+        const one = dbg ? [...dbg.view.avatars.values()].find((v) => !v.local) : null;
+        return one && one.status === 'away' ? one.status : null;
+      },
+      null,
+      20000,
+      'the away mark on the idle avatar',
+    ).catch(() => '');
+    check('the idle guest carries the mark on its avatar', idleMark === 'away', idleMark);
+    // A step is a person back at the page: the word returns to online by itself.
+    await place(b.page, 130, 110);
+    const backOnline = await until(
+      a.page,
+      () => {
+        const app = window.e2eApp.status();
+        const peer = app.peers[0];
+        return peer && peer.status === 'online' ? peer : null;
+      },
+      null,
+      20000,
+      'the idle guest coming back',
+    ).catch(() => null);
+    check('a step puts an idle guest back online', !!backOnline, backOnline);
+    const chipGone = await a.page.evaluate(() => {
+      const tile = document.querySelector('.tile[data-peer]');
+      const chip = tile ? tile.querySelector('.status-word') : null;
+      return !chip || chip.hidden || chip.textContent === '';
+    });
+    check('and the chip goes with it, so a word nobody set leaves no mark', chipGone === true, chipGone);
+
     // ---- a share stops when the guest walks out of earshot
     // The rule of the module is that nobody is subscribed to a stream they can
     // not see, and a screen is a stream like the camera. A share that was

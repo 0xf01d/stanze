@@ -5,7 +5,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { clamp, isAdmin, say, setAdmins } from './util.js';
-import { ownTile, paintName, paintRowDeaf, rowOf } from './tiles.js';
+import { ownTile, paintName, paintRowDeaf, paintStatusFor, rowOf } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { admitPeer, hostMenu, markAdmins, paintWaiting } from './host.js';
 import { dropPeerCamera, dropPeerScreen, paintPeerScreen, paintPeerVideo } from './devices.js';
@@ -46,6 +46,7 @@ import { COUNT_MAX } from './bounds.js';
 import { store } from './prefs.js';
 import { setChrome } from './phone.js';
 import { setGuestFlags } from './presence.js';
+import { statusOfText } from './status.js';
 import { legalPeerId } from './config.js';
 
 // ------------------------------------------------------ sealed room control
@@ -566,6 +567,18 @@ export function sealedOnState(peer, obj) {
   // it runs on the stream this pair sends to it. An older guest sends neither.
   if (obj.outFilter !== undefined) peer.outFilter = filterName(obj.outFilter);
   if (obj.inFilter !== undefined) peer.inFilter = filterName(obj.inFilter);
+  // The availability word this guest says about itself, with the sender's own
+  // idle guess already applied. It is bounded to the four words of the wire, so
+  // a page that sends anything else carries online and no mark: the word is read
+  // for drawing and nothing else, and no route follows from it.
+  if (obj.status !== undefined) {
+    peer.status = statusOfText(obj.status);
+    // The tile and the rail row are painted on the message, not on the next world
+    // tick: a room with no map has no tick at all, and a guest that goes away
+    // should read away in the rail there too. The word is the same one decision
+    // the map's mark reads, so the chip and the mark cannot disagree.
+    paintStatusFor(peer.tile, peer.id);
+  }
   if (obj.screen !== undefined) {
     peer.screenShared = !!obj.screen;
     // A share that stops must leave the stage, not stand there frozen on its
