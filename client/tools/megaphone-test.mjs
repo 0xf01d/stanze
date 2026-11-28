@@ -61,7 +61,6 @@ fs.writeFileSync(
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
     `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
     `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
     `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
   ].join('\n'),
   'utf8',
@@ -74,7 +73,7 @@ execFileSync(
 );
 
 const api = await import(bundleOut);
-const { presence, volume, proximity, megaphone, zones } = api;
+const { presence, volume, proximity, zones } = api;
 const state = api.clientState.state;
 
 process.on('exit', () => {
