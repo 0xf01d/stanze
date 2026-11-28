@@ -106,8 +106,8 @@ jobs:
 
   # The promise, tested as a promise: a clone of this commit, Go and nothing
   # else, `go build .`, then `./stanze -h`. No setup step, no artifact built
-  # here, no network beyond the clone. If this is red the promise is broken and
-  # no other green job means anything.
+  # here, no network beyond the clone and the module download Go does itself.
+  # If this is red the promise is broken and no other green job means anything.
   #
   # A separate clone on purpose: a build in this checkout would see the caches
   # and untracked files that only a working tree has.
@@ -115,19 +115,25 @@ jobs:
     name: go build on a fresh clone
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: go build . with nothing but Go
+      # Cloned first, because even installing Go reads the clone's go.mod: the
+      # version is the tree's own and not a second copy in this file.
+      - name: clone
         run: |
-          set -eu
           git clone --quiet \
             "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" fresh
           cd fresh
           git checkout --quiet "${{ github.sha }}"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: fresh/go.mod
+          cache: false
+      - name: go build . with nothing but Go
+        run: |
+          set -eu
+          cd fresh
           # The artifacts are in the clone, so nothing is built before the
-          # server: this is the whole promise, and no step above it.
+          # server: this is the whole promise, and no step above it but the
+          # toolchain.
           export GOTOOLCHAIN=local
           go build .
           ./stanze -h > /dev/null
