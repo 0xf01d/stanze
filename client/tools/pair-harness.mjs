@@ -1,0 +1,391 @@
+/* The fixture two pair-proof tests share: a DOM, a peer connection, and the
+ * client's own modules bundled by esbuild.
+ *
+ * The state these tests are about lives on a peer object that no module
+ * exports, so the modules are loaded whole, exactly as the page loads them, and
+ * only the browser globals a module-level read touches are stubbed. The sealed
+ * module answers plain text instead of ciphertext: what is under test is the
+ * order the page imposes on a pair, not what it decrypts.
+ *
+ *   prepare-gate-test.mjs   the media path behind the proof
+ *   dispatch-gate-test.mjs  the dispatcher's hold behind the proof
+ */
+'use strict';
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const clientDir = path.resolve(here, '..');
+const srcFile = (name) => path.join(clientDir, 'src', name);
+
+const noop = () => {};
+
+// ---------------------------------------------------------------- the DOM
+//
+// A node with the shape the painting code walks, with a real child list so a
+// chat line can be read back the way a person reads it. Only the two selector
+// forms the code asks for are answered: a class and a tag name.
+
+function fakeNode(tag = 'div') {
+  const children = [];
+  const node = {
+    tagName: String(tag).toUpperCase(),
+    className: '',
+    style: { setProperty: noop, removeProperty: noop },
+    classList: { add: noop, remove: noop, toggle: noop, replace: noop, contains: () => false },
+    dataset: {},
+    children,
+    childNodes: children,
+    value: '',
+    hidden: false,
+    scrollTop: 0,
+    scrollHeight: 0,
+    width: 0,
+    height: 0,
+    videoWidth: 0,
+    currentTime: 0,
+    readyState: 'live',
+    setAttribute(name, value) {
+      if (name === 'class') this.className = String(value);
+      else if (name === 'id') this.id = String(value);
+      else this.dataset[name] = String(value);
+    },
+    getAttribute(name) {
+      if (name === 'class') return this.className;
+      if (name === 'id') return this.id || null;
+      return this.dataset[name] === undefined ? null : this.dataset[name];
+    },
+    removeAttribute: noop,
+    appendChild(child) {
+      children.push(child);
+      return child;
+    },
+    insertBefore(child) {
+      children.unshift(child);
+      return child;
+    },
+    append(...next) {
+      children.push(...next);
+    },
+    prepend(...next) {
+      children.unshift(...next);
+    },
+    removeChild(child) {
+      const at = children.indexOf(child);
+      if (at >= 0) children.splice(at, 1);
+    },
+    replaceChildren(...next) {
+      children.length = 0;
+      children.push(...next);
+    },
+    remove: noop,
+    replaceWith: noop,
+    addEventListener: noop,
+    removeEventListener: noop,
+    dispatchEvent: () => true,
+    querySelector: (selector) => findIn(node, selector),
+    querySelectorAll: (selector) => collectIn(node, selector),
+    closest: () => null,
+    focus: noop,
+    click: noop,
+    play: () => Promise.resolve(),
+    pause: noop,
+    canPlayType: () => '',
+    getContext: () => null,
+    getBoundingClientRect: () => ({ width: 0, height: 0, top: 0, left: 0 }),
+    cloneNode: () => fakeNode(tag),
+    get textContent() {
+      return children.map((child) => child.textContent || '').join('');
+    },
+    set textContent(text) {
+      children.length = 0;
+      children.push({ textContent: String(text) });
+    },
+  };
+  return node;
+}
+
+function matchesAll(node, selector) {
+  return String(selector)
+    .split(',')
+    .map((part) => part.trim())
+    .some((part) => {
+      if (part.startsWith('.')) return String(node.className || '').split(/\s+/).includes(part.slice(1));
+      return node.tagName === part.toUpperCase();
+    });
+}
+
+function walkFrom(node, visit) {
+  for (const child of node.children || []) {
+    if (visit(child)) return true;
+    if (walkFrom(child, visit)) return true;
+  }
+  return false;
+}
+
+function findIn(root, selector) {
+  let found = null;
+  walkFrom(root, (node) => {
+    if (!matchesAll(node, selector)) return false;
+    found = node;
+    return true;
+  });
+  return found;
+}
+
+function collectIn(root, selector) {
+  const out = [];
+  walkFrom(root, (node) => {
+    if (matchesAll(node, selector)) out.push(node);
+    return false;
+  });
+  return out;
+}
+
+// The element lookup is memoised, so a painted line is still readable after the
+// call that wrote it returned. That is what a test reads back.
+const byId = new Map();
+
+export function element(id) {
+  if (!byId.has(id)) byId.set(id, fakeNode(id === 'chat-log' ? 'ol' : 'div'));
+  return byId.get(id);
+}
+
+globalThis.window = globalThis;
+globalThis.document = {
+  getElementById: element,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: noop,
+  removeEventListener: noop,
+  createElement: (tag) => fakeNode(tag),
+  createDocumentFragment: () => fakeNode(),
+  createTextNode: (text) => ({ textContent: String(text) }),
+  documentElement: { style: { setProperty: noop }, classList: { add: noop, remove: noop } },
+  body: fakeNode(),
+  head: fakeNode(),
+  currentScript: { src: 'http://pairproof/app.js?v=test' },
+  readyState: 'complete',
+};
+globalThis.localStorage = {
+  getItem: () => null,
+  setItem: noop,
+  removeItem: noop,
+  clear: noop,
+  key: () => null,
+  length: 0,
+};
+globalThis.location = {
+  href: 'http://pairproof/',
+  origin: 'http://pairproof',
+  search: '',
+  hash: '',
+  pathname: '/',
+};
+globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+globalThis.cancelAnimationFrame = noop;
+globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, addListener: noop });
+globalThis.fetch = () => Promise.reject(new Error('no network in this test'));
+
+// ------------------------------------------------------ the peer connection
+//
+// It never negotiates: it counts what the page does to it, which is the whole
+// question. `signalingState` is what the description queue checks before it
+// applies anything, so a test sets it to the state a browser would be in.
+
+export function fakePc() {
+  const transceivers = [];
+  const pc = {
+    signalingState: 'stable',
+    connectionState: 'new',
+    iceConnectionState: 'new',
+    localDescription: { sdp: 'v=0' },
+    added: 0,
+    closed: false,
+    getTransceivers: () => transceivers.slice(),
+    addTransceiver(kind) {
+      pc.added++;
+      const tr = {
+        direction: '',
+        mid: String(transceivers.length),
+        stopped: false,
+        sender: {
+          track: null,
+          replaceTrack: () => Promise.resolve(),
+          getParameters: () => ({ encodings: [] }),
+        },
+        receiver: { track: { kind } },
+      };
+      transceivers.push(tr);
+      return tr;
+    },
+    getSenders: () => [],
+    createDataChannel: () => ({ readyState: 'open', label: 'file', addEventListener: noop }),
+    setLocalDescription: () => Promise.resolve(),
+    setRemoteDescription: () => Promise.resolve(),
+    addIceCandidate: () => Promise.resolve(),
+    restartIce: noop,
+    close() {
+      pc.closed = true;
+      pc.signalingState = 'closed';
+    },
+  };
+  return pc;
+}
+
+globalThis.RTCPeerConnection = function () {
+  return fakePc();
+};
+globalThis.RTCRtpScriptTransform = function (worker, options) {
+  this.options = options;
+};
+globalThis.AudioContext = function () {
+  return {
+    state: 'running',
+    currentTime: 0,
+    createGain: () => ({ gain: { value: 1 }, connect: noop }),
+    createAnalyser: () => ({ connect: noop, fftSize: 0, getByteFrequencyData: noop }),
+    createBufferSource: () => ({ buffer: null, connect: noop, start: noop, stop: noop }),
+    createMediaStreamSource: () => ({ connect: noop }),
+    createMediaStreamDestination: () => ({ stream: {} }),
+    destination: {},
+    resume: () => Promise.resolve(),
+    close: noop,
+  };
+};
+globalThis.Worker = function () {
+  return { postMessage: noop, terminate: noop, addEventListener: noop };
+};
+
+// ---------------------------------------------------------- the client
+//
+// esbuild is the client's own devDependency: the bundler the page is built
+// with, so the code under test is the code that ships.
+
+const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pairproof-'));
+const bundleEntry = path.join(bundleDir, 'entry.ts');
+const bundle = path.join(bundleDir, 'pairproof.mjs');
+
+fs.writeFileSync(
+  bundleEntry,
+  [
+    `export * as handshake from ${JSON.stringify(srcFile('handshake.ts'))};`,
+    `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
+    `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
+    `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
+  ].join('\n'),
+  'utf8',
+);
+
+execFileSync(
+  path.join(clientDir, 'node_modules/.bin/esbuild'),
+  [bundleEntry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + bundle],
+  { stdio: 'inherit' },
+);
+
+export const client = await import(bundle);
+
+export const state = client.clientState.state;
+
+process.on('exit', () => {
+  try {
+    fs.rmSync(bundleDir, { recursive: true, force: true });
+  } catch {
+    // A temp dir that will not go is the operating system's problem: the checks
+    // have already run.
+  }
+});
+
+// ------------------------------------------------------------- the fixture
+
+export const SELF = '111111111111';
+
+// The worker and the module are stubs. `posted` is what the page asks the
+// worker for, which is how a test sees a key-frame request. `answer` is the
+// plaintext the sealing module is told to return.
+export const posted = [];
+
+let answer = null;
+
+export function answerWith(obj) {
+  answer = obj;
+}
+
+globalThis.stanzePQ = {
+  open: () => JSON.stringify({ pt: client.sealed.b64e(client.sealed.sealUtf8.encode(JSON.stringify(answer))) }),
+  seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
+  spakeverify: () => JSON.stringify({ ok: true }),
+};
+
+export function useState() {
+  state.self = SELF;
+  state.room = 'pairproof';
+  state.name = 'alpha';
+  state.sid = 'sid-shadow';
+  state.idKey = { pub: 'idkey-shadow', kind: 'ed25519', fp: 'fp-shadow' };
+  state.worker = {
+    postMessage: (msg) => posted.push(msg),
+    terminate: noop,
+    addEventListener: noop,
+  };
+}
+
+// pair builds one pair in the state the handshake leaves it in before the room
+// proof: keys installed in the page, a connection for the initiator, and no
+// passphrase result.
+export function pair(id) {
+  const { peers } = client;
+  state.peers.delete(id);
+  const peer = peers.connectPeer(id, true);
+  peer.pub = { id: 'peerkey-' + id, m: 'peer-m', sid: 'peer-sid' };
+  peer.transcript = 'transcript';
+  peer.keys = {
+    sendMedia: new Uint8Array(32),
+    recvMedia: new Uint8Array(32),
+    sendChat: new Uint8Array(32),
+    recvChat: new Uint8Array(32),
+  };
+  peer.keysInstalled = true;
+  peer.seqIn = 0;
+  peer.seqOut = 0;
+  peer.pass = null;
+  peer.appHeld = [];
+  peer.tx = null;
+  return peer;
+}
+
+// deliver hands the dispatcher one sealed application frame, as the socket
+// would, with a plaintext the stub answers.
+export function deliver(id, seq, obj) {
+  answerWith(obj);
+  client.handshake.sealedHandleOpaque(id, client.sealed.encOpaque({ k: 'app', q: seq, b: 'c2VhbGVk' }));
+}
+
+// lines reads the room log back the way a person does.
+export function lines() {
+  return element('chat-log').children.map((li) => li.textContent);
+}
+
+// ------------------------------------------------------------- reporting
+
+let fails = 0;
+
+export function check(name, ok, detail) {
+  if (!ok) fails++;
+  const extra = detail === undefined ? '' : '  [' + JSON.stringify(detail) + ']';
+  console.log((ok ? 'PASS  ' : 'FAIL  ') + name + extra);
+}
+
+export function report() {
+  if (fails) {
+    console.log(fails + ' check(s) failed');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('all checks passed');
+}
