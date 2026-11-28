@@ -55,9 +55,9 @@ import {
   EVENTS_KEPT,
   EVENT_DATA_MAX,
   EVENT_NAME,
-  NPC_ID_MAX,
   NPC_MAX,
-  NPC_NAME_MAX,
+  npcCleanName,
+  npcSlug,
   SAYS_KEPT,
   STATE_KEY,
   STATE_LIST_MAX,
@@ -340,18 +340,14 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const x = Number(data.x);
       const y = Number(data.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      const id = String(data.id || 'npc-' + npcs.length)
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        // The dashes at either end are dropped, so two spellings of one name are
-        // one id on both sides of the channel and the map draws one figure.
-        .replace(/^-+|-+$/g, '')
-        .slice(0, NPC_ID_MAX);
+      // The id is slugged and the name cleaned by the one rule in `bounds.ts`,
+      // the same functions `npcs.ts` draws with: the record this page keeps is
+      // the figure the map draws, with no second copy to agree by inspection.
+      // A missing id is numbered rather than dropped, so a script that asks for
+      // a figure without naming it still gets one.
+      const id = npcSlug(data.id || 'npc-' + npcs.length);
       if (!id) return;
-      const name = String(data.name || id)
-        .replace(/[\p{C}]/gu, '')
-        .trim()
-        .slice(0, NPC_NAME_MAX);
+      const name = npcCleanName(data.name || id, id);
       // A second request under an id this page already holds is the figure
       // moving or being renamed, not a new figure: a script that steers one on a
       // timer must not spend the cap on the same name. The cap counts figures.

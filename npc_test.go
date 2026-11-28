@@ -62,6 +62,14 @@ func TestBundleCarriesNpcFigures(t *testing.T) {
 	if !regexp.MustCompile(`NPC_MAX\s*=\s*8\b`).MatchString(bounds) {
 		t.Error("client/src/bounds.ts no longer caps a script's figures at 8")
 	}
+	// The two strings a figure carries are bounded with it, in the same place,
+	// because they cross the same channel: an id and a name sized differently on
+	// either side is one figure the host keeps and the draw refuses.
+	for _, name := range []string{"NPC_ID_MAX", "NPC_NAME_MAX"} {
+		if !regexp.MustCompile(`\b` + name + `\s*=\s*\d`).MatchString(bounds) {
+			t.Errorf("client/src/bounds.ts no longer declares %s", name)
+		}
+	}
 	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
 		if !strings.Contains(mustRead(t, module), "NPC_MAX") {
 			t.Errorf("%s does not name NPC_MAX: the cap is read from bounds.ts", module)
@@ -73,6 +81,40 @@ func TestBundleCarriesNpcFigures(t *testing.T) {
 		if regexp.MustCompile(`(?m)^(export )?const NPC_MAX\s*=`).MatchString(mustRead(t, module)) {
 			t.Errorf("%s declares its own NPC_MAX instead of importing the one in bounds.ts", module)
 		}
+	}
+	// The id slug and the name clean are the invariant this test exists for, and
+	// they are one piece of code: `npcSlug` and `npcCleanName` live in bounds.ts
+	// and the two modules that normalise a figure import them. A module that
+	// declares its own is the second copy that used to be verified by a comment
+	// saying the copies matched — and they did not.
+	if !regexp.MustCompile(`(?m)^export function npcSlug\(`).MatchString(bounds) {
+		t.Error("client/src/bounds.ts no longer declares npcSlug: the one id rule has no home")
+	}
+	if !regexp.MustCompile(`(?m)^export function npcCleanName\(`).MatchString(bounds) {
+		t.Error("client/src/bounds.ts no longer declares npcCleanName: the one name rule has no home")
+	}
+	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
+		src := mustRead(t, module)
+		for _, rule := range []string{"npcSlug", "npcCleanName"} {
+			if !strings.Contains(src, rule) {
+				t.Errorf("%s does not use %s: the rule is imported from bounds.ts", module, rule)
+			}
+			if regexp.MustCompile(`(?m)^(export )?(function|const) ` + rule + `\b`).MatchString(src) {
+				t.Errorf("%s declares its own %s instead of importing the one in bounds.ts", module, rule)
+			}
+		}
+	}
+	// The frame can not import any of it, so its copy stays — and so the drift is
+	// possible in exactly one place. What closes it is client/tools/npc-test.mjs:
+	// it runs the shipped frame and the shipped page against one another and
+	// asserts the same input arrives as the same figure. This checks that test is
+	// still pointed at the shipped file, so the pin can not go quiet with a move.
+	npcTest := mustRead(t, "client/tools/npc-test.mjs")
+	if !strings.Contains(npcTest, "static/script-host.js") {
+		t.Error("client/tools/npc-test.mjs no longer runs static/script-host.js: the frame's copy is unpinned")
+	}
+	if !strings.Contains(npcTest, "addNpc") {
+		t.Error("client/tools/npc-test.mjs no longer asks the frame for a figure through addNpc")
 	}
 }
 
