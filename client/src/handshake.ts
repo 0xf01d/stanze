@@ -34,6 +34,7 @@ import { scriptURL } from './trust.js';
 import { setTalks } from './presence.js';
 import { asrAnnounce, asrOnMessage } from './asr.js';
 import { eventIn } from './events.js';
+import { stAnswer, stAsk, stIn } from './mapstate.js';
 import {
   PAD_KEY,
   maybeAdmitHeld,
@@ -658,6 +659,11 @@ function sealedPassDone(peer) {
   if (!peer.waiting) sealedSend(peer, { k: 'gateq' });
   sealedSend(peer, { k: 'wait', on: state.wait.on, n: state.wait.n });
   sealedSend(peer, { k: 'claimq' });
+  // A pair that just proved the room is one this page can be seeded from. A
+  // late joiner holds nothing, and a page that was here first may hold a value
+  // this one has not seen; asking every pair, rather than only the first that
+  // answers, is what makes the table converge on the highest counter per key.
+  stAsk(peer);
   // A held guest says so on the pair: the room can not read the switch from the
   // server, so this is how a member learns to let it in. A guest already inside
   // says that instead, in case a member still holds it.
@@ -894,6 +900,17 @@ function sealedDispatchApp(peer, obj) {
     // in events.ts before they reach the frame of this page's map. An event
     // never carries a place and never reaches the position state.
     eventIn(obj);
+  } else if (obj.k === 'st') {
+    // A shared variable another guest wrote. The sender proved this room, but
+    // the key, the value and the counter are whatever its script wrote, so all
+    // three are bounded again in mapstate.ts, and the value orders against what
+    // this page holds by the same counter-plus-lower-id rule as the gate.
+    stIn(peer, obj);
+  } else if (obj.k === 'stq') {
+    // A guest that just joined asks what this page holds. The answer is one st
+    // frame per key, to that pair alone: a variable is room state, but there is
+    // no reason to push a table at a guest that did not ask.
+    stAnswer(peer);
   }
 }
 

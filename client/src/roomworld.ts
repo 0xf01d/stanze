@@ -25,6 +25,7 @@ import { Guest, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { eventBind, eventSend, eventStats } from './events.js';
+import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
 import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import {
@@ -190,6 +191,15 @@ export async function worldEnter(room: string, start?: string) {
         (name, data) => {
           eventSend(name, data);
         },
+        // WA.state: a shared write goes to every proved pair as a sealed frame,
+        // and a per-player write never leaves this page. Both were bounded in
+        // the host before they got here.
+        (name, value) => {
+          stSet(name, value);
+        },
+        (name, value) => {
+          pvSet(name, value);
+        },
       );
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
@@ -204,6 +214,12 @@ export async function worldEnter(room: string, start?: string) {
     // Only a map with a frame hears events; a null binding is a room where an
     // incoming event costs one check and no delivery.
     eventBind(host.frame ? host : null);
+    // The variables: a value another guest wrote is delivered to this frame, a
+    // seed hands the frame what this page already holds, and a per-player write
+    // is kept here. A map with no script binds null and seeds nothing, so it
+    // holds no table and answers no stq.
+    stBind(host.frame ? host : null);
+    stSeed();
     lastPosAt = 0;
     lastJudgeAt = 0;
     lastPosX = walker.x;
@@ -265,6 +281,10 @@ export function worldLeave() {
   host = null;
   eventBind(null);
   chatOnHeard(null);
+  // The variables go with the room: a second room's script is a different map
+  // and must not inherit the first one's values. A page that stays drops its
+  // table and seeds itself again from the pairs it proves next.
+  stReset();
   posReset();
   sheets = [];
   paintPresence();

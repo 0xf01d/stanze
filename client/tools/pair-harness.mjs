@@ -281,6 +281,7 @@ fs.writeFileSync(
     `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
     `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
+    `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
   ].join('\n'),
   'utf8',
 );

@@ -551,8 +551,8 @@
       });
     }
     document.addEventListener("click", (event) => {
-      const target2 = event.target;
-      if (target2.closest("#menubar")) return;
+      const target3 = event.target;
+      if (target3.closest("#menubar")) return;
       const inside2 = document.activeElement && document.activeElement.closest(".menubar-menu");
       menuSet(false);
       const owner = inside2 ? inside2.closest(".menubar-slot") : null;
@@ -3392,16 +3392,16 @@
       this.dhat = 0;
       this.at = now;
     }
-    step(target2, now) {
+    step(target3, now) {
       const dt = Math.max(1e-3, Math.min(0.25, (now - this.at) / 1e3));
       this.at = now;
       const rate2 = 1 / dt;
-      const dx = (target2 - this.hat) * rate2;
+      const dx = (target3 - this.hat) * rate2;
       const aD = 1 / (1 + rate2 / (2 * Math.PI * D_CUTOFF));
       this.dhat = aD * dx + (1 - aD) * this.dhat;
       const cutoff = MIN_CUTOFF + BETA * Math.abs(this.dhat);
       const a = 1 / (1 + rate2 / (2 * Math.PI * cutoff));
-      this.hat = a * target2 + (1 - a) * this.hat;
+      this.hat = a * target3 + (1 - a) * this.hat;
       return this.hat;
     }
   };
@@ -4230,15 +4230,15 @@
     const cells = /* @__PURE__ */ new Map();
     const animated = /* @__PURE__ */ new Set();
     const canvasName = /* @__PURE__ */ new Map();
-    const cellKey = (target2, i) => {
-      let name = canvasName.get(target2);
+    const cellKey = (target3, i) => {
+      let name = canvasName.get(target3);
       if (!name) {
         name = "c" + canvasName.size;
-        canvasName.set(target2, name);
+        canvasName.set(target3, name);
       }
       return name + ":" + i;
     };
-    const paint = (target2, layer, data) => {
+    const paint = (target3, layer, data) => {
       const opacity = layer.opacity === void 0 ? 1 : Number(layer.opacity);
       const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
       const count = Math.min(data.length, width * height);
@@ -4247,7 +4247,7 @@
         if (!gid) continue;
         const dx = i % width * tw;
         const dy = Math.floor(i / width) * th;
-        target2.globalAlpha = alpha;
+        target3.globalAlpha = alpha;
         const hit = lookup(gid);
         if (!hit) continue;
         const { frame, set } = hit;
@@ -4261,13 +4261,13 @@
             h: frame.h,
             alpha
           };
-          target2.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+          target3.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
         } else if (set) {
           const index = gid - set.firstgid;
           const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
           const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
           op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
-          target2.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+          target3.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
           const list = set.anim.get(index);
           if (list) {
             const frames = [];
@@ -4283,16 +4283,16 @@
             }
             op.frames = frames;
             op.runs = runs;
-            animated.add(cellKey(target2, i));
+            animated.add(cellKey(target3, i));
           }
         }
         if (!op || !animates) continue;
-        const at = cellKey(target2, i);
+        const at = cellKey(target3, i);
         const cell = cells.get(at);
         if (cell) cell.ops.push(op);
-        else cells.set(at, { ctx: target2, x: dx, y: dy, ops: [op] });
+        else cells.set(at, { ctx: target3, x: dx, y: dy, ops: [op] });
       }
-      target2.globalAlpha = 1;
+      target3.globalAlpha = 1;
     };
     for (const layer of tiles) {
       const data = await layerData(layer);
@@ -4582,10 +4582,10 @@
   var KEYS = /* @__PURE__ */ new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"]);
   var TYPING = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
   function typing(event) {
-    const target2 = event.target;
-    if (!target2) return false;
+    const target3 = event.target;
+    if (!target3) return false;
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
-    return TYPING.has(target2.tagName) || !!target2.isContentEditable;
+    return TYPING.has(target3.tagName) || !!target3.isContentEditable;
   }
   function makePad(host2, hold) {
     const box = document.createElement("div");
@@ -5032,6 +5032,10 @@
   var CHAT_NAME_MAX = 32;
   var CHAT_TEXT_MAX = 500;
   var CHAT_QUEUE_MAX = 20;
+  var STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
+  var STATE_TEXT_MAX = 256;
+  var STATE_NUM_MAX = 1e9;
+  var STATE_LIST_MAX = 64;
   function inert(reason) {
     return {
       url: "",
@@ -5042,6 +5046,8 @@
       npcs: () => [],
       events: () => [],
       event: () => false,
+      state: () => false,
+      playerState: () => false,
       chat: () => {
       },
       close: () => {
@@ -5071,7 +5077,29 @@
     }
     return typeof text === "string" && text.length <= EVENT_MAX ? text : "";
   }
-  function startScript(url, onSay, onEmit) {
+  function stateValue(raw) {
+    if (typeof raw === "number") {
+      return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : void 0;
+    }
+    if (typeof raw === "boolean") return raw;
+    if (typeof raw === "string") return raw.length <= STATE_TEXT_MAX ? raw : void 0;
+    return void 0;
+  }
+  function stateEntries(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const one of raw) {
+      if (out.length >= STATE_LIST_MAX) break;
+      if (!one || typeof one !== "object") continue;
+      const key = one.n;
+      if (typeof key !== "string" || !STATE_KEY.test(key)) continue;
+      const v = stateValue(one.v);
+      if (v === void 0) continue;
+      out.push({ n: key, v });
+    }
+    return out;
+  }
+  function startScript(url, onSay, onEmit, onState, onPlayerState) {
     if (!url) return inert("idle");
     if (typeof document === "undefined") return inert("idle");
     let phase = "loading";
@@ -5079,6 +5107,7 @@
     const npcs = [];
     const events = [];
     const pending = [];
+    const pendingState = [];
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("referrerpolicy", "no-referrer");
@@ -5101,6 +5130,9 @@
           const one = pending.shift();
           if (one && frame.contentWindow) frame.contentWindow.postMessage(one, "*");
         }
+        const held = pendingState.slice();
+        pendingState.length = 0;
+        for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, "*");
         return;
       }
       if (kind === "say") {
@@ -5117,6 +5149,22 @@
         const payload = eventText(data.data);
         if (!payload) return;
         if (onEmit) onEmit(name, payload);
+        return;
+      }
+      if (kind === "sv") {
+        const key = typeof data.name === "string" ? data.name : "";
+        if (!STATE_KEY.test(key)) return;
+        const v = stateValue(data.value);
+        if (v === void 0) return;
+        if (onState) onState(key, v);
+        return;
+      }
+      if (kind === "pv") {
+        const key = typeof data.name === "string" ? data.name : "";
+        if (!STATE_KEY.test(key)) return;
+        const v = stateValue(data.value);
+        if (v === void 0) return;
+        if (onPlayerState) onPlayerState(key, v);
         return;
       }
       if (kind === "npc") {
@@ -5159,6 +5207,45 @@
         win2.postMessage({ k: "event", name, data: payload }, "*");
         return true;
       },
+      // A shared value the page adopted, handed to the frame as text or a number
+      // it already holds. A value the page would not hold never reaches here, and
+      // the frame checks it once more: two bounds, because the frame has no way
+      // to know the page was the one that bounded it.
+      state(name, value) {
+        const win2 = frame.contentWindow;
+        if (!win2) return false;
+        const key = typeof name === "string" ? name : "";
+        if (!STATE_KEY.test(key)) return false;
+        const v = stateValue(value);
+        if (v === void 0) return false;
+        const msg = { k: "state", n: key, v };
+        if (phase !== "ready") {
+          const at = pendingState.findIndex((one) => one.k === "state" && one.n === key);
+          if (at >= 0) pendingState.splice(at, 1);
+          if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+          return true;
+        }
+        win2.postMessage(msg, "*");
+        return true;
+      },
+      // The per-player table, handed over in one message when the frame starts:
+      // one message rather than one per key, because a reload of the map is one
+      // moment and the table is already capped at STATE_LIST_MAX entries.
+      playerState(entries) {
+        const win2 = frame.contentWindow;
+        if (!win2) return false;
+        const list = stateEntries(entries);
+        if (!list.length) return false;
+        const msg = { k: "pstate", d: list };
+        if (phase !== "ready") {
+          const at = pendingState.findIndex((one) => one.k === "pstate");
+          if (at >= 0) pendingState.splice(at, 1);
+          if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+          return true;
+        }
+        win2.postMessage(msg, "*");
+        return true;
+      },
       chat(name, text) {
         const who = typeof name === "string" ? name.slice(0, CHAT_NAME_MAX).trim() : "";
         const line = typeof text === "string" ? text.slice(0, CHAT_TEXT_MAX) : "";
@@ -5177,6 +5264,7 @@
         window.removeEventListener("message", onMessage);
         if (frame.parentNode) frame.parentNode.removeChild(frame);
         pending.length = 0;
+        pendingState.length = 0;
         phase = "idle";
       }
     };
@@ -5247,6 +5335,155 @@
       return;
     }
     if (target.event(ev.n, ev.d)) eventStats.recv++;
+  }
+
+  // src/mapstate.ts
+  var KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/;
+  var KEYS_MAX = 64;
+  var TEXT_MAX = 256;
+  var NUM_MAX = 1e9;
+  var COUNT_MAX = 1e9;
+  var WRITES_PER_SEC = 10;
+  var FRAMES_PER_SEC = 200;
+  var mapStateStats = { sent: 0, recv: 0, refused: 0 };
+  var target2 = null;
+  var shared = /* @__PURE__ */ new Map();
+  var player = /* @__PURE__ */ new Map();
+  var outStart2 = 0;
+  var outCount2 = 0;
+  var inStart2 = 0;
+  var inCount2 = 0;
+  function allow2(start, count, limit, now) {
+    if (now - start >= 1e3) return { start: now, count: 1, ok: true };
+    const next = count + 1;
+    return { start, count: next, ok: next <= limit };
+  }
+  function stKey(name) {
+    return typeof name === "string" && KEY_RE.test(name) ? name : "";
+  }
+  function stValue(raw) {
+    if (typeof raw === "number") {
+      return Number.isFinite(raw) && Math.abs(raw) <= NUM_MAX ? raw : void 0;
+    }
+    if (typeof raw === "boolean") return raw;
+    if (typeof raw === "string") return raw.length <= TEXT_MAX ? raw : void 0;
+    return void 0;
+  }
+  function stBind(host2) {
+    target2 = host2;
+  }
+  function stSet(name, value) {
+    const key = stKey(name);
+    const v = stValue(value);
+    if (!key || v === void 0 || !state.self || state.leaving) {
+      mapStateStats.refused++;
+      return false;
+    }
+    const held = shared.get(key);
+    if (!held && shared.size >= KEYS_MAX) {
+      mapStateStats.refused++;
+      return false;
+    }
+    const c = (held ? held.c : 0) + 1;
+    if (c > COUNT_MAX) {
+      mapStateStats.refused++;
+      return false;
+    }
+    const gate = allow2(outStart2, outCount2, WRITES_PER_SEC, Date.now());
+    outStart2 = gate.start;
+    outCount2 = gate.count;
+    if (!gate.ok) {
+      mapStateStats.refused++;
+      return false;
+    }
+    shared.set(key, { v, c, by: state.self });
+    let sent = 0;
+    for (const peer of state.peers.values()) {
+      if (!peer.keys || peer.waiting) continue;
+      sealedSend(peer, { k: "st", n: key, v, c });
+      sent++;
+    }
+    mapStateStats.sent += sent;
+    return true;
+  }
+  function pvSet(name, value) {
+    const key = stKey(name);
+    const v = stValue(value);
+    if (!key || v === void 0) return false;
+    if (!player.has(key) && player.size >= KEYS_MAX) return false;
+    player.set(key, v);
+    return true;
+  }
+  function stAdopt(key, v, c, by) {
+    const held = shared.get(key);
+    if (held) {
+      if (c < held.c) return false;
+      if (c === held.c && (by === held.by || by >= held.by)) return false;
+    } else if (shared.size >= KEYS_MAX) {
+      return false;
+    }
+    shared.set(key, { v, c, by });
+    return true;
+  }
+  function stIn(peer, obj) {
+    if (!target2) return;
+    if (!peer || peer.waiting) return;
+    const frame = obj && typeof obj === "object" ? obj : null;
+    if (!frame) return;
+    const key = stKey(frame.n);
+    const v = stValue(frame.v);
+    const c = frame.c;
+    if (!key || v === void 0 || typeof c !== "number" || !Number.isSafeInteger(c) || c < 0 || c > COUNT_MAX) {
+      mapStateStats.refused++;
+      return;
+    }
+    const gate = allow2(inStart2, inCount2, FRAMES_PER_SEC, Date.now());
+    inStart2 = gate.start;
+    inCount2 = gate.count;
+    if (!gate.ok) {
+      mapStateStats.refused++;
+      return;
+    }
+    const by = typeof peer.id === "string" ? peer.id : "";
+    if (!by || !stAdopt(key, v, c, by)) return;
+    mapStateStats.recv++;
+    if (target2) target2.state(key, v);
+  }
+  function stAsk(peer) {
+    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self) return;
+    sealedSend(peer, { k: "stq" });
+  }
+  function stAnswer(peer) {
+    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self || state.leaving) return;
+    const gate = allow2(outStart2, outCount2, FRAMES_PER_SEC, Date.now());
+    outStart2 = gate.start;
+    outCount2 = gate.count;
+    if (!gate.ok) {
+      mapStateStats.refused++;
+      return;
+    }
+    let sent = 0;
+    for (const [key, entry] of shared) {
+      if (sent >= KEYS_MAX) break;
+      sealedSend(peer, { k: "st", n: key, v: entry.v, c: entry.c });
+      sent++;
+    }
+    mapStateStats.sent += sent;
+  }
+  function stSeed() {
+    if (!target2) return;
+    for (const [key, entry] of shared) target2.state(key, entry.v);
+    target2.playerState([...player].map(([n, v]) => ({ n, v })));
+    for (const peer of state.peers.values()) stAsk(peer);
+  }
+  function stReset() {
+    shared.clear();
+    player.clear();
+    target2 = null;
+    outStart2 = 0;
+    outCount2 = 0;
+    inStart2 = 0;
+    inCount2 = 0;
   }
 
   // src/roomworld.ts
@@ -5349,6 +5586,15 @@
           // names none pays for no framing at all.
           (name, data) => {
             eventSend(name, data);
+          },
+          // WA.state: a shared write goes to every proved pair as a sealed frame,
+          // and a per-player write never leaves this page. Both were bounded in
+          // the host before they got here.
+          (name, value) => {
+            stSet(name, value);
+          },
+          (name, value) => {
+            pvSet(name, value);
           }
         );
         const hold = document.getElementById("world-view");
@@ -5358,6 +5604,8 @@
         });
       }
       eventBind(host.frame ? host : null);
+      stBind(host.frame ? host : null);
+      stSeed();
       lastPosAt = 0;
       lastJudgeAt = 0;
       lastPosX = walker.x;
@@ -5402,6 +5650,7 @@
     host = null;
     eventBind(null);
     chatOnHeard(null);
+    stReset();
     posReset();
     sheets = [];
     paintPresence();
@@ -5483,7 +5732,7 @@
       if (!/^[A-Za-z0-9._-]{1,64}$/.test(seg)) return "";
       return seg.replace(/\.(tmj|json|png)$/i, "").toLowerCase();
     };
-    let target2;
+    let target3;
     const lower = raw.toLowerCase();
     if (raw.startsWith("//") || lower.startsWith("http://") || lower.startsWith("https://")) {
       let url;
@@ -5493,11 +5742,11 @@
         return null;
       }
       if (url.host !== location.host) return null;
-      target2 = pick(url.pathname + url.hash);
+      target3 = pick(url.pathname + url.hash);
     } else {
-      target2 = pick(raw);
+      target3 = pick(raw);
     }
-    return ROOM_RE.test(target2) ? target2 : null;
+    return ROOM_RE.test(target3) ? target3 : null;
   }
   function openDoor(zone) {
     if (!zone || !zone.exit) return false;
@@ -9818,6 +10067,7 @@
     if (!peer.waiting) sealedSend(peer, { k: "gateq" });
     sealedSend(peer, { k: "wait", on: state.wait.on, n: state.wait.n });
     sealedSend(peer, { k: "claimq" });
+    stAsk(peer);
     if (state.waiting) sealedSend(peer, { k: "held" });
     else sealedSend(peer, { k: "in" });
     if (peer.waiting) maybeAdmitHeld(peer);
@@ -9974,6 +10224,10 @@
       sideOnFrame(peer, obj);
     } else if (obj.k === "evt") {
       eventIn(obj);
+    } else if (obj.k === "st") {
+      stIn(peer, obj);
+    } else if (obj.k === "stq") {
+      stAnswer(peer);
     }
   }
   function sealedOnGate(peer, obj) {
@@ -10869,10 +11123,10 @@
       return;
     }
     if (!state.peers.has(peer.id)) return;
-    const target2 = connectPeer(peer.id, false);
-    for (const cand of target2.candEarly || []) onCandidate(target2, cand);
-    target2.candEarly = [];
-    await onDescription(target2, "offer", sdp);
+    const target3 = connectPeer(peer.id, false);
+    for (const cand of target3.candEarly || []) onCandidate(target3, cand);
+    target3.candEarly = [];
+    await onDescription(target3, "offer", sdp);
   }
 
   // src/chat.ts
@@ -12717,13 +12971,13 @@
           if (peer2) sealedMute(peer2);
         });
         add("remove from room", () => sealedKick(host2.dataset.peer));
-        const target2 = state.peers.get(host2.dataset.peer);
-        if (target2 && target2.fp && banOf(target2.fp)) {
-          add("lift the ban on this identity", () => void unbanPeer(target2.fp));
-        } else if (target2 && target2.fp) {
+        const target3 = state.peers.get(host2.dataset.peer);
+        if (target3 && target3.fp && banOf(target3.fp)) {
+          add("lift the ban on this identity", () => void unbanPeer(target3.fp));
+        } else if (target3 && target3.fp) {
           add("ban for 30 days", () => {
-            void banPeer(target2.fp, target2.name);
-            sealedKick(target2.id);
+            void banPeer(target3.fp, target3.name);
+            sealedKick(target3.id);
           });
         }
       }
@@ -13144,8 +13398,8 @@
     box.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      const target2 = event.target;
-      if (target2.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
+      const target3 = event.target;
+      if (target3.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
         return;
       const rect = box.getBoundingClientRect();
       const frame = grid.getBoundingClientRect();
@@ -13579,9 +13833,9 @@
       throw new Error("the padding key is reserved");
     const withPad = Object.assign({}, obj, { [PAD_KEY]: "" });
     const bytes = sealUtf8.encode(JSON.stringify(withPad)).length;
-    let target2 = PAD_BUCKETS.find((n) => n >= bytes);
-    if (!target2) target2 = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
-    const need = target2 - bytes;
+    let target3 = PAD_BUCKETS.find((n) => n >= bytes);
+    if (!target3) target3 = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
+    const need = target3 - bytes;
     if (need > 0) withPad[PAD_KEY] = "A".repeat(need);
     return JSON.stringify(withPad);
   }
@@ -13812,8 +14066,8 @@
         setBoardOpen(false);
         return;
       }
-      const target2 = event.target;
-      if (target2 && (target2.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target2.tagName))) {
+      const target3 = event.target;
+      if (target3 && (target3.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target3.tagName))) {
         return;
       }
       if (!/^[1-9]$/.test(event.key)) return;
@@ -14470,20 +14724,20 @@
     const touch = window.matchMedia ? window.matchMedia("(hover: none)") : { matches: false };
     $("grid").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
-      const target2 = event.target;
-      if (target2.closest("#self-pip")) {
+      const target3 = event.target;
+      if (target3.closest("#self-pip")) {
         state.selfPip = false;
         store("selfpip", 0);
         updateButtons();
         layoutStage();
         return;
       }
-      const tile = target2.closest(".tile");
+      const tile = target3.closest(".tile");
       if (!tile) {
         setSpotlight("");
         return;
       }
-      if (target2.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
+      if (target3.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
       if (pairStage()) {
         state.selfPip = !state.selfPip;
         store("selfpip", state.selfPip ? 1 : 0);
@@ -14494,7 +14748,7 @@
       const el2 = tile;
       const id = tileId(el2);
       if (!id) return;
-      if (touch.matches && !target2.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
+      if (touch.matches && !target3.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
         for (const open of document.querySelectorAll(".tile.ctl")) open.classList.remove("ctl");
         el2.classList.add("ctl");
         clearTimeout(el2.ctlTimer);
@@ -14506,8 +14760,8 @@
     $("stage").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
       if (!$("stage").classList.contains("immersive")) return;
-      const target2 = event.target;
-      if (target2.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
+      const target3 = event.target;
+      if (target3.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
       setChrome(!$("stage").classList.contains("chrome"));
     });
     $("chrome-btn").addEventListener("click", () => setChrome(true));
@@ -14515,9 +14769,9 @@
     const railEl = $("stage-rail");
     if (railEl) {
       railEl.addEventListener("click", (event) => {
-        const target2 = event.target;
-        if (target2.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
-        const row = target2.closest(".plist-row");
+        const target3 = event.target;
+        if (target3.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
+        const row = target3.closest(".plist-row");
         if (!row) return;
         const id = tileId(row);
         if (id) setSpotlight(id);
