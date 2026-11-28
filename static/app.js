@@ -7261,7 +7261,22 @@
   }
 
   // src/sfx.ts
-  var SFX_NAMES = ["joined", "left", "knock", "raisehand", "msg", "unmuted", "muted"];
+  var SFX_NAMES = [
+    "joined",
+    "left",
+    "knock",
+    "raisehand",
+    "msg",
+    "unmuted",
+    "muted",
+    // The deafen toggle. Both files ship in `static/sfx/`, and `playSfx` drops a
+    // name it does not list here, so leaving them out was a toggle that went
+    // silent with no error anywhere. `client/tools/sfx-names-test.mjs` pins the
+    // rule that every file in the sound directory is playable.
+    "hammer",
+    "timp"
+  ];
+  var PAD_NAMES = ["lost"];
   var SFX_RATE = 0.35;
   var LOST_RATE = 0.2;
   var LOST_LOOP_START = 0.16;
@@ -7293,7 +7308,7 @@
     const ctx = state.sfxCtx;
     if (!ctx) return;
     const ext = pickSfxExt();
-    for (const name of SFX_NAMES) {
+    for (const name of [...SFX_NAMES, ...PAD_NAMES]) {
       if (sfxCache.has(name)) continue;
       fetch(`sfx/${name}.${ext}`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buffer) => {
         sfxCache.set(name, buffer);

@@ -15,7 +15,29 @@ import { newAudioCtx } from './audio.js';
 // All seven are the Jitsi Meet cues, so a room sounds like the one a guest
 // knows: joining and leaving, a knock at the lobby, a hand going up, a chat
 // line, and a microphone that turns on or off.
-const SFX_NAMES = ['joined', 'left', 'knock', 'raisehand', 'msg', 'unmuted', 'muted'];
+const SFX_NAMES = [
+  'joined',
+  'left',
+  'knock',
+  'raisehand',
+  'msg',
+  'unmuted',
+  'muted',
+  // The deafen toggle. Both files ship in `static/sfx/`, and `playSfx` drops a
+  // name it does not list here, so leaving them out was a toggle that went
+  // silent with no error anywhere. `client/tools/sfx-names-test.mjs` pins the
+  // rule that every file in the sound directory is playable.
+  'hammer',
+  'timp',
+];
+
+// The looping pad the outage chime reads. It is decoded with the cues but is
+// deliberately not one: `playSfx` accepts only a name in SFX_NAMES and the pad
+// is started by `startLost`, so it keeps its own list rather than being a
+// one-shot that happens to loop. It was missing from the fetch loop for as long
+// as it shipped, which made `startLost` read an always-empty cache and return:
+// the outage chime never sounded.
+const PAD_NAMES = ['lost'];
 
 const SFX_RATE = 0.35;
 
@@ -64,7 +86,7 @@ export function preloadSfx() {
   const ctx = state.sfxCtx;
   if (!ctx) return;
   const ext = pickSfxExt();
-  for (const name of SFX_NAMES) {
+  for (const name of [...SFX_NAMES, ...PAD_NAMES]) {
     if (sfxCache.has(name)) continue;
     fetch(`sfx/${name}.${ext}`)
       .then((r) => r.arrayBuffer())
