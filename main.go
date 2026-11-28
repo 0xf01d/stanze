@@ -37,10 +37,12 @@ import (
 //go:embed packed/static.tgz
 var embeddedPack []byte
 
-// The queue and the done list ship inside the binary as a fallback, so the
-// two links in the page always lead somewhere. A docs directory on disk wins.
+// The done list ships inside the binary as a fallback, so its link in the page
+// always leads somewhere. A docs directory on disk wins. The queue is not a file
+// any more: the roadmap is a pinned GitHub issue, so it cannot go stale in a
+// checkout and can be linked from where the work is discussed.
 //
-//go:embed QUEUE.md DONE.md
+//go:embed DONE.md
 var embeddedDocs embed.FS
 
 func main() {
@@ -248,9 +250,9 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 			serve(strings.TrimPrefix(r.URL.Path, "/"))(w, r)
 		})
 	}
-	// The queue and the done list are plain files on disk, so an update is a
-	// file write and needs no new binary.
-	mux.HandleFunc("/QUEUE.md", docHandler(cfg.DocsDir, "QUEUE.md"))
+	// The done list is a plain file on disk, so an update is a file write and
+	// needs no new binary. The roadmap that used to sit beside it is a pinned
+	// issue on the tracker instead, linked from the page.
 	mux.HandleFunc("/DONE.md", docHandler(cfg.DocsDir, "DONE.md"))
 	// Optional transcription files, served from disk only when an operator
 	// provides them; otherwise 404.
