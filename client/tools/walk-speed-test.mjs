@@ -51,6 +51,13 @@ process.on('exit', () => {
   }
 });
 
+// The client reads its stored preferences through `window.localStorage`. A
+// headless run has no window, and the rebindable-keys work made the walker's
+// binding read storage on its first step, so the one global it touches gets an
+// empty store here. This is the page's own shape, not a stub of the code under
+// test: an empty binding is what a first visit has.
+globalThis.window = { localStorage: { getItem: () => null, setItem: () => {} } };
+
 const { Walker, WALK_SPEED } = await import(pathToFileURL(bundle).href);
 
 // One second of held keys, stepped the way the page steps: a frame at a time.

@@ -498,6 +498,10 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .menu-item:hover,
 .menu-item:focus-within { background: var(--navy); color: #fff; }
 .menu-item input:focus-visible ~ .menu-text { outline: 1px dotted currentColor; outline-offset: 2px; }
+/* A walk row of the you menu: a button that names the key in force, and a
+ * pressed row is waiting for the next key, so it says so in the tick column. */
+.menu-item[aria-pressed="true"] { background: var(--navy); color: #fff; }
+.menu-item[aria-pressed="true"] .menu-tick::after { content: "\2026"; }
 /* The transcription panel carries a picker in one of its rows and a line of
  * state under the rows, so it is a little wider than the settings panel and
  * the picker takes the room the words leave. */

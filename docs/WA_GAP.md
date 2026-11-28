@@ -68,13 +68,13 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Run with a modifier key, 2.5x | **missing** | `world.ts` has `WALK_SPEED` and one speed. WA's run is 2.5x (`PORT_NOTES` §0 row 4) |
+| Run with a modifier key, 2.5x | done | `world.ts` `RUN_SPEED = WALK_SPEED * 2.5`, held `Shift`; the walk clock follows so the feet do not slide (`node client/tools/move-test.mjs`) |
 | Click or tap to walk there, along a path | **missing** | no click-to-move, no A* |
 | Path following: 8 directions, no corner cutting, tile costs | **missing** | blocks click-to-walk and follow |
 | Follow another guest | **missing** | |
 | Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster. **Settled as a decision, not a port**: `WORLD_CONTRACT.md` §3, pinned by `client/tools/walk-speed-test.mjs` |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
-| Rebindable keys | **missing** | hardcoded `WASD`/arrows in `world.ts` `KEYS` |
+| Rebindable keys | done | `world.ts` `moveKeys`/`setMoveKeys`, stored under `rooms.walk`; four rows in the you menu, the arrows and `Shift` always kept |
 | Idle / away status shown on the avatar | partial | a status bitfield travels; only the local mic sets a bit (`presence.ts`) |
 
 ### 2.3 Conversation at scale

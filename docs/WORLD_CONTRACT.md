@@ -692,6 +692,27 @@ const AVATAR_SORT_OFFSET = 16;    // depth = y + AVATAR_SORT_OFFSET
   is one deliberate edit here plus that constant in the test, never a drive-by.
   `WALK_SPEED` itself is still the number under the bullet above and is not
   settled by this one.
+- **The run is a multiplier on that one number, not a second speed.** `RUN_SPEED
+  = WALK_SPEED * 2.5` (the WA ratio, `WA_PORT_NOTES.md` §0 row 4) and the
+  modifier is `Shift`. The walker advances the sheet clock by the same factor it
+  advances the ground, so a run does not slide its feet, and it cuts a long step
+  into pieces of at most half a tile, so a fast frame can not jump a one tile
+  wall. The speed input is the keyboard and never the wire: no position frame
+  says whether a guest runs. **The receiver keeps no pixel-per-tick constant** —
+  the 1 euro filter of `positions.ts` raises its cutoff with the measured speed,
+  so a running guest is followed more closely and is not mis-interpolated. If a
+  frame rate or a "px per tick" guess is ever added to a receiver, it must use
+  `RUN_SPEED`, not `WALK_SPEED`, or a running guest will be drawn behind where
+  its owner says it is.
+
+- **The movement keys are a display preference, never the wire.** The binding is
+  one stored string under `rooms.walk`, `up,left,down,right` in lowercase (the
+  arrows always walk whatever it says, and `Shift` always runs). It is read by
+  the walker of the page that holds it; a receiver's clock, a peer's avatar and
+  every frame are untouched, so two guests with two bindings agree on every
+  position. `parseMoveKeys` stands each field on its own, so a torn or
+  hand-edited value keeps what it can and falls back to the default letter, and
+  a key bound twice moves one direction only rather than two at once.
 
 - A cell is **32x32**, exactly one tile; the avatar is one tile tall. This is the
   opposite of what the current `world.ts` hardcodes (`CHAR_W=32, CHAR_H=48,
