@@ -226,21 +226,39 @@ function stateEntries(raw: unknown): { n: string; v: string | number | boolean }
   return out;
 }
 
+// The page's end of the one channel, as an object rather than a parameter list.
+// A bridge member that the page acts on is one member here: a line the script
+// says, an event it broadcasts, and the two halves of WA.state. Every member is
+// called with a value this file has already bounded, so a sink never has to
+// defend itself, and a member the page did not provide is a message that goes
+// nowhere. The object is the point: the next bridge member is one property at
+// the call site, not a sixth positional argument that every caller of
+// `startScript` has to be taught and every reader has to count.
+export type ScriptSink = {
+  // say is called for every line the script asks the room to say, so the room
+  // log is written by the page and never by the frame.
+  say?: (text: string) => void;
+  // emit is called for every event the script broadcasts, already bounded: what
+  // the page does with it is its own decision, and a map that names no script
+  // never runs this at all.
+  emit?: (name: string, data: string) => void;
+  // state and playerState are the two halves of WA.state, already bounded the
+  // same way: a shared write is the page's to send on every pair, and a
+  // per-player write never leaves the page at all.
+  state?: (name: string, value: string | number | boolean) => void;
+  playerState?: (name: string, value: string | number | boolean) => void;
+};
+
+// One message as far as this file trusts it: an object out of a frame whose
+// fields are read one at a time and bounded where they are read, never a shape
+// this page assumes.
+type Inbound = Record<string, unknown>;
+
 // start builds the frame of one map's script and wires the one channel it has.
-// onSay is called for every line the script asks the room to say, so the room
-// log is written by the page and never by the frame. onEmit is called for every
-// event the script broadcasts, already bounded: what the page does with it is
-// its own decision, and a map that names no script never runs this at all.
-// onState and onPlayerState are the two halves of WA.state, already bounded the
-// same way: a shared write is the page's to send on every pair, and a per-player
-// write never leaves the page at all.
-export function startScript(
-  url: string,
-  onSay?: (text: string) => void,
-  onEmit?: (name: string, data: string) => void,
-  onState?: (name: string, value: string | number | boolean) => void,
-  onPlayerState?: (name: string, value: string | number | boolean) => void,
-): ScriptHost {
+// The sink is what the page wants done with the messages the frame sends; a map
+// that names no script, or a page with no document, gets the inert host and
+// never builds a frame at all.
+export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   if (!url) return inert('idle');
   if (typeof document === 'undefined') return inert('idle');
 
@@ -274,17 +292,18 @@ export function startScript(
   frame.style.border = '0';
   frame.style.visibility = 'hidden';
 
+  // The sink's members, read once: a message kind calls the one member the page
+  // named for it, and a member the page left out is a message that goes nowhere.
+  const { say: onSay, emit: onEmit, state: onState, playerState: onPlayerState } = sink;
+
   // The parent side of the one channel. Every message is read as data and
   // checked: a string field is sliced, a number is clamped, and a kind this file
-  // does not name is dropped.
-  const onMessage = (event: MessageEvent) => {
-    // Only the frame this host made may speak, and only from its own window:
-    // the origin of a sandboxed frame is opaque, so the source is the check.
-    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
-    const data = event.data;
-    if (!data || typeof data !== 'object') return;
-    const kind = typeof data.k === 'string' ? data.k : '';
-    if (kind === 'ready') {
+  // does not name is dropped. One entry per kind, so a new kind is one line here
+  // instead of another arm in a chain of them, and the frame's own ladder
+  // (`static/script-host.js`) mirrors this table: it can not import it, because
+  // the frame is an opaque origin of its own.
+  const HANDLERS: Record<string, (data: Inbound) => void> = {
+    ready() {
       phase = 'ready';
       // The script has run its whole body, so its handlers exist: the lines that
       // arrived while it was loading are handed over now, oldest first.
@@ -299,18 +318,16 @@ export function startScript(
       const held = pendingState.slice();
       pendingState.length = 0;
       for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, '*');
-      return;
-    }
-    if (kind === 'say') {
+    },
+    say(data) {
       const text = typeof data.text === 'string' ? data.text.slice(0, SAY_MAX).trim() : '';
       if (!text) return;
       said.push(text);
       // A script that keeps talking is bounded: the oldest line goes.
       if (said.length > 50) said.shift();
       if (onSay) onSay(text);
-      return;
-    }
-    if (kind === 'emit') {
+    },
+    emit(data) {
       // A broadcast the script asked for. The name is matched and the payload is
       // bounded before anything is sent, so a script can not choose what a peer
       // spends on the frame. A refused event is dropped in silence: a script is
@@ -320,9 +337,8 @@ export function startScript(
       const payload = eventText(data.data);
       if (!payload) return;
       if (onEmit) onEmit(name, payload);
-      return;
-    }
-    if (kind === 'sv') {
+    },
+    sv(data) {
       // A write the script asked to share. The key is matched and the value is
       // bounded before the page sees either, so a script can not make a peer
       // hold a key outside the alphabet or a value that is not a scalar.
@@ -331,9 +347,8 @@ export function startScript(
       const v = stateValue(data.value);
       if (v === undefined) return;
       if (onState) onState(key, v);
-      return;
-    }
-    if (kind === 'pv') {
+    },
+    pv(data) {
       // A write the script keeps for itself. The same bounds, and the page holds
       // it in its own table: this one never crosses a pair at all.
       const key = typeof data.name === 'string' ? data.name : '';
@@ -341,9 +356,8 @@ export function startScript(
       const v = stateValue(data.value);
       if (v === undefined) return;
       if (onPlayerState) onPlayerState(key, v);
-      return;
-    }
-    if (kind === 'npc') {
+    },
+    npc(data) {
       const x = Number(data.x);
       const y = Number(data.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -366,7 +380,22 @@ export function startScript(
       const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
       if (at >= 0) npcs[at] = spot;
       else if (npcs.length < NPC_MAX) npcs.push(spot);
-    }
+    },
+  };
+
+  // The one listener, and the one place a kind is looked up. `Object.hasOwn` is
+  // the guard and not a truthy read: the kind comes off a frame, and a kind that
+  // spells a prototype member (`constructor`, `__proto__`) must be no kind at
+  // all rather than a handler this page never wrote.
+  const onMessage = (event: MessageEvent) => {
+    // Only the frame this host made may speak, and only from its own window:
+    // the origin of a sandboxed frame is opaque, so the source is the check.
+    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    const kind = typeof data.k === 'string' ? data.k : '';
+    if (!Object.hasOwn(HANDLERS, kind)) return;
+    HANDLERS[kind](data as Inbound);
   };
   window.addEventListener('message', onMessage);
 

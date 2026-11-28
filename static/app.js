@@ -5286,7 +5286,7 @@
     }
     return out;
   }
-  function startScript(url, onSay, onEmit, onState, onPlayerState) {
+  function startScript(url, sink = {}) {
     if (!url) return inert("idle");
     if (typeof document === "undefined") return inert("idle");
     let phase = "loading";
@@ -5307,12 +5307,9 @@
     frame.style.height = "0";
     frame.style.border = "0";
     frame.style.visibility = "hidden";
-    const onMessage = (event) => {
-      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
-      const data = event.data;
-      if (!data || typeof data !== "object") return;
-      const kind = typeof data.k === "string" ? data.k : "";
-      if (kind === "ready") {
+    const { say: onSay, emit: onEmit, state: onState, playerState: onPlayerState } = sink;
+    const HANDLERS = {
+      ready() {
         phase = "ready";
         while (pending.length) {
           const one = pending.shift();
@@ -5321,41 +5318,36 @@
         const held = pendingState.slice();
         pendingState.length = 0;
         for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, "*");
-        return;
-      }
-      if (kind === "say") {
+      },
+      say(data) {
         const text = typeof data.text === "string" ? data.text.slice(0, SAY_MAX).trim() : "";
         if (!text) return;
         said.push(text);
         if (said.length > 50) said.shift();
         if (onSay) onSay(text);
-        return;
-      }
-      if (kind === "emit") {
+      },
+      emit(data) {
         const name = typeof data.name === "string" ? data.name : "";
         if (!EVENT_NAME.test(name)) return;
         const payload = eventText(data.data);
         if (!payload) return;
         if (onEmit) onEmit(name, payload);
-        return;
-      }
-      if (kind === "sv") {
+      },
+      sv(data) {
         const key = typeof data.name === "string" ? data.name : "";
         if (!STATE_KEY.test(key)) return;
         const v = stateValue(data.value);
         if (v === void 0) return;
         if (onState) onState(key, v);
-        return;
-      }
-      if (kind === "pv") {
+      },
+      pv(data) {
         const key = typeof data.name === "string" ? data.name : "";
         if (!STATE_KEY.test(key)) return;
         const v = stateValue(data.value);
         if (v === void 0) return;
         if (onPlayerState) onPlayerState(key, v);
-        return;
-      }
-      if (kind === "npc") {
+      },
+      npc(data) {
         const x = Number(data.x);
         const y = Number(data.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -5367,6 +5359,14 @@
         if (at >= 0) npcs[at] = spot;
         else if (npcs.length < NPC_MAX) npcs.push(spot);
       }
+    };
+    const onMessage = (event) => {
+      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const kind = typeof data.k === "string" ? data.k : "";
+      if (!Object.hasOwn(HANDLERS, kind)) return;
+      HANDLERS[kind](data);
     };
     window.addEventListener("message", onMessage);
     const timer = setTimeout(() => {
@@ -5839,29 +5839,29 @@
       worldStats.frames = 0;
       worldStats.npcs = 0;
       if (host) host.close();
-      host = startScript("", () => {
-      });
+      host = startScript("");
       chatOnHeard(null);
       if (world.script) {
-        host = startScript(
-          world.script,
-          (text) => addChatLine("map script", text, Date.now()),
+        host = startScript(world.script, {
+          // A line the script asks the room to say is drawn as the map's script,
+          // never as a guest.
+          say: (text) => addChatLine("map script", text, Date.now()),
           // An event the script broadcasts goes to the room as a sealed frame on
           // every pair. A map with no script never reaches this, so a room that
           // names none pays for no framing at all.
-          (name, data) => {
+          emit: (name, data) => {
             eventSend(name, data);
           },
           // WA.state: a shared write goes to every proved pair as a sealed frame,
           // and a per-player write never leaves this page. Both were bounded in
           // the host before they got here.
-          (name, value) => {
+          state: (name, value) => {
             stSet(name, value);
           },
-          (name, value) => {
+          playerState: (name, value) => {
             pvSet(name, value);
           }
-        );
+        });
         const hold = document.getElementById("world-view");
         if (hold && host.frame) hold.appendChild(host.frame);
         chatOnHeard((name, text) => {
