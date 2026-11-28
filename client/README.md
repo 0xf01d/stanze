@@ -43,7 +43,8 @@ module in `src` has no row yet.
 | [src/signaling.ts](src/signaling.ts) | 219 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 382 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 912 | The room gate: the passphrase, the member list and the sealed claims. |
-| [src/host.ts](src/host.ts) | 260 | The host controls in the call panel: waiting room, let in, member menus. |
+| [src/host.ts](src/host.ts) | 289 | The host controls in the call panel: waiting room, let in, member menus. |
+| [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
 | [src/menu.ts](src/menu.ts) | 230 | The drop-down menu bar. |
 | [src/phone.ts](src/phone.ts) | 37 | The phone frame: the stylesheet folds the app frame away and a tap brings it back. |
