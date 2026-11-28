@@ -101,6 +101,7 @@ module in `src` has no row yet.
 | [package.json](package.json) | The dev dependencies, all pinned to exact versions, and the build, check, lint, format and outdated scripts. |
 | [.npmrc](.npmrc) | `save-exact`, so the next installed version is written as a pin. |
 | [tools/overview.mjs](tools/overview.mjs) | Rewrites the counts in this file and names a module that has no row yet. |
+| [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 
 ## Checks
 

@@ -441,6 +441,25 @@ const AVATAR_SORT_OFFSET = 16;    // depth = y + AVATAR_SORT_OFFSET
   where its owner says it is and snaps back on each frame. Pick one number, put it
   here, and import it on both sides.
 
+- **A diagonal is the same speed as a straight line. This is a decision, not a
+  missing port** (issue 19). `Walker.step` divides both axes by
+  `Math.hypot(dx, dy)`, so a second of `d`+`s` covers `WALK_SPEED` px of path,
+  `WALK_SPEED / sqrt(2)` on each axis. WorkAdventure does not normalise: it sets
+  one velocity on each axis and lets them add
+  (`docs/WA_PORT_NOTES.md` §4), so a WA diagonal is `sqrt(2)` — 41% — faster
+  than a WA straight line. `WA_GAP.md` §2.2 therefore lists this row as
+  `partial`, and it is the only row in that table that must stay `partial`: WA's
+  behaviour is a bug by feel, not a feature by contract. What it costs a ported
+  map is the time to cross a room on the diagonal, and no map authored for WA
+  reads the difference in a way a guest can name.
+  Pinned by `client/tools/walk-speed-test.mjs`, which drives the real
+  `Walker.step` out of the built client and fails on the ratio: with the
+  normalisation dropped it reads **282.84 px/s on the diagonal against 200
+  straight**, which is the `sqrt(2)` this paragraph refuses. Matching WA later
+  is one deliberate edit here plus that constant in the test, never a drive-by.
+  `WALK_SPEED` itself is still the number under the bullet above and is not
+  settled by this one.
+
 - A cell is **32x32**, exactly one tile; the avatar is one tile tall. This is the
   opposite of what the current `world.ts` hardcodes (`CHAR_W=32, CHAR_H=48,
   CHAR_ORIGIN_Y=40`), which is the 32x48 shape from researchD and does not exist
