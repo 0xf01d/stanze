@@ -27,3 +27,5 @@ tools/go
 tools/wasi-sdk
 tools/gopath
 tools/gocache
+# The scanner tools/govulncheck.sh installs, one directory per pinned version.
+tools/govulncheck/
