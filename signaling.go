@@ -621,7 +621,7 @@ func mustJSON(v any) []byte {
 // maxRooms is reached and lock everybody else out. The refusal is the same
 // `unavailable` a full room returns, so the two are not distinguishable.
 func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg, addr string) bool {
-	room, err := s.hub.joinFrom(m.Room, p, addr)
+	room, err := s.hub.joinMode(m.Room, p, addr, m.Mode)
 	if err != nil {
 		// One answer for every failure: unknown room, malformed id, full
 		// room, over the room cap. Nothing is distinguishable.
@@ -638,8 +638,11 @@ func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg, addr str
 
 	// The join names nobody: no roster, no role, no waiting flag. A guest that
 	// holds the room id learns nothing here, and the members learn of it from
-	// the one opaque id in the knock below.
-	p.enqueueJSON(serverMsg{T: "joined", Self: p.id})
+	// the one opaque id in the knock below. The one thing it does say is what
+	// kind of room this is, which is the room's answer and not the guest's: the
+	// mode was written when the room was made, and every joiner after that reads
+	// it rather than choosing one.
+	p.enqueueJSON(serverMsg{T: "joined", Self: p.id, Mode: s.hub.modeOf(room)})
 
 	knock := mustJSON(serverMsg{T: "peer-joined", Peer: &peerInfo{ID: p.id}})
 	for _, other := range existing {
