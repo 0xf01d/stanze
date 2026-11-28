@@ -559,6 +559,9 @@ func assetNames() []string {
 		// The incoming stream filter: the wasm engine, its weights, and the
 		// node and worker that run it.
 		"fe.wasm", "fe.q8", "fe-NOTICE.txt",
+		// Every third-party thing this ships and the licence it carries. Linked
+		// from the page footer beside the emoji attribution.
+		"LICENSES.txt",
 		"fastenhancer-worklet.js", "fastenhancer-worker.js",
 		// The sealed half of the one client: the frame worker, the off-thread
 		// derivation of the room key, and the WebAssembly build of the key
