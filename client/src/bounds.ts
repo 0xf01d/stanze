@@ -297,3 +297,75 @@ export const NAV_OFFER_MS = 300_000;
 // more than any welcome card needs.
 export const CONTROLS_HOLDS_MAX = 20;
 export const CONTROLS_HOLDS_PER_SEC = 1;
+
+// --------------------------------------------------------------- WA.ui
+// The bounds of the two members that put something on this page for a map: a
+// message box and a row in the menu bar. Both are DOM this page builds from
+// values off a frame, so every value is bounded here before a node is made, and
+// again inside the frame (static/script-host.js) so a script's own bad call
+// reads as its own bad call rather than as a page that drew nothing.
+
+// UI_TEXT_MAX is how much text one message box or one menu row may carry. It is
+// a message a guest reads, not a document: a map that wants to say more says it
+// in the room log through WA.chat.
+export const UI_TEXT_MAX = 500;
+
+// UI_LABEL_MAX is how long one button's label or one menu row's words may be.
+export const UI_LABEL_MAX = 40;
+
+// UI_BUTTONS_MAX is how many buttons one message box may carry. WA's own
+// examples are one or two; four is the widest row a message box can hold before
+// it stops being a message.
+export const UI_BUTTONS_MAX = 4;
+
+// UI_PANELS_MAX is how many message boxes one map may have open at once, and
+// UI_ROWS_MAX how many menu rows. A script that opens one per line of chat is a
+// script that covers the map, and a menu bar is a strip: five rows is already
+// more than a guest reads.
+export const UI_PANELS_MAX = 3;
+export const UI_ROWS_MAX = 5;
+
+// UI_ID is the alphabet and length of a menu row's key, the id a map uses to
+// name one row for removal and the id a test reads. It is the same alphabet as a
+// shared variable's key, so a map that already names variables has a spelling
+// for this too.
+export const UI_ID = /^[A-Za-z0-9_.-]{1,32}$/;
+
+// uiText keeps one message box's text printable and short, or answers an empty
+// string for a value that can not be one. A control character is dropped rather
+// than drawn: a message a map sends is read in this page, so a newline or an
+// escape has no business in it. It is a loop over code units and not a regexp,
+// for the same reason `navUrl` is: the page's own lint refuses a control
+// character in a pattern, and a loop says what it drops.
+export function uiText(raw: unknown, max: number = UI_TEXT_MAX): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  let out = '';
+  for (let i = 0; i < raw.length && out.length <= max; i++) {
+    const c = raw.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) continue;
+    out += raw[i];
+  }
+  return out.trim().slice(0, max);
+}
+
+// uiLabel is a button's or a menu row's words: a message box label is one short
+// line, so it is held to the smaller cap and to the same printer.
+export function uiLabel(raw: unknown): string {
+  return uiText(raw, UI_LABEL_MAX);
+}
+
+// uiId answers the id a menu row or a message box is named by, or an empty
+// string. It is matched and never repaired: an id that does not match is a row
+// this page will not name, so a map that wants its row back has to spell it the
+// way the page reads it.
+export function uiId(raw: unknown): string {
+  return typeof raw === 'string' && UI_ID.test(raw) ? raw : '';
+}
+
+// uiClass answers the one class of a message box's button. WorkAdventure names
+// six; this tree paints the same six words on a button of its own, and a word
+// outside the set is the ordinary button rather than a style a map invented.
+const UI_CLASSES = new Set(['normal', 'primary', 'success', 'warning', 'error', 'disabled']);
+export function uiClass(raw: unknown): string {
+  return typeof raw === 'string' && UI_CLASSES.has(raw) ? raw : 'normal';
+}

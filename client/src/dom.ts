@@ -69,6 +69,9 @@ export interface Elements {
   'menu-settings': HTMLElement;
   'menu-asr': HTMLElement;
   'menu-you-btn': HTMLButtonElement;
+  'menu-map-btn': HTMLButtonElement;
+  'menu-map': HTMLElement;
+  'menu-map-list': HTMLElement;
   'menu-you': HTMLElement;
   'avatar-pick': HTMLSelectElement;
   'move-up': HTMLButtonElement;
@@ -85,6 +88,7 @@ export interface Elements {
   'world-link': HTMLButtonElement;
   'world-link-host': HTMLElement;
   'world-hold': HTMLElement;
+  'world-box': HTMLElement;
   'menu-effects-btn': HTMLButtonElement;
   'menu-effects': HTMLElement;
   'noise-live': HTMLInputElement;
