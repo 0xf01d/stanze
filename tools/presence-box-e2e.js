@@ -10,6 +10,14 @@
  * box, the height of the near line and the top of the chat panel are read in
  * every state the page passes through. None of them may move.
  *
+ * The same line also decides the width of the column that holds it, and the map
+ * sits beside that column: a column sized by its content takes the width of the
+ * near line, so every routing step resized the world and its canvas. The width
+ * of the column, of the stage and of the canvas is therefore measured against
+ * the same four near lines, at a desktop width and at a phone width. The near
+ * text is written straight into the line for that, because a walk produces the
+ * lengths one at a time and the geometry has to be compared between them.
+ *
  * The names are long on purpose. The near line names every pair in earshot, and
  * a short name does not push the old box over a line; "alpha-longname-human"
  * twice does, which is why the crowded state is the one that used to wrap and
@@ -76,18 +84,30 @@ async function join(browser, name, viewport = { width: 1024, height: 720 }) {
   return { ctx, page, errors };
 }
 
-// box is the geometry that must not move. It is a string because this runs in
-// the page: a closure of this process does not travel into a browser.
-const BOX = `(() => {
-  const rect = (id) => {
-    const el = document.getElementById(id);
+// BOX is the geometry that must not move. It is the function the page runs, so
+// a read travels into the browser on its own. When a near line is passed in it
+// is written first and the geometry is read in the same call, which is what
+// makes the numbers belong to that line: nothing else in the page can paint
+// between the write and the read.
+function BOX(text) {
+  const rect = (sel) => {
+    const el = document.querySelector(sel);
     return el ? el.getBoundingClientRect() : null;
   };
-  const r = (x) => (x ? Math.round(x * 100) / 100 : null);
-  const p = rect('presence');
-  const n = rect('presence-near');
-  const c = rect('chat-panel');
-  const v = rect('presence-via');
+  const r = (x) => (x === null || x === undefined ? null : Math.round(x * 100) / 100);
+  if (typeof text === 'string') {
+    const near = document.getElementById('presence-near');
+    if (near) near.textContent = text;
+  }
+  const side = rect('.side');
+  const p = rect('#presence');
+  const n = rect('#presence-near');
+  const c = rect('#chat-panel');
+  const v = rect('#presence-via');
+  const g = rect('#grid');
+  const w = rect('#world-view');
+  const canvas = document.getElementById('world-canvas');
+  const k = canvas ? canvas.getBoundingClientRect() : null;
   const near = document.getElementById('presence-near');
   const room = document.getElementById('presence-room');
   return {
@@ -96,14 +116,79 @@ const BOX = `(() => {
     nearW: r(n && n.width),
     viaH: r(v && v.height),
     chatTop: r(c && c.top),
+    chatW: r(c && c.width),
+    // the column and the frame beside it: the near line sits in the column and
+    // the map takes what the column leaves, so the three move together or not.
+    sideW: r(side && side.width),
+    gridW: r(g && g.width),
+    worldW: r(w && w.width),
+    canvasW: r(k && k.width),
+    canvasBuf: canvas ? canvas.width : null,
     nearText: near ? near.textContent : '',
     roomText: room ? room.textContent : '',
     visible: !!(p && p.height > 0),
   };
-})()`;
+}
 
-function box(page) {
-  return page.evaluate(BOX);
+function box(page, text) {
+  return page.evaluate(BOX, typeof text === 'string' ? text : null);
+}
+
+// HOLD writes one near line and keeps writing it for a few frames, so the map
+// has run its own fit for that width before the line is measured.
+function hold(page, text) {
+  return page.evaluate(
+    (t) =>
+      new Promise((done) => {
+        const near = document.getElementById('presence-near');
+        if (!near) return done(false);
+        let left = 4;
+        const frame = () => {
+          near.textContent = t;
+          left--;
+          if (left > 0) return requestAnimationFrame(frame);
+          requestAnimationFrame(() => done(true));
+        };
+        requestAnimationFrame(frame);
+      }),
+    text,
+  );
+}
+
+// NEARTEXTS are four lengths the routing produces: the short empty state, the
+// long empty-state sentence, one long name, and three names in one bubble.
+const NEARTEXTS = [
+  'hearing: nobody',
+  'hearing: nobody, walk closer or into an area',
+  'hearing: averylongguestname [bubble]',
+  'hearing: averylongguestname [bubble] \u00b7 another-one-here [bubble] \u00b7 third-name [bubble]',
+];
+
+// widths measures the column, the stage and the map against every one of those
+// lines. The line is written straight into the page, because a walk produces
+// the lengths one at a time and the widths have to be compared between them.
+async function widths(page, label) {
+  const rows = [];
+  for (const text of NEARTEXTS) {
+    await hold(page, text);
+    rows.push(await box(page, text));
+  }
+  for (const one of rows) {
+    console.log(
+      'INFO  ' + label + '  ' +
+        JSON.stringify({ sideW: one.sideW, gridW: one.gridW, worldW: one.worldW, canvasW: one.canvasW, near: one.nearText }),
+    );
+  }
+  const first = rows[0];
+  const seen = (key) => rows.map((one) => one[key]);
+  const same = (key) => rows.every((one) => one[key] === first[key]);
+  check('the near line took every length in ' + label, new Set(seen('nearText')).size === NEARTEXTS.length, seen('nearText'));
+  check('the side column keeps one width in ' + label, same('sideW'), seen('sideW'));
+  check('the stage keeps one width in ' + label, same('gridW'), seen('gridW'));
+  check('the map keeps one width in ' + label, same('worldW'), seen('worldW'));
+  check('the map canvas keeps one width in ' + label, same('canvasW'), seen('canvasW'));
+  check('the chat panel keeps one width in ' + label, same('chatW'), seen('chatW'));
+  return rows;
 }
 
 // namesOn counts the pairs the near line names: one bracketed channel each.
@@ -198,6 +283,27 @@ const NAMES = `(() => {
       a: narrowA.nearH,
       b: narrowB.nearH,
     });
+
+    // The column is not sized by the line it holds. Four lengths the routing
+    // produces are written into the box in turn, and the column, the stage and
+    // the map must be the same for all four: the map sits beside the column, so
+    // a column that followed its text resized the world on every step.
+    const wide = await join(browser, 'epsilon-wide-column-human', { width: 1280, height: 800 });
+    guests.push(wide);
+    await until(wide.page, () => window.e2eApp.peers().length >= 4, null, TIMEOUT, 'epsilon sees the room');
+    await widths(wide.page, '1280');
+
+    // A phone folds the app frame and hides the column with it, so the phone
+    // width is measured with the frame open, where the column is a sheet at the
+    // bottom edge and the map keeps the whole screen behind it.
+    const phone = await join(browser, 'zeta-phone-column-human', { width: 390, height: 800 });
+    guests.push(phone);
+    await until(phone.page, () => window.e2eApp.peers().length >= 5, null, TIMEOUT, 'zeta sees the room');
+    await phone.page.evaluate(() => document.getElementById('chrome-btn').click());
+    await sleep(400);
+    const folded = await box(phone.page);
+    check('the phone shows the column with the frame open', folded.visible === true && folded.sideW > 0, folded);
+    await widths(phone.page, '390');
 
     for (const [i, g] of guests.entries()) {
       check('no page error in guest ' + (i + 1), g.errors.length === 0, g.errors.slice(0, 3));
