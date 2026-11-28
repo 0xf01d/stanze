@@ -14,7 +14,8 @@ import { ROOM_RE } from './config.js';
 // by name: the annotation of `zoneGrid` is the import type, so the rest of the
 // file names no value of zones.ts.
 import * as zonesMod from './zones.js';
-import { Zone, ZONE_CLASS, zoneList } from './zones.js';
+import { inside, Zone, ZONE_CLASS, zoneList } from './zones.js';
+import { buildNav, Nav, TILE_DESK, TILE_EXIT, TILE_MEETING, TILE_WALKABLE } from './path.js';
 
 // The geometry of the shipped art: the sheet on disk wins over any report
 // written about it. A cell is 32 px, and the sheet's rows and columns are fixed
@@ -26,6 +27,14 @@ export const TILE = 32;
 const BODY_W = 20;
 const BODY_H = 16;
 const BODY_BASE = 2;
+
+// AIM_FOOT is how far below a cell's middle the foot line sits on a route
+// waypoint. The body above the foot is BODY_H + BODY_BASE = 18 px and 20 px
+// wide, so the foot line of a cell's middle puts the top corners one pixel into
+// the row above and makes a free cell read as blocked; four pixels above the
+// cell's bottom keeps the whole box inside the one tile, which is the margin
+// WorkAdventure fits a path's end point with (`fitBodyWithinTile`).
+const AIM_FOOT = 4;
 
 // An animated tile plays on the delay its tileset gives it. WorkAdventure
 // refreshes on the same delay and clamps it to at least 16 ms with a fallback
@@ -70,6 +79,11 @@ export type World = {
   // map's own folder the way its tilesets are. A map with no script holds an
   // empty string and the page runs nothing.
   script: string;
+  // nav is the grid a click to walk is planned on: which cells a body fits in,
+  // and what kind of ground each one is. It is built here, beside the collision
+  // grid and out of the same layer data, so a route can never disagree with the
+  // wall that stops a footstep.
+  nav: Nav;
 };
 
 // Above is the overhead paint, cut into one band per map row. A guest is drawn
@@ -412,7 +426,14 @@ function zoneObjects(objects: any[]): any[] {
       // an area as a rectangle beside an L, so a word of this code is also a
       // property name of a map.
       const props: Record<string, any> = {};
-      for (const p of obj.properties || []) if (p && p.name) props[p.name] = p.value;
+      let personal = false;
+      for (const p of obj.properties || []) {
+        if (!p || !p.name) continue;
+        props[p.name] = p.value;
+        // WorkAdventure marks a personal area by the type of its property and
+        // not by a name, so the type is the only place the desk is written.
+        if (p.type === 'personalAreaPropertyData') personal = true;
+      }
       const bag = props;
       // A WorkAdventure area is a plain object: what it is lives in its
       // properties (silent, jitsiRoom, exitUrl, start), and one whose properties
@@ -429,13 +450,16 @@ function zoneObjects(objects: any[]): any[] {
           bag['jitsiRoom'] !== undefined ||
           bag['jitsiRoomProperty'] !== undefined ||
           bag['exitUrl'] !== undefined ||
-          bag['start'] !== undefined);
+          bag['start'] !== undefined ||
+          personal);
       if (!wa && classWord !== ZONE_CLASS && classWord !== 'area') continue;
       // The two WorkAdventure names that mean what this tree means, and nothing
       // else: silent is a zone without a word, a jitsiRoom is a meeting room, and
       // an area that says neither is a plain area, never a place where a silent
-      // tone mutes a guest by accident.
+      // tone mutes a guest by accident. A personal area is a desk, which is not a
+      // talk rule: it is one because a route pays to cross one (issue #17).
       let kind = String(bag['kind'] || '');
+      if (wa && !kind && personal) kind = 'desk';
       if (wa && !kind && (typeof bag['silent'] === 'boolean' || bag['silent'] === 'true')) {
         kind = 'silent';
       }
@@ -658,17 +682,25 @@ function areaRect(area: any): { x: number; y: number; w: number; h: number } {
 
 // wamZones turns the areas of a .wam into the zone shape zones.ts reads: the
 // property names zoneObjects already takes, plus the two canonical WorkAdventure
-// ones whose meaning is not in doubt, silent true and a jitsiRoom. A property
-// with no equivalent here is ignored, as everywhere else.
+// ones whose meaning is not in doubt, silent true and a jitsiRoom, and the
+// personal area whose only meaning here is that a route pays to cross it. A
+// property with no equivalent here is ignored, as everywhere else.
 function wamZones(doc: any): any[] {
   const out: any[] = [];
   for (const area of Array.isArray(doc.areas) ? doc.areas : []) {
     if (!area || typeof area !== 'object') continue;
     const props: Record<string, any> = {};
-    for (const p of Array.isArray(area.properties) ? area.properties : [])
-      if (p && p.name) props[p.name] = p.value;
+    let personal = false;
+    for (const p of Array.isArray(area.properties) ? area.properties : []) {
+      if (!p || !p.name) continue;
+      props[p.name] = p.value;
+      // The editor writes a personal area as a property type, the same way the
+      // Tiled object of an office map carries it.
+      if (p.type === 'personalAreaPropertyData') personal = true;
+    }
     const bag = props;
     let kind = String(bag['kind'] || '');
+    if (!kind && personal) kind = 'desk';
     if (!kind && (bag['silent'] === true || bag['silent'] === 'true')) kind = 'silent';
     if (!kind && (bag['jitsiRoom'] !== undefined || bag['jitsiRoomProperty'] !== undefined))
       kind = 'meeting';
@@ -1179,6 +1211,32 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
   }
 
   const grid = zoneGrid(zones);
+  // The route grid is the collision grid read one cell at a time: a cell is free
+  // when a body standing on the foot line of its middle fits there, which is the
+  // same test the walk makes, and its kind comes from the areas, because a door
+  // and a meeting room are what a route pays to cross. One grid, one answer: a
+  // route can not name a cell the collision grid would stop a footstep in.
+  const fit = new Uint8Array(width * height);
+  const kind = new Uint8Array(width * height);
+  for (let cy = 0; cy < height; cy++) {
+    for (let cx = 0; cx < width; cx++) {
+      const i = cy * width + cx;
+      const x = cx * tw + Math.floor(tw / 2);
+      const y = cy * th + Math.floor(th / 2) + AIM_FOOT;
+      fit[i] = bodyBlocked(blocked, width, height, tw, th, x, y) ? 0 : 1;
+      kind[i] = cellKind(zones, x, y);
+    }
+  }
+  const nav = buildNav({
+    cols: width,
+    rows: height,
+    tileW: tw,
+    tileH: th,
+    fit,
+    kind,
+    foot: AIM_FOOT,
+    fits: (x: number, y: number) => !bodyBlocked(blocked, width, height, tw, th, x, y),
+  });
   return {
     room,
     widthPx: px,
@@ -1205,6 +1263,7 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     },
     images,
     above,
+    nav,
     // A script the map names is loaded from beside the map, never from a path
     // that leaves the world folder: a map is public content and its script is
     // one more file of it.
@@ -1273,6 +1332,27 @@ function animClock(cells: AnimCell[], drawW: number, drawH: number): Anim {
 // load time. The annotation is the import type, so no value name is in scope.
 function zoneGrid(zones: Zone[]): import('./zones.js').ZoneGrid {
   return new zonesMod.ZoneGrid(zones);
+}
+
+// cellKind names the ground one map point stands on, as path.ts's cost table
+// numbers it. A door is an area that carries a guest out of the room, so a route
+// pays to cross it; a meeting room is where a crowd stands and a desk is a piece
+// of furniture, so both are paid for too. Everything else, the start area
+// included, is floor.
+//
+// The order is the one WorkAdventure's own weighting uses: a meeting area wins
+// over a desk on a cell they share, because a crowd that a walk cuts through is
+// worse than a chair it walks round. An exit is decided first and by the whole
+// lookup, so a door whose rect overlaps both is a door.
+function cellKind(zones: Zone[], x: number, y: number): number {
+  let kind: number = TILE_WALKABLE;
+  for (const zone of zones) {
+    if (!inside(zone, x, y)) continue;
+    if (zone.exit) return TILE_EXIT;
+    if (zone.kind === 'meeting') kind = TILE_MEETING;
+    else if (zone.kind === 'desk' && kind === TILE_WALKABLE) kind = TILE_DESK;
+  }
+  return kind;
 }
 
 // bodyBlocked tests the corners of an avatar's footer against the grid, so a

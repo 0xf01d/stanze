@@ -14,7 +14,7 @@ import {
   sealingAvailable,
   verifyText,
 } from './sealed.js';
-import { pinState } from './identity.js';
+import { deviceWord, pinState } from './identity.js';
 
 // ---------------------------------------------------------------- telemetry
 // One getStats read a second: byte counters give bitrates, packet counters the
@@ -354,8 +354,11 @@ function noiseText(out, down) {
 
 function ownPairs(total) {
   const out = [];
-  // The long-term identity: the fingerprint alone, under the name of the card.
-  if (state.idKey) out.push(['key ', state.idKey.fp, undefined, 'mono']);
+  // The long-term identity: the fingerprint alone, under the name of the card,
+  // and what this browser does with it across a load. The word is the honesty
+  // half of the pin: a pin names a key, and a page-only key is a new name on
+  // every load, so a reader who pins a device here has to know that.
+  if (state.idKey) out.push(['key ', [state.idKey.fp, deviceWord()], undefined, 'mono']);
   const live = !!(state.mic && state.micTrack && state.micTrack.readyState === 'live');
   const mic =
     live && state.micTrack && state.micTrack.getSettings ? state.micTrack.getSettings() : null;

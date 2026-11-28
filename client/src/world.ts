@@ -56,12 +56,16 @@ export {
 export type { MoveKeys } from './keys.js';
 import { load, store } from './prefs.js';
 import { loadImage } from './map.js';
+import { Follower, findPath } from './path.js';
 // The loader left this file for `map.js`, and every name it exported from here
 // is exported from here again, under the same name and from the same path:
 // `boot.ts`, `roomworld.ts` and the test tools that bundle this file by path
 // keep their imports and read the same symbols out of the bundle.
 export type { Above, Anim, Paint, World } from './map.js';
 export { bodyBlocked, isOverhead, loadWorld, mapPath, TILE } from './map.js';
+// The router a tap is planned with, exported beside the map it plans on, for the
+// same reason: a test tool bundles this file by path and finds one surface.
+export { buildNav, Follower, findPath, TILE_COST } from './path.js';
 import type { World } from './map.js';
 
 // One avatar cell, and where its feet are drawn: the bottom of the cell.
@@ -86,6 +90,13 @@ const MAX_STEP = 16;
 // that never arrives, and one that overshoots to reach the exact number would
 // be a position written rather than walked.
 const ARRIVE_PX = 0.5;
+// WAYPOINT_PX is how close a route's mark has to be before the follower takes it
+// and walks on to the next. It is wider than ARRIVE_PX because a waypoint is a
+// rounding of a cell's foot line, not a place a person asked for: a step clamped
+// to the mark lands exactly on it, and a step that was blocked one pixel short
+// must not leave the guest grinding at a mark it can never reach. It is far
+// narrower than a tile, so the guest is still inside the cell the mark names.
+const WAYPOINT_PX = 1;
 // An avatar's depth is its foot, and two avatars are told apart by it.
 export const AVATAR_SORT_OFFSET = 0;
 // The halo under a guest is an ellipse this wide and this tall, and its rim is
@@ -215,8 +226,8 @@ function defaultSheet(): CharSheet {
 }
 
 // ---------------------------------------------------------------- walking
-// Walker is the local avatar: its position, its facing, its walk frame, and
-// the one rule that a wall stops a footstep.
+// Walker is the local avatar: its position, its facing, its walk frame, the
+// route a tap put it on, and the one rule that a wall stops a footstep.
 export class Walker {
   x: number;
   y: number;
@@ -226,6 +237,14 @@ export class Walker {
   // is scaled by the speed, so the sheet frames of a run follow without it; it
   // is kept for the tests and for anything that wants to say "running".
   running = false;
+  // route is the way to the place a tap asked for, and the empty route when
+  // nobody asked. It is one route at a time and it loses to a held key, because
+  // the person at the keyboard is the guest.
+  route = new Follower();
+  // stalls counts the frames of a route that made no ground. A walker shoved
+  // off its line, or one that reached a corner the plan did not expect, is
+  // re-planned from where it really is rather than left grinding at a wall.
+  private stalls = 0;
   // goal is a place a map script asked this guest to walk to, and goalSpeed the
   // pixels per second it asked to walk there at. A goal is walked, never
   // written: the step below drives it through the same collision and the same
@@ -244,11 +263,41 @@ export class Walker {
     this.y = start.y;
   }
 
+  // walkTo plans a route to one map point and takes it, which is what a tap on
+  // the map does once the pointer handler has turned the tap into a place. It
+  // answers whether the walk started: a tap on a cell no route reaches leaves
+  // the guest standing where it is, so a guest is never left walking at a wall
+  // for ever. A tap on the cell the guest already stands in answers true and
+  // walks nowhere, because it asked for nothing.
+  //
+  // The route replaces a script's goal: a guest that tapped somewhere meant it,
+  // and two loops driving one walker is a walker that fights itself.
+  walkTo(x: number, y: number): boolean {
+    const points = findPath(this.world.nav, { x: this.x, y: this.y }, { x, y });
+    if (!points) return false;
+    this.goal = null;
+    this.stalls = 0;
+    this.route.start(points, { x, y });
+    // A route of no waypoints is a tap on the tile the guest stands in: the
+    // follower is empty and the walk is already over.
+    return true;
+  }
+
+  // stop ends a route where the guest stands. A key press calls it, so the hand
+  // always beats a pending tap.
+  stop() {
+    this.route.stop();
+    this.stalls = 0;
+  }
+
   // moveTo sets the place a script asked this guest to walk to. The place is
   // already clamped to the map by the caller (`playerapi.ts`), and the walk
   // itself is this class's: nothing here assigns x or y, so a goal is not a
-  // teleport and the goal is dropped by `step` the moment it can not advance.
+  // teleport and the goal is dropped by `step` the moment it can not advance. A
+  // script's ask is the latest ask, so it drops a tap's route: a guest walks to
+  // one place at a time.
   moveTo(x: number, y: number, speed: number) {
+    this.route.stop();
     this.goal = { x, y };
     this.goalSpeed = speed > 0 && Number.isFinite(speed) ? speed : WALK_SPEED;
   }
@@ -259,22 +308,25 @@ export class Walker {
     return this.goal ? { ...this.goal } : null;
   }
 
-  // step advances the avatar by one frame of time with the keys held now. A
-  // diagonal is normalised, so a corner is not walked twice as fast, and each
+  // step advances the avatar by one frame of time with the keys held now. A held
+  // key walks it, and a route or a goal walks it when no key is held; the key
+  // wins and drops both, so a guest who takes the controls is not dragged back.
+  //
+  // A diagonal is normalised, so a corner is not walked twice as fast, and each
   // axis is tried alone, so a wall on one side still lets the other slide. The
   // run modifier multiplies the speed and the walk clock by the same factor, so
   // the feet keep pace with the ground under them.
-  //
-  // A direction held cancels a script's goal before anything else, so the guest
-  // always has the last word about where it walks. With no key held and a goal
-  // set, the goal is the direction and the speed is the one the script asked
-  // for, bounded by the caller.
   step(dt: number, keys: Set<string>) {
     const { dx, dy } = moveAxis(keys);
-    if (dx !== 0 || dy !== 0) this.goal = null;
-    const aim = dx !== 0 || dy !== 0 ? { dx, dy } : this.goalAxis();
+    const held = dx !== 0 || dy !== 0;
+    if (held) {
+      this.goal = null;
+      this.route.stop();
+      this.stalls = 0;
+    }
+    const aim = held ? { dx, dy } : this.autoAxis();
     this.moving = aim.dx !== 0 || aim.dy !== 0;
-    this.running = this.moving && (this.goal ? false : keys.has(RUN_KEY));
+    this.running = this.moving && (this.goal || this.route.on ? false : keys.has(RUN_KEY));
     if (!this.moving) {
       this.clock = 0;
       this.frame = 0;
@@ -290,33 +342,31 @@ export class Walker {
     const len = Math.hypot(ax, ay) || 1;
     let moveX = (ax / len) * speed * (ms / 1000);
     let moveY = (ay / len) * speed * (ms / 1000);
-    // A goal is landed on, never overshot. A frame at the run speed covers 50 px
-    // and a goal can be four pixels away: without this the walker would step
-    // past it, turn round on the next frame and oscillate for ever around a place
-    // it was asked to stand on. The step is therefore cut to the gap on each
-    // axis, so the last frame of a scripted walk is short and the guest stops on
-    // the place the script named.
-    if (this.goal) {
-      moveX = Math.sign(moveX) * Math.min(Math.abs(moveX), Math.abs(this.goal.x - this.x));
-      moveY = Math.sign(moveY) * Math.min(Math.abs(moveY), Math.abs(this.goal.y - this.y));
+    // A walk toward a place is landed on, never overshot. A frame at the run
+    // speed covers 50 px and a place can be four pixels away: without this the
+    // walker would step past it, turn round on the next frame and oscillate for
+    // ever around a point it was asked to stand on. The step is therefore cut to
+    // the gap on each axis, so the last frame of a walk is short and the guest
+    // stops on the place the route or the script named.
+    const mark = this.mark();
+    if (mark) {
+      const gapX = mark.x - this.x;
+      const gapY = mark.y - this.y;
+      if (Math.abs(gapX) < Math.abs(moveX)) moveX = gapX;
+      if (Math.abs(gapY) < Math.abs(moveY)) moveY = gapY;
     }
     // A running frame covers up to 60 px, which is most of two tiles, and one
     // collision probe at the far end of it would walk through a one tile wall.
     // The step is therefore cut into pieces no longer than half a tile, and each
     // piece is tried alone on each axis, so a corner still slides.
     const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
-    let moved = false;
+    const wasX = this.x;
+    const wasY = this.y;
     for (let i = 0; i < pieces; i++) {
       const stepX = moveX / pieces;
       const stepY = moveY / pieces;
-      if (stepX && !this.world.collision(this.x + stepX, this.y)) {
-        this.x += stepX;
-        moved = true;
-      }
-      if (stepY && !this.world.collision(this.x, this.y + stepY)) {
-        this.y += stepY;
-        moved = true;
-      }
+      if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
+      if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
     }
     this.clock += ms * (speed / WALK_SPEED);
     // A run fills the walk clock 2.5 times as fast, so one frame of the screen
@@ -325,7 +375,48 @@ export class Walker {
       this.clock -= CHAR_MOVE_MS;
       this.frame++;
     }
-    this.arrive(moved);
+    // A route that made no ground is re-planned from where the body really is:
+    // a guest shoved off its line by a peer, or a step that met a corner the
+    // plan did not expect, walks on from its own cell instead of grinding at a
+    // wall. Three frames is short enough that a shove is not felt and long
+    // enough that one blocked frame of a crowded door is not a re-plan.
+    if (this.route.on && this.x === wasX && this.y === wasY) {
+      this.stalls++;
+      if (this.stalls >= 3) {
+        this.stalls = 0;
+        const goal = this.route.goal;
+        if (!goal || !this.walkTo(goal.x, goal.y)) this.route.stop();
+      }
+    } else {
+      this.stalls = 0;
+    }
+    this.arrive(this.x !== wasX || this.y !== wasY);
+  }
+
+  // autoAxis is the step of a walker whose keys are still: the waypoint of a
+  // tap's route, or the goal of a script's move. A route takes the follower's
+  // next waypoint and gives up its turn when the route is done, and a goal is
+  // asked only when there is no route, so the two never both steer.
+  private autoAxis(): { dx: number; dy: number } {
+    if (this.route.on) {
+      const at = this.route.advance(this.x, this.y, WAYPOINT_PX);
+      if (!at) return { dx: 0, dy: 0 };
+      const gapX = at.x - this.x;
+      const gapY = at.y - this.y;
+      return {
+        dx: Math.abs(gapX) > ARRIVE_PX ? Math.sign(gapX) : 0,
+        dy: Math.abs(gapY) > ARRIVE_PX ? Math.sign(gapY) : 0,
+      };
+    }
+    return this.goalAxis();
+  }
+
+  // mark is the point this frame of a walk must not pass: the waypoint on a
+  // route, or the place a script named. Null is a hand's walk, which has
+  // nothing to land on and is only stopped by a wall.
+  private mark(): { x: number; y: number } | null {
+    if (this.route.on) return this.route.at();
+    return this.goal;
   }
 
   // goalAxis turns the goal into one step of the walk: the sign of each axis,
@@ -428,6 +519,12 @@ export function panStarts(target: EventTarget | null, canvas: EventTarget | null
   return !node.closest(CONTROL);
 }
 
+// TAP_SLOP is how far a press may travel and still be a tap rather than a drag
+// of the map. A hand on a phone is not a mouse: a finger rolls a few pixels
+// between touching and lifting, and a press that walked the guest would then be
+// a press that also threw the camera about.
+const TAP_SLOP = 6;
+
 // WorldView draws the map and the avatars on one canvas: one pre-blitted floor,
 // a window of it, the avatars sorted by their feet, and every pixel on a whole
 // step of the map pixel. A hidden page draws no frame at all.
@@ -460,6 +557,10 @@ export class WorldView {
   // started, so a move is measured from the press and not accumulated frame by
   // frame.
   private panFrom: { id: number; x: number; y: number; panX: number; panY: number } | null = null;
+  // tapFrom is the pointer a press began with, kept so a release that stayed
+  // near it can be told from a drag. A drag is a look at the map; a tap is the
+  // guest asking to walk somewhere. One pointer at a time, like the drag.
+  private tapFrom: { id: number; x: number; y: number } | null = null;
   // walker keys can be held by a map for a while (WA.controls
   // disablePlayerControls, `navapi.ts`). The hold is a clock this view reads on
   // every frame it draws and on every key it is handed, never a timer: a tab that
@@ -586,11 +687,19 @@ export class WorldView {
   // control (the pad, a link, a field) is that control's, and the map is left
   // alone. The pointer is captured so a drag that leaves the canvas keeps
   // arriving, which is what makes a fast flick work over the pad as well.
+  //
+  // The same press may turn out to be a tap, which is a walk: the release is
+  // what decides, so a press that dragged the map has looked and a press that
+  // stayed put has asked to go somewhere.
   private startPan(event: PointerEvent) {
-    if (this.panFrom) return;
+    if (this.panFrom || this.tapFrom) return;
     // A right button or a middle one is not a drag of the map.
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     if (!panStarts(event.target, this.canvas)) return;
+    // A hold on the walk keys is a hold on the walk, taps included: a map that
+    // asked for the controls has the controls, so a tap during it asks nothing.
+    if (this.heldKeys()) return;
+    this.tapFrom = { id: event.pointerId, x: event.clientX, y: event.clientY };
     const size = this.panMax();
     if (size.x <= 0 && size.y <= 0) return;
     // The press is not swallowed: a click on the canvas still focuses it. The
@@ -622,10 +731,22 @@ export class WorldView {
     this.panTo(from.panX - (event.clientX - from.x), from.panY - (event.clientY - from.y));
   }
 
-  // endPan lets the map go. The offset stays where the hand left it, so a guest
-  // can look around and then walk: the next key or step is what brings the
-  // camera back.
+  // endPan lets the map go. A release that stayed within TAP_SLOP of its press
+  // is a tap and walks the avatar to that place; every other release is the end
+  // of a drag, and the offset stays where the hand left it, so a guest can look
+  // around and then walk: the next key or step is what brings the camera back.
   private endPan(event: PointerEvent) {
+    const tap = this.tapFrom;
+    if (tap && tap.id === event.pointerId) {
+      this.tapFrom = null;
+      // A cancelled pointer is not a tap: the gesture was taken from the page
+      // by the browser (a scroll, a system gesture) and the guest asked nothing.
+      if (
+        event.type !== 'pointercancel' &&
+        Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= TAP_SLOP
+      )
+        this.walkTap(event.clientX, event.clientY);
+    }
     const from = this.panFrom;
     if (!from || from.id !== event.pointerId) return;
     this.panFrom = null;
@@ -634,6 +755,45 @@ export class WorldView {
     } catch {
       // Already released, or never captured: nothing to let go of.
     }
+  }
+
+  // walkTap turns a screen point into a map point and asks the avatar to walk
+  // there. The transform is read off the drawn frame, which is the only place
+  // the camera and the zoom are already worked out, so a tap lands where the
+  // guest saw the map: a canvas that has been dragged, zoomed by the window or
+  // scrolled on the page is all the same arithmetic.
+  //
+  // Nothing here is sent anywhere. The destination is this page's, so two guests
+  // on one room can not see where another asked to walk to, and a map that
+  // arrives with no collision grid at all still gets the straight line because
+  // every cell of it is free.
+  private walkTap(clientX: number, clientY: number) {
+    const walker = this.localWalker();
+    if (!walker) return;
+    const box = this.canvas.getBoundingClientRect
+      ? this.canvas.getBoundingClientRect()
+      : { left: 0, top: 0, width: this.canvas.clientWidth || 0 };
+    // The canvas may be drawn at a different size than its box (a HiDPI one is
+    // not), so the point is scaled into canvas pixels before the camera comes
+    // off it: a floor, so a tap on a canvas with no size reads zero and the
+    // walker refuses the route on its own.
+    const sx = box.width ? this.canvas.width / box.width : 1;
+    const cx = (clientX - box.left) * sx;
+    const cy = (clientY - box.top) * sx;
+    const x = cx / this.scale + this.camX / this.scale;
+    const y = cy / this.scale + this.camY / this.scale;
+    if (!walker.walkTo(x, y)) return;
+    // A tap is a walk, so the map comes back under the avatar the way a key
+    // does: a guest that looked around and then tapped meant to go there.
+    this.panBack();
+    this.dirty = true;
+  }
+
+  // localWalker is this page's avatar as a walker, or null on a view that holds
+  // no guest yet: a tap before the join draws nothing and asks for nothing.
+  private localWalker(): Walker | null {
+    const one = this.local as (Avatar & { walker?: Walker }) | undefined;
+    return one && one.walker ? one.walker : null;
   }
 
   // panMax is how far the window can travel from the map's own edge: the map in
@@ -709,6 +869,7 @@ export class WorldView {
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerUp);
     this.panFrom = null;
+    this.tapFrom = null;
     // A view is rebuilt on every join: a connected observer keeps the old canvas.
     if (this.observer) this.observer.disconnect();
     this.observer = null;

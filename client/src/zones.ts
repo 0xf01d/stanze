@@ -16,9 +16,12 @@ export const ZONE_CLASS = 'zone';
 // The zone kinds WorkAdventure names, and which of them are a conversation
 // room rather than a way through. A meeting room is talk at any distance and a
 // silent zone is no talk at all. A start or an exit is not a kind: it is the
-// start and exit fields of a zone, so it works with any kind. A kind the table
-// does not know is a plain area.
-export const ZONE_KINDS = ['meeting', 'silent'] as const;
+// start and exit fields of a zone, so it works with any kind. A desk is
+// WorkAdventure's personal area: it is not a talk rule at all (the proximity
+// judge knows meeting and silent and treats a desk like any other area), it is
+// here because a route pays to cross one (issue #17). A kind the table does not
+// know is a plain area.
+export const ZONE_KINDS = ['meeting', 'silent', 'desk'] as const;
 
 // DEFAULT_PROXIMITY is the bubble of a zone that names none: WorkAdventure's
 // own conversation bubble.

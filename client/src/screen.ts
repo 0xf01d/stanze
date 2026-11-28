@@ -1,22 +1,96 @@
 /*
- Screen share.
+ Screen share: one display capture, sent to every pair on its own screen
+ transceiver, and the ceiling that keeps several shares in one room affordable.
 */
 
+import { QUALITY } from './config.js';
 import { state } from './state.js';
 import { disconnectQuietly, say, stopTracks } from './util.js';
 import { layoutStage, makeTile } from './tiles.js';
-import { shareVideo } from './media.js';
+import { capVideoSender, shareVideo } from './media.js';
 import { resumeAudio, sendState, updateButtons } from './audio.js';
 import { sealingAvailable } from './sealed.js';
 import { attach } from './devices.js';
 
 // ---------------------------------------------------------------- screen share
+// A room carries one share per guest and any number of guests. Each pair has its
+// own screen transceiver in each direction, so two sharers never write to the
+// same sender and neither replaces the other. What the room has to hold to is
+// the uplink, and that is the ceiling below.
+
+// shareStep is the chosen share step, with the default for a value this build
+// does not know (a stored string from an older page).
+function shareStep() {
+  return QUALITY[state.shareQuality] || QUALITY['1920x1080@30'];
+}
+
+// sharerCount is how many guests are sharing as far as this page can see,
+// itself included. The one bit of a pair's sealed state frame is the only news
+// a page gets, and one bit is enough: a guest shares one surface at a time, the
+// same rule WA has, so the flags are the count and no index and no count travel
+// on the wire. Two sharers reach the same number with no ordering between them,
+// because each reads the other's flag and its own.
+function sharerCount() {
+  let n = state.screen ? 1 : 0;
+  for (const peer of state.peers.values()) if (peer.screenShared) n += 1;
+  return n;
+}
+
+// SHARE_CROWDED_MAX is the hardest ceiling a share may have when the room
+// already carries one: one quality step under 1080p30, which is 1280x720 and
+// 1.5 Mbit/s. It is a ceiling and not a capture: a 1080p display stays 1080p
+// and is only encoded smaller, which reads fine for text.
+const SHARE_CROWDED_MAX = QUALITY['1280x720@30'].max;
+
+// screenCeiling is what this page's screen senders may spend. One share in the
+// room gets the chosen step. Two or more step down one quality level and never
+// sit above SHARE_CROWDED_MAX, so two 1080p shares cost about what one did.
+// Every page works this out from the same flags, so the two sharers agree.
+export function screenCeiling() {
+  if (!state.screen) return 0;
+  const step = shareStep();
+  if (sharerCount() < 2) return step.max;
+  const below = Object.values(QUALITY)
+    .map((q) => q.max)
+    .filter((max) => max < step.max)
+    .sort((a, b) => b - a)[0];
+  return Math.min(below || step.max, SHARE_CROWDED_MAX);
+}
+
+// capScreenSenders puts the ceiling on the screen sender of every pair. It is
+// asked again whenever the count can have changed: a share that starts or ends
+// here, a pair whose sealed flag says otherwise, and a pair that has just
+// negotiated. The ceiling the sender carries is read back and compared, so a
+// repaint that changes nothing costs no setParameters call, and a sender that
+// was not negotiated when the ceiling was worked out is capped on the next ask.
+export function capScreenSenders() {
+  const max = screenCeiling();
+  if (!max) return;
+  for (const peer of state.peers.values()) {
+    const tr = peer.tx && peer.tx.screen;
+    if (!tr || !tr.sender || !tr.sender.track) continue;
+    let encodings;
+    try {
+      encodings = tr.sender.getParameters().encodings;
+    } catch {
+      continue;
+    }
+    // A sender with no encodings has not negotiated yet.
+    if (!Array.isArray(encodings) || encodings.length === 0) continue;
+    if (encodings.every((enc) => enc.maxBitrate === max)) continue;
+    capVideoSender(tr.sender, max);
+  }
+}
+
 // replaceScreenTrack points the screen sender of every peer at the display
 // track, or at nothing. The camera sender is not touched, so the two pictures
 // travel side by side and a share needs no renegotiation. attach owns the
 // earshot rule: a share started while a guest is away never reaches it.
 function replaceScreenTrack(track) {
   for (const peer of state.peers.values()) attach(peer, 'screen', track || null);
+  // A sender has to carry a track before its ceiling is worth setting, and a
+  // pair that was not negotiated yet is capped when it connects.
+  capScreenSenders();
 }
 
 // A share ends once: the track that stops fires `ended`, and the guest can
@@ -77,6 +151,9 @@ export async function startShare() {
     state.screenSource.connect(state.mixer);
     resumeAudio();
   }
+  // The page knows it is sharing now, so the ceiling may have just halved: the
+  // step depends on how many shares the room already carries.
+  capScreenSenders();
   sendState();
   layoutStage();
   updateButtons();
@@ -100,6 +177,9 @@ export async function stopShare() {
     state.screenTile.remove();
     state.screenTile = null;
   }
+  // Nothing to cap here: this page sends no share, so its ceiling is zero. The
+  // guests still sharing hear the flag, and their own drop of this pair's tile
+  // is where their ceiling goes back up.
   layoutStage();
   updateButtons();
 }
