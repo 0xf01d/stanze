@@ -82,7 +82,7 @@ module in `src` has no row yet.
 | [src/events.ts](src/events.ts) | 146 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 | [src/roomworld.ts](src/roomworld.ts) | 784 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/presence.ts](src/presence.ts) | 205 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
-| [src/chat.ts](src/chat.ts) | 486 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
+| [src/chat.ts](src/chat.ts) | 506 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
 | [src/board.ts](src/board.ts) | 82 | The cue board: eight one shot notification cues, a volume and a stop. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |

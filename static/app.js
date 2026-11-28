@@ -11257,6 +11257,8 @@
     if (peer.waiting) return;
     if (state.leaving) return;
     if (obj.o === "open") {
+      if (peer.id !== owner) return;
+      if (side && side.owner !== owner && sideOn()) return;
       sideApply(owner, obj.m);
       if (sideOn()) playSfx("msg");
       return;
