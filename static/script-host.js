@@ -19,6 +19,14 @@
  value back as `state` when another guest's write wins; a per-player variable
  never leaves the page at all and comes back as one `pstate`. Both tables live
  here too, so a script's read is its own table and not a round trip.
+
+WA.player is this guest and nothing else. `getPosition` and `onPositionChange`
+read a copy of what the page's own walker last handed over (`pos`), so a script
+can not make its place read as somewhere it is not; `moveTo` posts `mv` and the
+page walks the goal through the map's collision, so a script can ask a guest to
+walk and can not put it through a wall; `tags` is the page's own word from the
+sealed claim; and `setProperty`/`getProperty` are `WA.player.state` under the
+other spelling WorkAdventure gives it, one table and not two.
 */
 
 const send = (msg) => parent.postMessage(msg, '*');
@@ -54,6 +62,20 @@ const STATE_MAX = 64;
 const ZONE_ID = /^[a-z0-9-]{1,32}$/;
 const ZONE_NAME_MAX = 64;
 const ZONE_HANDLERS = 8;
+
+// The bounds WA.player is held to inside this frame, the same ones the page
+// applies (`client/src/bounds.ts`): a place inside the ceiling a position frame
+// carries, a speed between this tree's walk floor and its run, a handful of
+// position listeners, and a short list of short tags. A script can not make the
+// page walk to a place outside the map or at a speed that is a slide: the page
+// clamps again, and this copy is what a script sees refused before it is sent at
+// all. mapstate_bounds_test.go proves the numbers agree.
+const PLAYER_POS_MAX = 65535;
+const PLAYER_SPEED_MIN = 1;
+const PLAYER_SPEED_MAX = 500;
+const PLAYER_HANDLERS = 8;
+const PLAYER_TAGS_MAX = 4;
+const PLAYER_TAG_MAX = 16;
 
 // The chat listeners this frame holds, in registration order, and the event
 // listeners by name. Two tables because a line and an event are two kinds of
@@ -270,6 +292,100 @@ function zoneOn(side) {
   };
 }
 
+// wa:player is the read and the ask, and both are about this guest alone.
+//
+// The place a script reads is a copy of what the page last handed it (`pos`),
+// and never a number the script itself sent: `getPosition` answers it and
+// `onPositionChange` runs the listeners the page told it to run. Nothing here
+// computes a place, so a script can not move a guest by writing to a table.
+//
+// `moveTo` forwards a request to the page, which owns the walker, the map's
+// collision and the rate. A field outside the bounds below is refused in this
+// frame as well, so a script sees its own bad call refused rather than
+// silently given a walk to the map's corner.
+const playerPos = { x: 0, y: 0 };
+const playerTags = [];
+const posHandlers = [];
+let posSeeded = false;
+
+const firePos = () => {
+  const at = { x: playerPos.x, y: playerPos.y };
+  for (const fn of posHandlers.slice()) {
+    try {
+      fn(at);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+};
+
+// onPos is the page telling this frame where its guest stands, from the page's
+// own walker. The fields are re-bounded here because the frame does not know the
+// page bounded them, and the listeners run only on a change of place: a first
+// message is a change from nowhere, which is the seed `getPosition` needs.
+function onPos(msg) {
+  if (!msg || typeof msg !== 'object' || msg.k !== 'pos') return;
+  const x = Number(msg.x);
+  const y = Number(msg.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const at = {
+    x: Math.max(0, Math.min(PLAYER_POS_MAX, Math.round(x))),
+    y: Math.max(0, Math.min(PLAYER_POS_MAX, Math.round(y))),
+  };
+  const moved = !posSeeded || at.x !== playerPos.x || at.y !== playerPos.y;
+  playerPos.x = at.x;
+  playerPos.y = at.y;
+  if (!moved) return;
+  posSeeded = true;
+  firePos();
+}
+
+// onTags is the page telling this frame which tags this guest carries. The list
+// is closed by the page (`admin` from the sealed claim); this frame bounds it
+// again and replaces its own copy whole, so a stale tag can not outlive the
+// role it named.
+function onTags(msg) {
+  if (!msg || typeof msg !== 'object' || msg.k !== 'tags') return;
+  const list = Array.isArray(msg.d) ? msg.d : [];
+  playerTags.length = 0;
+  for (const one of list) {
+    if (playerTags.length >= PLAYER_TAGS_MAX) break;
+    if (typeof one !== 'string') continue;
+    const tag = one.slice(0, PLAYER_TAG_MAX);
+    if (tag) playerTags.push(tag);
+  }
+}
+
+// moveTo asks the page to walk this guest to a place. A place that is not a
+// finite number is refused here, and the speed is clamped into this tree's walk
+// and run: the page clamps both again, because the frame is not the only writer
+// on this channel in a page with a bug.
+function moveTo(x, y, speed) {
+  const px = Number(x);
+  const py = Number(y);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+  // 0 is "the page's own walk", which is what a call with no speed means; a
+  // number that is finite and positive is the pixels per second the script
+  // asked for, clamped to what this tree walks at.
+  const raw = Number(speed);
+  const at =
+    Number.isFinite(raw) && raw > 0 ? Math.min(Math.max(raw, PLAYER_SPEED_MIN), PLAYER_SPEED_MAX) : 0;
+  send({
+    k: 'mv',
+    x: Math.round(Math.min(Math.max(px, 0), PLAYER_POS_MAX)),
+    y: Math.round(Math.min(Math.max(py, 0), PLAYER_POS_MAX)),
+    speed: at,
+  });
+}
+
+// onPositionChange registers a listener for this guest's place. The cap is this
+// frame's, so a script that registers in a loop can not grow it.
+function onPositionChange(fn) {
+  if (typeof fn !== 'function') return;
+  if (posHandlers.length >= PLAYER_HANDLERS) return;
+  posHandlers.push(fn);
+}
+
 // One listener for the one channel: the page is the only window allowed to
 // speak to this frame, and the kind of the message decides which table it goes
 // to. A kind this frame does not name is dropped.
@@ -282,6 +398,8 @@ globalThis.addEventListener('message', (event) => {
   else if (msg.k === 'state') onState(msg);
   else if (msg.k === 'pstate') onPState(msg);
   else if (msg.k === 'zone') onZone(msg);
+  else if (msg.k === 'pos') onPos(msg);
+  else if (msg.k === 'tags') onTags(msg);
 });
 
 // The document a map script gets. Everything here is a message the page checks:
@@ -380,7 +498,38 @@ const WA = {
   // WA.player.state: this guest's own variables. Nothing is agreed with anyone,
   // so there is no wire, no counter and no tie: the page keeps the table so a
   // reload of the map does not read as a fresh guest.
+  //
+  // This is also where WorkAdventure's `setProperty`/`getProperty` live, spelled
+  // both ways onto the one table. In WA they are one thing under two names - the
+  // player's own variables - so a second table here would be two answers to "what
+  // did this script write" and a map that mixes the spellings would read
+  // undefined. `client/src/playerapi.ts` says the same thing from the page's side.
   player: {
+    // Where this guest stands, as the page's own walker last reported it. It is
+    // a copy of a `pos` message and never a field a script can write, so a
+    // script can not make its own position read as somewhere else.
+    getPosition: () => ({ x: playerPos.x, y: playerPos.y }),
+    // A listener for a change of place. It runs under WorkAdventure's signature
+    // (a position), once per change, and never on a frame where the guest stands
+    // still: the page posts `pos` only when the place or the facing changed.
+    onPositionChange,
+    // Ask the page to walk this guest to a place. A walk, not a teleport: the
+    // page walks it through the map's collision at the speed asked for, bounds
+    // both, and may refuse it on its own rate, so a script can not put a guest
+    // through a wall or across the room in one frame.
+    moveTo,
+    // This guest's tags, as the page derived them: `admin` is the sealed claim's
+    // role and nothing else. Read-only, and a copy, so a script that pushes into
+    // the array it was handed changes nothing.
+    get tags() {
+      return playerTags.slice();
+    },
+    // The two spellings of one variable table, on this guest's own table.
+    setProperty: (key, value) => writePlayer(key, value),
+    getProperty: (key) => {
+      if (typeof key !== 'string' || !STATE_KEY.test(key)) return undefined;
+      return perPlayer.get(key);
+    },
     state: {
       loadVariable: (key) => {
         if (typeof key !== 'string' || !STATE_KEY.test(key)) return undefined;

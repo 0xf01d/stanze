@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +48,16 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 		{"event payload cap", `const EVENT_MAX = ([0-9e.+]+);`, `export const EVENT_DATA_MAX = ([0-9e.+]+);`},
 		{"zone id alphabet", `const ZONE_ID = (/[^;\n]+);`, `export const ZONE_ID = (/[^;\n]+);`},
 		{"zone name cap", `const ZONE_NAME_MAX = ([0-9e.+]+);`, `export const ZONE_NAME_MAX = ([0-9e.+]+);`},
+		// WA.player's bounds. A place a script may name, the speed band a move is
+		// held to, and the sizes of the two lists it reads: every one of them is a
+		// field a map's script chose, so the frame and the page have to agree or a
+		// call that is legal on one side is dropped on the other.
+		{"player place ceiling", `const PLAYER_POS_MAX = ([0-9e.+]+);`, `export const PLAYER_POS_MAX = ([0-9e.+]+);`},
+		{"player speed floor", `const PLAYER_SPEED_MIN = ([0-9e.+]+);`, `export const PLAYER_SPEED_MIN = ([0-9e.+]+);`},
+		{"player speed ceiling", `const PLAYER_SPEED_MAX = ([0-9e.+]+);`, `export const PLAYER_SPEED_MAX = ([0-9e.+]+);`},
+		{"player listener count", `const PLAYER_HANDLERS = ([0-9e.+]+);`, `export const PLAYER_HANDLERS = ([0-9e.+]+);`},
+		{"player tag count", `const PLAYER_TAGS_MAX = ([0-9e.+]+);`, `export const PLAYER_TAGS_MAX = ([0-9e.+]+);`},
+		{"player tag length", `const PLAYER_TAG_MAX = ([0-9e.+]+);`, `export const PLAYER_TAG_MAX = ([0-9e.+]+);`},
 	}
 	frame := read("static/script-host.js")
 	page := read("client/src/bounds.ts")
@@ -105,6 +116,53 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 	for _, member := range []string{"state: {", "player: {", "loadVariable:", "saveVariable:", "onVariableChange:"} {
 		if !regexp.MustCompile(regexp.QuoteMeta(member)).MatchString(frame) {
 			t.Fatalf("static/script-host.js no longer publishes %q", member)
+		}
+	}
+
+	// WA.player is four members and a place them where an author looks for them.
+	// `moveTo` posting a kind the host does not read is a call that disappears in
+	// silence, and `getPosition` reading a field the page never sends is a guest
+	// who is always at 0,0, so both ends of the two names are pinned here: what
+	// the frame publishes, what it posts, and what the page reads.
+	for _, member := range []string{"getPosition:", "onPositionChange", "moveTo", "setProperty:", "getProperty:", "get tags()"} {
+		if !regexp.MustCompile(regexp.QuoteMeta(member)).MatchString(frame) {
+			t.Fatalf("static/script-host.js no longer publishes WA.player.%s", member)
+		}
+	}
+	if !strings.Contains(frame, "k: 'mv'") {
+		t.Fatal("static/script-host.js no longer posts the 'mv' move the host reads")
+	}
+	for _, kind := range []string{"msg.k === 'pos'", "msg.k === 'tags'"} {
+		if !strings.Contains(frame, kind) {
+			t.Fatalf("static/script-host.js does not dispatch %s", kind)
+		}
+	}
+	host := read("client/src/scripthost.ts")
+	if !regexp.MustCompile(`(?m)^\s+mv\(data\)`).MatchString(host) {
+		t.Fatal("client/src/scripthost.ts no longer reads the 'mv' message: a move would go nowhere")
+	}
+	// A move must be a goal on the walker and never an assignment: `playerapi.ts`
+	// is the only place a place from a script may reach the walker, and it goes
+	// through `Walker.moveTo`. An assignment there would be the teleport the wall
+	// test in client/tools/player-api-test.mjs exists to refuse.
+	api := read("client/src/playerapi.ts")
+	if !strings.Contains(api, "walker.moveTo(") {
+		t.Fatal("client/src/playerapi.ts no longer routes a move through Walker.moveTo: it is not a walk any more")
+	}
+	if regexp.MustCompile(`walker\.(x|y)\s*=`).MatchString(api) {
+		t.Fatal("client/src/playerapi.ts assigns a walker coordinate: a script could put a guest through a wall")
+	}
+	// And the walker itself must walk the goal through the collision grid rather
+	// than write it, which is the other half of the same promise.
+	world := read("client/src/world.ts")
+	if !regexp.MustCompile(`(?s)moveTo\(x: number, y: number, speed: number\).*?this\.goal = \{ x, y \}`).MatchString(world) {
+		t.Fatal("client/src/world.ts Walker.moveTo no longer sets a goal: it has become a position write")
+	}
+	// `setProperty` is the same table as `WA.player.state` and not a second one:
+	// one write path, one read path, in the frame's own file.
+	for _, spelling := range []string{"setProperty: (key, value) => writePlayer(key, value)"} {
+		if !strings.Contains(frame, spelling) {
+			t.Fatalf("static/script-host.js no longer writes a property through the per-player table: %q", spelling)
 		}
 	}
 

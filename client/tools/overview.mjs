@@ -75,7 +75,7 @@ for (let i = 0; i < lines.length; i += 1) {
 // of the file, only at the numbers in it.
 const markers = lines
   .map((line, i) => [i, line])
-  .filter(([, line]) => /^(<<<<<<<|=======|>>>>>>>)/.test(line));
+  .filter(([, line]) => /^(<<<<<<<|=======|>>>>>>>)( |$)/.test(line));
 for (const [i, line] of markers) {
   console.error(`conflict marker at line ${i + 1}: ${line.trim()}`);
 }
