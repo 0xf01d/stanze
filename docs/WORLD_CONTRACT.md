@@ -65,7 +65,7 @@ type PosFrame = {
   a: number;   // sheet index the SENDER picked, 0..63, clamped by the receiver
   mv: 0|1;     // moving this tick
   z: string[]; // ids of zones the SENDER believes it is inside, <= 8, each <= 32 chars
-  f: number;   // status bitfield, see FLAGS
+  f: number;   // status bitfield, see FLAGS. This build sends it; a receiver draws it and nothing else
   ts: number;  // Date.now() of the sender
   n: number;   // sender's position seq, starts at 0 at pair establishment, rises by 1
 };
@@ -103,6 +103,21 @@ row order is a *separate* mapping, through `SHEET_ROW` in section 3.
 0x08 in-meeting     0x10 hand            0x20 megaphone-on-air
 0x40 locked-bubble  0x80 blocked(local, never sent)
 ```
+
+**Who sets a bit, and what a bit may do** (settled 2026-11-28):
+
+- A guest sets **its own** bits, in the frame it sends, and a receiver reads them
+  to **draw**. Nothing else follows: no route, no pair, no right, no conversation
+  set. `judge` (`proximity.ts:41`) stays decided by place alone, so a page that
+  lies in this byte gains a word beside its name and never a listener.
+- This build sets two: **`0x01` busy** and **`0x02` away**, from the `you` menu
+  (`client/src/presence.ts` `setStatus`, `SET_STATUS`). The pick is kept in the
+  browser (`rooms.status`) and restored at the join. `0x04` onward are named here
+  and set by nobody: they are WorkAdventure's vocabulary and this tree has no
+  writer for them yet.
+- The byte is clamped to `0xff` on both ends and **no bit is read as anything but
+  its own name**. `0x04` is *not* an availability word, and a receiver that reads
+  it as one would draw a muted microphone as a status.
 
 ### The `side` frame (whisper: a private side conversation)
 

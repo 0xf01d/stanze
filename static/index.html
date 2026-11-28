@@ -228,6 +228,18 @@
             <option value="3">pipoya 4</option>
           </select>
         </label>
+        <div class="menu-sep" role="separator"></div>
+        <!-- The availability a guest picks about itself. It rides the status
+             byte of the position frame that already travels, so every page
+             draws the same word about the same guest. Online is the empty
+             byte: a guest that never touches this sends what it always sent. -->
+        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">status</span>
+          <select id="status-pick" aria-label="your availability status">
+            <option value="online">online</option>
+            <option value="busy">busy</option>
+            <option value="away">back in a moment</option>
+          </select>
+        </label>
       </div>
     </div>
     <div class="menubar-slot menubar-right">

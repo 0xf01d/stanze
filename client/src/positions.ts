@@ -95,22 +95,52 @@ const POS_MAX_SHEET = 63;
 // can not be lifted onto a file of the same pair, and the reverse.
 const POS_XFER = 'pos';
 
+// The status field is one byte and its bits are frozen by
+// `docs/WORLD_CONTRACT.md` section 1: a page of another build reads the same
+// 0x01 as busy and the same 0x02 as away, so neither number is reused for
+// something this tree likes better. Only these two are set by a guest about
+// itself today; the rest are named in the contract and belong to people who
+// have not needed them yet.
+export const FLAG_DND = 0x01; // busy
+export const FLAG_BACK_SOON = 0x02; // away
+const POS_MAX_FLAGS = 0xff;
+
+// statusFlags answers the bits this page puts in the frame for its own guest:
+// the one choice the guest made about itself, masked to the two bits this tree
+// reads. A bit outside them is not a bit this page may set.
+export function statusFlags(): number {
+  return Number(state.status) & (FLAG_DND | FLAG_BACK_SOON);
+}
+
 export type PosFrame = {
   x: number;
   y: number;
   d: number;
   a: number; // the sheet this page picked: the avatar is the sender's
+  f: number; // status bitfield, the guest's own word about itself
   n: number;
 };
 
+// statusWord is the one word a status byte says about availability, or an empty
+// string when the byte says nothing this tree draws. Busy wins over away: a
+// guest that set both asked to be left alone.
+export function statusWord(flags: number): string {
+  const f = Number(flags) || 0;
+  if (f & FLAG_DND) return 'busy';
+  if (f & FLAG_BACK_SOON) return 'away';
+  return '';
+}
+
 // Sample is what a receiver keeps: the place the sender reported, the clock it
-// arrived on, whether it moved since the frame before, and the filter that draws
-// it. The receiver's clock, never the sender's: two tabs are two machines.
+// arrived on, whether it moved since the frame before, the availability the
+// sender declared, and the filter that draws it. The receiver's clock, never
+// the sender's: two tabs are two machines.
 type Sample = {
   x: number;
   y: number;
   d: number;
   a: number;
+  f: number;
   mv: boolean;
   at: number;
   n: number;
@@ -173,13 +203,26 @@ export function remoteSheet(id: string): number {
   return remotes.get(id)?.a ?? -1;
 }
 
-// posFrame builds the frame of one tick from the local avatar.
-export function posFrame(x: number, y: number, d: number, a: number): PosFrame {
+// remoteStatus is the availability a remote guest declared about itself, as the
+// sender's own word: `busy`, `away`, or an empty string. It is read for drawing
+// and for nothing else. No route, no pair and no right follows from it, so a
+// page that lies in this byte gains a word beside its name and no more.
+export function remoteStatus(id: string): string {
+  const sample = remotes.get(id);
+  return sample ? statusWord(sample.f) : '';
+}
+
+// posFrame builds the frame of one tick from the local avatar. The status byte
+// is this page's own word and rides every frame, so a guest that changes it
+// while standing still is seen within the once-a-second heartbeat, and a guest
+// that walks is seen on its next step.
+export function posFrame(x: number, y: number, d: number, a: number, f = statusFlags()): PosFrame {
   return {
     x: Math.round(Math.max(0, Math.min(POS_MAX_POINT, x))),
     y: Math.round(Math.max(0, Math.min(POS_MAX_POINT, y))),
     d: d === 1 || d === 2 || d === 3 ? d : 0,
     a: Math.max(0, Math.min(POS_MAX_SHEET, Math.floor(Number(a) || 0))),
+    f: Math.max(0, Math.min(POS_MAX_FLAGS, Math.floor(Number(f) || 0))),
     n: 0,
   };
 }
@@ -264,6 +307,10 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
     y: body.y,
     d: body.d === 1 || body.d === 2 || body.d === 3 ? body.d : 0,
     a: Number.isSafeInteger(body.a) && body.a >= 0 && body.a <= POS_MAX_SHEET ? body.a : 0,
+    // The status byte is the sender's own word. It is bounded to one byte and
+    // nothing else, because a bit this tree does not know is a bit another
+    // build of this tree may; the drawing reads the two bits it names.
+    f: Number.isSafeInteger(body.f) && body.f >= 0 && body.f <= POS_MAX_FLAGS ? body.f : 0,
     n,
   };
   const before = remotes.get(peer.id);
@@ -277,6 +324,7 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
     y: frame.y,
     d: frame.d,
     a: frame.a,
+    f: frame.f,
     mv: moved,
     at: now,
     n,

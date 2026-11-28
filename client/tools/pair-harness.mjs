@@ -280,6 +280,8 @@ fs.writeFileSync(
     `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
     `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
+    `export * as positions from ${JSON.stringify(srcFile('positions.ts'))};`,
+    `export * as tiles from ${JSON.stringify(srcFile('tiles.ts'))};`,
     `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
   ].join('\n'),
   'utf8',

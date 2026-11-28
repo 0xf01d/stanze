@@ -13,6 +13,10 @@ const MENUS = [
   ['menu-effects-btn', 'menu-effects'],
   ['menu-asr-btn', 'menu-asr'],
   ['menu-devices-btn', 'menu-devices'],
+  // The `you` slot ships in the markup and was never in this list, so its panel
+  // could not open and the avatar pick inside it could not be reached. It holds
+  // the two choices about the guest itself: the sheet and the availability.
+  ['menu-you-btn', 'menu-you'],
 ];
 
 // fitMenu keeps a drop-down inside the window. A panel hangs from its slot to

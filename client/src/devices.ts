@@ -7,7 +7,14 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { detachMedia, disconnectQuietly, isAdmin, joinWords, say, stopQuietly } from './util.js';
 import { store } from './prefs.js';
-import { layoutStage, makeTile, ownTile, paintRowDeaf, setLocalTile } from './tiles.js';
+import {
+  layoutStage,
+  makeTile,
+  ownTile,
+  paintRowDeaf,
+  paintStatusFor,
+  setLocalTile,
+} from './tiles.js';
 import { applyFlags, paintVolume } from './volume.js';
 import { SPEAK_FFT } from './audio.js';
 import { isRouted, stageLayoutSoon } from './presence.js';
@@ -416,6 +423,10 @@ export function prepareLocal() {
 export function refreshSelf() {
   const self = ownTile();
   applyFlags(self, state.mic, state.cam, isAdmin(state.self));
+  // The availability this guest picked, on its own tile and row. It is the same
+  // paint the world tick uses, so a room with a map and a room without one say
+  // the same word, and the choice survives a reload through the stored byte.
+  paintStatusFor(self, '');
   paintRowDeaf(document.querySelector('.plist-row[data-local="yes"]'), state.deaf);
   updateButtons();
   // The notice of a waiting guest names the real state of both devices.

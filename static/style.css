@@ -1489,6 +1489,28 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .plist-row .row-deaf { flex: none; display: flex; align-items: center; }
 .plist-row .row-deaf[hidden] { display: none; }
 .plist-row .row-deaf img { width: 15px; height: 15px; }
+/* The availability of a member on its row: the word the guest declared about
+   itself (busy, away). It is hidden until it has something to say, so a room
+   where nobody sets a status is laid out exactly as it was before it existed.
+   The colours are WorkAdventure's own, drawn at this tree's contrast. */
+.plist-row .row-status-word,
+.tile .status-word {
+  flex: none;
+  padding: 0 3px;
+  font-size: var(--fs-tiny);
+  line-height: 13px;
+  color: #141414;
+  background: #ffe36e;
+  border: 1px solid #7a5c00;
+  white-space: nowrap;
+}
+.tile .status-word { padding: 0 3px; line-height: 15px; }
+.plist-row .row-status-word[data-status="away"],
+.tile .status-word[data-status="away"] { background: #b8d4f0; border-color: #24507a; }
+.plist-row .row-status-word[data-status="busy"],
+.tile .status-word[data-status="busy"] { background: #f0b8b8; border-color: #7a1f1f; }
+.plist-row .row-status-word[hidden],
+.tile .status-word[hidden] { display: none; }
 .plist-row .vol-range {
   flex: 0 0 62px;
   width: 62px;

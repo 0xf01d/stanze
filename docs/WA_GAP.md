@@ -75,7 +75,7 @@ all live behind it).
 | Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
 | Rebindable keys | **missing** | hardcoded `WASD`/arrows in `world.ts` `KEYS` |
-| Idle / away status shown on the avatar | partial | a status bitfield travels; only the local mic sets a bit (`presence.ts`) |
+| Idle / away status shown on the avatar | done | `busy`/`away` are a choice in the status byte of the `pos` frame (`you` menu, `presence.ts` `setStatus`); drawn as a chip on the tile, its row and the presence line |
 
 ### 2.3 Conversation at scale
 
@@ -95,7 +95,7 @@ all live behind it).
 | Direct messages / private conversation | **missing** | `chat.ts` is a room log only: `addChatLine`, `chatEmpty`, `clearChat`. WA has DMs and group chat |
 | Images, videos, arbitrary files inline in chat | partial | `files.ts` sends bytes over a data channel; no inline preview, no paste-image |
 | Chat persistence across a reload | **missing** | the log is in memory |
-| Availability status (busy, away) on the avatar | partial | same bit as 2.2 |
+| Availability status (busy, away) on the avatar | done | same bits as 2.2: `0x01` busy, `0x02` away, in the frame that already travels. The pick is kept across a reload; no route or right follows from the byte, so a lying page gains a word and never a listener |
 | Mute on tab hidden | **missing** | WA gates the mic on a hidden tab; this tree only stops the stats poll and parks the drawn camera (`boot.ts` `visibilitychange`) |
 | Virtual background: blur or replace | **missing** | `look.ts` is a drawn face mesh and masks, not a background segmenter |
 

@@ -101,6 +101,7 @@ export interface Elements {
   'stats-bytes': HTMLInputElement;
   'mute-hidden': HTMLInputElement;
   'cx-swap': HTMLInputElement;
+  'status-pick': HTMLSelectElement;
 }
 
 export function $<K extends keyof Elements>(id: K): Elements[K];

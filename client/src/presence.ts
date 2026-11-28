@@ -13,11 +13,13 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
+import { load, store } from './prefs.js';
 import { applyFlags, volGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { addChatLine } from './chat.js';
-import { layoutStage } from './tiles.js';
+import { layoutStage, ownTile, paintStatus } from './tiles.js';
 import { peerName, shortPeer } from './sealed.js';
+import { FLAG_BACK_SOON, FLAG_DND, remoteStatus, statusWord } from './positions.js';
 
 const routed = new Map<string, boolean>();
 // The pair this page is on, as the guest on the other side reported it. It names
@@ -164,6 +166,64 @@ export function channelOf(peerId: string): string {
   return peer.micOn === false ? 'mic off' : 'voice';
 }
 
+// ------------------------------------------------------------- availability
+// `busy` and `away` are the guest's own choice and arrive in the status byte of
+// its position frame, so every page reads the same word about the same guest and
+// none of them guesses. The byte is read to draw and for nothing else.
+
+// statusDeclared is the word the guest put in its frame, for anything that names
+// a guest by id: a pair with no frame yet says nothing.
+export function statusDeclared(peerId: string): string {
+  return remoteStatus(peerId);
+}
+
+// SET_STATUS maps the menu's words to the bits of the frozen status byte. The
+// map is the whole vocabulary: a word that is not a key here is not a status,
+// and the guest's own stored number is masked to these bits before it travels.
+export const SET_STATUS: Record<string, number> = {
+  online: 0,
+  busy: FLAG_DND,
+  away: FLAG_BACK_SOON,
+};
+
+// setStatus sets this guest's availability and tells every pair at once. It is
+// the guest's own word, so it is stored and it rides the next position frame;
+// a page that never calls it keeps the empty byte and behaves as before.
+export function setStatus(word: string): string {
+  const key = String(word || '').toLowerCase();
+  const bits = Object.hasOwn(SET_STATUS, key) ? SET_STATUS[key] : 0;
+  state.status = bits;
+  store('status', Object.hasOwn(SET_STATUS, key) ? key : 'online');
+  paintStatus(ownTile(), statusWord(bits));
+  // The frame that carries it: a stop or a turn is not needed, the byte is news
+  // on its own, so the next send goes out at once instead of waiting on the
+  // idle cadence.
+  statusChanged();
+  paintPresence();
+  return statusWord(bits) || 'online';
+}
+
+// statusRestore reads the kept choice at the join, so the status a guest picked
+// survives a reload the way WorkAdventure's does.
+export function statusRestore(): void {
+  const kept = load('status').toLowerCase();
+  state.status = Object.hasOwn(SET_STATUS, kept) ? SET_STATUS[kept] : 0;
+}
+
+// statusChanged is the one hook the walker offers the status byte. It is set by
+// the room layer, which owns the send clock, so this module never imports the
+// world.
+let statusChanged = () => {};
+export function statusHook(fn: () => void): void {
+  statusChanged = fn;
+}
+
+// statusLine is the one word the presence line adds to a name, or an empty
+// string: the same word the tile carries beside the name.
+export function statusLine(peerId: string): string {
+  return statusDeclared(peerId);
+}
+
 // paintPresence draws the one line.
 export function paintPresence() {
   const room = $('presence-room') as HTMLElement | null;
@@ -181,7 +241,11 @@ export function paintPresence() {
     const peer = state.peers.get(id);
     if (!peer) continue;
     const name = peerName(peer);
-    mine.push(name + ' [' + channelOf(id) + ']');
+    // The availability word rides the media word of the same guest, so the line
+    // that already says whether a guest can be heard also says whether it asked
+    // to be left alone or has stood still.
+    const mark = statusLine(id);
+    mine.push(name + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + ']');
     const list: string[] = [];
     for (const other of talks.get(id) || []) {
       if (other === state.self) continue;
