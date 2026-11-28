@@ -75,6 +75,46 @@ export const EVENTS_KEPT = 50;
 export const SAYS_KEPT = 50;
 export const ZONES_KEPT = 20;
 
+// ------------------------------------------------------------------ the player
+// The bounds WA.player is held to, on this side of the frame. Every field a
+// script sends about a guest is attacker-controlled: a place it asks the guest
+// to walk to, a speed it asks for, a variable it writes, the tags it reads. The
+// frame keeps its own copies in static/script-host.js (an opaque origin can not
+// import this module), and mapstate_bounds_test.go proves the two agree.
+//
+// PLAYER_POS_MAX is the ceiling of a place a script may name. It is the same
+// 65535 a position frame carries (`positions.ts` POS_MAX_POINT), because a
+// place a script asks for and a place this page sends must not disagree about
+// what a map pixel is; the page clamps to the map's own size on top of this, so
+// a huge number lands on the far corner and never outside it.
+export const PLAYER_POS_MAX = 65535;
+
+// A move is a walk, not a teleport: the speed is this tree's pixels per second,
+// so the floor is a crawl and the ceiling is this tree's run (keys.ts RUN_SPEED,
+// 500). WorkAdventure's own speed unit is not adopted: a map that passes its
+// number gets a walk at that many px/s, and the position frames of everyone
+// watching agree with the walker that produced them.
+export const PLAYER_SPEED_MIN = 1;
+export const PLAYER_SPEED_MAX = 500;
+
+// How many moves one page hands its walker in a second. Each accepted move sets
+// a goal the walker follows until it arrives, so a script does not need a high
+// rate; a loop that re-targets every frame would only make the guest jitter.
+export const PLAYER_MOVES_PER_SEC = 4;
+
+// How many moves this page keeps for a test to read. A script that steers a
+// guest in a loop must not grow it: the record is the newest few, and the rest
+// are walked and forgotten.
+export const PLAYER_MOVES_KEPT = 20;
+
+// How many position listeners one frame may register, and how many tags a
+// guest's own list may carry. A tag is a short role word this page derived
+// itself (`admin` from the sealed claim): the frame never accepts one from a
+// script, so these two are sizes and not alphabets a sender could exploit.
+export const PLAYER_HANDLERS = 8;
+export const PLAYER_TAGS_MAX = 4;
+export const PLAYER_TAG_MAX = 16;
+
 // ------------------------------------------------------------------- figures
 // NPC_MAX is how many figures a script may put on the map; NPC_ID_MAX and
 // NPC_NAME_MAX are the two strings each one carries. The host slugs an id and

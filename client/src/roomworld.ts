@@ -25,6 +25,7 @@ import {
 import { Guest, Point, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
+import { place, playerReset, playerSink, playerTags } from './playerapi.js';
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
@@ -193,6 +194,7 @@ export async function worldEnter(room: string, start?: string) {
     // script, never as a guest.
     if (host) host.close();
     host = startScript('');
+    playerReset();
     chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
@@ -218,6 +220,13 @@ export async function worldEnter(room: string, start?: string) {
         playerState: (name, value) => {
           pvSet(name, value);
         },
+        // WA.player.moveTo: a place the script asked this guest to walk to. The
+        // rig is read at the moment of the call, so a map that has been left
+        // answers null instead of moving the walker of a map that is gone. The
+        // walk itself is `Walker.step`'s, through the map's own collision: this
+        // is a goal and never an assignment, so a script can not put a guest
+        // through a wall.
+        move: playerSink(() => (walker ? { walker, world: view ? view.world : null } : null)).move,
       });
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
@@ -297,6 +306,7 @@ export function worldLeave() {
   // for the old map finds nobody.
   if (host) host.close();
   host = null;
+  playerReset();
   eventBind(null);
   chatOnHeard(null);
   // The variables go with the room: a second room's script is a different map
@@ -359,6 +369,9 @@ function startLoop() {
     if (!view || !walker || state.leaving) return;
     const now = performance.now();
     sendPos(now);
+    // The script's view of its own guest goes out on the walk's own clock, which
+    // is this frame: a step is a new place and a still guest is no message.
+    playerToScript();
     syncPeers();
     if (now - lastJudgeAt >= JUDGE_DELAY) {
       lastJudgeAt = now;
@@ -518,6 +531,26 @@ function zonesToScript(enter: Zone[], leave: Zone[]) {
   if (!host) return;
   for (const zone of leave) host.zone('leave', zone.id, zone.name);
   for (const zone of enter) host.zone('enter', zone.id, zone.name);
+}
+
+// playerToScript is the one line the script of the map hears about this guest:
+// where it stands and what it is. It is called from the animation frame the
+// walker steps on, so a script that follows its guest sees the walk at the rate
+// the walk happens and not at the world tick's fifth of a second; it reads
+// `host` at the moment of the call, so a room that has moved on feeds the script
+// of the room it is in. A map with no script has an inert host, whose `pos` and
+// `tags` answer false and cost one call each.
+//
+// The place comes from `playerapi.ts` `place`, which reads the walker this page
+// walks and nothing else: a position a script is told is always this page's own,
+// never one a frame carried, and never one a script sent. The host posts nothing
+// when the rounded place and the tag list are unchanged, so a guest standing
+// still costs one string comparison a frame and no message at all.
+function playerToScript() {
+  if (!host) return;
+  const at = place(walker, view ? view.world : null);
+  if (at) host.pos(at.x, at.y);
+  host.tags(playerTags(state.admins, state.self));
 }
 
 // step is one world tick: walk the zones, send the position frame when its own
@@ -872,6 +905,19 @@ export function worldHook() {
     sheetOf: (id: string) =>
       view?.avatars.get(id) ? sheets.indexOf(view.avatars.get(id)!.sheet) : -1,
     mySheet: () => avatarIndex(),
+    // player is what WA.player reads on this page: the place the walker is at
+    // (the same one a script is told), the tags it carries, and the goal a move
+    // is walking toward. It is the observable a test reads for a script's walk:
+    // a goal that is still set is a guest still on its way.
+    player: () => {
+      const at = place(walker, view ? view.world : null);
+      return {
+        at,
+        dir: walker ? walker.dir : 0,
+        goal: walker ? walker.goalAt : null,
+        tags: playerTags(state.admins, state.self),
+      };
+    },
     // drawn is the place a remote avatar is painted at this frame, which is the
     // slide and not the last frame received. The position rate is the rate this
     // number changes at, so a browser test has to read it and not the samples.
@@ -970,6 +1016,9 @@ export function worldHook() {
       // zones is every boundary the tick handed to the script, so a test can
       // prove a walk crossed a zone without a browser reading the frame.
       zones: host ? host.zones() : [],
+      // moves is every place a script asked this guest to walk to, as the host
+      // bounded it: the observable for a move that was clamped or rate-limited.
+      moves: host ? host.moves() : [],
     }),
     // figures is what the map actually draws for the script's npc requests: the
     // avatar key, the place after the clamp, and the name after the clean. It is

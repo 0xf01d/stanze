@@ -11,7 +11,8 @@ const EYE_X = 0.152;
 const EYE_Y = 0.045;
 // The fit measures the chin; the shell runs past it, under the jaw and above
 // the hairline, at the crown. The real mask is wide for its height: the rim is
-// one width across the cheekbones and 1.28 widths from the chin to the crown.
+// one width across the cheekbones and about 1.36 of those widths from the chin
+// to the crown.
 const CHIN_Y = -0.8;
 const FIT_CHIN_Y = -0.66;
 const NOSE_Y = -0.02;

@@ -74,6 +74,12 @@ export const CHAR_MOVE_MS = 1000 / CHAR_FPS;
 // MAX_STEP is the longest a single collision probe may travel: half a tile, so
 // a wall of one tile can never be jumped over by a fast frame.
 const MAX_STEP = 16;
+// ARRIVE_PX is how close a place a script asked for has to be before the walk
+// calls it reached. It is under a pixel because the body's lower half is what
+// the collision grid tests: a walk that stops a whole pixel short is a walk
+// that never arrives, and one that overshoots to reach the exact number would
+// be a position written rather than walked.
+const ARRIVE_PX = 0.5;
 // An avatar's depth is its foot, and two avatars are told apart by it.
 export const AVATAR_SORT_OFFSET = 0;
 // The halo under a guest is an ellipse this wide and this tall, and its rim is
@@ -441,10 +447,10 @@ function polygonRects(obj: any, points: any[]): { x: number; y: number; w: numbe
 // ellipse around a stage mutes a guest standing in the corner of the box, and a
 // meeting ellipse lets talk reach a guest who never stepped inside it.
 //
-// The rim is sampled at a point per tile of the longer axis, bounded to 64, and
-// the samples are closed as a polygon: the rasteriser above then answers the
-// rows every zone consumer already reads, so Zone.rects, ZoneGrid, ZoneWatch
-// and the position frame learn nothing new. A box too small to close is the box.
+// The rim is sampled at 64 points whatever the size, and the samples are
+// closed as a polygon: the rasteriser above then answers the rows every zone
+// consumer already reads, so Zone.rects, ZoneGrid, ZoneWatch and the position
+// frame learn nothing new. A box too small to close is the box.
 const ELLIPSE_POINTS = 64;
 
 function ellipseRects(obj: any): { x: number; y: number; w: number; h: number }[] {
@@ -1497,6 +1503,14 @@ export class Walker {
   // is scaled by the speed, so the sheet frames of a run follow without it; it
   // is kept for the tests and for anything that wants to say "running".
   running = false;
+  // goal is a place a map script asked this guest to walk to, and goalSpeed the
+  // pixels per second it asked to walk there at. A goal is walked, never
+  // written: the step below drives it through the same collision and the same
+  // MAX_STEP slices a held key goes through, one axis at a time, so a script can
+  // not put a guest through a wall. A held direction cancels it, which is what
+  // makes the controls the guest's: the person at the keyboard wins.
+  private goal: { x: number; y: number } | null = null;
+  private goalSpeed = WALK_SPEED;
   private frame = 0;
   private clock = 0;
   private world: World;
@@ -1507,39 +1521,79 @@ export class Walker {
     this.y = start.y;
   }
 
+  // moveTo sets the place a script asked this guest to walk to. The place is
+  // already clamped to the map by the caller (`playerapi.ts`), and the walk
+  // itself is this class's: nothing here assigns x or y, so a goal is not a
+  // teleport and the goal is dropped by `step` the moment it can not advance.
+  moveTo(x: number, y: number, speed: number) {
+    this.goal = { x, y };
+    this.goalSpeed = speed > 0 && Number.isFinite(speed) ? speed : WALK_SPEED;
+  }
+
+  // goalAt is the place a move is walking to, for the tests and for anything
+  // that wants to say whether a guest is on its way somewhere.
+  get goalAt(): { x: number; y: number } | null {
+    return this.goal ? { ...this.goal } : null;
+  }
+
   // step advances the avatar by one frame of time with the keys held now. A
   // diagonal is normalised, so a corner is not walked twice as fast, and each
   // axis is tried alone, so a wall on one side still lets the other slide. The
   // run modifier multiplies the speed and the walk clock by the same factor, so
   // the feet keep pace with the ground under them.
+  //
+  // A direction held cancels a script's goal before anything else, so the guest
+  // always has the last word about where it walks. With no key held and a goal
+  // set, the goal is the direction and the speed is the one the script asked
+  // for, bounded by the caller.
   step(dt: number, keys: Set<string>) {
     const { dx, dy } = moveAxis(keys);
-    this.moving = dx !== 0 || dy !== 0;
-    this.running = this.moving && keys.has(RUN_KEY);
+    if (dx !== 0 || dy !== 0) this.goal = null;
+    const aim = dx !== 0 || dy !== 0 ? { dx, dy } : this.goalAxis();
+    this.moving = aim.dx !== 0 || aim.dy !== 0;
+    this.running = this.moving && (this.goal ? false : keys.has(RUN_KEY));
     if (!this.moving) {
       this.clock = 0;
       this.frame = 0;
       return;
     }
+    const { dx: ax, dy: ay } = aim;
     // A single axis decides the facing; a diagonal keeps the last one, so the
     // sprite does not flicker between two rows every frame.
-    if (dx !== 0 && dy === 0) this.dir = dx < 0 ? 1 : 2;
-    else if (dy !== 0 && dx === 0) this.dir = dy < 0 ? 3 : 0;
+    if (ax !== 0 && ay === 0) this.dir = ax < 0 ? 1 : 2;
+    else if (ay !== 0 && ax === 0) this.dir = ay < 0 ? 3 : 0;
     const ms = Math.min(Math.max(dt, 0), 100);
-    const speed = walkSpeed(this.running);
-    const len = Math.hypot(dx, dy) || 1;
-    const moveX = (dx / len) * speed * (ms / 1000);
-    const moveY = (dy / len) * speed * (ms / 1000);
+    const speed = this.goal ? this.goalSpeed : walkSpeed(this.running);
+    const len = Math.hypot(ax, ay) || 1;
+    let moveX = (ax / len) * speed * (ms / 1000);
+    let moveY = (ay / len) * speed * (ms / 1000);
+    // A goal is landed on, never overshot. A frame at the run speed covers 50 px
+    // and a goal can be four pixels away: without this the walker would step
+    // past it, turn round on the next frame and oscillate for ever around a place
+    // it was asked to stand on. The step is therefore cut to the gap on each
+    // axis, so the last frame of a scripted walk is short and the guest stops on
+    // the place the script named.
+    if (this.goal) {
+      moveX = Math.sign(moveX) * Math.min(Math.abs(moveX), Math.abs(this.goal.x - this.x));
+      moveY = Math.sign(moveY) * Math.min(Math.abs(moveY), Math.abs(this.goal.y - this.y));
+    }
     // A running frame covers up to 60 px, which is most of two tiles, and one
     // collision probe at the far end of it would walk through a one tile wall.
     // The step is therefore cut into pieces no longer than half a tile, and each
     // piece is tried alone on each axis, so a corner still slides.
     const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
+    let moved = false;
     for (let i = 0; i < pieces; i++) {
       const stepX = moveX / pieces;
       const stepY = moveY / pieces;
-      if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
-      if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
+      if (stepX && !this.world.collision(this.x + stepX, this.y)) {
+        this.x += stepX;
+        moved = true;
+      }
+      if (stepY && !this.world.collision(this.x, this.y + stepY)) {
+        this.y += stepY;
+        moved = true;
+      }
     }
     this.clock += ms * (speed / WALK_SPEED);
     // A run fills the walk clock 2.5 times as fast, so one frame of the screen
@@ -1548,6 +1602,43 @@ export class Walker {
       this.clock -= CHAR_MOVE_MS;
       this.frame++;
     }
+    this.arrive(moved);
+  }
+
+  // goalAxis turns the goal into one step of the walk: the sign of each axis,
+  // and zero on an axis already within a pixel of the goal. A walk to a corner
+  // is therefore still a walk, and it arrives on both axes rather than
+  // oscillating around one of them.
+  private goalAxis(): { dx: number; dy: number } {
+    const goal = this.goal;
+    if (!goal) return { dx: 0, dy: 0 };
+    const gapX = goal.x - this.x;
+    const gapY = goal.y - this.y;
+    if (Math.abs(gapX) <= ARRIVE_PX && Math.abs(gapY) <= ARRIVE_PX) {
+      this.goal = null;
+      return { dx: 0, dy: 0 };
+    }
+    const dx = Math.abs(gapX) > ARRIVE_PX ? Math.sign(gapX) : 0;
+    const dy = Math.abs(gapY) > ARRIVE_PX ? Math.sign(gapY) : 0;
+    return { dx, dy };
+  }
+
+  // arrive ends the walk when it reached the goal, and ends it when the last
+  // frame could not move: a wall, or the edge of the map. Both are the script's
+  // goal being satisfied as far as the map allows, and neither is an error a
+  // script has to hear about. A person's walk holds no goal and pays one branch.
+  private arrive(moved: boolean) {
+    const goal = this.goal;
+    if (!goal) return;
+    if (Math.abs(goal.x - this.x) <= ARRIVE_PX && Math.abs(goal.y - this.y) <= ARRIVE_PX) {
+      this.goal = null;
+      return;
+    }
+    // The walk was cut short by a wall or by the map's own edge: the goal is as
+    // far as this map allows and pressing on would keep the walker `moving`
+    // against a wall for ever, which is a position frame every 30 ms and a
+    // guest's sheet playing a walk it is not walking.
+    if (!moved) this.goal = null;
   }
 
   // cell is the sheet cell of the current facing and step: the row of the
@@ -1580,6 +1671,40 @@ export type Avatar = {
   camera?: boolean;
 };
 
+// panClamp keeps a dragged window on the map. The camera is the follow camera
+// (`follow`) plus the pan, and it never leaves [0, max], where max is the map's
+// pixel size minus the window. The answer is whole pixels, for the same reason
+// the camera is: half a pixel of shift would blur every edge of a pixel art
+// map. A window wider than the map has one place, so the pan there only moves
+// the camera to zero and no further.
+export function panClamp(
+  panX: number,
+  panY: number,
+  followX: number,
+  followY: number,
+  maxX: number,
+  maxY: number,
+): { x: number; y: number } {
+  return {
+    x: Math.round(Math.max(-followX, Math.min(maxX - followX, panX))),
+    y: Math.round(Math.max(-followY, Math.min(maxY - followY, panY))),
+  };
+}
+
+// panStarts decides whether a pointer press on `target` is a drag of the map.
+// A press on a control is the control's: the walk pad and its keys are buttons
+// over the map, and a press that became a pan would take the finger off the
+// button it was meant to hold. The canvas itself, and anything that is neither
+// a control nor over one, starts a drag.
+const CONTROL = 'button, a, input, select, textarea, .world-pad';
+export function panStarts(target: EventTarget | null, canvas: EventTarget | null): boolean {
+  if (target === null) return false;
+  if (target === canvas) return true;
+  const node = target as { closest?: (selector: string) => unknown };
+  if (typeof node.closest !== 'function') return false;
+  return !node.closest(CONTROL);
+}
+
 // WorldView draws the map and the avatars on one canvas: one pre-blitted floor,
 // a window of it, the avatars sorted by their feet, and every pixel on a whole
 // step of the map pixel. A hidden page draws no frame at all.
@@ -1602,6 +1727,19 @@ export class WorldView {
   scale = 1;
   camX = 0;
   camY = 0;
+  // panX and panY are how far a drag has pulled the window away from the camera
+  // that follows the avatar, in screen pixels. The camera is the follow camera
+  // minus these, the clamp keeps them inside the map, and a walk key or a step
+  // puts them back to zero. Read by the browser test, like camX.
+  panX = 0;
+  panY = 0;
+  // panFrom is the pointer that has hold of the map: its id and where the drag
+  // started, so a move is measured from the press and not accumulated frame by
+  // frame.
+  private panFrom: { id: number; x: number; y: number; panX: number; panY: number } | null = null;
+  private onPointerDown = (event: PointerEvent) => this.startPan(event);
+  private onPointerMove = (event: PointerEvent) => this.movePan(event);
+  private onPointerUp = (event: PointerEvent) => this.endPan(event);
   private last = 0;
   // pad is the four arrow buttons a touch screen walks with; a mouse never
   // sees it.
@@ -1631,6 +1769,14 @@ export class WorldView {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     this.pad = makePad(canvas, (key, down) => this.touch(key, down));
+    // A drag of the map to look around. The listeners live on the canvas, so a
+    // press on the pad (a sibling over the canvas) never reaches them; the
+    // control test is the belt for a press that lands on a control drawn inside
+    // the canvas box.
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
     if (typeof ResizeObserver === 'function') {
       const observe = new ResizeObserver(() => {
         this.dirty = true;
@@ -1648,10 +1794,123 @@ export class WorldView {
     if (!isMoveKey(key)) return;
     if (down) {
       if (document.visibilityState === 'visible') this.held.add(key);
+      // A pad press is a walk: the same snap back the keyboard gets.
+      this.panBack();
     } else {
       this.held.delete(key);
     }
     this.dirty = true;
+  }
+
+  // startPan begins a drag of the map. It never walks the avatar: a press on a
+  // control (the pad, a link, a field) is that control's, and the map is left
+  // alone. The pointer is captured so a drag that leaves the canvas keeps
+  // arriving, which is what makes a fast flick work over the pad as well.
+  private startPan(event: PointerEvent) {
+    if (this.panFrom) return;
+    // A right button or a middle one is not a drag of the map.
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    if (!panStarts(event.target, this.canvas)) return;
+    const size = this.panMax();
+    if (size.x <= 0 && size.y <= 0) return;
+    // The press is not swallowed: a click on the canvas still focuses it. The
+    // drag itself is what needs the pointer, and `movePan` prevents the default
+    // there, where the browser would start a scroll of the page instead.
+    this.panFrom = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      panX: this.panX,
+      panY: this.panY,
+    };
+    try {
+      this.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that cannot be captured still pans: the events arrive while
+      // it is over the canvas, which is where a drag happens.
+    }
+  }
+
+  // movePan follows the pointer: the window moves the other way, the way a map
+  // is dragged under a hand, and the clamp keeps it on the map. A drag that is
+  // already at the edge marks nothing, so the canvas is not repainted for a
+  // hand that is only rubbing the border.
+  private movePan(event: PointerEvent) {
+    const from = this.panFrom;
+    if (!from || from.id !== event.pointerId) return;
+    event.preventDefault();
+    this.panTo(from.panX - (event.clientX - from.x), from.panY - (event.clientY - from.y));
+  }
+
+  // endPan lets the map go. The offset stays where the hand left it, so a guest
+  // can look around and then walk: the next key or step is what brings the
+  // camera back.
+  private endPan(event: PointerEvent) {
+    const from = this.panFrom;
+    if (!from || from.id !== event.pointerId) return;
+    this.panFrom = null;
+    try {
+      this.canvas.releasePointerCapture(event.pointerId);
+    } catch {
+      // Already released, or never captured: nothing to let go of.
+    }
+  }
+
+  // panMax is how far the window can travel from the map's own edge: the map in
+  // screen pixels minus the canvas, and nothing when the map is smaller than the
+  // window (one place, no pan).
+  private panMax(): { x: number; y: number } {
+    const width = this.canvas.width || 0;
+    const height = this.canvas.height || 0;
+    // A canvas that has not been fitted yet has no window, so it has no travel:
+    // the first drag of a view that has never drawn is a drag of nothing.
+    if (!width || !height) return { x: 0, y: 0 };
+    return {
+      x: Math.max(0, Math.round(this.world.widthPx * this.scale - width)),
+      y: Math.max(0, Math.round(this.world.heightPx * this.scale - height)),
+    };
+  }
+
+  // panTo sets the drag offset and asks for the frame it changes. The offset is
+  // in screen pixels and is clamped against the camera that follows the avatar,
+  // which is where it is applied: the camera is that follow camera minus this.
+  panTo(x: number, y: number) {
+    const follow = this.followCamera();
+    const max = this.panMax();
+    const at = panClamp(x, y, follow.x, follow.y, max.x, max.y);
+    if (at.x === this.panX && at.y === this.panY) return;
+    this.panX = at.x;
+    this.panY = at.y;
+    this.dirty = true;
+  }
+
+  // panBack drops the drag offset, so the camera follows the avatar again. It is
+  // what a walk key and a step call; it is a no-op once the offset is zero, so a
+  // held key does not repaint a map that is already under the camera.
+  panBack() {
+    if (!this.panX && !this.panY) return;
+    this.panX = 0;
+    this.panY = 0;
+    this.dirty = true;
+  }
+
+  // followCamera is where the camera would sit with no drag: the avatar at the
+  // centre of the window, on whole pixels, kept on the map. It is the one place
+  // the follow camera is worked out, so a drag and a walk agree on it.
+  private followCamera(): { x: number; y: number } {
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+    const local = this.local;
+    const max = this.panMax();
+    if (!local) return { x: 0, y: 0 };
+    // The camera has no sub pixel: half a pixel of shift would blur every edge
+    // of a pixel art map.
+    const wantX = local.x * this.scale - width / 2;
+    const wantY = local.y * this.scale - height / 2;
+    return {
+      x: Math.round(Math.max(0, Math.min(max.x, wantX))),
+      y: Math.round(Math.max(0, Math.min(max.y, wantY))),
+    };
   }
 
   // keys is the set of keys held now, for the walker of this page.
@@ -1665,6 +1924,11 @@ export class WorldView {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    this.panFrom = null;
     // A view is rebuilt on every join: a connected observer keeps the old canvas.
     if (this.observer) this.observer.disconnect();
     this.observer = null;
@@ -1685,6 +1949,8 @@ export class WorldView {
     if (down && document.visibilityState !== 'visible') return;
     if (down) {
       this.held.add(key);
+      // A walk key is a walk: the map comes back under the avatar.
+      this.panBack();
       event.preventDefault();
     } else {
       this.held.delete(key);
@@ -1742,6 +2008,9 @@ export class WorldView {
         local.y = walker.y;
         local.dir = walker.dir;
         local.moving = walker.moving;
+        // A step is the guest walking: the map comes back under the avatar,
+        // the same way a key does. A still walker leaves the drag where it is.
+        if (walker.moving) this.panBack();
         this.dirty = true;
       }
     }
@@ -1762,14 +2031,17 @@ export class WorldView {
     if (!width || !height) return;
     const local = this.local;
     if (local) {
-      // The camera has no sub pixel: half a pixel of shift would blur every
-      // edge of a pixel art map.
-      const wantX = local.x * this.scale - width / 2;
-      const wantY = local.y * this.scale - height / 2;
-      this.camX = Math.round(Math.max(0, Math.min(this.world.widthPx * this.scale - width, wantX)));
-      this.camY = Math.round(
-        Math.max(0, Math.min(this.world.heightPx * this.scale - height, wantY)),
-      );
+      // The camera is the follow camera plus the drag offset, on whole pixels:
+      // half a pixel of shift would blur every edge of a pixel art map. The
+      // offset is clamped here as well as in panTo, because a resize can shrink
+      // the map's travel under an offset that was legal when the drag ended.
+      const follow = this.followCamera();
+      const max = this.panMax();
+      const pan = panClamp(this.panX, this.panY, follow.x, follow.y, max.x, max.y);
+      this.panX = pan.x;
+      this.panY = pan.y;
+      this.camX = follow.x + pan.x;
+      this.camY = follow.y + pan.y;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = this.scale % 1 !== 0;
@@ -1813,8 +2085,9 @@ export class WorldView {
     // The sort is by foot line, and the overhead paint goes between the guests:
     // the band of a map row is drawn before the first guest whose foot line has
     // left that row, so a plant covers the guest behind it and never the guest
-    // standing in front of it. With no overhead layer one plain loop runs.
-    const at = (one: Avatar) => one.y + AVATAR_SORT_OFFSET;
+    // standing in front of it. A guest's foot line is its `y`: that is the
+    // bottom of the cell, which is where the feet are drawn (CHAR_ORIGIN_Y).
+    // With no overhead layer one plain loop runs.
     const list = [...this.avatars.values()]
       .filter(
         (one) =>
@@ -1823,7 +2096,7 @@ export class WorldView {
           one.y >= view.y0 &&
           one.y - CHAR_H <= view.y1,
       )
-      .sort((a, b) => at(a) - at(b) || (a.id < b.id ? -1 : 1));
+      .sort((a, b) => a.y - b.y || (a.id < b.id ? -1 : 1));
     const above = this.world.above;
     if (!above) {
       for (const one of list) this.drawAvatar(one);
@@ -1866,7 +2139,7 @@ export class WorldView {
       const ordered = [...list].sort(
         (a, b) =>
           (where.get(a) as number) - (where.get(b) as number) ||
-          at(a) - at(b) ||
+          a.y - b.y ||
           (a.id < b.id ? -1 : 1),
       );
       for (const one of ordered) {

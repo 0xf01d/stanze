@@ -900,6 +900,29 @@ const YELLOW = [224, 200, 48];
         .some((one) => one.key === 'npc:greeter');
     });
     check('a figure is not drawn on the square a guest holds', greeterCell === false, greeterCell);
+
+    // ---- WA.player crossed into the page, in a real browser
+    // The fixture reads its own place, writes a property, reads its tags and asks
+    // for a walk to the place it already stands on, so nothing here moves the
+    // guest. What it proves is the chain a ported map depends on: the frame
+    // published all four members, the call reached the page, and the page bounded
+    // it. A host that dropped the move would leave `moves` empty, and a member
+    // the frame does not publish is a TypeError and a script that never says
+    // `ready` (which the phase check above already refutes).
+    const playerAt = await scripted.page.evaluate(() => {
+      const w = window.e2eApp.world;
+      return { ...w.player(), map: w.map() };
+    });
+    check('the page reports the guest place WA.player reads', !!playerAt.at, playerAt);
+    check('a guest with no role carries no tag', playerAt.tags.length === 0, playerAt.tags);
+    const asked = await scripted.page.evaluate(() => window.e2eApp.world.script().moves);
+    check('a move a script asks for reaches the page', asked.length >= 1, asked);
+    check(
+      'the move the page recorded is a whole place inside the map',
+      asked.length >= 1 &&
+        asked.every((one) => Number.isInteger(one.x) && one.x >= 0 && one.x <= playerAt.map.widthPx),
+      asked,
+    );
     check('no page error in the scripted room', scripted.errors.length === 0, scripted.errors.slice(0, 4));
     check('no page error in the talking room', talker.errors.length === 0, talker.errors.slice(0, 4));
     await talker.page.close();

@@ -26,9 +26,9 @@ const SPEAK_HOLD_MS = 400;
 const speakBufs = new WeakMap();
 
 // The talking light needs one number ten times a second, not a waveform. The
-// tap is set to the smallest window an analyser takes, 256 samples, and only
-// its peak is read: a peak over the threshold lights the tile, and the hold
-// keeps it lit between syllables, so the light behaves as it did.
+// tap is set to a 256 sample window, a few milliseconds of sound, and only its
+// peak is read: a peak over the threshold lights the tile, and the hold keeps
+// it lit between syllables, so the light behaves as it did.
 export const SPEAK_FFT = 256;
 
 function analyserLevel(a) {
@@ -96,7 +96,7 @@ export function stopSpeaking() {
   state.ownSpoke = null;
 }
 
-// micLevelCells splits the own input into the four columns of the microphone
+// micLevelCells splits the own input into the three columns of the microphone
 // row: decibels, the share of the scale and the state word. A peak under -60 dB
 // is below anything a person hears, so it reads as silent.
 export function micLevelCells(peak) {
