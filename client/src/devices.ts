@@ -389,11 +389,17 @@ export async function requestLocal() {
   // The first permission is what turns the placeholders into real labels.
   refreshDevices();
   refreshSelf();
+  // A tab that joins from the background starts quiet as well: the state is the
+  // one the tab change would have set, a moment earlier.
+  if (document.hidden) setAway(true);
 }
 
 // prepareLocal builds the empty local side: output stream, own tile and buttons.
 // requestLocal runs right after it and fills in the devices.
 export function prepareLocal() {
+  // A call starts with no tab mute behind it: the flag belongs to one stay in
+  // one room, and a stale one would unmute a guest who joins muted.
+  state.micAway = false;
   state.outStream = new MediaStream();
   // The own tile exists without a camera and a microphone too, so the mirror, the
   // name and the mute flags always have a place.
@@ -460,6 +466,47 @@ function sealOne(peer, side, dir, kind) {
   return true;
 }
 
+// liveTrack is the track this page would send for one kind: the camera or the
+// microphone from the output stream, or the display track for the screen.
+function liveTrack(kind: string) {
+  if (kind === 'screen') return (state.screen && state.screen.getVideoTracks()[0]) || null;
+  return (state.outStream && state.outStream.getTracks().find((t) => t.kind === kind)) || null;
+}
+
+// attach is the one place a track is put on a sender, so the two rules a picture
+// has to pass are asked once and no caller can forget them:
+//
+//   the proof  — nothing is attached to a pair that has not proved the room, so
+//                an unproven peer never gets media, and a prepare held behind
+//                the proof picks its tracks up when the proof lands;
+//   the earshot — the camera and the screen go only to a guest this page is in a
+//                conversation with. A pair out of earshot is never handed the
+//                track at all, so nothing is encoded, nothing is sealed and
+//                nothing crosses the relay for it. The receiver would still be
+//                getting the bytes if the rule were only a mute.
+//
+// Audio is not gated by earshot: its gain is what silences it, and its
+// transceiver has to stay live so the return is one gain change.
+//
+// `track` set to null takes the track off, which is how a pair that walked out
+// of earshot is stopped and how a stopped share leaves the sender.
+export function attach(peer, kind: string, track = liveTrack(kind)) {
+  if (!peer || !peer.tx) return;
+  const tr = peer.tx[kind];
+  if (!tr || !tr.sender) return;
+  if (kind !== 'audio' && !track) {
+    // Nothing to send, and nothing to take away on a pair that never had it.
+    if (!tr.sender.track) return;
+  }
+  if (track && (peer.sealed === false || peer.waiting)) return;
+  if (track && (!peer.pass || !peer.pass.done)) return;
+  if (track && kind !== 'audio' && !isRouted(peer.id)) return;
+  if (track && isAttached(peer, kind, track)) return;
+  if (!track && !tr.sender.track) return;
+  tr.sender.replaceTrack(track).catch(() => {});
+  if (track && kind === 'video') capVideoSender(tr.sender);
+}
+
 // preparePeer seals one transceiver per kind both ways and attaches the live
 // track before the offer leaves. Screen has its own, so a share needs no
 // renegotiation.
@@ -495,81 +542,8 @@ export function preparePeer(peer) {
       peer.sealed = false;
       continue;
     }
-    const track =
-      kind === 'screen'
-        ? state.screen && state.screen.getVideoTracks()[0]
-        : state.outStream && state.outStream.getTracks().find((t) => t.kind === kind);
-    if (!track) continue;
-    // A waiting guest gets no media until it is let in.
-    if (peer.waiting) continue;
-    // A picture is sent only to a guest this page is in a conversation with:
-    // a pair that is out of earshot is not offered the track at all, so the
-    // bytes are never encoded and never reach the relay. `sendGate` turns it on
-    // later when the guests walk into earshot, with no renegotiation. Audio is
-    // not gated here: its gain does that, and its transceiver must stay live.
-    if (media === 'video' && !isRouted(peer.id)) continue;
-    // The group opened by replaceTrack applies from the next description; a new
-    // sender has none yet, and a sender that already holds the track is done.
-    if (isAttached(peer, kind, track)) continue;
-    tr.sender.replaceTrack(track).catch(() => {});
-    if (kind === 'video') capVideoSender(tr.sender);
-  }
-}
-
-// attachTrack points the sender of that kind at a track. Transceiver and transform
-// already exist, so a track change needs no renegotiation.
-export function attachTrack(peer, track) {
-  if (peer.sealed === false || peer.waiting) return;
-  // The track goes on only after the room proof: a transceiver built by a held
-  // prepare carries no media until the pair passed.
-  if (!peer.pass || !peer.pass.done) return;
-  const tr = peer.tx && peer.tx[track.kind];
-  if (!tr || isAttached(peer, track.kind, track)) return;
-  tr.sender.replaceTrack(track).catch(() => {});
-  if (track.kind === 'video') capVideoSender(tr.sender);
-}
-
-// attachScreen puts the live screen track on the screen sender of one peer; the
-// camera keeps its own track.
-export function attachScreen(peer) {
-  if (peer.sealed === false || peer.waiting) return;
-  if (!peer.pass || !peer.pass.done) return;
-  const tr = peer.tx && peer.tx.screen;
-  const track = state.screen && state.screen.getVideoTracks()[0];
-  if (tr && track && !isAttached(peer, 'screen', track))
-    tr.sender.replaceTrack(track).catch(() => {});
-}
-
-// sendGate puts the senders of one pair on or off the wire, without touching a
-// transceiver and without a renegotiation. A sender whose track is set to null
-// stops encoding that stream: nothing is captured, nothing is sealed, nothing
-// crosses the relay. That is the point, and it is not a saving of pixels. Two
-// guests out of earshot are two guests who must not be able to receive each
-// other's picture at all, so the camera and the screen follow the same rule the
-// audio already follows through its gain.
-//
-// Audio is handled by its gain because the microphone graph is shared and a
-// nulled audio sender would need a rebuild per pair. Video has a track per pair
-// for free, so the bytes simply stop. The receiver's transceiver stays, so the
-// way back is one replaceTrack with no new negotiation.
-export function sendGate(peer, on: boolean) {
-  if (!peer || !peer.tx) return;
-  for (const kind of ['video', 'screen']) {
-    const tr = peer.tx[kind];
-    if (!tr || !tr.sender) continue;
-    if (on) {
-      // The live track of that kind, exactly as preparePeer would pick it.
-      const track =
-        kind === 'screen'
-          ? state.screen && state.screen.getVideoTracks()[0]
-          : state.outStream && state.outStream.getTracks().find((t) => t.kind === 'video');
-      if (!track || isAttached(peer, kind, track)) continue;
-      tr.sender.replaceTrack(track).catch(() => {});
-      if (kind === 'video') capVideoSender(tr.sender);
-    } else {
-      if (!tr.sender.track) continue;
-      tr.sender.replaceTrack(null).catch(() => {});
-    }
+    // The proof, the waiting room and the earshot are all in attach.
+    attach(peer, kind);
   }
 }
 
@@ -578,7 +552,7 @@ export function sendGate(peer, on: boolean) {
 function publishTrack(track) {
   if (!track) return;
   for (const peer of state.peers.values()) {
-    if (peer.pc) attachTrack(peer, track);
+    if (peer.pc) attach(peer, track.kind, track);
   }
 }
 
@@ -807,7 +781,7 @@ async function openInput(kind) {
   return true;
 }
 
-export async function enableMic() {
+export async function enableMic(away = false) {
   if (!sealingAvailable()) {
     // No transform, no frame: the microphone stays off and says why.
     say('this browser cannot seal media frames, so the microphone stays off');
@@ -815,8 +789,14 @@ export async function enableMic() {
   }
   if (!state.micTrack && !(await openInput('audio'))) return;
   state.mic = true;
-  store('mic', 1);
-  playSfx('unmuted');
+  // A tab coming back is not the guest unmuting: no cue, and the stored choice
+  // is the one they left, not the one the tab gave back. Any other unmute ends a
+  // tab mute, so the flag never waits for a return that has already happened.
+  if (!away) {
+    state.micAway = false;
+    store('mic', 1);
+    playSfx('unmuted');
+  }
   if (state.micGain) state.micGain.gain.value = 1;
   if (state.micTrack) state.micTrack.enabled = true;
   updateButtons();
@@ -825,13 +805,36 @@ export async function enableMic() {
 
 // disableMic mutes the microphone. A mute the guest chose is remembered, a mute
 // the host forced is not, or the guest joins muted for ever after one request.
-export function disableMic(persist = true) {
-  playSfx('muted');
+export function disableMic(persist = true, away = false) {
+  // The tab mute is undone by setAway, and any other mute cancels that restore.
+  state.micAway = state.micAway && away;
+  if (!away) playSfx('muted');
   state.mic = false;
   if (persist) store('mic', 0);
   if (state.micGain) state.micGain.gain.value = 0;
   updateButtons();
   sendState();
+}
+
+// setAway mutes the microphone while the tab is out of front and gives the prior
+// state back on the return: a hidden tab is not a listener, and the room would
+// hear the desk. The device stays open and the button says off, so the page
+// never claims to be heard while it sends silence. A guest who muted by hand is
+// silent already, so nothing is unmuted behind their back.
+export function setAway(hidden) {
+  // Outside a call there is nothing to mute and no return would undo a flag set
+  // here, so a flag can not be carried into the next room.
+  const inCall = !!state.room && !state.leaving;
+  if (!inCall) state.micAway = false;
+  else if (hidden && state.muteOnHidden && state.mic) {
+    state.micAway = true;
+    disableMic(false, true);
+  } else if (!hidden && state.micAway) {
+    state.micAway = false;
+    if (state.micTrack && state.micTrack.readyState === 'live') enableMic(true);
+  }
+  // The button carries the reason, so the word off is not read as a fault.
+  $('mic-btn').title = state.micAway ? 'microphone off while the tab is hidden' : '';
 }
 
 export async function enableCam() {

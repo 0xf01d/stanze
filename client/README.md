@@ -19,14 +19,14 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 866 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
-| [src/state.ts](src/state.ts) | 218 | The client state, one object per page. |
+| [src/boot.ts](src/boot.ts) | 885 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/state.ts](src/state.ts) | 220 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 77 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/prefs.ts](src/prefs.ts) | 25 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
 | [src/util.ts](src/util.ts) | 107 | Small helpers that touch nothing but their arguments and storage. |
 | [src/buildtag.ts](src/buildtag.ts) | 18 | The build label in the corner, read from `/version.txt`. |
-| [src/dom.ts](src/dom.ts) | 112 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
+| [src/dom.ts](src/dom.ts) | 113 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
 | [src/globals.d.ts](src/globals.d.ts) | 20 | Optional globals the loader sets at run time: the wasm glue, the transcriber, the test hook. |
 
 ## Room, signalling and panels
@@ -48,7 +48,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/media.ts](src/media.ts) | 183 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
 | [src/audio.ts](src/audio.ts) | 702 | The talking light, the remote audio graph and the noise suppression worklet. |
-| [src/screen.ts](src/screen.ts) | 106 | Screen share: points the screen sender at the display track, never the camera sender. |
+| [src/screen.ts](src/screen.ts) | 105 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 152 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 185 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 36 | The call clock. |
@@ -80,14 +80,14 @@ module in `src` has no row yet.
 | [src/scripthost.ts](src/scripthost.ts) | 295 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/events.ts](src/events.ts) | 146 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 | [src/roomworld.ts](src/roomworld.ts) | 784 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
-| [src/presence.ts](src/presence.ts) | 203 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/presence.ts](src/presence.ts) | 205 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/chat.ts](src/chat.ts) | 486 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
 | [src/board.ts](src/board.ts) | 82 | The cue board: eight one shot notification cues, a volume and a stop. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1096 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
-| [src/look.ts](src/look.ts) | 2443 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 891 | The device pickers of the join card and the toolbar. |
+| [src/look.ts](src/look.ts) | 2438 | The drawn camera: the face mesh, the masks and the custom effect. |
+| [src/devices.ts](src/devices.ts) | 894 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1099 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

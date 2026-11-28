@@ -8,16 +8,15 @@ import { layoutStage, makeTile } from './tiles.js';
 import { shareVideo } from './media.js';
 import { resumeAudio, sendState, updateButtons } from './audio.js';
 import { sealingAvailable } from './sealed.js';
+import { attach } from './devices.js';
 
 // ---------------------------------------------------------------- screen share
 // replaceScreenTrack points the screen sender of every peer at the display
 // track, or at nothing. The camera sender is not touched, so the two pictures
-// travel side by side and a share needs no renegotiation.
-async function replaceScreenTrack(track) {
-  for (const peer of state.peers.values()) {
-    const tr = peer.tx && peer.tx.screen;
-    if (tr && !peer.waiting) await tr.sender.replaceTrack(track || null).catch(() => {});
-  }
+// travel side by side and a share needs no renegotiation. attach owns the
+// earshot rule: a share started while a guest is away never reaches it.
+function replaceScreenTrack(track) {
+  for (const peer of state.peers.values()) attach(peer, 'screen', track || null);
 }
 
 // A share ends once: the track that stops fires `ended`, and the guest can
@@ -55,7 +54,7 @@ export async function startShare() {
     releaseShareEnded(video);
     shareEnded = () => stopShare();
     video.addEventListener('ended', shareEnded, { once: true });
-    await replaceScreenTrack(video);
+    replaceScreenTrack(video);
     // The screen gets its own tile, so the own camera keeps its picture, its
     // mirror and its badge.
     const tile = makeTile(state.name, state.name, true, true);
@@ -96,7 +95,7 @@ export async function stopShare() {
   }
   state.screen = null;
   sendState();
-  await replaceScreenTrack(null);
+  replaceScreenTrack(null);
   if (state.screenTile) {
     state.screenTile.remove();
     state.screenTile = null;

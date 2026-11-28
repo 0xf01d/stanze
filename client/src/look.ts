@@ -7,7 +7,7 @@ import { $ } from './dom.js';
 import { CUST_DEFAULTS, state } from './state.js';
 import { clamp, detachMedia, say, stopQuietly, stopTracks } from './util.js';
 import { load, store } from './prefs.js';
-import { paintSelfCam } from './devices.js';
+import { attach, paintSelfCam } from './devices.js';
 import { scriptURL } from './trust.js';
 import { drawFawkes } from './fawkes.js';
 
@@ -2020,20 +2020,18 @@ export async function lookPublish(track) {
   if (!state.outStream) return;
   // A frozen picture stays on the senders: only the freeze itself swaps it.
   if (state.freeze && track !== state.freezeTrack) return;
-  const senders = Array.from(state.peers.values()).filter((peer) => {
+  // attach answers the earshot rule for every camera sender, so a drawn track
+  // reaches only the pairs this page is talking to.
+  const swapped = Array.from(state.peers.values()).filter((peer) => {
     const tr = peer.tx && peer.tx.video;
-    return tr && !peer.waiting && tr.sender.track !== track;
+    return tr && tr.sender.track !== track;
   });
-  if (senders.length) state.lookSwaps++;
+  if (swapped.length) state.lookSwaps++;
   for (const old of state.outStream.getVideoTracks()) {
     if (old !== track) state.outStream.removeTrack(old);
   }
   if (track && !state.outStream.getVideoTracks().includes(track)) state.outStream.addTrack(track);
-  await Promise.all(
-    senders.map(async (peer) => {
-      await peer.tx.video.sender.replaceTrack(track).catch(() => {});
-    }),
-  );
+  for (const peer of state.peers.values()) attach(peer, 'video', track);
   paintSelfCam(true);
 }
 
@@ -2204,10 +2202,7 @@ export function lookStop(restore = true) {
   if (state.outStream) {
     for (const old of state.outStream.getVideoTracks()) state.outStream.removeTrack(old);
     if (track) state.outStream.addTrack(track);
-    for (const peer of state.peers.values()) {
-      const tr = peer.tx && peer.tx.video;
-      if (tr && !peer.waiting) tr.sender.replaceTrack(track || null).catch(() => {});
-    }
+    for (const peer of state.peers.values()) attach(peer, 'video', track || null);
   }
   paintSelfCam(!!track && state.cam);
 }

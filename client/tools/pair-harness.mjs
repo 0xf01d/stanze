@@ -278,6 +278,9 @@ fs.writeFileSync(
     `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
     `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
     `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
+    `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
   ].join('\n'),
   'utf8',
 );
