@@ -5,16 +5,25 @@ client/node_modules/
 # scratch dir of tools/fewasm/build.sh
 tools/fewasm/out/
 
-# static/app.js, static/pq.wasm, static/fe.wasm, static/fe.q8 and
-# packed/static.tgz are build artifacts and they are tracked, not ignored: they
-# are what makes `go build .` work on a fresh clone with nothing but Go
-# installed.
+# The build artifacts are generated, and none of them is in git. git cannot
+# merge a binary: a committed one takes one side of a merge whole, and a branch
+# that changes static/ without regenerating it leaves the committed copy stale
+# the moment it lands (#100 chose the opposite trade, and #113 had to repair
+# main by hand). Out of the tree, no merge can corrupt them and no clone can
+# hold a stale one.
 #
+# ./build.sh artifacts makes all five from source. packed/ keeps one tracked
+# README so `//go:embed packed` always compiles; a binary built without the
+# archive in it says so in one line and names that command.
+/static/app.js
+/static/pq.wasm
+/static/fe.wasm
+/static/fe.q8
+/static/fe.tier
+/packed/*.tgz
+
 # A local toolchain the build may find beside the tree is not part of it.
 tools/go
 tools/wasi-sdk
 tools/gopath
 tools/gocache
-
-# The artifacts are checked for drift by tools/drift.sh, so a committed one
-# that disagrees with its source fails CI instead of shipping.

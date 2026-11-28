@@ -80,33 +80,40 @@ which is why the default cap is eight.
 ## Build
 
 ```sh
-go build .          # ./stanze, from the artifacts in the tree
-./stanze -h
-```
-
-That is the whole build on a fresh clone. `bin/stanze` and `bin/selftest` come
-from `./build.sh`, which is one `go build` plus the pack and needs only Go:
-
-```sh
-./build.sh          # pack, then bin/stanze and bin/selftest
+./build.sh          # the artifacts from source, then bin/stanze and bin/selftest
 make                # the same thing
 ```
 
-The client is four committed artifacts — `static/app.js`, `static/pq.wasm`,
-`static/fe.wasm`, `static/fe.q8` — plus `packed/static.tgz`, which is packed
-from `static/`. They are committed so that a clone is buildable with Go alone;
-`tools/drift.sh` is what keeps that honest, regenerating every one of them from
-source in CI and failing on any difference. A change that needs them rebuilt
-says so:
+That is the whole build, and it needs Node with an install, a wasi-sdk clang
+for the filter and Go. From there the binaries are in `bin/`.
 
-```sh
-./build.sh artifacts      # client, pq.wasm, the filter, then the pack
+The client is generated, not committed: `static/app.js`, `static/pq.wasm`,
+`static/fe.wasm`, `static/fe.q8`, `static/fe.tier`, and `packed/static.tgz`,
+which is packed from `static/`. All six are in `.gitignore`. The reason is that
+git cannot merge a binary — a committed artifact takes one side of a merge
+whole, and a branch that changes `static/` without regenerating it leaves the
+committed copy stale the moment it lands. Out of git, neither can happen.
+
+The cost is that `go build .` alone is not a complete build any more. It still
+compiles on a fresh clone, and the binary it makes says one line:
+
+```
+stanze: no client artifacts: run ./build.sh artifacts, then build again
 ```
 
-That needs Node (and a wasi-sdk clang for the filter, which
-`tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`).
-Commit the regenerated artifacts with the source change; the drift job will
-reject the pair otherwise.
+`./build.sh artifacts` is the one command that makes all six, in dependency
+order (esbuild, then the Go wasm, then the filter, then the pack). It needs
+Node (and `npm --prefix client install` once) and a wasi-sdk clang, which
+`tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`.
+
+Running the client from disk skips all of this: `-static-dir static` serves the
+files in the tree and needs no archive at all.
+
+`tools/artifacts-check.sh` (also `make artifacts-check`) is what is left of the
+old drift check: it fails if an artifact is tracked, if one is not ignored, or
+if the embed placeholder is gone. An artifact that is not in git cannot be
+stale, so there are no bytes left to compare — the byte-level proof is the
+build itself, which the fresh-clone CI job runs from a real clone on every push.
 
 The client source is TypeScript under `client/src`, one module per area; the
 file-by-file map is in [client/README.md](client/README.md).
@@ -234,9 +241,10 @@ Changing the post-quantum module requires rebuilding the Wasm file with
 GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
 ```
 
-`static/pq.wasm` is a committed build artifact, like `static/app.js`: a change
-to `cmd/pqwasm` regenerates it with `./build.sh artifacts` and commits it, and
-`tools/drift.sh` fails if it was not.
+`static/pq.wasm` is a generated build artifact, like `static/app.js`, and it is
+gitignored: a change to `cmd/pqwasm` reaches a binary the next time
+`./build.sh artifacts` runs, and it is never committed. There is nothing to
+forget, because there is no copy in the tree to leave behind.
 
 ## Signaling protocol
 

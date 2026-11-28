@@ -36,11 +36,14 @@ result is a reactor module: no `_start`, and the host makes the two frame
 buffers with `malloc` and calls `fe_run(in, out)`. The engine keeps its
 streaming state in globals, so one module instance is one stream.
 
-The shipped `static/fe.wasm` is the small tier with the pinned `wasi-sdk` clang
-and `-O3`. It is committed, so the hashes are the ones in the tree:
+The `static/fe.wasm` the build produces is the tier in `tier` (small, today)
+compiled with the pinned `wasi-sdk` clang and `-O3`. It is generated and
+gitignored, so no hash of it lives in the tree to go stale; the module records
+the tier and frame it was baked at in `static/fe.tier`, and `tools/fe-check.mjs`
+proves that record, the module and the worklet agree.
 
-    eecdb111e4296d5a444d3a7916bc9cf7139dc7d67e9fbd4d1266bb9542c222ce  fe.wasm
-    a2cdf08d4ce9e0a63d4e52cd1fddd29b64d2fd5728798135c379d7abcb97c57b  fe.q8
+A matching bake is byte-identical to the one #113 shipped, which is how the
+regeneration was checked when the artifacts left git.
 
 ## State
 

@@ -3,15 +3,14 @@
 // sorted order, so the same files always give the same bytes and two builds of
 // one commit match.
 //
-// The archive is committed, so it is also a thing git stores once per change.
-// One gzip stream over the whole tar gives a diff no common prefix at all: the
-// deflate window sits a few bytes into the first file, so a one line change in
-// app.js rewrites all ten megabytes and the repository grows by that much per
-// client commit. One gzip member per file fixes that: each member holds one
-// file's header and data blocks, and gzip concatenates members, so the reader
-// still sees a single ordinary tar. A member's bytes depend only on that file,
-// so a changed file disturbs its own member and the ones after it in the
-// sorted order, and git stores the rest as a delta of a few kilobytes.
+// The format is one gzip member per file rather than one stream over the whole
+// tar. It stopped being about git when the archive left the tree (#125): a
+// member's bytes depend only on that file, so a rebuild after a one line change
+// in app.js rewrites one member and the ones after it in sorted order, and the
+// HTTP layer can still read the whole thing as one ordinary tar. One stream
+// would put the deflate window a few bytes into the first file and rewrite all
+// ten megabytes for the same change — which cost git a delta per client commit
+// when the archive was tracked, and still costs the build and the CI upload.
 //
 // Nothing else about the format changes: same sorted names, same mode, same no
 // timestamps, same key.
@@ -34,10 +33,10 @@ import (
 )
 
 // notClient is the one file under static/ that is not a client file: the
-// module's own record of the bake that produced it. It is committed beside the
-// module so a clone can say which bake it holds, and tools/fe-check.mjs reads
-// it; the page never asks for it, so it is kept out of the archive and out of
-// the bundle key.
+// module's own record of the bake that produced it. build.sh generates it
+// beside the module, and tools/fe-check.mjs reads it to prove the module and
+// the tier agree; the page never asks for it, so it is kept out of the archive
+// and out of the bundle key.
 var notClient = map[string]bool{"fe.tier": true}
 
 func main() {
