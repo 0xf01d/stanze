@@ -131,7 +131,20 @@ type clientMsg struct {
 	// whole room. It stays raw JSON: the relay copies it without unquoting or
 	// quoting it again, and the server never reads it.
 	B json.RawMessage `json:"b,omitempty"`
+
+	// Action and On are the two fields of the one clear room command this
+	// server keeps: `hold`, which is the waiting room switch, and only from the
+	// page that holds the room's admit right. `admit` needs neither, because it
+	// names its guest in To. Both are read and never repaired: a value that is
+	// not the word below is a refused frame.
+	Action string `json:"action,omitempty"`
+	On     bool   `json:"on,omitempty"`
 }
+
+// actionHold is the only Action this server acts on. The kick, the mute, the
+// role and the passphrase stay sealed notices between the guests; the waiting
+// room is the record this server keeps, so its switch has to reach it.
+const actionHold = "hold"
 
 // serverMsg is the whole server to client vocabulary: joined, ice,
 // peer-joined, peer-left, enc, error, pong. There is no description field, so
@@ -153,6 +166,31 @@ type serverMsg struct {
 	Code string      `json:"code,omitempty"`
 	Mode string      `json:"mode,omitempty"`
 	Ice  []iceServer `json:"ice,omitempty"`
+
+	// Admit is the admission record, and it is the one thing this server says
+	// about who is inside. It carries no name and no role: an id the guests
+	// already hold from the knock, the page that holds the door, and the two
+	// sets in join order. It goes to the whole room on every decision, so the
+	// record every guest holds is this server's record.
+	Admit *admitFrame `json:"admit,omitempty"`
+}
+
+// admitFrame is what the room is told about its own door: who may admit, and
+// one seat and whether it is in. It names one page at a time on purpose. A
+// frame carrying the whole room would be the roster this relay is built never
+// to hand out, so the page that wants to know about itself reads `of` equal to
+// its own id, and the members learn about a guest from the frame that concerns
+// that guest.
+type admitFrame struct {
+	// Right is the id of the page that may admit. It is the room's first
+	// joiner, and it moves only when that page leaves.
+	Right string `json:"right,omitempty"`
+	// Of is the guest this frame is about. A `joined` frame leaves it empty
+	// because the frame is already that guest's own.
+	Of string `json:"of,omitempty"`
+	// In is whether Of may speak in the room. A held guest is still a pair and
+	// still receives the sealed negotiation; what it does not get is room news.
+	In bool `json:"in"`
 }
 
 // tokenBucket is a small per-connection message limiter.

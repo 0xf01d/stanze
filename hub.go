@@ -132,14 +132,45 @@ func (r *Room) freePeerID() (string, error) {
 	return "", errRoomUnavailable
 }
 
+// seat is one place in a room's admission record: a peer id and whether the
+// room has let it in. The two sets the admission rule speaks of are two
+// readings of this one slice, so the held set and the admitted set can never
+// disagree about the order, and no peer is in both.
+type seat struct {
+	id       string
+	admitted bool
+}
+
 // Room lives only in memory and is dropped with its last peer. It holds no
 // room secret: the passphrase stays in the browser and becomes a SPAKE2
 // scalar there, so the server has nothing to compare and nothing to leak. It
 // holds no role list and no waiting flag either: both are sealed commits that
 // travel between the guests, and the server can neither read nor forge one.
+//
+// What it does hold is the admission record: who was let in, in join order, and
+// which page may let the next one in. That decision used to be a race between
+// whichever members happened to send an admit, with the server dropping the
+// frame; it is the server's now, and the record is the audit of it.
 type Room struct {
 	id    string
 	peers map[string]*Peer
+	// seats is every peer of this room in join order. A seat is held while the
+	// room's door is shut against it, and an admitted seat stays admitted for
+	// as long as that page is in the room: nothing below ever un-admits a page
+	// except the switch of the page holding the door.
+	seats []*seat
+	// open is whether the door stands open, which is where every room starts.
+	// A room with the waiting room off has nothing to hold anybody for, and
+	// this server never sees the sealed switch that turns it on: the page that
+	// holds the door says so, in the clear, because it is this record it is
+	// moving. Open is the state of that command's last word, so a page that
+	// rejoins finds the room as it left it.
+	open bool
+	// admitRight is the id of the page that may admit: the room's first
+	// joiner, and, once that page leaves, the oldest page still inside. The
+	// right is the only thing that orders two admits, so it never follows a
+	// frame from a page that does not hold it.
+	admitRight string
 	// mode is what this room is, for as long as it lives: a world (the default,
 	// a walkable map) or a call (a grid, no map). It is written once by the join
 	// that made the room and never changed, so two guests of one room always
@@ -258,6 +289,7 @@ func (h *Hub) joinMode(roomID string, p *Peer, owner, mode string) (*Room, error
 			peers:    make(map[string]*Peer),
 			mode:     modeOrDefault(mode),
 			owner:    owner,
+			open:     true,
 			lastSeen: now,
 			started:  now,
 		}
@@ -287,6 +319,12 @@ func (h *Hub) joinMode(roomID string, p *Peer, owner, mode string) (*Room, error
 		p.id = id
 	}
 	room.peers[p.id] = p
+	// The seat is the admission record, in join order. A room whose door stands
+	// open seats a page inside it; a room whose door is shut seats it held,
+	// until the page holding the right lets it in. The first page to sit in a
+	// room takes the right, because a room must have a door-keeper from its
+	// first join and the first joiner is the page the client calls the host.
+	seatLocked(room, p.id)
 	room.lastSeen = time.Now()
 	p.room = room
 	// A peer that relaid in another room names that one only until it is
@@ -407,6 +445,9 @@ func (h *Hub) leave(p *Peer) *Room {
 		return nil
 	}
 	delete(room.peers, p.id)
+	// The seat goes with the socket, and the door moves if it was this page
+	// holding it. A room that is emptied is dropped, so its record goes too.
+	dropSeatLocked(room, p.id)
 	if len(room.peers) == 0 {
 		// The last peer takes the room with it, and a later join starts
 		// from nothing. The share the room spent goes back with it.
@@ -495,4 +536,205 @@ func (h *Hub) broadcast(p *Peer, payload []byte) int {
 		}
 	}
 	return n
+}
+
+// ------------------------------------------------------------------- admitting
+//
+// The waiting room is the server's decision now. A page still cannot be trusted
+// with it: any member of a proved pair can forge a sealed frame, and the frames
+// the guests exchange carry no order at all, so a room whose admitted set is the
+// union of whatever admits happened to arrive is a room with two answers. So the
+// record lives here, next to the peer list, and it is written under one lock:
+//
+//   the door     a room starts open, because a room with no waiting room holds
+//                nobody. The page that holds the right closes it, in the clear,
+//                with `hold`; opening it lets every held seat in at once.
+//   the right    one page may admit, and it is the room's first joiner: the
+//                oldest seat, which is the same page the client calls the host.
+//                The right moves only when its holder leaves, to the oldest page
+//                still inside, so a room is never left with a door nobody holds.
+//   the order    seats is the join order and is never reordered, so the held
+//                set and the admitted set are two readings of one slice.
+//   once         an admitted page stays admitted; a second admit for it changes
+//                nothing and is answered with the record it already holds.
+//   the audit    every decision produces exactly one frame to the room and one
+//                log line, so the record the guests hold is this server's.
+
+// seatOf returns the admission record of one id in a room, or nil.
+func seatOf(room *Room, id string) *seat {
+	for _, st := range room.seats {
+		if st.id == id {
+			return st
+		}
+	}
+	return nil
+}
+
+// admitRightLocked recomputes who may admit after the seats changed. It is
+// called with the hub lock held and from every path that seats a peer and every
+// path that removes one, so the right is never stale.
+func admitRightLocked(room *Room) {
+	// The page that holds it keeps it while it is in the room, held or not.
+	if seatOf(room, room.admitRight) != nil {
+		return
+	}
+	room.admitRight = ""
+	// The oldest page still inside, because a room that has somebody in it
+	// needs no second opinion about its door. Only with nobody inside does the
+	// right go to the oldest seat at all: a held room must never be one nobody
+	// is allowed to open.
+	for _, st := range room.seats {
+		if st.admitted {
+			room.admitRight = st.id
+			return
+		}
+	}
+	if len(room.seats) > 0 {
+		room.admitRight = room.seats[0].id
+	}
+}
+
+// seatLocked appends one peer to the record. The first peer to sit in a room
+// takes the admit right with its seat.
+func seatLocked(room *Room, id string) {
+	if seatOf(room, id) != nil {
+		return
+	}
+	room.seats = append(room.seats, &seat{id: id, admitted: room.open})
+	if room.admitRight == "" {
+		room.admitRight = id
+	}
+}
+
+// dropSeatLocked removes one peer from the record and moves the right if it was
+// the holder.
+func dropSeatLocked(room *Room, id string) {
+	for i, st := range room.seats {
+		if st.id != id {
+			continue
+		}
+		room.seats = append(room.seats[:i], room.seats[i+1:]...)
+		break
+	}
+	admitRightLocked(room)
+}
+
+// Admitted reports whether the room has let one peer in. A peer that is not in
+// the record was never seated, so it is not admitted.
+func (h *Hub) Admitted(room *Room, id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if room == nil {
+		return false
+	}
+	st := seatOf(room, id)
+	return st != nil && st.admitted
+}
+
+// admitRightOf reports which page may admit in a room. It is the room's answer
+// and it goes to the room, so every guest reads the same door-keeper.
+func (h *Hub) admitRightOf(room *Room) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if room == nil {
+		return ""
+	}
+	return room.admitRight
+}
+
+// Held is the held set of a room in join order. It is for the tests and for the
+// server's own audit line; no peer list is ever handed to a guest.
+func (h *Hub) Held(room *Room) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return idsWhere(room, false)
+}
+
+// AdmittedIDs is the admitted set of a room in join order, the same way.
+func (h *Hub) AdmittedIDs(room *Room) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return idsWhere(room, true)
+}
+
+// seatsOf is every seat of a room in join order, for a frame per seat.
+func (h *Hub) seatsOf(room *Room) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if room == nil {
+		return nil
+	}
+	out := make([]string, 0, len(room.seats))
+	for _, st := range room.seats {
+		out = append(out, st.id)
+	}
+	return out
+}
+
+func idsWhere(room *Room, admitted bool) []string {
+	if room == nil {
+		return nil
+	}
+	out := make([]string, 0, len(room.seats))
+	for _, st := range room.seats {
+		if st.admitted == admitted {
+			out = append(out, st.id)
+		}
+	}
+	return out
+}
+
+// admit is the whole admission decision: it reports whether the frame from peer
+// p may admit target, and it applies the decision when it may. The answer is the
+// server's, and the caller does nothing but send the news.
+//
+// A frame is refused when the sender does not hold the room's admit right, when
+// it names nobody, when it names itself, or when the target is not in the room.
+// A refused frame changes nothing: not a seat, not a right, not a log line, so
+// the record cannot be moved by a page that is not allowed to move it.
+func (h *Hub) admit(p *Peer, target string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	room := p.room
+	if room == nil || target == "" || target == p.id {
+		return false
+	}
+	if room.admitRight != p.id {
+		return false
+	}
+	st := seatOf(room, target)
+	if st == nil {
+		return false
+	}
+	if st.admitted {
+		// Once in, in: the frame is answered with the record it already holds.
+		return true
+	}
+	st.admitted = true
+	return true
+}
+
+// hold is the waiting room switch, and only the page holding the right may move
+// it. Shutting the door holds every seat but the holder's; opening it lets every
+// held seat in, in join order. It returns false when the caller may not move the
+// switch, so a frame that changes nothing is not answered either.
+func (h *Hub) hold(p *Peer, on bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	room := p.room
+	if room == nil || room.admitRight != p.id {
+		return false
+	}
+	room.open = !on
+	for _, st := range room.seats {
+		if on {
+			if st.id != p.id {
+				st.admitted = false
+			}
+			continue
+		}
+		st.admitted = true
+	}
+	admitRightLocked(room)
+	return true
 }
