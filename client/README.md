@@ -77,10 +77,11 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/world.ts](src/world.ts) | 1059 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
-| [src/map.ts](src/map.ts) | 1306 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
+| [src/world.ts](src/world.ts) | 1220 | The world: the Tiled map with its tilesets and avatars, the walking avatar with its route, the camera, the tap that walks a guest and the drag that looks around. |
+| [src/map.ts](src/map.ts) | 1386 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn, a script URL and the cell grid a route is planned on. A loader over JSON, not a drawer. |
+| [src/path.ts](src/path.ts) | 407 | The route planner: eight direction A* over the map cells with no corner cutting, the tile price table, and the follower that walks one waypoint at a time. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
-| [src/zones.ts](src/zones.ts) | 219 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
+| [src/zones.ts](src/zones.ts) | 222 | The named rectangles of a map (meeting, silent or a personal desk), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 164 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 | [src/positions.ts](src/positions.ts) | 413 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 898 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
@@ -92,7 +93,7 @@ module in `src` has no row yet.
 | [src/navapi.ts](src/navapi.ts) | 345 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/uiapi.ts](src/uiapi.ts) | 359 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/roomworld.ts](src/roomworld.ts) | 1265 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/roomworld.ts](src/roomworld.ts) | 1339 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/presence.ts](src/presence.ts) | 280 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
 | [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
