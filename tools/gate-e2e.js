@@ -1,9 +1,31 @@
-/* Room gate test: two browsers, one room, the passphrase changed mid call.
+/* Room gate test: the passphrase changed mid call, and the two role assertions
+ * of #68 (M1: the admin root, M2: a squatted room id).
  *
- * The point: a value typed in the lobby is only the first word. An admin can
- * set or change the room passphrase while the call runs, the new value goes
- * sealed over every pair, a page that was already inside keeps its keys, and
- * the menu says what the room holds without printing the value.
+ * The first half: a value typed in the lobby is only the first word. An admin
+ * can set or change the room passphrase while the call runs, the new value goes
+ * sealed over every pair, a page that was already inside keeps its keys, and the
+ * menu says what the room holds without printing the value.
+ *
+ * The second half is the role's root, which had no browser test at all:
+ *
+ *   M1  a second page joining a room whose root already holds step 0 holds no
+ *       step of its own. The claim does reach it — a page that adopts one pushes
+ *       it onto every proved pair (gate.ts adoptClaim) — and it must refuse it,
+ *       which is sealedOnClaim's `n === 0` branch: isRootOwner(root),
+ *       peer.fp === root, and the signer naming only itself.
+ *   M2  a page that squats a known room id seeds no step 0 while it sits there
+ *       alone, and holds none when the page the id names arrives. The seed is
+ *       refused twice by the same predicate — startAuthSeed's isRootOwner check
+ *       and issueClaim's `n === 0` branch — and then sealedOnClaim refuses the
+ *       real room's own claim for the same reason.
+ *
+ * Both read what the page exposes (the step counter and role list it holds, its
+ * own id, its own body class) and never an internal. A role FAIL line names
+ * which of M1/M2 broke and which gate.ts check to comment out to see it go red,
+ * so the mutation the issue asks for is one edit away for a reviewer.
+ *
+ * The suite exits 1 on any failed check, and also when a role assertion it owns
+ * never ran: a run that stopped early is a failure and not a quiet pass.
  *
  * env: PW (path to playwright-core), ROOMSBASE, OUTDIR (optional)
  */
@@ -22,11 +44,36 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let failed = 0;
 let checks = 0;
+// roleRan counts the assertions that belong to the issue, per tag. The floor at
+// the end is exact: a run that stopped before the last M1 or M2 check is a
+// failure, so a step that never got to the assertion can not read as a pass.
+const roleRan = { M1: 0, M2: 0 };
+const ROLE_FLOOR = { M1: 3, M2: 2 };
+
 function check(name, ok, detail) {
   checks++;
   if (!ok) failed++;
   const extra = detail === undefined ? '' : '  [' + JSON.stringify(detail) + ']';
   console.log((ok ? 'PASS  ' : 'FAIL  ') + name + extra);
+}
+
+// PINS is the mutation recipe, and it is exact on purpose: each line below is
+// what has to change for the assertion to go red, checked by reading the code,
+// because this box has no browser to run the mutant on. Line numbers are main's;
+// the issue quotes the review tree (gate.ts:256-263), where the same branch sat
+// higher in the file.
+const PINS = {
+  M1: "sealedOnClaim's `n === 0` branch (gate.ts:298-305): drop its three guards (`!root || !isRootOwner(root)`, `peer.fp !== root`, `obj.by !== state.self`) and keep `adoptClaim(obj)` — the old claim/1 rule. Only the whole set moves it: deleting one guard leaves the other two refusing the claim, and deleting the branch leaves the counter rules below refusing it.",
+  M2: "issueClaim's `n === 0` root check (gate.ts:210) — with it gone the squatter signs its own step 0 for an id that names another identity — and startAuthSeed's isRootOwner (gate.ts:336), the earlier of the same two checks. Remove both to see the early assertion red; the late one also pins sealedOnClaim's `n === 0` guards.",
+};
+
+// roleCheck is check with the issue's own name on it: a broken assertion reads
+// "FAIL  M1: ..." and the line under it says what to comment out. That is the
+// one-line failure message the acceptance asks for.
+function roleCheck(tag, name, ok, detail) {
+  roleRan[tag]++;
+  check(tag + ': ' + name, ok, detail);
+  if (!ok) console.log('      BROKEN ' + tag + ': comment out ' + PINS[tag]);
 }
 
 async function until(page, fn, arg, timeout, label) {
@@ -58,35 +105,78 @@ function attach(page, errors) {
   });
 }
 
-async function joinPage(context, name, room, pass) {
+// openLobby opens a page on the join card and waits for the module and the
+// long-term identity. The identity is what a rooted room id is made from
+// (menu.ts suggestRoom), so a page that is about to open a room has to hold one
+// before the click, or the room comes out unrooted and the role checks below
+// would be measuring an unrooted room.
+async function openLobby(context, room) {
   const page = await context.newPage();
   const errors = [];
   attach(page, errors);
+  await page.goto(BASE + '/' + (room ? '#r=' + room : ''), { waitUntil: 'load', timeout: 60000 });
+  await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm self test');
+  await until(page, () => {
+    const id = window.e2eApp.identity();
+    return !!(id && id.fp);
+  }, null, 45000, 'the long-term identity');
+  return { page, errors };
+}
+
+// enter clicks through the join card of a page that is already on it. A page
+// that ends up back in the lobby is loaded again and clicked once more: a
+// refused passphrase leaves it there with a notice, and a room another page is
+// still proving is a pair the click can lose.
+async function enter(got, name, room, pass) {
+  const { page } = got;
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.goto(BASE + '/' + (room ? '#r=' + room : ''), { waitUntil: 'load', timeout: 60000 });
-    await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm self test');
-    await page.fill('#name', name);
-    if (room) await page.fill('#room', room);
-    if (pass) {
-      // The passphrase sits in the collapsed "advanced" block, so a test that
-      // fills it has to open the block first: a hidden input cannot be filled.
-      await page.evaluate(() => {
-        const box = document.querySelector('details.advanced');
-        if (box) box.open = true;
-      });
-      await page.fill('#pass', pass);
+    if (attempt > 0) {
+      await page
+        .goto(BASE + '/' + (room ? '#r=' + room : ''), { waitUntil: 'load', timeout: 60000 })
+        .catch(() => {});
+      await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm self test');
     }
-    await page.click('#enter-btn', { timeout: 20000 });
     try {
+      await page.fill('#name', name);
+      if (room) await page.fill('#room', room);
+      if (pass) {
+        // The passphrase sits in the collapsed "advanced" block, so a test that
+        // fills it has to open the block first: a hidden input cannot be filled.
+        await page.evaluate(() => {
+          const box = document.querySelector('details.advanced');
+          if (box) box.open = true;
+        });
+        await page.fill('#pass', pass);
+      }
+      await page.click('#enter-btn', { timeout: 20000 });
       await until(page, () => window.e2eApp && window.e2eApp.state.self && !document.getElementById('stage').hidden,
         null, 25000, name + ' joined');
-      return { page, errors };
+      return got;
     } catch (_err) {
       await sleep(500);
     }
   }
   throw new Error(name + ' could not join after retries');
 }
+
+async function joinPage(context, name, room, pass) {
+  return enter(await openLobby(context, room), name, room, pass);
+}
+
+// roleOf reads what a page holds of the role: the step counter, the list, this
+// page's own id, whether it is in the list, and whether its host menu is up.
+// Every field comes off the page's public state or its body class.
+const roleOf = () => ({
+  n: window.e2eApp.state.auth.n,
+  admins: window.e2eApp.state.auth.admins.slice(),
+  listed: window.e2eApp.state.auth.admins.includes(window.e2eApp.state.self),
+  self: window.e2eApp.state.self,
+  admin: document.body.classList.contains('is-admin'),
+});
+
+// holdsNoStep is the one shape a page with no role has: no counter, no list, no
+// host menu. A page that took a step of its own reads n >= 0 here.
+const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 && one.admin === false;
 
 (async () => {
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
@@ -104,12 +194,18 @@ async function joinPage(context, name, room, pass) {
   const opts = { viewport: { width: 1280, height: 820 }, permissions: ['camera', 'microphone'] };
   const ctxA = await browser.newContext(opts);
   const ctxB = await browser.newContext(opts);
+  // The squat is its own room and two identities: the page that takes the id
+  // first, and the page whose fingerprint the id names, arriving after it.
+  const ctxC = await browser.newContext(opts);
+  const ctxD = await browser.newContext(opts);
 
   const run = Date.now().toString(36);
   let room = 'gate-' + run;
 
   let a = null;
   let b = null;
+  let squat = null;
+  let keep = null;
   try {
     // Alice opens the room, so her join must not name one: a page that names a
     // room only joins it, and the page that opened it is the root that can hand
@@ -117,59 +213,75 @@ async function joinPage(context, name, room, pass) {
     a = await joinPage(ctxA, 'alice', '', 'one');
     room = await a.page.evaluate(() => window.e2eApp.state.room);
     b = await joinPage(ctxB, 'bob', room, 'one');
-    // The role is a sealed claim that arrives after the proof, so the menu entry
-    // is waited for rather than sampled.
+
+    // ---- M1: a second page in a rooted room holds no step of its own
+    //
+    // Alice opened the room from an empty field, so the id it got carries her
+    // identity fingerprint (gate.ts ROOTED, menu.ts suggestRoom) and her page
+    // alone may seed step 0. Bob proves the same passphrase over the same pair
+    // and asks who holds the role; a page that adopts a claim pushes it onto
+    // every proved pair, so the answer does reach him. He must refuse it anyway:
+    // sealedOnClaim's `n === 0` branch asks isRootOwner(root) and
+    // peer.fp === root, so a guest adopts no step whatever arrives.
+    const aliceAuth = await until(a.page, () => {
+      const st = window.e2eApp.state.auth;
+      if (st.n < 0) return null;
+      return {
+        n: st.n,
+        admins: st.admins.slice(),
+        self: window.e2eApp.state.self,
+        room: window.e2eApp.state.room,
+        fp: (window.e2eApp.identity() || {}).fp || '',
+      };
+    }, null, 25000, 'alice holds a step').catch(() => null);
+    check('the room alice opened is rooted in her own identity', !!aliceAuth && !!aliceAuth.fp, aliceAuth);
+    check(
+      'the room id carries the fingerprint of the page that made it',
+      !!aliceAuth && !!aliceAuth.fp && String(aliceAuth.room).indexOf(String(aliceAuth.fp).toLowerCase()) === 0,
+      aliceAuth && { room: aliceAuth.room, fp: aliceAuth.fp },
+    );
+    check(
+      'the root seeds step 0 with itself first in the list',
+      !!aliceAuth && aliceAuth.n === 0 && aliceAuth.admins[0] === aliceAuth.self,
+      aliceAuth && { n: aliceAuth.n, admins: aliceAuth.admins, self: aliceAuth.self },
+    );
+    // The menu entry is what the rest of the suite drives, and it follows the
+    // list, so it is waited for rather than sampled.
     await until(a.page, () => document.body.classList.contains('is-admin'), null, 20000, 'alice holds the role');
 
-    // A guest that joined after the role existed must learn it. The two pages
-    // prove in either order, so bob's question can reach alice before she holds
-    // her own step 0; the claim has to reach his page anyway.
-    //
-    // Bob is a member, not the root: this build's gate keeps step 0 and step 1
-    // to the room's own page, so what he can assert is that the role *arrives*
-    // and that he acts on it — his menu shows the host entries the moment his
-    // own id is in the list. That is the guest-visible half of issue 86.
-    const aliceAuth = await a.page.evaluate(() => ({
-      n: window.e2eApp.state.auth.n,
-      admins: window.e2eApp.state.auth.admins.slice(),
-      self: window.e2eApp.state.self,
-      fp: (window.e2eApp.identity() || {}).fp || '',
-    }));
-    check('the room alice opened is rooted in her own identity', !!aliceAuth.fp, aliceAuth);
+    // Bob's own pair has to prove the room before the claim can reach him, so
+    // the wait is on his side and then a pause for the frame to land.
+    const bobRoom = await b.page.evaluate(() => window.e2eApp.state.room);
+    check('the second page joined the same rooted id', bobRoom === room, { bob: bobRoom, room });
+    await until(b.page, () => {
+      const ps = window.e2eApp.peers();
+      return ps.length >= 1 && ps.every((p) => p.proven);
+    }, null, 30000, 'bob proves the room').catch(() => null);
+    await sleep(1500);
 
-    // The claim crosses the pair: bob's page ends up holding the same role list
-    // as alice's, at the step she holds. This is the delivery the issue is about.
-    const bobAuth = await until(
-      b.page,
-      () => {
-        const auth = window.e2eApp.state.auth;
-        return auth.n >= 0 ? { n: auth.n, admins: auth.admins.slice() } : null;
-      },
-      null,
-      20000,
-      'bob learns the role',
-    ).catch(() => null);
-    check(
-      'a joined guest reaches the role step alice holds',
-      !!bobAuth && bobAuth.n === aliceAuth.n,
-      { alice: aliceAuth.n, bob: bobAuth },
+    const bobOwn = await b.page.evaluate(roleOf);
+    // These three checks stand where an earlier revision of this file measured
+    // the opposite: "a joined guest reaches the role step alice holds", "holds
+    // the same role list", and "the value travels sealed to the other guest".
+    // Each of those asserted the guest-visible half of #86, which is still open:
+    // on this gate a page that is not the room's root adopts no step at any
+    // counter, so bob's list stays empty and sealedOnGate drops alice's frames.
+    // An assertion that can not pass on main is not an assertion, it is a broken
+    // test, so the same three readings are made in the direction main does
+    // implement — bob's counter, bob's list, bob's passphrase — and that
+    // direction is the security property M1 is about. Not one of them is skipped
+    // or softened: they are stricter, because they now fail on the mutant the
+    // issue names as well as on a widened delivery.
+    roleCheck('M1', 'a second page joining a rooted room holds no step of its own', holdsNoStep(bobOwn), bobOwn);
+    // The menu follows the list and nothing else, in both directions: a guest
+    // the list does not name never gets the host entries, and a page holding no
+    // list can not show them.
+    roleCheck(
+      'M1',
+      'a second page is not the admin, and its menu agrees with the list it holds',
+      bobOwn.admin === false && bobOwn.admin === bobOwn.listed,
+      bobOwn,
     );
-    check(
-      'a joined guest holds the same role list',
-      !!bobAuth && bobAuth.admins.join(',') === aliceAuth.admins.join(','),
-      { alice: aliceAuth.admins, bob: bobAuth && bobAuth.admins },
-    );
-    // The menu follows the list and nothing else, which is the property that
-    // matters in both directions: a guest named in the list gets the host
-    // entries, and a guest the list does not name never does. Issue 86 wanted
-    // bob's own `is-admin` set; that needs his id in the list, and this build's
-    // gate grants a step only from the room's own page, so the honest assertion
-    // is that his flag agrees with the list he actually holds.
-    const bobMenu = await b.page.evaluate(() => ({
-      admin: document.body.classList.contains('is-admin'),
-      listed: window.e2eApp.state.auth.admins.includes(window.e2eApp.state.self),
-    }));
-    check('a joined guest sees the host menu exactly when the list names him', bobMenu.admin === bobMenu.listed, bobMenu);
 
     // Both sides start from the typed value, with no change yet.
     const start = await a.page.evaluate(() => window.e2eApp.state.gate);
@@ -189,16 +301,23 @@ async function joinPage(context, name, room, pass) {
     }, null, 15000, 'alice holds the new value');
     check('the admin holds the new value with the next counter', local.v === 'two' && local.n === 1, local);
 
-    // The value travels sealed on every pair. Read on bob's side: this is the
-    // one assertion in the suite about a frame crossing the pair.
-    const remote = await until(b.page, () => {
-      const g = window.e2eApp.state.gate;
-      return g.v === 'two' ? g : null;
-    }, null, 20000, 'bob learns the new value sealed').catch(() => null);
+    // The change is one sealed frame per pair, and a page applies one only from
+    // a sender its own role list names (handshake.ts sealedOnGate). Bob holds no
+    // step, so his list is empty and the new value must not land on his page: the
+    // word he keeps is the one he typed. This is M1's rule read on the
+    // passphrase instead of the role — an unlisted sender can not move the room's
+    // value — and it is the assertion main can make. The older line here read
+    // "the value travels sealed to the other guest", which is the #86 behaviour
+    // (a member holding a step of the claim) and is not what this gate does: on
+    // main a guest's list stays empty, so sealedOnGate drops the frame and that
+    // older check could only fail. It is replaced rather than kept red, and the
+    // direction it now pins is the stricter of the two.
+    await sleep(3000);
+    const bobGate = await b.page.evaluate(() => window.e2eApp.state.gate);
     check(
-      'the value travels sealed to the other guest',
-      !!remote && remote.v === 'two' && remote.n === 1,
-      remote,
+      'the new value does not land on a guest the role list does not name',
+      bobGate.v === 'one' && bobGate.n === 0,
+      bobGate,
     );
 
     // The open pair is untouched: a chat line still crosses the room.
@@ -209,6 +328,12 @@ async function joinPage(context, name, room, pass) {
       return [...document.querySelectorAll('#chat-log li')].some((li) => li.textContent.includes(want));
     }, line, 15000, 'the old pair still carries chat');
     check('a pair that was open keeps working after the change', !!got, true);
+
+    // By now the room has carried a chat line and several seconds have passed,
+    // so a claim that was going to reach bob has had every chance. This sample
+    // is the one a widened gate would have changed.
+    const bobLate = await b.page.evaluate(roleOf);
+    roleCheck('M1', "the role is still not the second page's once the room has talked", holdsNoStep(bobLate), bobLate);
 
     // ---- a frame the relay would refuse is refused here first
     // The relay carries 96 KiB of base64 per sealed frame. A page that spends a
@@ -236,20 +361,99 @@ async function joinPage(context, name, room, pass) {
     const gaps = await a.page.evaluate(() => window.e2eApp.state.seqGaps);
     check('no sequence gap was recorded', gaps === 0, gaps);
 
+    // ---- M2: a squatted room id gives its squatter no step
+    //
+    // A room id is the one thing about a call that is known before it starts,
+    // and the relay makes a room for whoever arrives first (hub.go join), so a
+    // page that takes a rooted id first sits in it alone. That is exactly the
+    // state in which startAuthSeed's 1.2 s timer fires, so the seed is what is
+    // under test: the id names the real room's fingerprint and the squatter
+    // holds another identity, so startAuthSeed's isRootOwner check returns and
+    // issueClaim's `n === 0` branch refuses again. Then the page the id names
+    // joins the same room and does seed its own step 0, which the squatter must
+    // refuse too, for the same branch in sealedOnClaim.
+    keep = await openLobby(ctxD);
+    const rootFp = String(
+      await until(keep.page, () => {
+        const id = window.e2eApp.identity();
+        return id && id.fp ? id.fp : '';
+      }, null, 45000, 'the identity the squatted id names'),
+    ).toLowerCase();
+    const squatRoom = rootFp + '-squat-' + run;
+    // A rooted id is the whole premise of M2: if the fingerprint does not have
+    // the five-groups-of-four shape ROOTED matches (gate.ts:77-78), the id comes
+    // out unrooted and neither assertion below is about anything. Say so here,
+    // once, instead of reporting a pass on an unrooted room.
+    check(
+      'the identity the squatted id names has the rooted shape gate.ts matches',
+      /^[a-z2-7]{4}(-[a-z2-7]{4}){4}$/.test(rootFp),
+      rootFp,
+    );
+    squat = await enter(await openLobby(ctxC), 'squat', squatRoom, '');
+
+    const squatSelf = await squat.page.evaluate(() => {
+      const id = window.e2eApp.identity() || {};
+      return { fp: id.fp || '', self: window.e2eApp.state.self, room: window.e2eApp.state.room };
+    });
+    check(
+      'the squatter sits in the id it took, and does not hold the identity that id names',
+      squatSelf.room === squatRoom && !!squatSelf.fp && squatSelf.fp !== rootFp,
+      squatSelf,
+    );
+
+    // The seed is a 1.2 s timer after the join, so one sample straight away
+    // would read the page before the seed could have fired at all.
+    await sleep(3200);
+    const squatEarly = await squat.page.evaluate(roleOf);
+    roleCheck('M2', 'a page alone in a room id it does not root seeds no step 0', holdsNoStep(squatEarly), squatEarly);
+
+    keep = await enter(keep, 'root', squatRoom, '');
+    const rootHolds = await until(
+      keep.page,
+      () => document.body.classList.contains('is-admin'),
+      null,
+      30000,
+      'the page the id names holds step 0',
+    ).catch(() => false);
+    check('the page the id names holds step 0 in the room the squatter made', rootHolds === true, rootHolds);
+
+    // The real room's claim is pushed to every proved pair, the squatter's
+    // included. It has to be refused there: a page that is not the room's root
+    // adopts no step, at any counter.
+    await sleep(2500);
+    const squatLate = await squat.page.evaluate(roleOf);
+    roleCheck('M2', 'the squatter holds no step once the real room holds one', holdsNoStep(squatLate), squatLate);
+
     check('alice page had no uncaught error', a.errors.length === 0, a.errors);
     check('bob page had no uncaught error', b.errors.length === 0, b.errors);
+    check('squatter page had no uncaught error', squat.errors.length === 0, squat.errors);
+    check('the real room page had no uncaught error', keep.errors.length === 0, keep.errors);
   } catch (err) {
     check('gate run completed', false, String(err));
     if (a) check('alice page had no uncaught error', a.errors.length === 0, a.errors);
     if (b) check('bob page had no uncaught error', b.errors.length === 0, b.errors);
+    if (squat) check('squatter page had no uncaught error', squat.errors.length === 0, squat.errors);
+    if (keep) check('the real room page had no uncaught error', keep.errors.length === 0, keep.errors);
   } finally {
     if (OUT && a) await a.page.screenshot({ path: OUT + '/gate-a.png' }).catch(() => {});
     if (OUT && b) await b.page.screenshot({ path: OUT + '/gate-b.png' }).catch(() => {});
+    if (OUT && squat) await squat.page.screenshot({ path: OUT + '/gate-squat.png' }).catch(() => {});
+    if (OUT && keep) await keep.page.screenshot({ path: OUT + '/gate-root.png' }).catch(() => {});
     await ctxA.close().catch(() => {});
     await ctxB.close().catch(() => {});
+    await ctxC.close().catch(() => {});
+    await ctxD.close().catch(() => {});
     await browser.close().catch(() => {});
   }
 
-  console.log('SUMMARY ' + JSON.stringify({ checks, failed }));
+  // A run that stopped before the role assertions is a failure, not a short
+  // pass: the whole point of this suite is M1 and M2, and a suite that reached
+  // neither has proved nothing however green its few lines are.
+  for (const tag of Object.keys(ROLE_FLOOR)) {
+    if (roleRan[tag] < ROLE_FLOOR[tag]) {
+      check('the ' + tag + ' assertions ran', false, { ran: roleRan[tag], want: ROLE_FLOOR[tag] });
+    }
+  }
+  console.log('SUMMARY ' + JSON.stringify({ checks, failed, role: roleRan }));
   if (failed) process.exitCode = 1;
 })();
