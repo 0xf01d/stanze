@@ -43,6 +43,7 @@
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
 import { forEachReachable, reachable } from './sealed.js';
+import { rateWindow, type RateCounter } from './util.js';
 // Every bound of this table is the scripting channel's, so it is declared once in
 // `bounds.ts`: the key alphabet, the value's size and ceiling, the key count, the
 // counter ceiling and the two rates. The frame matches them in its own file and
@@ -80,19 +81,11 @@ let target: Target | null = null;
 // worldLeave, so a second room's script never inherits the first one's values.
 const shared = new Map<string, Entry>();
 const player = new Map<string, StateValue>();
-let outStart = 0;
-let outCount = 0;
-let inStart = 0;
-let inCount = 0;
-
-// allow spends one slot of a one second window for one of the counters. It is a
-// counter and a clock, never a timer: a page that stops writing pays nothing for
-// the window it no longer uses.
-function allow(start: number, count: number, limit: number, now: number) {
-  if (now - start >= 1000) return { start: now, count: 1, ok: true };
-  const next = count + 1;
-  return { start, count: next, ok: next <= limit };
-}
+// The two windows are `{ start, count }` objects, one for what this page sends
+// and one for what it reads: `rateWindow` answers the whole window, so there is
+// no second copy of either counter to keep in step.
+let outWindow: RateCounter = { start: 0, count: 0 };
+let inWindow: RateCounter = { start: 0, count: 0 };
 
 // stKey answers a key this tree accepts, or an empty string. A key is never
 // trimmed or case-folded: two scripts that spell one differently never meet.
@@ -154,9 +147,8 @@ export function stSet(name: unknown, value: unknown): boolean {
     mapStateStats.refused++;
     return false;
   }
-  const gate = allow(outStart, outCount, WRITES_PER_SEC, Date.now());
-  outStart = gate.start;
-  outCount = gate.count;
+  const gate = rateWindow(outWindow.start, outWindow.count, WRITES_PER_SEC, Date.now());
+  outWindow = gate;
   if (!gate.ok) {
     mapStateStats.refused++;
     return false;
@@ -226,9 +218,8 @@ export function stIn(peer: { id?: string; waiting?: boolean }, obj: unknown) {
     mapStateStats.refused++;
     return;
   }
-  const gate = allow(inStart, inCount, FRAMES_PER_SEC, Date.now());
-  inStart = gate.start;
-  inCount = gate.count;
+  const gate = rateWindow(inWindow.start, inWindow.count, FRAMES_PER_SEC, Date.now());
+  inWindow = gate;
   if (!gate.ok) {
     mapStateStats.refused++;
     return;
@@ -254,9 +245,8 @@ export function stAsk(peer: { keys?: unknown; waiting?: boolean }) {
 // there is no reason to push a table at a guest that did not ask.
 export function stAnswer(peer: { keys?: unknown; waiting?: boolean }) {
   if (!target || !reachable(peer) || !state.self || state.leaving) return;
-  const gate = allow(outStart, outCount, FRAMES_PER_SEC, Date.now());
-  outStart = gate.start;
-  outCount = gate.count;
+  const gate = rateWindow(outWindow.start, outWindow.count, FRAMES_PER_SEC, Date.now());
+  outWindow = gate;
   if (!gate.ok) {
     mapStateStats.refused++;
     return;
@@ -291,10 +281,8 @@ export function stReset() {
   shared.clear();
   player.clear();
   target = null;
-  outStart = 0;
-  outCount = 0;
-  inStart = 0;
-  inCount = 0;
+  outWindow = { start: 0, count: 0 };
+  inWindow = { start: 0, count: 0 };
 }
 
 // stKeys is the number of shared keys this page holds. It is the observable a
