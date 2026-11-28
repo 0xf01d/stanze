@@ -451,6 +451,8 @@ function zoneObjects(objects: any[]): any[] {
           bag['jitsiRoomProperty'] !== undefined ||
           bag['exitUrl'] !== undefined ||
           bag['start'] !== undefined ||
+          bag['openWebsite'] !== undefined ||
+          bag['openwebsite'] !== undefined ||
           personal);
       if (!wa && classWord !== ZONE_CLASS && classWord !== 'area') continue;
       // The two WorkAdventure names that mean what this tree means, and nothing
@@ -490,6 +492,18 @@ function zoneObjects(objects: any[]): any[] {
       const exitUrl = bag['exitUrl'] !== undefined ? bag['exitUrl'] : bag['exiturl'];
       const exit = typeof exitUrl === 'string' ? exitUrl.trim() : '';
       const start = bag['start'] === true || bag['start'] === 'true';
+      // WorkAdventure's web page on an area: `openWebsite` is the URL and
+      // `openWebsiteTrigger` says when it opens (absent means on entering).
+      // Both are carried as author words and cleaned into the runtime form by
+      // `zones.ts` `zoneFromObject`, which is where the one URL allowlist is
+      // applied; nothing here decides what a legal URL is. A property named
+      // `openWebsite` is also what makes a classless object with that bag a zone
+      // rather than a decoration, which is the `wa` test above.
+      const website = bag['openWebsite'] !== undefined ? bag['openWebsite'] : bag['openwebsite'];
+      const websiteTrigger =
+        bag['openWebsiteTrigger'] !== undefined
+          ? bag['openWebsiteTrigger']
+          : bag['openwebsitetrigger'];
       out.push({
         id: obj.name,
         name: bag['label'] || bag['name'] || obj.name,
@@ -502,6 +516,8 @@ function zoneObjects(objects: any[]): any[] {
         rects,
         exit,
         start,
+        page: typeof website === 'string' ? website.trim() : '',
+        pageTrigger: typeof websiteTrigger === 'string' ? websiteTrigger.trim() : '',
       });
     }
   }
@@ -628,8 +644,10 @@ function scriptUrl(raw: string, roomBase: string): string {
 // thing it names instead of hunting for it on a room somebody plays in.
 // evtshare and evtbad are its two scripted rooms: one map script that
 // broadcasts an event the other guests hear, and one that breaks every bound of
-// the broadcast on purpose.
-const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad)$/;
+// the broadcast on purpose. sidepanel is the web page on an area (openWebsite):
+// six areas of one small room, so a case can walk into one and read the panel.
+const OWN_MAPS =
+  /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad|sidepanel)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure
@@ -705,6 +723,14 @@ function wamZones(doc: any): any[] {
     if (!kind && (bag['jitsiRoom'] !== undefined || bag['jitsiRoomProperty'] !== undefined))
       kind = 'meeting';
     const users = bag['maxUsersInAreaPropertyData'];
+    // A `.wam` area carries the same web page an object layer does, and the
+    // same two author words: the URL, and when it opens. `zones.ts` applies the
+    // allowlist, so a placeholder or a refused scheme is a zone with no page.
+    const website = bag['openWebsite'] !== undefined ? bag['openWebsite'] : bag['openwebsite'];
+    const websiteTrigger =
+      bag['openWebsiteTrigger'] !== undefined
+        ? bag['openWebsiteTrigger']
+        : bag['openwebsitetrigger'];
     out.push({
       id: area.id || area.name,
       name: bag['label'] || bag['name'] || area.name || area.id,
@@ -717,6 +743,8 @@ function wamZones(doc: any): any[] {
             ? bag['capacity']
             : users && users.maxUsers,
       rects: [areaRect(area)],
+      page: typeof website === 'string' ? website.trim() : '',
+      pageTrigger: typeof websiteTrigger === 'string' ? websiteTrigger.trim() : '',
     });
   }
   return out;

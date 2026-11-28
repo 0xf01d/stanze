@@ -8,7 +8,14 @@
  the map names, and a zone marked start is where that room lands one. stanze has
  no megaphone, so there is no podium. An author property this file does not name
  is ignored, never guessed at.
+
+ A zone may also name a web page (`openWebsite`): the page is what the panel
+ beside the map stands on, and the URL is held to the one allowlist the rest of
+ the scripting channel crosses by (`bounds.ts` `navUrl`), so a URL this tree
+ will not open is a zone with no page and not a zone that failed.
 */
+
+import { navUrl } from './bounds.js';
 
 // ZONE_CLASS is the one class a map object may carry to become a zone.
 export const ZONE_CLASS = 'zone';
@@ -44,6 +51,15 @@ export type Zone = {
   // Both are placed by the map loader and never by the wire.
   exit?: string;
   start?: boolean;
+  // page is a web page the zone names (WorkAdventure's `openWebsite`), already
+  // read through the one allowlist `bounds.ts` `navUrl` holds a link to, so what
+  // is here is canonical and opens; a URL that allowlist refuses is no page and
+  // the zone is a plain area. pageTrigger says when the map asked for it: on
+  // entering the zone (the default, and the only one this build opens on) or on
+  // a press (`openWebsiteTrigger: onaction`), which keeps its URL and opens
+  // nothing by itself.
+  page?: string;
+  pageTrigger?: 'enter' | 'action';
 };
 
 // ZONE_ID is the shape of a zone id: it names a hash fragment, so it is checked
@@ -116,6 +132,17 @@ export function zoneFromObject(raw: any, index: number): Zone | null {
   }
   if (!rects.length) return null;
   const exit = typeof raw.exit === 'string' ? raw.exit.trim().slice(0, 128) : '';
+  // A page is a URL this tree will open, and `navUrl` is the only rule that
+  // says which: it matches http and https and refuses the rest by match, so a
+  // `{{{ variable }}}` placeholder, a `javascript:` line or a page behind a
+  // scheme this build does not have is simply no page. Nothing is logged and
+  // nothing is repaired, which is what keeps a map ported from WorkAdventure
+  // loading the same way whether its URL was one this tree can show or not.
+  const page = navUrl(raw.page);
+  // The trigger is a word the map chose: `onaction` means a press opens it, and
+  // every other spelling (including none) is the enter this build implements.
+  const pageTrigger =
+    String(raw.pageTrigger || '').toLowerCase() === 'onaction' ? 'action' : 'enter';
   return {
     id,
     name,
@@ -126,6 +153,7 @@ export function zoneFromObject(raw: any, index: number): Zone | null {
     rects,
     ...(exit ? { exit } : {}),
     ...(raw.start === true ? { start: true } : {}),
+    ...(page ? { page, pageTrigger: pageTrigger as 'enter' | 'action' } : {}),
   };
 }
 

@@ -88,6 +88,52 @@ is built not to keep. What a map author actually wanted from it (a link on a
 zone) is served by `WA.nav.openTab` below, which costs no policy change and no
 silent fetch.
 
+## The web page on an area: the shape (#48)
+
+The panel #12's decision left as work is the talk side of one map property. It is
+author word to runtime field, once, and it lives in the zone the loader already
+builds — no second zone reader, no second allowlist:
+
+| author word | source | runtime field | rule |
+| --- | --- | --- | --- |
+| `openWebsite` | a Tiled object's property bag (`map.ts` `zoneObjects`), a `.wam` area's bag (`wamZones`), or a sidecar `<room>.zones.json` entry | `Zone.page` | read through `bounds.ts` `navUrl` at load; a URL it refuses is no field at all, silently |
+| `openWebsiteTrigger` | the same three | `Zone.pageTrigger` | `onaction` means `'action'`, anything else (including absent) `'enter'` |
+
+```ts
+// zones.ts, the two fields the zone carries
+page?: string;                       // canonical http(s) URL, the form navUrl answered
+pageTrigger?: 'enter' | 'action';    // 'enter' is WorkAdventure's default
+```
+
+- **The allowlist is `navUrl` and nothing else.** `http`/`https`, a host, no
+  credential, no whitespace, at most `NAV_URL_MAX`. A map ported from
+  WorkAdventure usually carries a `{{{ variable }}}` placeholder here, which
+  `navUrl` refuses because it has no scheme: those areas stay plain zones, which
+  is the degradation the issue asks for, with no console line at all. The same
+  rule means a bare path (`/world/board.html`) is refused too — a map must name
+  the absolute URL of its page, the way it names the absolute URL of a link.
+- **Nothing of another origin is ever framed.** `cspPolicy` keeps
+  `frame-src 'self'` and the COEP header keeps `require-corp`, so a panel frame
+  is a document of this origin's and nothing else (`sidepanel.ts` `pageOwn`). An
+  area naming another site gets the panel's offer row: the host, and a button the
+  guest presses, which opens exactly `(url, '_blank', 'noopener,noreferrer')` —
+  the same call `navapi.ts` makes. Entry alone opens no window, so a map still
+  cannot pop a tab or learn that a guest arrived.
+- **The panel is a sibling of the canvas**, inside `#world-view`, and it is
+  opened by the zone boundary the door already hangs on (`roomworld.ts`
+  `pagesOn`): enter opens, leave closes, a room left empties it, and a map
+  reloaded under a running room starts from an empty panel.
+- **One page per zone, one zone per page.** A guest standing in two areas that
+  both name a page sees both, as tabs, and a zone they walk back into gets the
+  page it had: the frames stay mounted and are hidden rather than removed.
+- **`onaction` opens nothing by itself.** The URL is kept so the tab bar and the
+  map's own script see it, but this build implements the enter trigger only; an
+  area that asked for a key press is an area with no panel until that mode is
+  built, which is a smaller lie than opening it on a walk.
+
+A map that names no page carries no field, draws no panel node and costs one
+lookup per map load.
+
 ## What is left to build
 
 1. `WA.nav.openTab(url)`: an allowlist of `http`/`https` and nothing else

@@ -28,6 +28,7 @@ import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from './navapi.js';
 import { uiBindHost, uiReset, uiSink } from './uiapi.js';
+import { pageClose, pageCloseAll, pageOpen, pageWire, pageZoneIds } from './sidepanel.js';
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
@@ -328,6 +329,12 @@ export async function worldEnter(room: string, start?: string) {
     // and the map exactly as they were.
     bindUi();
     uiReset();
+    // The page a zone names belongs to the map that named it: the panel is
+    // emptied and re-wired to this room's nodes before the first tick, so a
+    // guest who walked out of a map is not left reading a page from it. A map
+    // that names none leaves the panel hidden and costs one lookup.
+    pageWire();
+    pageCloseAll();
     chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
@@ -475,6 +482,9 @@ export function worldLeave() {
   // walked out of a room must not be left with a row that calls a script which is
   // gone, or a box over a map they are no longer standing on.
   uiReset();
+  // The page a zone named belongs to that map: the panel is emptied, so a guest
+  // who walked out of a map is not left reading its board.
+  pageCloseAll();
   lastHoldLeft = 0;
   paintHold(0);
   eventBind(null);
@@ -680,6 +690,23 @@ function door(enter: Zone[], leave: Zone[]) {
   leaveRoom(to, typeof pass === 'string' ? pass : '');
 }
 
+// pagesOn is what a zone that names a web page does when a guest steps into it:
+// the page opens in the panel beside the map, and leaving the zone closes it.
+// The reader of the URL is `sidepanel.ts` and the boundary is the one `door`
+// already hangs on, so nothing here parses a map or a URL a second time.
+//
+// `door` runs first, and a zone with an exitUrl may have begun leaving the room
+// by the time this runs; a page belongs to the map the guest is standing on, so
+// a zone that also names a room is a door and its page is left unopened rather
+// than painted for a room about to be left.
+function pagesOn(enter: Zone[], leave: Zone[]) {
+  for (const zone of leave) pageClose(zone.id);
+  for (const zone of enter) {
+    if (zone.exit && zone.id === doorOn) continue;
+    pageOpen(zone);
+  }
+}
+
 // zonesToScript is the one line the script of the map hears from the walk: the
 // boundaries ZoneWatch just reported, each as its own message. It is called from
 // the tick that already computed them and it reads `host` at the moment of the
@@ -765,6 +792,7 @@ function step() {
   }
   const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
+  pagesOn(walked.enter, walked.leave);
   zonesToScript(walked.enter, walked.leave);
   const zoneIds = watch ? watch.ids() : [];
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
@@ -1132,6 +1160,11 @@ export function worldHook() {
           rects: zone.rects.map((rect) => ({ ...rect })),
           exit: zone.exit || '',
           start: !!zone.start,
+          // page is the URL a zone named, canonical form, empty for a zone with
+          // no page this tree will open. It is what a test reads to prove the
+          // allowlist was applied at load and not at the click.
+          page: zone.page || '',
+          pageTrigger: zone.pageTrigger || '',
         })),
         avatars: view.avatars.size,
         // aboveRows counts the map rows the overhead paint fills, and
@@ -1146,6 +1179,9 @@ export function worldHook() {
         script: world.script,
       };
     },
+    // pages is the zones whose page is open in the panel, in the order they were
+    // walked into. A map that names no page answers an empty list.
+    pages: () => pageZoneIds(),
     // step is one position tick by hand: the place was set, this makes the
     // pair rule and the frame that carries it run now instead of up to a fifth
     // of a second later.
