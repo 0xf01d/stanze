@@ -289,7 +289,8 @@ export class Follow {
     // to, and a follow of it would be a search every budget for ever. `Walker.step`
     // already re-plans a route it stalls on; this is the other half, for a cut the
     // walk can never reach. The follow ends, quietly, with nothing left moving.
-    const still = !!this.from && Math.abs(this.from.x - self.x) < 1 && Math.abs(this.from.y - self.y) < 1;
+    const still =
+      !!this.from && Math.abs(this.from.x - self.x) < 1 && Math.abs(this.from.y - self.y) < 1;
     if (still && tile === this.tile && !walker.route.on) this.stuck++;
     else this.stuck = 0;
     if (this.stuck >= 4) {
@@ -317,7 +318,8 @@ export class Follow {
     // other half, for a cut the walk can not reach at all. Four of those in a row
     // is a guest this map will not let anyone walk to, and a follow of it would be
     // a search every budget for ever: the follow ends, quietly.
-    const samePlace = !!this.from && Math.abs(this.from.x - self.x) < 1 && Math.abs(this.from.y - self.y) < 1;
+    const samePlace =
+      !!this.from && Math.abs(this.from.x - self.x) < 1 && Math.abs(this.from.y - self.y) < 1;
     if (samePlace && tile === this.tile && !walker.route.on) this.stuck++;
     else this.stuck = 0;
     this.from = { x: self.x, y: self.y };
