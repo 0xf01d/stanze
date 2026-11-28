@@ -41,6 +41,14 @@ const BODY_W = 20;
 const BODY_H = 16;
 const BODY_BASE = 2;
 
+// An animated tile plays on the delay its tileset gives it. WorkAdventure
+// refreshes on the same delay and clamps it to at least 16 ms with a fallback
+// of 100 ms (docs/WA_PORT_NOTES.md §7), so a map can not ask the paint loop for
+// a frame every millisecond and a missing duration is a slow blink and not a
+// stall.
+const ANIM_MIN_MS = 16;
+const ANIM_FALLBACK_MS = 100;
+
 // The four facings, in the order a position frame carries them.
 export const DIR = ['down', 'left', 'right', 'up'];
 
@@ -58,6 +66,9 @@ export type World = {
   // guest is drawn between the band of the row it stands in and the band
   // below it. A map with no overhead layer holds null and costs nothing.
   above: Above | null;
+  // anim is the tile animation of the map, already painted on its first frame.
+  // A map whose tilesets carry no animation holds null and costs nothing.
+  anim: Anim | null;
 };
 
 // Above is the overhead paint, cut into one band per map row. A guest is drawn
@@ -102,6 +113,73 @@ function isFloorLayer(layer: any): boolean {
   return !!layer && layer.type === 'objectgroup' && FLOOR_LAYER.test(String(layer.name || ''));
 }
 
+// animTable reads the animation of every tile of a tileset: Tiled writes it as
+// tiles[].animation, a list of {tileid, duration} inside the same tileset, so
+// the tile id is relative to the sheet's own firstgid and one table per sheet
+// serves every gid the map can name. A frame naming a tile the sheet does not
+// hold, or one with no duration, breaks the chain: a half-read cycle would
+// show a still frame of a list that looked whole.
+function animTable(raw: any): Map<number, { tileid: number; duration: number }[]> {
+  const out = new Map<number, { tileid: number; duration: number }[]>();
+  const tiles = Array.isArray(raw && raw.tiles) ? raw.tiles : [];
+  for (const tile of tiles) {
+    if (!tile || !Array.isArray(tile.animation)) continue;
+    const id = Math.floor(Number(tile.id));
+    if (!Number.isSafeInteger(id) || id < 0) continue;
+    const frames: { tileid: number; duration: number }[] = [];
+    for (const one of tile.animation) {
+      if (!one || typeof one !== 'object') continue;
+      const tileid = Math.floor(Number(one.tileid));
+      const ms = Number(one.duration);
+      if (!Number.isSafeInteger(tileid) || tileid < 0) continue;
+      frames.push({
+        tileid,
+        duration: Number.isFinite(ms) && ms > 0 ? Math.max(ANIM_MIN_MS, ms) : ANIM_FALLBACK_MS,
+      });
+    }
+    if (frames.length > 1) out.set(id, frames);
+  }
+  return out;
+}
+
+// AnimOp is one paint of one cell: the rectangle of a sheet it copies, the alpha
+// it copies it at, and, when the gid animates, the cycle of rectangles the cell
+// moves through. A cell that changes is repaired by clearing it and replaying
+// every op of its stack in paint order, so the floor under an animated tile is
+// not punched out of the map.
+type AnimOp = {
+  image: HTMLImageElement;
+  sx: number;
+  sy: number;
+  w: number;
+  h: number;
+  alpha: number;
+  frames?: { sx: number; sy: number }[];
+  // runs is the end of each frame in ms; its last entry is the cycle length.
+  runs?: number[];
+};
+
+// AnimCell is one map cell that changes: where it is, on which canvas, and the
+// stack of paints that made it, in map order.
+type AnimCell = {
+  ctx: CanvasRenderingContext2D;
+  x: number;
+  y: number;
+  ops: AnimOp[];
+};
+
+// Anim is the clock of a map's tile animation. The loader has already painted
+// the first frame of every animated cell and kept the stack that made it; the
+// view asks this once a frame and a cell is repaired only when its frame moved.
+export type Anim = {
+  // cells is how many cells of the map animate, which is what a browser test
+  // reads to prove the tileset's frames were found at all.
+  cells: number;
+  // tick advances the clock to a time in ms and repairs every cell whose frame
+  // moved. True means the map changed and the window on screen is stale.
+  tick(time: number): boolean;
+};
+
 type TileSet = {
   firstgid: number;
   columns: number;
@@ -110,6 +188,10 @@ type TileSet = {
   margin: number;
   spacing: number;
   image: HTMLImageElement;
+  // anim is the frame list of a tile that carries one, keyed by the tile's id
+  // inside this sheet (never by gid): the same sheet under a second firstgid
+  // would otherwise need the table twice. A tile with no list never animates.
+  anim: Map<number, { tileid: number; duration: number }[]>;
 };
 
 // One character sheet: the cell size, and per facing the column of the idle
@@ -445,7 +527,7 @@ async function startLayerRect(
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
 // tools/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
-const OWN_MAPS = /^(office|conference|floorlayer)$/;
+const OWN_MAPS = /^(office|conference|floorlayer|anim)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure
@@ -730,7 +812,7 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     tilesets.push(raw && typeof raw === 'object' ? { ...raw, image: abs } : raw);
   }
 
-  const sets: TileSet[] = [];
+  const sets = [] as TileSet[];
   // A sheet that cannot be loaded is left out and named, so a map draws every
   // sheet it has instead of one missing file costing the map its floor.
   const lost: string[] = [];
@@ -755,6 +837,7 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
       margin: Math.max(0, Math.floor(Number(raw.margin)) || 0),
       spacing: Math.max(0, Math.floor(Number(raw.spacing)) || 0),
       image: pic,
+      anim: animTable(raw),
     });
   }
   if (lost.length) console.warn('tileset image missing: ' + lost.join(', '));
@@ -820,11 +903,26 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     return hit;
   };
 
+  // Every painted cell of a canvas keeps the stack of paints that made it, in
+  // paint order, and a cell some layer animates is marked. A repair clears the
+  // cell and replays its stack with the animation's current frame, so the floor
+  // under a torch comes back and a second animated layer over it is not lost.
+  // The stack is built whether or not the map animates, because an animated
+  // layer may be painted after a still one; only the marked cells are handed to
+  // the clock, and an unmarked cell is dropped once the map is painted.
+  // A map whose tilesets carry no animation is painted as it always was: the
+  // table is only built when some gid of some sheet can change frame.
+  const animates = sets.some((set) => set.anim.size > 0);
+  const cells = new Map<string, AnimCell>();
+  const animated = new Set<string>();
+  const cellKey = (target: CanvasRenderingContext2D, i: number) =>
+    (target === fctx ? 'floor:' : 'above:') + i;
+
   const paint = (target: CanvasRenderingContext2D, layer: any, data: number[]) => {
     const opacity = layer.opacity === undefined ? 1 : Number(layer.opacity);
     const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
-    const cells = Math.min(data.length, width * height);
-    for (let i = 0; i < cells; i++) {
+    const count = Math.min(data.length, width * height);
+    for (let i = 0; i < count; i++) {
       const gid = gidOf(Number(data[i]) || 0);
       if (!gid) continue;
       const dx = (i % width) * tw;
@@ -833,25 +931,50 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
       const hit = lookup(gid);
       if (!hit) continue;
       const { frame, set } = hit;
+      let op: AnimOp | null = null;
       if (frame) {
-        target.drawImage(
-          atlasImage as HTMLImageElement,
-          frame.x,
-          frame.y,
-          frame.w,
-          frame.h,
-          dx,
-          dy,
-          tw,
-          th,
-        );
-        continue;
+        op = {
+          image: atlasImage as HTMLImageElement,
+          sx: frame.x,
+          sy: frame.y,
+          w: frame.w,
+          h: frame.h,
+          alpha,
+        };
+        target.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+      } else if (set) {
+        const index = gid - set.firstgid;
+        const sx = set.margin + (index % set.columns) * (set.tileWidth + set.spacing);
+        const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
+        op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
+        target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+        // The gid animates: its cell is marked and this paint is the op the
+        // clock keeps replacing. The frame list is resolved here, so a repaint
+        // is a drawImage and never a second read of the tileset.
+        const list = set.anim.get(index);
+        if (list) {
+          const frames: { sx: number; sy: number }[] = [];
+          const runs: number[] = [];
+          let at = 0;
+          for (const one of list) {
+            frames.push({
+              sx: set.margin + (one.tileid % set.columns) * (set.tileWidth + set.spacing),
+              sy:
+                set.margin + Math.floor(one.tileid / set.columns) * (set.tileHeight + set.spacing),
+            });
+            at += one.duration;
+            runs.push(at);
+          }
+          op.frames = frames;
+          op.runs = runs;
+          animated.add(cellKey(target, i));
+        }
       }
-      if (!set) continue;
-      const index = gid - set.firstgid;
-      const sx = set.margin + (index % set.columns) * (set.tileWidth + set.spacing);
-      const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
-      target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+      if (!op || !animates) continue;
+      const at = cellKey(target, i);
+      const cell = cells.get(at);
+      if (cell) cell.ops.push(op);
+      else cells.set(at, { ctx: target, x: dx, y: dy, ops: [op] });
     }
     target.globalAlpha = 1;
   };
@@ -944,6 +1067,61 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     },
     images,
     above,
+    anim: animated.size
+      ? animClock(
+          [...animated].map((at) => cells.get(at)).filter((one) => !!one) as AnimCell[],
+          tw,
+          th,
+        )
+      : null,
+  };
+}
+
+// animClock is the animation of one map: the cells that change, the frame each
+// one showed last, and the cycle of the op that moves. A cell with a stacked
+// still paint is replayed whole, so the repair never leaves a hole.
+function animClock(cells: AnimCell[], drawW: number, drawH: number): Anim {
+  const shown = new Map<AnimCell, number>();
+  return {
+    cells: cells.length,
+    tick(time: number): boolean {
+      if (!cells.length) return false;
+      let moved = false;
+      for (const cell of cells) {
+        // The frame each animated op is on, and the cell's paint is the stack
+        // with every animated op on its current frame.
+        const ops = cell.ops;
+        let frameOf = 0;
+        for (const op of ops) {
+          if (!op.runs) continue;
+          const total = op.runs[op.runs.length - 1];
+          const phase = ((time % total) + total) % total;
+          let frame = 0;
+          while (frame < op.runs.length - 1 && phase >= op.runs[frame]) frame++;
+          frameOf = frameOf * 64 + frame;
+        }
+        if (shown.get(cell) === frameOf) continue;
+        shown.set(cell, frameOf);
+        cell.ctx.clearRect(cell.x, cell.y, drawW, drawH);
+        for (const op of ops) {
+          cell.ctx.globalAlpha = op.alpha;
+          let sx = op.sx;
+          let sy = op.sy;
+          if (op.frames && op.runs) {
+            const total = op.runs[op.runs.length - 1];
+            const phase = ((time % total) + total) % total;
+            let frame = 0;
+            while (frame < op.runs.length - 1 && phase >= op.runs[frame]) frame++;
+            sx = op.frames[frame].sx;
+            sy = op.frames[frame].sy;
+          }
+          cell.ctx.drawImage(op.image, sx, sy, op.w, op.h, cell.x, cell.y, drawW, drawH);
+        }
+        cell.ctx.globalAlpha = 1;
+        moved = true;
+      }
+      return moved;
+    },
   };
 }
 
@@ -1355,6 +1533,12 @@ export class WorldView {
   private tick(time: number) {
     const dt = this.last ? time - this.last : 16;
     this.last = time;
+    // The clock of the map's tile animation runs before the walker: a cell that
+    // moved frame is a stale window, so the frame is drawn on this pass instead
+    // of one requestAnimationFrame later. A map with no animation answers false
+    // and costs one property read.
+    if (document.visibilityState === 'visible' && this.world.anim && this.world.anim.tick(time))
+      this.dirty = true;
     const local = this.local as (Avatar & { walker?: Walker }) | undefined;
     if (local && local.walker && document.visibilityState === 'visible') {
       const walker = local.walker;

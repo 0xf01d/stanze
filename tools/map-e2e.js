@@ -137,15 +137,42 @@ const YELLOW = [224, 200, 48];
     // with its feet in that row. A map that reads only names has no overhead
     // layer here, so the guest is drawn last and its own pixels sit on top.
     const split = await join(browser, 'floorlayer', 'split');
-    await place(split.page, 160, 120);
-    await split.page.evaluate(() => window.e2eApp.world.debug().view.mark());
-    await sleep(300);
     const report = await split.page.evaluate(() => window.e2eApp.world.map());
-    const onGuest = await pixel(split.page, 160, 106);
     check('the layer after the floorLayer is an overhead layer', report.aboveRows > 0, {
       aboveRows: report.aboveRows,
       aboveBand: report.aboveBand,
     });
+    // A head pixel of the guest, sampled once the frame on screen is the frame of
+    // the place just set: the loop repaints on the next animation frame, so the
+    // pixel is waited for rather than read on a fixed delay.
+    const headAt = async (x, y, want) =>
+      until(
+        split.page,
+        ({ x, y, want }) => {
+          const canvas = document.getElementById('world-canvas');
+          const view = window.e2eApp.world.debug().view;
+          const d = canvas
+            .getContext('2d')
+            .getImageData(
+              Math.round(x * view.scale - view.camX),
+              Math.round(y * view.scale - view.camY),
+              1,
+              1,
+            ).data;
+          const one = [d[0], d[1], d[2], d[3]];
+          // A pixel of the guest is any pixel that is not the fence: the fence is
+          // the only red on this map.
+          const isRed =
+            Math.abs(one[0] - 208) <= 6 && Math.abs(one[1] - 32) <= 6 && Math.abs(one[2] - 32) <= 6;
+          return (want === 'red' ? isRed : !isRed) && one[3] > 0 ? one : null;
+        },
+        { x, y, want },
+        15000,
+        'the guest at ' + x + ',' + y,
+      );
+    // The feet are in the fence row, so the band of that row goes over the guest.
+    await place(split.page, 160, 120);
+    const onGuest = await headAt(160, 106, 'red');
     check('a guest stands behind the row after the floorLayer', near(onGuest, RED), {
       onGuest,
       want: RED,
@@ -153,9 +180,7 @@ const YELLOW = [224, 200, 48];
     // The split is a depth row, not a flat "always over": a guest whose feet are
     // in the row below the fence is drawn after it and its head is its own.
     await place(split.page, 160, 150);
-    await split.page.evaluate(() => window.e2eApp.world.debug().view.mark());
-    await sleep(300);
-    const inFront = await pixel(split.page, 160, 122);
+    const inFront = await headAt(160, 122, 'guest');
     check('a guest below the row is drawn in front of it', !near(inFront, RED), { inFront });
     const splitFrames = await split.page.evaluate(() => window.e2eApp.world.stats().frames);
     check('the split room drew frames', splitFrames > 0, splitFrames);
@@ -183,6 +208,73 @@ const YELLOW = [224, 200, 48];
     });
     check('no page error in the office', plain.errors.length === 0, plain.errors.slice(0, 4));
     await plain.page.close();
+
+    // ---- an animated gid changes frame while both guests stand still
+    // The anim room has one cell whose tileset tile cycles red and green every
+    // 200 ms. Nothing walks, nothing scrolls and no frame is marked by hand, so
+    // the only thing that can change the pixel is the map's own clock.
+    const anim = await join(browser, 'anim', 'anim');
+    const animReport = await anim.page.evaluate(() => window.e2eApp.world.map());
+    check('the animated gid is read from the tileset', animReport.animCells > 0, {
+      animCells: animReport.animCells,
+    });
+    // The cell is tile (5,4) of the map: one tile square at (160,128).
+    const seen = new Set();
+    for (let i = 0; i < 40 && seen.size < 2; i++) {
+      const one = await pixel(anim.page, 176, 144);
+      seen.add(one.slice(0, 3).join(','));
+      await sleep(50);
+    }
+    const frames = [...seen].map((one) => one.split(',').map(Number));
+    check('an animated cell changes between two frames', frames.length >= 2, { frames });
+    check(
+      'both frames of the cycle are on screen',
+      frames.some((one) => near(one, RED)) && frames.some((one) => near(one, GREEN)),
+      { frames },
+    );
+    // The floor under the animation is still there. The repair clears a cell and
+    // replays its stack, so a frame that does not cover the cell would show the
+    // page background through it; the fixture sheet is opaque edge to edge, so a
+    // 0x1d1d20 pixel inside the drawn window is a hole and not the letterbox
+    // around the map.
+    const hole = await anim.page.evaluate(() => {
+      const c = document.getElementById('world-canvas');
+      const view = window.e2eApp.world.debug().view;
+      const world = window.e2eApp.world.debug().map;
+      // The window of the map that is on screen, in device pixels.
+      const x0 = Math.max(0, -view.camX);
+      const y0 = Math.max(0, -view.camY);
+      const x1 = Math.min(c.width, world.widthPx * view.scale - view.camX);
+      const y1 = Math.min(c.height, world.heightPx * view.scale - view.camY);
+      const d = c
+        .getContext('2d')
+        .getImageData(Math.round(x0), Math.round(y0), Math.round(x1 - x0), Math.round(y1 - y0)).data;
+      let dark = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] === 0x1d && d[i + 1] === 0x1d && d[i + 2] === 0x20) dark++;
+      }
+      return { dark, total: d.length / 4 };
+    });
+    check('the animated map leaves no page background inside the map', hole.dark === 0, hole);
+    const animErrors = anim.errors.filter((one) => !/favicon/i.test(one));
+    check('no page error in the animated room', animErrors.length === 0, animErrors.slice(0, 4));
+    await anim.page.close();
+
+    // ---- a map with no animation is unchanged
+    // The office has no animated gid, so its clock is null: the pixel over a
+    // floor tile is the same two frames later with nobody walking, which is the
+    // behaviour the map had before this feature existed.
+    const still = await join(browser, 'office', 'still');
+    const officeCells = await still.page.evaluate(() => window.e2eApp.world.map().animCells);
+    check('a map with no animation reports no animated cell', officeCells === 0, { officeCells });
+    await place(still.page, 496, 336);
+    await sleep(200);
+    const was = await pixel(still.page, 496, 330);
+    await sleep(400);
+    const now = await pixel(still.page, 496, 330);
+    check('a still map does not change under a standing guest', near(was, now, 0), { was, now });
+    check('no page error in the still room', still.errors.length === 0, still.errors.slice(0, 4));
+    await still.page.close();
 
     if (OUT) fs.mkdirSync(OUT, { recursive: true });
   } catch (err) {

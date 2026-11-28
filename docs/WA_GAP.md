@@ -124,7 +124,7 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Animated tiles | partial | tile animation frames are not read (`world.ts`) |
+| Animated tiles | done | `world.ts` `animTable` reads `tiles[].animation`, `loadWorld` keeps the paint stack of every animated cell and `World.anim` repairs it on the room's clock; the delay is clamped to >= 16 ms with a 100 ms fallback (`tools/map-e2e.js`) |
 | `floorLayer` split of behind/above | done | `world.ts` `walkLayers` counts the split, `loadWorld` draws every tile layer after it over the guests; a map with none keeps the name rule (`tools/map-e2e.js`) |
 | Parallax layers | **missing** | `parallaxx/y` ignored |
 | Ellipse areas as a real ellipse | partial | reads as its bounding box (`polygonRects`) |

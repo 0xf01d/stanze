@@ -3701,6 +3701,8 @@
   var BODY_W = 20;
   var BODY_H = 16;
   var BODY_BASE = 2;
+  var ANIM_MIN_MS = 16;
+  var ANIM_FALLBACK_MS = 100;
   var DIR = ["down", "left", "right", "up"];
   function isOverhead(layer) {
     if (!layer || layer.type !== "tilelayer" && layer.type !== "group") return false;
@@ -3712,6 +3714,28 @@
   var FLOOR_LAYER = /^floorlayer$/i;
   function isFloorLayer(layer) {
     return !!layer && layer.type === "objectgroup" && FLOOR_LAYER.test(String(layer.name || ""));
+  }
+  function animTable(raw) {
+    const out = /* @__PURE__ */ new Map();
+    const tiles = Array.isArray(raw && raw.tiles) ? raw.tiles : [];
+    for (const tile of tiles) {
+      if (!tile || !Array.isArray(tile.animation)) continue;
+      const id = Math.floor(Number(tile.id));
+      if (!Number.isSafeInteger(id) || id < 0) continue;
+      const frames = [];
+      for (const one of tile.animation) {
+        if (!one || typeof one !== "object") continue;
+        const tileid = Math.floor(Number(one.tileid));
+        const ms = Number(one.duration);
+        if (!Number.isSafeInteger(tileid) || tileid < 0) continue;
+        frames.push({
+          tileid,
+          duration: Number.isFinite(ms) && ms > 0 ? Math.max(ANIM_MIN_MS, ms) : ANIM_FALLBACK_MS
+        });
+      }
+      if (frames.length > 1) out.set(id, frames);
+    }
+    return out;
   }
   function loadImage(src, signal) {
     return new Promise((resolve, reject) => {
@@ -3926,7 +3950,7 @@
     if (!Number.isFinite(minX)) return null;
     return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
   }
-  var OWN_MAPS = /^(office|conference|floorlayer)$/;
+  var OWN_MAPS = /^(office|conference|floorlayer|anim)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
@@ -4106,7 +4130,8 @@
         tileHeight: Math.max(1, Math.floor(Number(raw.tileheight)) || th),
         margin: Math.max(0, Math.floor(Number(raw.margin)) || 0),
         spacing: Math.max(0, Math.floor(Number(raw.spacing)) || 0),
-        image: pic
+        image: pic,
+        anim: animTable(raw)
       });
     }
     if (lost.length) console.warn("tileset image missing: " + lost.join(", "));
@@ -4151,11 +4176,15 @@
       draw[gid] = hit;
       return hit;
     };
+    const animates = sets.some((set) => set.anim.size > 0);
+    const cells = /* @__PURE__ */ new Map();
+    const animated = /* @__PURE__ */ new Set();
+    const cellKey = (target, i) => (target === fctx ? "floor:" : "above:") + i;
     const paint = (target, layer, data) => {
       const opacity = layer.opacity === void 0 ? 1 : Number(layer.opacity);
       const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
-      const cells = Math.min(data.length, width * height);
-      for (let i = 0; i < cells; i++) {
+      const count = Math.min(data.length, width * height);
+      for (let i = 0; i < count; i++) {
         const gid = gidOf(Number(data[i]) || 0);
         if (!gid) continue;
         const dx = i % width * tw;
@@ -4164,32 +4193,53 @@
         const hit = lookup(gid);
         if (!hit) continue;
         const { frame, set } = hit;
+        let op = null;
         if (frame) {
-          target.drawImage(
-            atlasImage,
-            frame.x,
-            frame.y,
-            frame.w,
-            frame.h,
-            dx,
-            dy,
-            tw,
-            th
-          );
-          continue;
+          op = {
+            image: atlasImage,
+            sx: frame.x,
+            sy: frame.y,
+            w: frame.w,
+            h: frame.h,
+            alpha
+          };
+          target.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+        } else if (set) {
+          const index = gid - set.firstgid;
+          const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
+          const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
+          op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
+          target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+          const list = set.anim.get(index);
+          if (list) {
+            const frames = [];
+            const runs = [];
+            let at2 = 0;
+            for (const one of list) {
+              frames.push({
+                sx: set.margin + one.tileid % set.columns * (set.tileWidth + set.spacing),
+                sy: set.margin + Math.floor(one.tileid / set.columns) * (set.tileHeight + set.spacing)
+              });
+              at2 += one.duration;
+              runs.push(at2);
+            }
+            op.frames = frames;
+            op.runs = runs;
+            animated.add(cellKey(target, i));
+          }
         }
-        if (!set) continue;
-        const index = gid - set.firstgid;
-        const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
-        const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
-        target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+        if (!op || !animates) continue;
+        const at = cellKey(target, i);
+        const cell = cells.get(at);
+        if (cell) cell.ops.push(op);
+        else cells.set(at, { ctx: target, x: dx, y: dy, ops: [op] });
       }
       target.globalAlpha = 1;
     };
     for (const layer of tiles) {
       const data = await layerData(layer);
-      const cells = Math.min(data.length, width * height);
-      for (let i = 0; i < cells; i++) {
+      const cells2 = Math.min(data.length, width * height);
+      for (let i = 0; i < cells2; i++) {
         const gid = gidOf(Number(data[i]) || 0);
         if (!gid) continue;
         if (isWallLayer(layer) || flags.has(gid)) blocked[i] = 1;
@@ -4255,7 +4305,54 @@
         return spawn(rect || startRect, blocked, width, height, tw, th);
       },
       images,
-      above
+      above,
+      anim: animated.size ? animClock(
+        [...animated].map((at) => cells.get(at)).filter((one) => !!one),
+        tw,
+        th
+      ) : null
+    };
+  }
+  function animClock(cells, drawW, drawH) {
+    const shown = /* @__PURE__ */ new Map();
+    return {
+      cells: cells.length,
+      tick(time) {
+        if (!cells.length) return false;
+        let moved = false;
+        for (const cell of cells) {
+          const ops = cell.ops;
+          let frameOf = 0;
+          for (const op of ops) {
+            if (!op.runs) continue;
+            const total = op.runs[op.runs.length - 1];
+            const phase = (time % total + total) % total;
+            let frame = 0;
+            while (frame < op.runs.length - 1 && phase >= op.runs[frame]) frame++;
+            frameOf = frameOf * 64 + frame;
+          }
+          if (shown.get(cell) === frameOf) continue;
+          shown.set(cell, frameOf);
+          cell.ctx.clearRect(cell.x, cell.y, drawW, drawH);
+          for (const op of ops) {
+            cell.ctx.globalAlpha = op.alpha;
+            let sx = op.sx;
+            let sy = op.sy;
+            if (op.frames && op.runs) {
+              const total = op.runs[op.runs.length - 1];
+              const phase = (time % total + total) % total;
+              let frame = 0;
+              while (frame < op.runs.length - 1 && phase >= op.runs[frame]) frame++;
+              sx = op.frames[frame].sx;
+              sy = op.frames[frame].sy;
+            }
+            cell.ctx.drawImage(op.image, sx, sy, op.w, op.h, cell.x, cell.y, drawW, drawH);
+          }
+          cell.ctx.globalAlpha = 1;
+          moved = true;
+        }
+        return moved;
+      }
     };
   }
   function zoneGrid(zones2) {
@@ -4564,6 +4661,8 @@
     tick(time) {
       const dt = this.last ? time - this.last : 16;
       this.last = time;
+      if (document.visibilityState === "visible" && this.world.anim && this.world.anim.tick(time))
+        this.dirty = true;
       const local = this.local;
       if (local && local.walker && document.visibilityState === "visible") {
         const walker2 = local.walker;
@@ -5247,7 +5346,10 @@
           // aboveBand is the height of one of them:
           // the browser test reads them to prove the depth bands exist.
           aboveRows: world.above ? aboveFilled(world.above) : 0,
-          aboveBand: world.above ? world.above.band : 0
+          aboveBand: world.above ? world.above.band : 0,
+          // animCells counts the map cells whose tileset tile animates, so a
+          // browser test can prove the frames were read and not only drawn.
+          animCells: world.anim ? world.anim.cells : 0
         };
       },
       // step is one position tick by hand: the place was set, this makes the

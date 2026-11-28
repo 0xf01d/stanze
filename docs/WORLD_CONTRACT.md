@@ -228,6 +228,28 @@ is independent of the paint split: a `walls` layer after the `floorLayer` is
 painted over the guests *and* stops a body, which is what WorkAdventure does for a
 tall wall.
 
+### Animated tiles
+
+A Tiled tileset states the animation of a tile as `tiles[].animation`, a list of
+`{tileid, duration}`; the tile id is relative to that sheet's own `firstgid`. The
+loader reads it into one table per sheet (`animTable`), and the map cell whose gid
+names an animated tile is repainted on that cycle by `World.anim`.
+
+- The delay is the sheet's own. It is clamped to **at least 16 ms**, and a missing
+  or non-positive duration is the **100 ms** fallback, which is WorkAdventure's own
+  rule (`docs/WA_PORT_NOTES.md` §7).
+- The paint is **not** redrawn from scratch: an animated cell keeps the stack of
+  every paint that made it, in map order, and a frame change clears that one cell
+  and replays the stack with the new frame. The floor under a torch comes back, and
+  a second animated layer over the same cell keeps its place.
+- The loader has already drawn frame 0, so a map whose tilesets animate nothing
+  holds `anim: null` and the view does not ask. A map that does animate costs one
+  `tick` per drawn frame and one `drawImage` per changed cell.
+- A cell of an overhead layer animates on the band canvas, so a plant or a torch
+  above a guest moves with the floor instead of freezing against it.
+- `World.anim.cells` is the count of animating cells, which is the observable the
+  browser suite reads.
+
 ---
 
 ## 3. Sprite geometry

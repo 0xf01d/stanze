@@ -620,6 +620,9 @@ export function worldHook() {
         // the browser test reads them to prove the depth bands exist.
         aboveRows: world.above ? aboveFilled(world.above) : 0,
         aboveBand: world.above ? world.above.band : 0,
+        // animCells counts the map cells whose tileset tile animates, so a
+        // browser test can prove the frames were read and not only drawn.
+        animCells: world.anim ? world.anim.cells : 0,
       };
     },
     // step is one position tick by hand: the place was set, this makes the

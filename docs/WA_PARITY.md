@@ -36,7 +36,7 @@ Status words:
 
 | # | WA behaviour | status | where / why |
 |---|---|---|---|
-| 11 | Tiled JSON map, tileset image per tileset, animated tiles | partial | `world.ts` loader; animation frames of a tile are not read |
+| 11 | Tiled JSON map, tileset image per tileset, animated tiles | done | `world.ts` `animTable` and `World.anim`: the frames of `tiles[].animation` are rebuilt per cell on the map's clock, >= 16 ms, fallback 100 |
 | 12 | Layers in map order, `floorLayer` object layer splits behind and above | done | `world.ts` `walkLayers` records the split, `loadWorld` draws every tile layer after it over the guests; `isOverhead` is the fallback for a map that names no `floorLayer` |
 | 13 | Layer `opacity`, `visible`, parallax | partial | `opacity` and `visible` read; `parallaxx/y` not |
 | 14 | Collision from the `collides` tile property | done | `world.ts` loader, class/property both spellings |

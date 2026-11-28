@@ -161,6 +161,7 @@ func TestFloorArtCoversEveryPixel(t *testing.T) {
 		// out of this list is never read for the hole a transparent tile leaves,
 		// so every fixture the browser suite walks belongs here.
 		{name: "floorlayer", mapPath: "static/world/maps/floorlayer.tmj", artDir: "static/world/maps"},
+		{name: "anim", mapPath: "static/world/maps/anim.tmj", artDir: "static/world/maps"},
 	}
 	for _, c := range cases {
 		c := c
