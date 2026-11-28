@@ -94,7 +94,7 @@ module in `src` has no row yet.
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2438 | The drawn camera: the face mesh, the masks and the custom effect. |
 | [src/devices.ts](src/devices.ts) | 905 | The device pickers of the join card and the toolbar. |
-| [src/files.ts](src/files.ts) | 1098 | File offers and the data channel that carries the bytes. |
+| [src/files.ts](src/files.ts) | 1097 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory
 
