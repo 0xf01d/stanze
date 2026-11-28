@@ -25,10 +25,11 @@
    control characters out, trimmed, cut to the host's own size, and the id when
    nothing is left.
 
- The key a figure is drawn under carries NPC_KEY. Guest ids are twelve hex
- characters and the own avatar is `self`, so no figure can take a guest's key,
- no guest's frame can overwrite a figure, and a figure is never mistaken for a
- person by the proximity rule.
+ The key a figure is drawn under carries NPC_KEY. Guest ids are twelve lowercase
+ hex characters and the own avatar is `self`, so no figure can take a guest's
+ key, no guest's frame can overwrite a figure, and a figure is never mistaken
+ for a person by the proximity rule. The rule itself is `PEER_ID` in `config.ts`,
+ not prose: `legalPeerId` is what the four predicates that decide membership call.
 */
 
 // NPC_MAX is the ceiling on the figures one script may draw, and NPC_ID_MAX and

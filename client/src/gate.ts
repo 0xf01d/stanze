@@ -45,6 +45,7 @@ import { COUNT_MAX } from './bounds.js';
 import { store } from './prefs.js';
 import { setChrome } from './phone.js';
 import { setGuestFlags } from './presence.js';
+import { legalPeerId } from './config.js';
 
 // ------------------------------------------------------ sealed room control
 //
@@ -196,7 +197,7 @@ function announceClaimAll() {
 
 // issueClaim makes a claim current here and sends it to every pair.
 export async function issueClaim(n, admins) {
-  const unique = [...new Set(admins)].filter((id) => /^[0-9a-f]{12}$/.test(String(id || '')));
+  const unique = [...new Set(admins)].filter(legalPeerId);
   if (!unique.length) return false;
   // Only a step beyond the claim this page holds is issued, and only by an
   // admin of that step. A room that has lost every admin can not mint one:
@@ -282,7 +283,7 @@ export function sealedOnClaim(peer, obj) {
   const n = Number(obj.n);
   if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
   if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return;
-  if (obj.admins.some((id) => typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id))) return;
+  if (obj.admins.some((id) => !legalPeerId(id))) return;
   if (typeof obj.sig !== 'string' || !obj.sig) return;
   // The sender is the signer: a page signs only for its own identity, so a
   // claim in another's name is refused whatever its bytes say.
