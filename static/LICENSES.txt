@@ -1,0 +1,138 @@
+LICENSES
+
+Every third-party thing that ships in this repository, what it is, where it
+comes from, and the licence it carries. One line per item. The file beside each
+one holds the full text; this is the index.
+
+If a licence here and a notice file beside the asset disagree, the notice file
+wins — it is the one that came from upstream.
+
+
+stanze itself
+-------------
+Source: https://github.com/0xf01d/stanze
+
+**There is no LICENSE file at the repository root.** That is deliberate rather
+than an omission to be silently filled in: a licence is a legal choice for the
+owner to make, and inventing one here would be the wrong thing to do on their
+behalf. What that means in practice, and nothing here overrides it:
+
+  - the third-party files listed below keep their own upstream licences, and a
+    permissive one (MIT, Apache-2.0, CC0) grants you those rights regardless of
+    what this project does with its own code;
+  - everything else is this project's own work with no licence granted, which
+    is the default position under copyright: all rights reserved.
+
+If the project is published under a licence, this paragraph is the thing to
+replace.
+
+
+THE PAGE'S LOOK: static/openmoji/*.svg  (49 files)
+----------------------------------------------
+OpenMoji, the open-source emoji set. CC BY-SA 4.0.
+  https://openmoji.org/
+  https://creativecommons.org/licenses/by-sa/4.0/
+Used unmodified as interface icons at 22 px. Attribution appears in the page
+footer beside the word "emoji".
+
+
+THE PAGE'S TYPE
+---------------
+Own work. No font files are shipped: the page names a system font stack.
+
+
+NOTIFICATION SOUNDS: static/sfx/
+-------------------------------
+The first seven cues are the notification sounds of Jitsi Meet, taken from that
+project so a room sounds like the one a guest already knows. Apache License 2.0.
+  https://github.com/jitsi/jitsi-meet
+Full text and the upstream name of each cue: static/sfx-NOTICE.txt
+
+
+SPEECH ENHANCER: static/fe.wasm, static/fe.q8
+---------------------------------------------
+FastEnhancer Medium, the faster-enhancer engine compiled to wasm, plus its
+quantised weights.
+  faster-enhancer.c: https://github.com/clefru/faster-enhancer  (MIT)
+  weights: as distributed with that project
+Full text: static/fe-NOTICE.txt
+
+
+FACE MESH: static/facemesh/
+---------------------------
+@mediapipe/tasks-vision 0.10.35, the MediaPipe Tasks Vision browser build,
+unmodified. Apache License 2.0.
+  https://github.com/google-ai-edge/mediapipe
+Full text: static/facemesh/LICENSE and static/facemesh/NOTICE.txt
+
+
+SPEECH AND AVATAR MASKS
+-----------------------
+static/gtcrn.wasm, static/gtcrn.js — the GTCRN streaming speech enhancer, built
+  from the official model with onnx2c, with STFT and inverse STFT (pffft)
+  inside the same binary. MIT: the model is Rong Xiaobin's GTCRN, the wasm
+  build and loader are sapphi-red's gtcrn-wasm, pffft is inside the binary too.
+  Full text and each upstream link: static/gtcrn-NOTICE.txt
+
+static/miku/wig.svg — the teal wig the miku mask draws on a face. CC0 1.0
+  Universal (public domain dedication), by Granjita on Wikimedia Commons.
+  Hatsune Miku is a character of Crypton Future Media, Inc; this is a fan work
+  and the notice says so.
+  Full text: static/miku/NOTICE.txt
+
+The other masks (the face draws, the joint and blob shapes) are own work: they are canvas drawing code in client/src/look.ts, not files, and there is nothing to license.
+
+
+WASM ENGINE AND WASI: tools/fewasm/engine/
+------------------------------------------
+Full text: tools/fewasm/engine/LICENSE, tools/fewasm/engine/NOTICE
+
+
+UPSTREAM WORKADVENTURE ASSETS: static/world/wa-raw/  (20 files)
+--------------------------------------------------------------
+Unmodified copies of files from WorkAdventure, pinned at upstream commit
+5762aeeb and hash-verified, kept for provenance and comparison. NOT used by any
+map or by the client: nothing in this tree references them.
+
+Licence is per file and they disagree — the repository as a whole is AGPLv3
+plus the Commons Clause, and several art files carry their own third-party
+notices which override that. Several have no notice at all and are marked
+"assume" in the table below; that is honest uncertainty, not a licence grant.
+
+  Per-file table with byte sizes, sha256 and the upstream licence of each:
+    static/world/wa-raw/PROVENANCE.md
+
+  Tileset attribution file, as it ships upstream:
+    static/world/wa-raw/maps/Tuto/Attribution-tilesets.txt
+    (tileset1 and its repositioning are CC-BY-SA 3.0 OR GPL 3.0)
+
+  https://github.com/workadventure/workadventure
+
+Which is why there is an open question about whether these belong in the tree
+at all: they are encumbered, they are unused, and they are packed into the
+binary. Recorded rather than resolved.
+
+
+WHAT THIS PROJECT REFUSES TO ADD
+--------------------------------
+Two WorkAdventure capabilities were declined for reasons that are not scheduling,
+and they are listed here because "licence" and "what we will not ship" are the
+same conversation:
+
+  Live streaming (RTMP out)  — needs a standing third-party destination for the
+                               room's audio, held by someone the guests never
+                               consented to.
+  Signed webhooks            — needs the server to hold a credential a third
+                               party is told to call, plus a URL that proves the
+                               room is live.
+
+Both are the outbound identity this design spends everywhere else avoiding.
+Rationale in the issue tracker: the refusals are recorded in the parity issue.
+
+
+ADDING SOMETHING NEW
+--------------------
+If you add a third-party file or a build input, add it here in the same commit,
+with the licence and a link. If it carries a licence text, put the text beside
+it. A repository that ships an asset nobody can trace is a repository with an
+unknown obligation, and this file exists so nobody has to guess.
