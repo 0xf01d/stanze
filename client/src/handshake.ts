@@ -47,6 +47,7 @@ import { stAnswer, stAsk, stIn } from './mapstate.js';
 // The gate value's counter is ordered by the same ceiling as every other one:
 // bounds.ts COUNT_MAX, which mapstate.ts and gate.ts read too.
 import { COUNT_MAX } from './bounds.js';
+import { legalPeerId } from './config.js';
 import {
   PAD_KEY,
   maybeAdmitHeld,
@@ -795,7 +796,7 @@ export function sealedHandleOpaque(from, b) {
     // With no roster a member is known only by the frame it sent. The id is
     // minted by the server, and the payload stays opaque until the handshake
     // has proved who is behind it.
-    if (from === state.self || !/^[0-9a-f]{12}$/.test(String(from || ''))) return;
+    if (from === state.self || !legalPeerId(from)) return;
     peer = ensurePeer(from);
   }
   let msg;

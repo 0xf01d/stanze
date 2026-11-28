@@ -5,6 +5,27 @@
 
 export const ROOM_RE = /^[a-z0-9._-]{1,64}$/;
 
+// A peer id is twelve lowercase hex characters: the server mints one per socket
+// and every frame that names a guest carries it. It is the key of a pair in
+// state.peers, an entry of a role list and the membership of a whisper, so four
+// places ask whether a value is one, and every one of them is a security
+// predicate: handshake.ts asks before a stranger may create a pair at all,
+// gate.ts twice and proximity.ts ask before a value may join a role list or a
+// conversation. The rule is spelled once, here, and each of those sites calls
+// legalPeerId.
+export const PEER_ID = /^[0-9a-f]{12}$/;
+
+// legalPeerId answers whether a value is a peer id: a string PEER_ID matches,
+// and nothing else. Not a number, not a String object, not an object whose
+// toString happens to spell one. Three of the four old spellings converted
+// first and tested after (`String(id || '')`), so a JSON number or an object
+// arrived as an id no other frame could name, and the pair it created was one
+// no later string could address, drop or role. The strictest of the four is the
+// rule that runs everywhere now.
+export function legalPeerId(v: unknown): v is string {
+  return typeof v === 'string' && PEER_ID.test(v);
+}
+
 export const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
 // The performance slider trades picture against bandwidth and compute in four

@@ -13,6 +13,13 @@
  drift, and the three used to be proved equal by tests that read the TypeScript
  as text, which is a sign the source should not have been repeating itself.
 
+ A rule a bound is applied by belongs here too, when two modules apply it to
+ the same message: `npcSlug` and `npcCleanName` are exported below beside the
+ sizes they cut to, because the host that records a figure and the draw that
+ places it are two callers of one rule and not two rules. A function here takes
+ its argument as `unknown` and returns a string: it reads a field that came off
+ a frame, so it may be handed anything.
+
  A bound another module already owns is imported from it rather than copied
  here: the zone id alphabet is the loader's (`zones.ts` ZONE_ID), because a zone
  id names a hash fragment before it names a script handler.
@@ -76,6 +83,44 @@ export const ZONES_KEPT = 20;
 export const NPC_MAX = 8;
 export const NPC_ID_MAX = 24;
 export const NPC_NAME_MAX = 24;
+
+// npcSlug is the one id normalisation of this page: lowercase, everything
+// outside `[a-z0-9-]` collapsed to one dash, the dashes at either end dropped so
+// two spellings of one name do not become two keys, and cut to the host's size.
+// The host records a request under it and the draw derives its key from it, so
+// it is written once here and imported by both rather than copied into each.
+//
+// The rule is idempotent by construction: the trailing dash a cut can expose is
+// dropped again before the answer is returned. Without that a slug run on a
+// slug (`npcs.ts` reading back what `scripthost.ts` recorded) is one character
+// shorter, and two figures the host kept apart meet in the draw.
+export function npcSlug(raw: unknown): string {
+  return String(raw ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, NPC_ID_MAX)
+    .replace(/-+$/, '');
+}
+
+// npcCleanName cleans a script-supplied name: control characters out, trimmed,
+// cut to the host's size, and the id when nothing readable is left. The second
+// trim is not decoration: a cut can land on a space, and a name the host kept
+// one character longer than the draw would is a name that changes between the
+// record and the figure. Both sides call this, so there is nothing to agree on.
+//
+// A name is text. The frame sends `String(...)` and the host records a string,
+// so the only non-string a caller can hold is a record that did not come from
+// the host, and that gets the fallback rather than a coerced `[object Object]`.
+export function npcCleanName(raw: unknown, fallback: string): string {
+  if (raw !== undefined && raw !== null && typeof raw !== 'string') return fallback;
+  const clean = String(raw ?? '')
+    .replace(/[\p{C}]/gu, '')
+    .trim()
+    .slice(0, NPC_NAME_MAX)
+    .trim();
+  return clean || fallback;
+}
 
 // ----------------------------------------------------------------- variables
 // The alphabet a WA.state or WA.player.state key is drawn from. It is matched

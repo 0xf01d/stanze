@@ -68,6 +68,26 @@ export function clamp(n: number, lo: number, hi: number) {
   return Math.min(Math.max(n, lo), hi);
 }
 
+// rateWindow spends one slot of a one second window and answers whether the
+// window had one left. It is a counter and a clock, never a timer: a page that
+// stops sending pays nothing for the window it no longer uses. The limit is the
+// caller's, because the event channel and the state channel are capped for
+// different reasons. It answers the whole window, so a caller holds one
+// `{ start, count }` and reassigns it, and never copies two fields back by hand.
+//
+// The edge is exact: `limit` calls in one window pass and the next is refused,
+// and the window turns over 1000 ms after its first call. A count that is not a
+// finite, non-negative number spends no slot.
+export type RateCounter = { start: number; count: number };
+export type RateWindow = RateCounter & { ok: boolean };
+
+export function rateWindow(start: number, count: number, limit: number, now: number): RateWindow {
+  if (!Number.isFinite(count) || count < 0) return { start, count, ok: false };
+  if (now - start >= 1000) return { start: now, count: 1, ok: true };
+  const next = count + 1;
+  return { start, count: next, ok: next <= limit };
+}
+
 // stopQuietly stops a track or a source node. A second stop throws in some
 // browsers, which is not an error at teardown.
 export function stopQuietly(node: { stop(): void }) {
