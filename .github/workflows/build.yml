@@ -148,7 +148,11 @@ jobs:
             printf '%s\n' "$want" >&2
             exit 1
           }
-          [ "$(printf '%s\n' "$out" | wc -l)" = 0 ] || { echo "more than one line" >&2; exit 1; }
+          # The line count is already settled by the exact match above: `out` is
+          # a command substitution, so trailing newlines are stripped, and a
+          # string equal to `want` has no newline in it. An extra `wc -l` here
+          # counts 0 for any correct single line and can never pass.
+          [ "$(printf '%s' "$out" | wc -l)" = 0 ] || { echo "more than one line" >&2; exit 1; }
           echo "one line, exit 1, no panic: $want"
 
       # 3. The Go-only path stays green. The tests that read a generated file
