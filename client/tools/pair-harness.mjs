@@ -295,6 +295,7 @@ fs.writeFileSync(
     `export * as events from ${JSON.stringify(srcFile('events.ts'))};`,
     `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
     `export * as audio from ${JSON.stringify(srcFile('audio.ts'))};`,
+    `export * as status from ${JSON.stringify(srcFile('status.ts'))};`,
   ].join('\n'),
   'utf8',
 );

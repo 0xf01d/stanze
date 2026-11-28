@@ -56,6 +56,7 @@ export {
 export type { MoveKeys } from './keys.js';
 import { load, store } from './prefs.js';
 import { loadImage } from './map.js';
+import { statusColour, statusLive } from './status.js';
 // The loader left this file for `map.js`, and every name it exported from here
 // is exported from here again, under the same name and from the same path:
 // `boot.ts`, `roomworld.ts` and the test tools that bundle this file by path
@@ -392,6 +393,10 @@ export type Avatar = {
   local?: boolean;
   heard?: boolean;
   camera?: boolean;
+  // The availability word of this guest, drawn as a small square beside the
+  // name: the same word its tile carries as a chip, in the same colour. Online
+  // draws nothing at all.
+  status?: string;
 };
 
 // panClamp keeps a dragged window on the map. The camera is the follow camera
@@ -1023,6 +1028,13 @@ export class WorldView {
       ctx.fillRect(Math.round(one.x - wide / 2) - 6, top - 8, 4, 3);
       ctx.fillRect(Math.round(one.x - wide / 2) - 1, top - 7, 1, 1);
     }
+    // The availability mark: a small square in the slot left of the camera mark,
+    // in the colour of the word, for a guest that is not simply online. Online
+    // draws nothing, so a map nobody set a word on is the map it was.
+    if (one.status && one.status !== 'online') {
+      ctx.fillStyle = statusColour(one.status);
+      ctx.fillRect(Math.round(one.x - wide / 2) - 13, top - 8, 5, 5);
+    }
   }
 
   // debug hands the map and the view to the browser test, so a pixel of the
@@ -1041,6 +1053,28 @@ export class WorldView {
       const cam = !!cams.get(one.id);
       if (!!one.camera !== cam) {
         one.camera = cam;
+        dirty = true;
+      }
+    }
+    if (dirty) this.dirty = true;
+  }
+
+  // paintStatus takes the availability word of every remote, so the tag on the
+  // map carries the same mark the tile does. It is fed on the tick beside
+  // `marks`, reads the same one decision, and repaints only on a change: a word
+  // that is not there reads online, which draws nothing.
+  //
+  // This page's own avatar takes the word this page says about itself, idle
+  // guess and all, from the same `statusLive` the own tile reads. A guest that
+  // reads itself `away` in the rail and `online` over its own head would be
+  // looking at two pages' worth of disagreement in one room, and the whole point
+  // of the word is that every surface in it says one thing.
+  paintStatus(words: Map<string, string>) {
+    let dirty = false;
+    for (const one of this.avatars.values()) {
+      const next = one.local ? statusLive() : words.get(one.id) || 'online';
+      if ((one.status || 'online') !== next) {
+        one.status = next;
         dirty = true;
       }
     }

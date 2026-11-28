@@ -21,7 +21,9 @@ import {
 import {
   cornerDropAt,
   layoutStage,
+  ownTile,
   pairStage,
+  paintStatusFor,
   setSpotlight,
   tileId,
   wirePipDrag,
@@ -46,6 +48,7 @@ import {
   applyMirror,
   ensurePlayback,
   paintFilterNote,
+  sendState,
   setHand,
   setNoise,
   updateButtons,
@@ -97,7 +100,14 @@ import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook } from './roomworld.js';
 import { ROOM_MODE_DEFAULT, legalRoomMode, roomMode } from './roommode.js';
 import { isRouted, setStatus, statusRestore } from './presence.js';
-import { statusWord } from './positions.js';
+import {
+  statusAwake,
+  statusIdleStart,
+  statusLive,
+  statusNow,
+  statusOf,
+  statusWire,
+} from './status.js';
 
 import {
   MOVE_AXES,
@@ -251,6 +261,33 @@ win().e2eApp = {
     sideSend();
   },
   sideLeave,
+  // The availability word: what this page says about itself, what it picked, and
+  // what it reads off each peer, so a browser test can prove the word crosses the
+  // pair. `live` is the word with the idle guess applied and `mine` the one the
+  // guest picked; `idle` is the window the guess waits, and `setIdle` shortens it
+  // so a test does not have to stand still for five minutes.
+  status: () => ({
+    mine: statusNow(),
+    live: statusLive(),
+    idle: state.idleMs,
+    awake: statusAwake(),
+    peers: [...state.peers.values()].map((p) => ({ id: p.id, name: p.name, status: statusOf(p) })),
+    pick: $('status-pick') ? $('status-pick').value : '',
+    own: (() => {
+      const tile = ownTile();
+      const chip = tile && tile.querySelector('.status-word');
+      return { tile: tile ? tile.dataset.status || '' : '', chip: chip ? chip.textContent : '' };
+    })(),
+  }),
+  setStatus: (word: string) => {
+    setStatus(word);
+  },
+  // setIdle shortens the idle window and re-arms the clock, which is the one way
+  // a browser test can see a five-minute wait without waiting five minutes.
+  setIdle: (ms: number) => {
+    state.idleMs = Math.max(0, Number(ms) || 0);
+    statusIdleStart();
+  },
   // The world of the room: the drawn map, the avatars, and a walk with the
   // same rule a key press follows.
   world: worldHook(),
@@ -429,7 +466,7 @@ function restorePrefs() {
   // does. No stored value is online, which is the empty byte.
   statusRestore();
   const statusPick = $('status-pick');
-  if (statusPick) statusPick.value = statusWord(state.status) || 'online';
+  if (statusPick) statusPick.value = statusNow();
   // The own picture stays a small preview in the next visit too, if the guest
   // left it that way.
   state.selfPip = load('selfpip') === '1';
@@ -912,14 +949,24 @@ function wireStage() {
   // thing: hand the word to the presence layer, which stores it and paints it.
   const statusPick = $('status-pick');
   if (statusPick) {
-    statusPick.value = statusWord(state.status) || 'online';
+    statusPick.value = statusNow();
     statusPick.addEventListener('change', () => {
       setStatus(statusPick.value);
       // The pick reads back from the byte, so a word this tree does not know
       // falls back to online instead of staying on a row that does nothing.
-      statusPick.value = statusWord(state.status) || 'online';
+      statusPick.value = statusNow();
     });
   }
+  // The one path from a word to the room: the guest's pick, and the page noticing
+  // a still guest, both end here, so a derived `away` travels the same sealed
+  // state frame a chosen one does and no surface has to be told twice.
+  statusWire(() => {
+    paintStatusFor(ownTile(), '');
+    sendState();
+  });
+  // The idle clock of this page. It is armed once, whatever the call does, and
+  // it is what turns a guest that walked away into a word the room can read.
+  statusIdleStart();
   document.addEventListener('click', closeMenus);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

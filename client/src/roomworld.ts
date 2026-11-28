@@ -48,6 +48,7 @@ import {
 } from './positions.js';
 import { layoutStage, ownTile, paintStatusFor } from './tiles.js';
 import { updateCount } from './host.js';
+import { statusMark, statusOf } from './status.js';
 import {
   isRouted,
   paintPresence,
@@ -99,6 +100,13 @@ let lastPosMoving = false;
 // lastPosFlags is the availability byte as the last frame carried it, so a
 // change of the guest's own status is an edge the idle clock cannot hold back.
 let lastPosFlags = 0;
+// lastOwnX and lastOwnY are the walker as the last tick saw it. They are the
+// tick's own memory and not `lastPosX/Y`, which are the position frame's: a
+// still guest sends once a second, so a tick that read the send's copy would
+// only notice a step in the second it was sent. A step is what resets the idle
+// clock, so it has to be seen on the tick it happens.
+let lastOwnX = Number.NaN;
+let lastOwnY = Number.NaN;
 let generation = 0;
 // The conversation set as the last tick judged it, for the test hook and for
 // the change detection that keeps a still room from repainting.
@@ -731,6 +739,17 @@ function step() {
       view.mark();
     }
   }
+  // A step is a person at the page, so the idle guess is reset by one. The
+  // comparison is against this tick's own memory and not against the avatar the
+  // view already copied, because the copy runs on every animation frame and
+  // would have hidden the step from a tick that runs five times a second: the
+  // guest that walked back to the keyboard reads online again on this tick, and
+  // the peers are told on the same one.
+  if (walker.x !== lastOwnX || walker.y !== lastOwnY) {
+    lastOwnX = walker.x;
+    lastOwnY = walker.y;
+    statusMark();
+  }
   // The zone test runs once per tick and only reports a change, so a guest
   // standing still costs nothing and a boundary says enter once.
   // A hold the map took is counted down from the view's clock, once per tick,
@@ -810,8 +829,13 @@ function step() {
   // animation frame, so the picture and the rule never disagree for longer than
   // one frame.
   const cams = new Map<string, boolean>();
-  for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
+  const words = new Map<string, string>();
+  for (const peer of peers) {
+    cams.set(peer.id, peer.camOn !== false);
+    words.set(peer.id, statusOf(peer));
+  }
   view.marks(cams);
+  view.paintStatus(words);
   paintStatusMarks(peers);
 }
 
@@ -821,9 +845,9 @@ function step() {
 // painted on the world tick (five a second) and only where they changed, so a
 // still room pays one comparison per guest.
 //
-// The two words are the guest's own: `busy` and `away` are declared in the
-// frame that already travels, and `idle` is measured here, on this page's clock,
-// from the last frame in which that guest changed place.
+// The two words are the guest's own: the word it picked, carried on its position
+// byte and its sealed state frame, and `idle` is measured here, on this page's
+// clock, from the last frame in which that guest changed place.
 function paintStatusMarks(peers: any[]) {
   paintStatusFor(ownTile(), '');
   for (const peer of peers) {
@@ -888,10 +912,11 @@ function syncPeers() {
 //
 // What is deliberately not here: the availability word and the idle mark are
 // painted on the tiles and the rows, not on the map, by `paintStatusFor`, which
-// remembers the last word per tile and repaints nothing when it did not change;
-// volume, mute and the raised hand are rows and tiles of the stage as well.
-// None of them is a pixel of the canvas, so none of them may cost a repaint of
-// the map.
+// remembers the last word per tile and repaints nothing when it did not change.
+// The mark beside a name on the canvas is `WorldView.paintStatus`, which runs on
+// the world tick with its own comparison and never through this function; volume,
+// mute and the raised hand are rows and tiles of the stage as well. None of them
+// is a reason for this path to repaint the map.
 export function syncAvatars(
   avatars: Map<string, Avatar>,
   peers: Map<string, any>,

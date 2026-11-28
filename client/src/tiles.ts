@@ -8,7 +8,8 @@ import { state } from './state.js';
 import { load, store } from './prefs.js';
 import { wireAdmit, wireDots } from './host.js';
 import { updateButtons } from './audio.js';
-import { remoteIdle, remoteStatus, statusWord } from './positions.js';
+import { remoteIdle } from './positions.js';
+import { statusChip, statusLive, statusOfId } from './status.js';
 
 // ---------------------------------------------------------------- tiles
 // rowOf maps a tile to its row in the member list. Both nodes live as long as
@@ -84,18 +85,18 @@ export function paintStatus(tile, word, idle) {
 }
 
 // paintStatusFor is the whole decision of the two availability marks of one
-// tile: `busy` and `away` are the guest's own word in the status byte of the
-// frame that already travels, and `idle` is this page's clock against the last
-// frame in which that guest changed place. An empty or unknown id is this
-// page's own tile and reads the local byte. The decision lives here, and not in
-// the callers, so a tile in a call grid with no map and a tile on a map are
-// painted the same way. The last word is remembered per tile, so a still room
-// repaints nothing.
+// tile: the word the guest says about itself, and the idle dot this page's clock
+// measured. The word is the guest's own — the position byte it picked, or the
+// sealed state word with the sender's own idle guess applied — and the decision
+// is `statusOf` in `status.ts`, so the tile, the rail row, the presence line and
+// the mark on the map read one answer and can not disagree. An empty id is this
+// page's own tile and reads the word this page says about itself, guess and all.
+// The last word is remembered per tile, so a still room repaints nothing.
 const statusOf = new WeakMap<HTMLElement, string>();
 
 export function paintStatusFor(tile, id) {
   if (!tile) return;
-  const declared = id ? remoteStatus(id) : statusWord(state.status);
+  const declared = id ? statusChip(statusOfId(id)) : statusChip(statusLive());
   const idle = declared || !id ? false : remoteIdle(id, performance.now());
   const word = declared || (idle ? 'idle' : '');
   if (statusOf.get(tile) === word) return;

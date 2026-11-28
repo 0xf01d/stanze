@@ -80,6 +80,7 @@ export const state = {
   hand: false, // this guest has a raised hand
   handTs: 0, // when it went up, so every guest orders the queue the same
   status: 0, // the availability bits this guest put in the position frame (busy, away)
+  idleMs: 300000, // five minutes still and silent, and this page says it is away
   insideFps: new Set(), // fingerprints of proven guests seen inside this call, for a quick return
   mirror: true,
   selfPip: false, // the own picture is a small preview, not a tile in the grid
