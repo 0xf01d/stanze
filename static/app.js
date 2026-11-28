@@ -13410,6 +13410,25 @@
     setAdmins(claim.admins);
     markAdmins();
     paintWaiting();
+    announceClaimAll();
+  }
+  function claimFrame() {
+    if (state.auth.n < 0) return null;
+    return {
+      k: "claim",
+      n: state.auth.n,
+      admins: state.auth.admins,
+      by: state.auth.by,
+      sig: state.auth.sig
+    };
+  }
+  function announceClaim(peer) {
+    if (!peer || !peer.keys || !peer.pass || !peer.pass.done) return;
+    const frame = claimFrame();
+    if (frame) sealedSend(peer, frame);
+  }
+  function announceClaimAll() {
+    for (const peer of state.peers.values()) announceClaim(peer);
   }
   async function issueClaim(n, admins) {
     const unique = [...new Set(admins)].filter((id) => /^[0-9a-f]{12}$/.test(String(id || "")));
@@ -13426,18 +13445,10 @@
     const claim = await makeClaim(n, unique);
     if (!claim || state.leaving) return false;
     adoptClaim(claim);
-    toSealed({ k: "claim", n: claim.n, admins: claim.admins, by: claim.by, sig: claim.sig });
     return true;
   }
   function sealedSendClaim(peer) {
-    if (state.auth.n < 0) return;
-    sealedSend(peer, {
-      k: "claim",
-      n: state.auth.n,
-      admins: state.auth.admins,
-      by: state.auth.by,
-      sig: state.auth.sig
-    });
+    announceClaim(peer);
   }
   function stepOneAdmins(want) {
     const list = [state.self];

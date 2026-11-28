@@ -146,12 +146,45 @@ async function makeClaim(n, admins) {
 }
 
 // adoptClaim installs a checked claim: the role list, its counter and the page
-// that signed it.
+// that signed it. A page that learns a claim says so on every pair at once: the
+// page that asked may have asked before the answer existed, and nothing asks
+// again, so arrival is the only moment the news can travel.
 function adoptClaim(claim) {
   state.auth = { n: claim.n, admins: claim.admins.slice(), by: claim.by, sig: claim.sig };
   setAdmins(claim.admins);
   markAdmins();
   paintWaiting();
+  announceClaimAll();
+}
+
+// claimFrame is the claim this page holds in its wire form, or null. A page
+// with no claim of its own holds nothing to say.
+function claimFrame() {
+  if (state.auth.n < 0) return null;
+  return {
+    k: 'claim',
+    n: state.auth.n,
+    admins: state.auth.admins,
+    by: state.auth.by,
+    sig: state.auth.sig,
+  };
+}
+
+// announceClaim sends the claim this page holds on one pair. The pair must have
+// proved the passphrase: a role list never reaches a page that has not, and the
+// same flag is what makes the frame safe to send early. A frame sealed before
+// the proof is held by the far side and replayed at the proof, so a claim that
+// overtakes its pair is delivered late rather than dropped.
+export function announceClaim(peer) {
+  if (!peer || !peer.keys || !peer.pass || !peer.pass.done) return;
+  const frame = claimFrame();
+  if (frame) sealedSend(peer, frame);
+}
+
+// announceClaimAll repeats that on every pair that proved the room, which is
+// what turns a claim into room news instead of an answer to one question.
+function announceClaimAll() {
+  for (const peer of state.peers.values()) announceClaim(peer);
 }
 
 // issueClaim makes a claim current here and sends it to every pair.
@@ -176,21 +209,14 @@ export async function issueClaim(n, admins) {
   const claim = await makeClaim(n, unique);
   if (!claim || state.leaving) return false;
   adoptClaim(claim);
-  toSealed({ k: 'claim', n: claim.n, admins: claim.admins, by: claim.by, sig: claim.sig });
   return true;
 }
 
 // sealedSendClaim answers a page that just proved the room and asked who holds
-// the role. A page with no claim of its own has nothing to say.
+// the role. It is the same announcement as any other: a page that holds a claim
+// sends it, and a page that holds none stays silent until it has one to send.
 export function sealedSendClaim(peer) {
-  if (state.auth.n < 0) return;
-  sealedSend(peer, {
-    k: 'claim',
-    n: state.auth.n,
-    admins: state.auth.admins,
-    by: state.auth.by,
-    sig: state.auth.sig,
-  });
+  announceClaim(peer);
 }
 
 // stepOneAdmins is the list step 1 carries when the root hands over to the
