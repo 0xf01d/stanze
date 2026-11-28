@@ -114,7 +114,7 @@ all live behind it).
 |---|---|---|
 | Bans that outlive the room | **missing** | `host.ts` kicks; no ban list, no persistence |
 | Tags, roles, rights from an identity provider | partial | `trust.ts` and `host.ts` roles; no tag/rights model, no IdP |
-| SSO-protected access | **missing** | passphrase only. WA has SSO, and `idm.lkl.li` exists on this box |
+| SSO-protected access | **missing** | passphrase only. WA has SSO; an identity provider already runs on the operator's infrastructure |
 | Visitors list with consent and a privacy policy per world | **missing** | nothing records a visitor |
 | Analytics (who came, when, how long) | **missing** | nothing is counted, on purpose so far |
 | Signed webhooks, Zapier / n8n triggers | refused, out of scope | Decided against on purpose (issue 42): a signed webhook means the server holds a credential a third party is told to call, and a stable URL that proves the room is live. That is an outbound identity this design does not have. A map that wants to call out does it from `WA.event` in a guest's own browser, where the credential is the guest's and this server never sees it |
@@ -169,7 +169,7 @@ Ordered by what unblocks the most, and by risk:
 7. **Parallax, animated tiles, `floorLayer`, ellipse.** Map polish. Small each,
    visible only on maps that use them.
 8. **Virtual backgrounds, multi-share, mute-on-hidden.** Comfort features.
-9. **SSO.** `idm.lkl.li` already exists; the passphrase gate is the thing to
+9. **SSO.** An identity provider already exists on the operator's infrastructure; the passphrase gate is the thing to
    put behind it.
 10. **Integrations** (Teams, calendar, webhooks). Only meaningful with an admin
     surface, which the tree does not have. Webhooks and RTMP out are refused

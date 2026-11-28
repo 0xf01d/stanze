@@ -4,7 +4,7 @@ The room server carries only sealed rooms: every join is end to end encrypted,
 and the join form says so without a toggle. The sealed room uses the same stage,
 tiles, chat and stats panel as any other call, and the old separate page is gone
 
-Live proof: <https://stanze.ch-test.katia.sh/> is the merged build on the
+Live proof: the operator's public deployment is the merged build on the
 classic host, and its sealed rooms passed the two browser suites there
 (29 checks, 0 failed). That host is now the only deployment; the old
 `stanze-e2e` instance has stopped serving.

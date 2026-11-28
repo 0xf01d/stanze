@@ -80,33 +80,34 @@ which is why the default cap is eight.
 ## Build
 
 ```sh
-go build .          # ./stanze, from the artifacts in the tree
+./build.sh          # the build: artifacts, pack, bin/stanze and bin/selftest
+make                # the same thing
 ./stanze -h
 ```
 
-That is the whole build on a fresh clone. `bin/stanze` and `bin/selftest` come
-from `./build.sh`, which is one `go build` plus the pack and needs only Go:
+`./build.sh` needs Go, and Node only for the client artifacts.
 
-```sh
-./build.sh          # pack, then bin/stanze and bin/selftest
-make                # the same thing
-```
-
-The client is four committed artifacts — `static/app.js`, `static/pq.wasm`,
+The client is four generated artifacts — `static/app.js`, `static/pq.wasm`,
 `static/fe.wasm`, `static/fe.q8` — plus `packed/static.tgz`, which is packed
-from `static/`. They are committed so that a clone is buildable with Go alone;
-`tools/drift.sh` is what keeps that honest, regenerating every one of them from
-source in CI and failing on any difference. A change that needs them rebuilt
-says so:
+from `static/`. **They are not in git.** They are produced by a build, and a
+merge cannot corrupt what it does not carry.
+
+That shape is deliberate: an earlier design committed them so a clone was
+buildable with Go alone, and it shipped a stale bundle, because git treats a
+binary as opaque and a merge takes one side whole. The build is now the only
+way to make them, and there is one entry point for it:
 
 ```sh
-./build.sh artifacts      # client, pq.wasm, the filter, then the pack
+./build.sh                # everything, then bin/stanze and bin/selftest
+make                      # the same
+./build.sh artifacts      # only the client artifacts and the pack
 ```
 
-That needs Node (and a wasi-sdk clang for the filter, which
-`tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`).
-Commit the regenerated artifacts with the source change; the drift job will
-reject the pair otherwise.
+`./build.sh artifacts` needs Node, plus a wasi-sdk clang for the filter, which
+`tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`.
+
+If an artifact is missing, the binary says so in one line and names the command
+to run, rather than failing inside the compiler.
 
 The client source is TypeScript under `client/src`, one module per area; the
 file-by-file map is in [client/README.md](client/README.md).
