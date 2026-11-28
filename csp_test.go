@@ -19,7 +19,7 @@ func TestCSPPolicy(t *testing.T) {
 		for _, want := range []string{
 			"default-src 'none'",
 			"object-src 'none'",
-			"frame-src 'none'",
+			"frame-src 'self'",
 			"script-src 'self' 'wasm-unsafe-eval'",
 			"script-src-attr 'none'",
 			"style-src-attr 'none'",

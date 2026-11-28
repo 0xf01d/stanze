@@ -6,7 +6,7 @@ NODE ?= /data/workspace/node/bin
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build client wasm selftest run test typecheck lint deps format readme readme-check smoke sealed wam gate world door check clean
+.PHONY: all build client wasm selftest run test typecheck lint deps format readme readme-check smoke sealed wam gate world maps door check clean
 
 all: build selftest
 
@@ -81,6 +81,12 @@ gate:
 world:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
 	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) WORLD_ROOM=$(WORLD_ROOM) $(NODE)/node tools/world-e2e.js
+
+# The map behaviours a ported WorkAdventure map relies on, one fixture room to a
+# case: the floorLayer split, animated tiles, a scroll factor, an ellipse area.
+maps:
+	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
+	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) $(NODE)/node tools/map-e2e.js
 
 # A door carries a guest to another room and lands them on its start area.
 door:

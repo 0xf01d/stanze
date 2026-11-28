@@ -157,6 +157,15 @@ func TestFloorArtCoversEveryPixel(t *testing.T) {
 		{name: "default", mapPath: "static/world/map.json", artDir: "static/world"},
 		{name: "office", mapPath: "static/world/maps/office.tmj", artDir: "static/world/maps"},
 		{name: "conference", mapPath: "static/world/maps/conference.tmj", artDir: "static/world/maps"},
+		// The fixture maps of tools/map-e2e.js. A map added under maps/ and left
+		// out of this list is never read for the hole a transparent tile leaves,
+		// so every fixture the browser suite walks belongs here.
+		{name: "floorlayer", mapPath: "static/world/maps/floorlayer.tmj", artDir: "static/world/maps"},
+		{name: "anim", mapPath: "static/world/maps/anim.tmj", artDir: "static/world/maps"},
+		{name: "ellipse", mapPath: "static/world/maps/ellipse.tmj", artDir: "static/world/maps"},
+		{name: "parallax", mapPath: "static/world/maps/parallax.tmj", artDir: "static/world/maps"},
+		{name: "evtshare", mapPath: "static/world/maps/evtshare.tmj", artDir: "static/world/maps"},
+		{name: "evtbad", mapPath: "static/world/maps/evtbad.tmj", artDir: "static/world/maps"},
 	}
 	for _, c := range cases {
 		c := c

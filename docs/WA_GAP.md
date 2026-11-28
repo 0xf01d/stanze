@@ -54,7 +54,7 @@ ahead; on the map-authoring surface it is behind.
 | `WA.state` variables, shared and per-player | **missing** | a script cannot share state between guests |
 | `WA.ui.*` (popup, modal, menu commands, registerMenuCommand) | **missing** | |
 | `WA.nav.*`, `WA.controls.*` (disable controls, camera lock) | **missing** | |
-| `WA.event` broadcast between guests | **missing** | the mesh is there; the API is not |
+| `WA.event` broadcast between guests | done | `events.ts`, `static/script-host.js` `WA.event`; `evt` frame in `WORLD_CONTRACT` §1 |
 | iframe areas: a URL opened on a zone | **missing** | see 2.4 |
 | NPCs driven by a script | **missing** | |
 | Inline map editor (place objects, define areas, live) | **missing** | WA authors without Tiled have no path here |
@@ -124,10 +124,10 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Animated tiles | partial | tile animation frames are not read (`world.ts`) |
-| `floorLayer` split of behind/above | partial | `isOverhead` reads names and `above`; WA's layer split is not read |
-| Parallax layers | **missing** | `parallaxx/y` ignored |
-| Ellipse areas as a real ellipse | partial | reads as its bounding box (`polygonRects`) |
+| Animated tiles | done | `world.ts` `animTable` reads `tiles[].animation`, `loadWorld` keeps the paint stack of every animated cell and `World.anim` repairs it on the room's clock; the delay is clamped to >= 16 ms with a 100 ms fallback (`tools/map-e2e.js`) |
+| `floorLayer` split of behind/above | done | `world.ts` `walkLayers` counts the split, `loadWorld` draws every tile layer after it over the guests; a map with none keeps the name rule (`tools/map-e2e.js`) |
+| Parallax layers | done | `world.ts` `scrollOf` reads `parallaxx/y`, `World.tiles` is one canvas per factor and the view copies each at `cam * factor`; the edge rule is in WORLD_CONTRACT §2 |
+| Ellipse areas as a real ellipse | done | `world.ts` `ellipseRects` samples the rim into the same rows of rects a polygon becomes, so the hit test is the ellipse; a `.wam` area is still its rectangle (no shape field) |
 | Jitsi room on an area | **missing** | `world.ts` recognises `jitsiRoom` and falls back to a plain meeting area. stanze *is* the call, so the only missing part is the external-link case |
 | Web page in a side panel on an area | **missing** | `openWebsite` is not read |
 

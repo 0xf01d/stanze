@@ -152,6 +152,53 @@ and painted exactly as before. A page from an older build receives `k: 'side'`
 and drops it at the `default` arm of `sealedDispatchApp`, which is already the
 behaviour for any kind it does not know.
 
+### The `evt` frame (a map script's event broadcast)
+
+`WA.event` is a broadcast, not a variable: a map script emits a name and a JSON
+payload, every **other** guest running the same map hears it, and nothing is
+stored. A guest that joins later has missed every earlier event, which is what a
+map that counts or latches on one expects. It is a third use of the pair channel
+that already exists.
+
+```
+{ k: 'evt', n: '<event name>', d: '<JSON text>' }
+```
+
+- Sealed with the pair's chat key and `chatAAD`, inside the same `app` envelope
+  and the same strict counter as every other sealed frame.
+- `n` is matched against `/^[a-z0-9._-]{1,32}$/i` and is **never** trimmed,
+  lowercased or transliterated: a name is either the one a handler registered
+  under or it is dropped. Cleaning a name up would make two spellings of it meet
+  half way, which is a delivery nobody asked for.
+- `d` is the payload as **JSON text**, not as an object. A receiver then holds a
+  string it can bound by length, and never walks a nested shape the sender chose.
+  The cap is **1024 characters** of serialised form, enforced in the frame
+  (`static/script-host.js`), in the page that forwards it (`events.ts`
+  `eventWire`) and again in the page that receives it. `undefined` serialises as
+  `null`; a function, a cycle and a BigInt do not serialise at all and are
+  dropped in the sending frame.
+- One page forwards at most **20** events a second and then drops the rest,
+  without telling the script. A loop in a map script must not turn a pair's
+  sealed channel into a queue.
+
+**Where it goes.** To **every proven pair** of the page, in and out of earshot:
+this is the one sealed kind that is not decided by the conversation. A guest held
+outside the room has no keys and gets nothing. That is WorkAdventure's own rule —
+its event bus is the room, not the proximity bubble — and it is why a map can use
+an event as a room-wide counter while the talk stays local.
+
+**What an event may not do.** It never carries a place, never touches `positions`,
+`near`, `judge` or `route`, and is never rebroadcast: a page that receives one
+delivers it to its own script frame and stops. So a guest that lies in a sealed
+frame can move its own avatar with a position frame at worst, and still cannot
+make an event mean anything this page trusts.
+
+**Ties to the map.** A page with no script frame has nothing to deliver to: an
+incoming `evt` is dropped after one bound check, and a room whose map names no
+`script` produces no `evt` at all, because the emit arm exists only inside a
+frame. The handler cap is a page matter, not a wire one: one frame registers at
+most **32** distinct event names.
+
 ---
 
 ## 2. Zone object schema (Tiled object layer -> runtime)
@@ -194,6 +241,20 @@ taken by the id.
   `class: "zone"`, or a sidecar `static/world/maps/<room>.zones.json` with
   `{ "zones": [...] }`. If both exist the sidecar wins (the shipped tree has none).
 - Polygon support: a Tiled polygon object is rasterised into axis-aligned rects.
+- **An ellipse is rasterised at load too, not kept as a second geometry.** A Tiled
+  object with `ellipse: true` and `width`/`height` samples its rim into 64 points
+  and hands them to the same rasteriser a polygon goes through, so `Zone.rects`,
+  `ZoneGrid`, `ZoneWatch` and the position frame keep their shape and nothing
+  downstream learns an ellipse. The bounding box is what it used to be, and it is
+  wrong at every corner: a silent ellipse muted a guest standing outside it.
+- The rows of an ellipse come back **middle first**. A hit test does not care about
+  the order, but `startPoint` lands on the centre of `rects[0]`, and the widest row
+  is the only one whose centre is the centre of the ellipse, so an ellipse marked
+  `start` puts a guest in its middle and not on its top rim.
+- An ellipse in a `.wam` is still its rectangle: `wamZones` reads `areaRect` and a
+  `.wam` area carries no shape field, so the editor's own save format has nothing
+  to read. This is a decision, and the row says so; the `.tmj` is where an ellipse
+  travels.
 - Hit test: `point in rect` over `rects`, re-tested only when the tile cell
   changes (`zones.ts` `ZoneGrid`), not every frame.
 - `start` zones are the spawn targets for `#start=<zone id>`; a spawn point is the
@@ -202,6 +263,80 @@ taken by the id.
 - **The shipped map has no `start` and no `exit` zone** (section 6). Until it
   does, `startPoint()` uses its centre-of-map fallback and the door test cannot
   run.
+
+### Behind and above: the `floorLayer` split
+
+Depth is `tiles 0..999`, overlay `1_000_000`, UI `1_200_000`, mask `1e7`. The
+overlay row is the band a guest is drawn in: the loader cuts the layers that go
+over a guest into one band per map row, and a guest is drawn between the band of
+the row it stands in and the band below it.
+
+Which layers those are is the map's answer, and there are two spellings of it:
+
+1. **A `floorLayer` object layer splits the map** (`docs/WA_PORT_NOTES.md` §7,
+   `DEPTH_OVERLAY_INDEX`). Every tile layer before it, in map order, is behind the
+   guests; every tile layer after it is over them, whatever its name says. A group
+   is flattened in place, so its layers keep the row the map drew them in. The
+   first `floorLayer` of a map is the split; a second one is just an object layer.
+2. **A map with no `floorLayer` keeps the name rule**: a tile layer or a group
+   whose name says `above` or `overhead`, or a tile layer whose property `above` is
+   `true`, is drawn over the guests. A map that says neither draws every guest on
+   top, exactly as before.
+
+The two never mix: a map that names a `floorLayer` is read by the split alone, so
+a layer called `above` *before* the split is behind the guests. The collision grid
+is independent of the paint split: a `walls` layer after the `floorLayer` is
+painted over the guests *and* stops a body, which is what WorkAdventure does for a
+tall wall.
+
+### Animated tiles
+
+A Tiled tileset states the animation of a tile as `tiles[].animation`, a list of
+`{tileid, duration}`; the tile id is relative to that sheet's own `firstgid`. The
+loader reads it into one table per sheet (`animTable`), and the map cell whose gid
+names an animated tile is repainted on that cycle by `World.anim`.
+
+- The delay is the sheet's own. It is clamped to **at least 16 ms**, and a missing
+  or non-positive duration is the **100 ms** fallback, which is WorkAdventure's own
+  rule (`docs/WA_PORT_NOTES.md` §7).
+- The paint is **not** redrawn from scratch: an animated cell keeps the stack of
+  every paint that made it, in map order, and a frame change clears that one cell
+  and replays the stack with the new frame. The floor under a torch comes back, and
+  a second animated layer over the same cell keeps its place.
+- The loader has already drawn frame 0, so a map whose tilesets animate nothing
+  holds `anim: null` and the view does not ask. A map that does animate costs one
+  `tick` per drawn frame and one `drawImage` per changed cell.
+- A cell of an overhead layer animates on the band canvas, so a plant or a torch
+  above a guest moves with the floor instead of freezing against it.
+- `World.anim.cells` is the count of animating cells, which is the observable the
+  browser suite reads.
+
+### Parallax layers
+
+A Tiled layer may carry `parallaxx` and `parallaxy`, WorkAdventure's
+`setScrollFactor` (`docs/WA_PORT_NOTES.md` §7). The factor is per axis, 1 is the
+map's own speed and 0 is a backdrop that never moves.
+
+- The loader paints one canvas per **distinct** `(parallaxx, parallaxy)` pair, in
+  the order the first layer of that factor appears in the map, and it keeps map
+  order inside one factor. A map that names no factor asks for exactly one canvas
+  and pays one canvas, which is what it always did.
+- `World.tiles` is that list: `{canvas, sx, sy}[]`. **This is the type change**; a
+  reader that wants the map reads the element with `sx === 1 && sy === 1`, and
+  every reader in the tree does.
+- A canvas is the size of the whole map, and the view copies the window of each
+  one at `camX * sx`, `camY * sy`, clamped to that canvas's own bounds. A factor
+  below 1 shows less of its paint than the camera holds, which is the edge rule:
+  **the layer stops at its own far edge and the page background (#1d1d20) shows
+  past it**. Nothing repeats and nothing is stretched. WorkAdventure's own
+  behaviour is the same and the alternative (a repeat) makes a tiled sky read as
+  a moiré at this zoom.
+- An overhead layer carries the factor of the **widest** of its layers
+  (`Above.sx`, `Above.sy`): the band canvas is one canvas by design, so a factor
+  on one above layer moves the whole overhead paint with it instead of letting it
+  drift against the floor beneath.
+- A factor that is not a finite number in `0..4` is read as 1: a typo in a map
+  must not make a layer vanish off the edge of the window with no error.
 
 ---
 

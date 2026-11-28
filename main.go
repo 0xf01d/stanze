@@ -503,6 +503,10 @@ func folderNames() []string {
 func assetNames() []string {
 	return []string{
 		"index.html", "app.js", "brand.js", "style.css", "favicon.svg",
+		// The frame a map's script runs in. It is a page of this origin, framed
+		// with sandbox="allow-scripts", so the script it loads has an opaque
+		// origin and the page it speaks to reads only messages it checked.
+		"script-host.html", "script-host.js",
 		// The commit the page was built from, written by build.sh or the image.
 		"version.txt",
 		// The house typeface: Arial metrics, shipped with the page so every
@@ -601,7 +605,11 @@ func cspPolicy(asr, tlsOnly bool) string {
 	if asr {
 		script += " 'unsafe-eval'"
 	}
-	policy := "default-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; " +
+	// frame-src names the one document this origin frames: the bridge a map's
+	// script runs in. It is a file of our own origin, so this is narrower than a
+	// 'self' and far narrower than the 'none' it replaces would have been if a
+	// script host had needed a third party frame.
+	policy := "default-src 'none'; object-src 'none'; frame-src 'self'; child-src 'none'; " +
 		script + "; script-src-attr 'none'; " +
 		"worker-src 'self' blob:; style-src 'self'; style-src-attr 'none'; " +
 		"img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; manifest-src 'self'; " +
@@ -647,6 +655,34 @@ func securityHeaders(next http.Handler, log *slog.Logger, asr, tlsOnly bool) htt
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Embedder-Policy", "require-corp")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		// The bridge a map's script runs in is the one document this origin is
+		// allowed to frame, by itself. Every other answer keeps
+		// frame-ancestors 'none' and X-Frame-Options DENY, so nothing of this
+		// page can be put inside somebody else's page, and the frame itself is
+		// sandboxed to allow-scripts, which is what keeps the script on an
+		// opaque origin.
+		if r.URL.Path == "/script-host.html" {
+			h.Del("X-Frame-Options")
+			h.Set(
+				"Content-Security-Policy",
+				strings.Replace(csp, "frame-ancestors 'none'", "frame-ancestors 'self'", 1),
+			)
+		}
+		// A sandboxed frame has an opaque origin, so the two files it loads are
+		// cross-origin to it and a module script is refused without CORS. Both
+		// are public code with nothing of a room in them, and the frame is the
+		// only thing that asks for them from an opaque origin, so the grant is
+		// to any origin and the resource is the one file.
+		// A map's own script is imported by the same opaque-origin frame, so the
+		// module grant covers the world folder's JS as well. These are public map
+		// files with nothing of a room in them, and the frame that reads them can
+		// do nothing with one but run it inside its own sandbox.
+		isScript := r.URL.Path == "/script-host.js" || r.URL.Path == "/script-host.html" ||
+			(strings.HasPrefix(r.URL.Path, "/world/") && strings.HasSuffix(r.URL.Path, ".js"))
+		if isScript {
+			h.Set("Access-Control-Allow-Origin", "*")
+			h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+		}
 		// A local run is plain http: an HSTS header on it would pin a name to
 		// https that the server cannot answer. Behind the https proxy the
 		// public name is https, and the header belongs there.

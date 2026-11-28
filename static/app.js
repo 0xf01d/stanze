@@ -547,8 +547,8 @@
       });
     }
     document.addEventListener("click", (event) => {
-      const target = event.target;
-      if (target.closest("#menubar")) return;
+      const target2 = event.target;
+      if (target2.closest("#menubar")) return;
       const inside2 = document.activeElement && document.activeElement.closest(".menubar-menu");
       menuSet(false);
       const owner = inside2 ? inside2.closest(".menubar-slot") : null;
@@ -3397,16 +3397,16 @@
       this.dhat = 0;
       this.at = now;
     }
-    step(target, now) {
+    step(target2, now) {
       const dt = Math.max(1e-3, Math.min(0.25, (now - this.at) / 1e3));
       this.at = now;
       const rate2 = 1 / dt;
-      const dx = (target - this.hat) * rate2;
+      const dx = (target2 - this.hat) * rate2;
       const aD = 1 / (1 + rate2 / (2 * Math.PI * D_CUTOFF));
       this.dhat = aD * dx + (1 - aD) * this.dhat;
       const cutoff = MIN_CUTOFF + BETA * Math.abs(this.dhat);
       const a = 1 / (1 + rate2 / (2 * Math.PI * cutoff));
-      this.hat = a * target + (1 - a) * this.hat;
+      this.hat = a * target2 + (1 - a) * this.hat;
       return this.hat;
     }
   };
@@ -3701,6 +3701,8 @@
   var BODY_W = 20;
   var BODY_H = 16;
   var BODY_BASE = 2;
+  var ANIM_MIN_MS = 16;
+  var ANIM_FALLBACK_MS = 100;
   var DIR = ["down", "left", "right", "up"];
   function isOverhead(layer) {
     if (!layer || layer.type !== "tilelayer" && layer.type !== "group") return false;
@@ -3708,6 +3710,43 @@
     if (props.some((p) => p && p.name === "above" && (p.value === true || p.value === "true")))
       return true;
     return /above|overhead/i.test(String(layer.name || ""));
+  }
+  var FLOOR_LAYER = /^floorlayer$/i;
+  function isFloorLayer(layer) {
+    return !!layer && layer.type === "objectgroup" && FLOOR_LAYER.test(String(layer.name || ""));
+  }
+  function scrollOf(layer) {
+    const one = (raw) => {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0 || n > 4) return 1;
+      return n;
+    };
+    return {
+      sx: layer && layer.parallaxx !== void 0 ? one(layer.parallaxx) : 1,
+      sy: layer && layer.parallaxy !== void 0 ? one(layer.parallaxy) : 1
+    };
+  }
+  function animTable(raw) {
+    const out = /* @__PURE__ */ new Map();
+    const tiles = Array.isArray(raw && raw.tiles) ? raw.tiles : [];
+    for (const tile of tiles) {
+      if (!tile || !Array.isArray(tile.animation)) continue;
+      const id = Math.floor(Number(tile.id));
+      if (!Number.isSafeInteger(id) || id < 0) continue;
+      const frames = [];
+      for (const one of tile.animation) {
+        if (!one || typeof one !== "object") continue;
+        const tileid = Math.floor(Number(one.tileid));
+        const ms = Number(one.duration);
+        if (!Number.isSafeInteger(tileid) || tileid < 0) continue;
+        frames.push({
+          tileid,
+          duration: Number.isFinite(ms) && ms > 0 ? Math.max(ANIM_MIN_MS, ms) : ANIM_FALLBACK_MS
+        });
+      }
+      if (frames.length > 1) out.set(id, frames);
+    }
+    return out;
   }
   function loadImage(src, signal) {
     return new Promise((resolve, reject) => {
@@ -3737,17 +3776,21 @@
   function isWallLayer(layer) {
     return layer && layer.type === "tilelayer" && /wall|collide|block/i.test(String(layer.name || ""));
   }
-  function walkLayers(list, tiles, objects) {
+  function walkLayers(list, tiles, objects, at = { split: -1 }) {
     for (const layer of list || []) {
       if (!layer) continue;
       if (layer.type === "group" && Array.isArray(layer.layers)) {
-        walkLayers(layer.layers, tiles, objects);
+        walkLayers(layer.layers, tiles, objects, at);
         continue;
       }
       if (layer.type === "tilelayer" && (Array.isArray(layer.data) || typeof layer.data === "string"))
         tiles.push(layer);
-      if (layer.type === "objectgroup" && Array.isArray(layer.objects)) objects.push(layer);
+      if (layer.type === "objectgroup" && Array.isArray(layer.objects)) {
+        objects.push(layer);
+        if (at.split < 0 && isFloorLayer(layer)) at.split = tiles.length;
+      }
     }
+    return at.split;
   }
   async function layerData(layer) {
     if (Array.isArray(layer.data)) return layer.data;
@@ -3811,6 +3854,26 @@
     }
     return rects;
   }
+  var ELLIPSE_POINTS = 64;
+  function ellipseRects(obj) {
+    const w = Math.round(Number(obj.width) || 0);
+    const h = Math.round(Number(obj.height) || 0);
+    if (w <= 0 || h <= 0) return [];
+    const rx = w / 2;
+    const ry = h / 2;
+    const points = [];
+    for (let i = 0; i < ELLIPSE_POINTS; i++) {
+      const angle = i / ELLIPSE_POINTS * Math.PI * 2;
+      points.push({ x: rx + Math.cos(angle) * rx, y: ry + Math.sin(angle) * ry });
+    }
+    const rects = polygonRects(obj, points);
+    if (!rects.length)
+      return [{ x: Math.round(Number(obj.x) || 0), y: Math.round(Number(obj.y) || 0), w, h }];
+    const mid2 = (Number(obj.y) || 0) + ry;
+    return rects.sort(
+      (a, b) => Math.abs(a.y + a.h / 2 - mid2) - Math.abs(b.y + b.h / 2 - mid2) || a.y - b.y
+    );
+  }
   function zoneObjects(objects) {
     const out = [];
     for (const layer of objects) {
@@ -3832,7 +3895,8 @@
         }
         let rects;
         const shape = obj.polygon || obj.polyline;
-        if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
+        if (obj.ellipse === true) rects = ellipseRects(obj);
+        else if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
         else
           rects = [
             {
@@ -3918,7 +3982,18 @@
     if (!Number.isFinite(minX)) return null;
     return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
   }
-  var OWN_MAPS = /^(office|conference)$/;
+  function scriptUrl(raw, roomBase) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    if (text.length > 512) return "";
+    if (/[:?#\\]/.test(text)) return "";
+    const path = text.startsWith("/") ? text : roomBase + text.replace(/^\.\//, "");
+    if (!path.startsWith("/world/")) return "";
+    if (path.split("/").some((one) => one === "..")) return "";
+    if (!/\.m?js$/i.test(path)) return "";
+    return path;
+  }
+  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
@@ -4025,13 +4100,17 @@
       map = await loadJSON(DEFAULT_MAP, signal);
     }
     if (!map || typeof map !== "object") throw new Error("no map for " + room);
+    const scriptProp = (Array.isArray(map.properties) ? map.properties : []).find(
+      (one) => one && one.name === "script"
+    );
+    const scriptRaw = scriptProp && typeof scriptProp.value === "string" ? scriptProp.value.trim() : "";
     const width = Math.max(1, Math.floor(Number(map.width)) || 1);
     const height = Math.max(1, Math.floor(Number(map.height)) || 1);
     const tw = Math.max(1, Math.floor(Number(map.tilewidth)) || TILE);
     const th = Math.max(1, Math.floor(Number(map.tileheight)) || TILE);
     const tiles = [];
     const objects = [];
-    walkLayers(Array.isArray(map.layers) ? map.layers : [], tiles, objects);
+    const floorSplit = walkLayers(Array.isArray(map.layers) ? map.layers : [], tiles, objects);
     const roomBase = mapPathUsed.slice(0, mapPathUsed.lastIndexOf("/") + 1);
     const sidecarPath = own.replace(/\.\w+$/, "") + ".zones.json";
     const sidecar = mapPathUsed !== DEFAULT_MAP && !OWN_MAPS.test(room) ? await loadJSON(sidecarPath, signal, true) : null;
@@ -4098,7 +4177,8 @@
         tileHeight: Math.max(1, Math.floor(Number(raw.tileheight)) || th),
         margin: Math.max(0, Math.floor(Number(raw.margin)) || 0),
         spacing: Math.max(0, Math.floor(Number(raw.spacing)) || 0),
-        image: pic
+        image: pic,
+        anim: animTable(raw)
       });
     }
     if (lost.length) console.warn("tileset image missing: " + lost.join(", "));
@@ -4123,12 +4203,20 @@
     }
     const px = width * tw;
     const py = height * th;
-    const floor = document.createElement("canvas");
-    floor.width = px;
-    floor.height = py;
-    const fctx = floor.getContext("2d");
-    if (!fctx) throw new Error("no 2d context");
-    fctx.imageSmoothingEnabled = false;
+    const paints = [];
+    const paintFor = (factor) => {
+      let one = paints.find((p) => p.sx === factor.sx && p.sy === factor.sy);
+      if (one) return one;
+      const canvas = document.createElement("canvas");
+      canvas.width = px;
+      canvas.height = py;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.imageSmoothingEnabled = false;
+      one = { sx: factor.sx, sy: factor.sy, canvas, ctx };
+      paints.push(one);
+      return one;
+    };
     const blocked = new Uint8Array(width * height);
     const draw = [];
     const lookup = (gid) => {
@@ -4143,53 +4231,88 @@
       draw[gid] = hit;
       return hit;
     };
-    const paint = (target, layer, data) => {
+    const animates = sets.some((set) => set.anim.size > 0);
+    const cells = /* @__PURE__ */ new Map();
+    const animated = /* @__PURE__ */ new Set();
+    const canvasName = /* @__PURE__ */ new Map();
+    const cellKey = (target2, i) => {
+      let name = canvasName.get(target2);
+      if (!name) {
+        name = "c" + canvasName.size;
+        canvasName.set(target2, name);
+      }
+      return name + ":" + i;
+    };
+    const paint = (target2, layer, data) => {
       const opacity = layer.opacity === void 0 ? 1 : Number(layer.opacity);
       const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
-      const cells = Math.min(data.length, width * height);
-      for (let i = 0; i < cells; i++) {
+      const count = Math.min(data.length, width * height);
+      for (let i = 0; i < count; i++) {
         const gid = gidOf(Number(data[i]) || 0);
         if (!gid) continue;
         const dx = i % width * tw;
         const dy = Math.floor(i / width) * th;
-        target.globalAlpha = alpha;
+        target2.globalAlpha = alpha;
         const hit = lookup(gid);
         if (!hit) continue;
         const { frame, set } = hit;
+        let op = null;
         if (frame) {
-          target.drawImage(
-            atlasImage,
-            frame.x,
-            frame.y,
-            frame.w,
-            frame.h,
-            dx,
-            dy,
-            tw,
-            th
-          );
-          continue;
+          op = {
+            image: atlasImage,
+            sx: frame.x,
+            sy: frame.y,
+            w: frame.w,
+            h: frame.h,
+            alpha
+          };
+          target2.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+        } else if (set) {
+          const index = gid - set.firstgid;
+          const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
+          const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
+          op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
+          target2.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+          const list = set.anim.get(index);
+          if (list) {
+            const frames = [];
+            const runs = [];
+            let at2 = 0;
+            for (const one of list) {
+              frames.push({
+                sx: set.margin + one.tileid % set.columns * (set.tileWidth + set.spacing),
+                sy: set.margin + Math.floor(one.tileid / set.columns) * (set.tileHeight + set.spacing)
+              });
+              at2 += one.duration;
+              runs.push(at2);
+            }
+            op.frames = frames;
+            op.runs = runs;
+            animated.add(cellKey(target2, i));
+          }
         }
-        if (!set) continue;
-        const index = gid - set.firstgid;
-        const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
-        const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
-        target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+        if (!op || !animates) continue;
+        const at = cellKey(target2, i);
+        const cell = cells.get(at);
+        if (cell) cell.ops.push(op);
+        else cells.set(at, { ctx: target2, x: dx, y: dy, ops: [op] });
       }
-      target.globalAlpha = 1;
+      target2.globalAlpha = 1;
     };
     for (const layer of tiles) {
       const data = await layerData(layer);
-      const cells = Math.min(data.length, width * height);
-      for (let i = 0; i < cells; i++) {
+      const cells2 = Math.min(data.length, width * height);
+      for (let i = 0; i < cells2; i++) {
         const gid = gidOf(Number(data[i]) || 0);
         if (!gid) continue;
         if (isWallLayer(layer) || flags.has(gid)) blocked[i] = 1;
       }
       if (layer.visible === false) continue;
-      paint(fctx, layer, data);
+      paint(paintFor(scrollOf(layer)).ctx, layer, data);
     }
-    const over = tiles.filter((layer) => layer.visible !== false && isOverhead(layer));
+    const over = tiles.filter(
+      (layer, i) => layer.visible !== false && (floorSplit >= 0 ? i >= floorSplit : isOverhead(layer))
+    );
     let above = null;
     if (over.length) {
       const rows = document.createElement("canvas");
@@ -4199,10 +4322,19 @@
       if (actx) {
         actx.imageSmoothingEnabled = false;
         for (const layer of over) paint(actx, layer, await layerData(layer));
+        let fsx = 1;
+        let fsy = 1;
+        for (const layer of over) {
+          const one = scrollOf(layer);
+          if (one.sx > fsx) fsx = one.sx;
+          if (one.sy > fsy) fsy = one.sy;
+        }
         above = {
           rows,
           band: th,
           heightPx: py,
+          sx: fsx,
+          sy: fsy,
           row(x, y) {
             if (!Number.isFinite(y)) return 0;
             return Math.max(0, Math.min(height - 1, Math.floor(y / th)));
@@ -4228,7 +4360,11 @@
       room,
       widthPx: px,
       heightPx: py,
-      tiles: floor,
+      // The canvases in the order their first layer was painted, which is map
+      // order: a factor 0.5 backdrop written before the floor is drawn under it,
+      // and a map with no parallax hands the view a one-element list exactly as it
+      // always drew.
+      tiles: paints.map((one) => ({ canvas: one.canvas, sx: one.sx, sy: one.sy })),
       collision(x, y) {
         return bodyBlocked(blocked, width, height, tw, th, x, y);
       },
@@ -4245,7 +4381,58 @@
         return spawn(rect || startRect, blocked, width, height, tw, th);
       },
       images,
-      above
+      above,
+      // A script the map names is loaded from beside the map, never from a path
+      // that leaves the world folder: a map is public content and its script is
+      // one more file of it.
+      script: scriptUrl(scriptRaw, roomBase),
+      anim: animated.size ? animClock(
+        [...animated].map((at) => cells.get(at)).filter((one) => !!one),
+        tw,
+        th
+      ) : null
+    };
+  }
+  function animClock(cells, drawW, drawH) {
+    const shown = /* @__PURE__ */ new Map();
+    return {
+      cells: cells.length,
+      tick(time) {
+        if (!cells.length) return false;
+        let moved = false;
+        for (const cell of cells) {
+          const ops = cell.ops;
+          let frameOf = 0;
+          for (const op of ops) {
+            if (!op.runs) continue;
+            const total = op.runs[op.runs.length - 1];
+            const phase = (time % total + total) % total;
+            let frame = 0;
+            while (frame < op.runs.length - 1 && phase >= op.runs[frame]) frame++;
+            frameOf = frameOf * 64 + frame;
+          }
+          if (shown.get(cell) === frameOf) continue;
+          shown.set(cell, frameOf);
+          cell.ctx.clearRect(cell.x, cell.y, drawW, drawH);
+          for (const op of ops) {
+            cell.ctx.globalAlpha = op.alpha;
+            let sx = op.sx;
+            let sy = op.sy;
+            if (op.frames && op.runs) {
+              const total = op.runs[op.runs.length - 1];
+              const phase = (time % total + total) % total;
+              let frame = 0;
+              while (frame < op.runs.length - 1 && phase >= op.runs[frame]) frame++;
+              sx = op.frames[frame].sx;
+              sy = op.frames[frame].sy;
+            }
+            cell.ctx.drawImage(op.image, sx, sy, op.w, op.h, cell.x, cell.y, drawW, drawH);
+          }
+          cell.ctx.globalAlpha = 1;
+          moved = true;
+        }
+        return moved;
+      }
     };
   }
   function zoneGrid(zones2) {
@@ -4400,12 +4587,12 @@
   var KEYS = /* @__PURE__ */ new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"]);
   var TYPING = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
   function typing(event) {
-    const target = event.target;
-    if (!target) return false;
+    const target2 = event.target;
+    if (!target2) return false;
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
-    return TYPING.has(target.tagName) || !!target.isContentEditable;
+    return TYPING.has(target2.tagName) || !!target2.isContentEditable;
   }
-  function makePad(host, hold) {
+  function makePad(host2, hold) {
     const box = document.createElement("div");
     box.className = "world-pad";
     box.setAttribute("aria-label", "walk");
@@ -4433,7 +4620,7 @@
       b.addEventListener("lostpointercapture", release);
       box.appendChild(b);
     }
-    const parent = host.parentElement;
+    const parent = host2.parentElement;
     if (!parent) return null;
     parent.classList.add("has-pad");
     parent.appendChild(box);
@@ -4554,6 +4741,8 @@
     tick(time) {
       const dt = this.last ? time - this.last : 16;
       this.last = time;
+      if (document.visibilityState === "visible" && this.world.anim && this.world.anim.tick(time))
+        this.dirty = true;
       const local = this.local;
       if (local && local.walker && document.visibilityState === "visible") {
         const walker2 = local.walker;
@@ -4598,17 +4787,24 @@
       const x1 = Math.min(this.world.widthPx, Math.ceil((this.camX + width) / this.scale) + 1);
       const y1 = Math.min(this.world.heightPx, Math.ceil((this.camY + height) / this.scale) + 1);
       const view2 = { x0, y0, x1, y1 };
-      if (x1 > x0 && y1 > y0) {
+      for (const one of this.world.tiles) {
+        const ox = one.sx === 1 ? this.camX : Math.round(this.camX * one.sx);
+        const oy = one.sy === 1 ? this.camY : Math.round(this.camY * one.sy);
+        const bx = Math.max(0, Math.floor(ox / this.scale));
+        const by = Math.max(0, Math.floor(oy / this.scale));
+        const ex = Math.min(this.world.widthPx, Math.ceil((ox + width) / this.scale) + 1);
+        const ey = Math.min(this.world.heightPx, Math.ceil((oy + height) / this.scale) + 1);
+        if (ex <= bx || ey <= by) continue;
         ctx.drawImage(
-          this.world.tiles,
-          x0,
-          y0,
-          x1 - x0,
-          y1 - y0,
-          x0 * this.scale - this.camX,
-          y0 * this.scale - this.camY,
-          (x1 - x0) * this.scale,
-          (y1 - y0) * this.scale
+          one.canvas,
+          bx,
+          by,
+          ex - bx,
+          ey - by,
+          bx * this.scale - ox,
+          by * this.scale - oy,
+          (ex - bx) * this.scale,
+          (ey - by) * this.scale
         );
       }
       ctx.setTransform(this.scale, 0, 0, this.scale, -this.camX, -this.camY);
@@ -4622,10 +4818,22 @@
       } else {
         const w = this.world.widthPx;
         let band = 0;
+        const ox = above.sx === 1 ? this.camX : Math.round(this.camX * above.sx);
+        const oy = above.sy === 1 ? this.camY : Math.round(this.camY * above.sy);
         const flush = (row) => {
           while (band < row) {
             const y = band * above.band;
-            ctx.drawImage(above.rows, 0, y, w, above.band, 0, y, w, above.band);
+            ctx.drawImage(
+              above.rows,
+              0,
+              y,
+              w,
+              above.band,
+              (this.camX - ox) / this.scale,
+              y + (this.camY - oy) / this.scale,
+              w,
+              above.band
+            );
             band++;
           }
         };
@@ -4818,6 +5026,210 @@
     return others > 0;
   }
 
+  // src/scripthost.ts
+  var HOST_PAGE = "/script-host.html";
+  var SAY_MAX = 500;
+  var NPC_MAX = 8;
+  var NAME_MAX = 24;
+  var EVENT_MAX = 1024;
+  var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
+  var EVENTS_KEPT = 50;
+  function inert(reason) {
+    return {
+      url: "",
+      frame: null,
+      phase: () => reason,
+      says: () => [],
+      first: () => "",
+      npcs: () => [],
+      events: () => [],
+      event: () => false,
+      close: () => {
+      }
+    };
+  }
+  function eventText(data) {
+    if (typeof data === "string") {
+      if (!data.length || data.length > EVENT_MAX) return "";
+      try {
+        JSON.parse(data);
+      } catch {
+        return "";
+      }
+      return data;
+    }
+    let size = 0;
+    let text;
+    try {
+      text = JSON.stringify(data, (_key, value) => {
+        size += typeof value === "string" ? value.length : 1;
+        if (size > EVENT_MAX) throw new Error("over the cap");
+        return value;
+      });
+    } catch {
+      return "";
+    }
+    return typeof text === "string" && text.length <= EVENT_MAX ? text : "";
+  }
+  function startScript(url, onSay, onEmit) {
+    if (!url) return inert("idle");
+    if (typeof document === "undefined") return inert("idle");
+    let phase = "loading";
+    const said = [];
+    const npcs = [];
+    const events = [];
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.setAttribute("title", "the script of this map");
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.style.position = "absolute";
+    frame.style.width = "0";
+    frame.style.height = "0";
+    frame.style.border = "0";
+    frame.style.visibility = "hidden";
+    const onMessage = (event) => {
+      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const kind = typeof data.k === "string" ? data.k : "";
+      if (kind === "ready") {
+        phase = "ready";
+        return;
+      }
+      if (kind === "say") {
+        const text = typeof data.text === "string" ? data.text.slice(0, SAY_MAX).trim() : "";
+        if (!text) return;
+        said.push(text);
+        if (said.length > 50) said.shift();
+        if (onSay) onSay(text);
+        return;
+      }
+      if (kind === "emit") {
+        const name = typeof data.name === "string" ? data.name : "";
+        if (!EVENT_NAME.test(name)) return;
+        const payload = eventText(data.data);
+        if (!payload) return;
+        if (onEmit) onEmit(name, payload);
+        return;
+      }
+      if (kind === "npc") {
+        if (npcs.length >= NPC_MAX) return;
+        const x = Number(data.x);
+        const y = Number(data.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, NAME_MAX);
+        if (!id) return;
+        const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NAME_MAX);
+        npcs.push({ id, name: name || id, x: Math.round(x), y: Math.round(y) });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const timer = setTimeout(() => {
+      if (phase === "loading") phase = "failed";
+    }, 8e3);
+    frame.src = HOST_PAGE + "?src=" + encodeURIComponent(url);
+    return {
+      url,
+      frame,
+      phase: () => phase,
+      says: () => said.slice(),
+      first: () => said[0] || "",
+      npcs: () => npcs.map((one) => ({ ...one })),
+      events: () => events.map((one) => ({ ...one })),
+      // The payload is passed as a parsed value, never as text a script could
+      // make the frame eval: the frame parses it itself and calls the handlers.
+      event(name, data) {
+        const win2 = frame.contentWindow;
+        if (!win2) return false;
+        let payload;
+        try {
+          payload = JSON.parse(data);
+        } catch {
+          return false;
+        }
+        events.push({ name, data });
+        if (events.length > EVENTS_KEPT) events.shift();
+        win2.postMessage({ k: "event", name, data: payload }, "*");
+        return true;
+      },
+      close() {
+        clearTimeout(timer);
+        window.removeEventListener("message", onMessage);
+        if (frame.parentNode) frame.parentNode.removeChild(frame);
+        phase = "idle";
+      }
+    };
+  }
+
+  // src/events.ts
+  var EVENT_NAME2 = /^[a-z0-9._-]{1,32}$/i;
+  var EVENT_DATA_MAX = 1024;
+  var EVENTS_PER_SEC = 20;
+  var eventStats = { sent: 0, recv: 0, refused: 0 };
+  var target = null;
+  var outStart = 0;
+  var outCount = 0;
+  var inStart = 0;
+  var inCount = 0;
+  function allow(start, count, now) {
+    if (now - start >= 1e3) return { start: now, count: 1, ok: true };
+    const next = count + 1;
+    return { start, count: next, ok: next <= EVENTS_PER_SEC };
+  }
+  function eventBind(host2) {
+    target = host2;
+  }
+  function eventName(name) {
+    return typeof name === "string" && EVENT_NAME2.test(name) ? name : "";
+  }
+  function eventWire(name, payload) {
+    const n = eventName(name);
+    if (!n || typeof payload !== "string" || !payload || payload.length > EVENT_DATA_MAX) return null;
+    return { n, d: payload };
+  }
+  function eventSend(name, payload) {
+    const ev = eventWire(name, payload);
+    if (!ev || !state.self || state.leaving) {
+      eventStats.refused++;
+      return false;
+    }
+    const gate = allow(outStart, outCount, Date.now());
+    outStart = gate.start;
+    outCount = gate.count;
+    if (!gate.ok) {
+      eventStats.refused++;
+      return false;
+    }
+    let sent = 0;
+    for (const peer of state.peers.values()) {
+      if (!peer.keys || peer.waiting) continue;
+      sealedSend(peer, { k: "evt", n: ev.n, d: ev.d });
+      sent++;
+    }
+    eventStats.sent += sent;
+    return sent > 0;
+  }
+  function eventIn(obj) {
+    if (!target) return;
+    const frame = obj && typeof obj === "object" ? obj : null;
+    if (!frame) return;
+    const ev = eventWire(frame.n, frame.d);
+    if (!ev) {
+      eventStats.refused++;
+      return;
+    }
+    const gate = allow(inStart, inCount, Date.now());
+    inStart = gate.start;
+    inCount = gate.count;
+    if (!gate.ok) {
+      eventStats.refused++;
+      return;
+    }
+    if (target.event(ev.n, ev.d)) eventStats.recv++;
+  }
+
   // src/roomworld.ts
   var view = null;
   var walker = null;
@@ -4825,6 +5237,7 @@
   var zones = null;
   var watch = null;
   var sheets = [];
+  var host = null;
   var raf = 0;
   var leaveRoom = null;
   var doorOn = "";
@@ -4904,6 +5317,24 @@
       });
       worldStats.loaded++;
       worldStats.frames = 0;
+      if (host) host.close();
+      host = startScript("", () => {
+      });
+      if (world.script) {
+        host = startScript(
+          world.script,
+          (text) => addChatLine("map script", text, Date.now()),
+          // An event the script broadcasts goes to the room as a sealed frame on
+          // every pair. A map with no script never reaches this, so a room that
+          // names none pays for no framing at all.
+          (name, data) => {
+            eventSend(name, data);
+          }
+        );
+        const hold = document.getElementById("world-view");
+        if (hold && host.frame) hold.appendChild(host.frame);
+      }
+      eventBind(host.frame ? host : null);
       lastPosAt = 0;
       lastJudgeAt = 0;
       lastPosX = walker.x;
@@ -4944,6 +5375,9 @@
     zones = null;
     watch = null;
     near = [];
+    if (host) host.close();
+    host = null;
+    eventBind(null);
     posReset();
     sheets = [];
     paintPresence();
@@ -5025,7 +5459,7 @@
       if (!/^[A-Za-z0-9._-]{1,64}$/.test(seg)) return "";
       return seg.replace(/\.(tmj|json|png)$/i, "").toLowerCase();
     };
-    let target;
+    let target2;
     const lower = raw.toLowerCase();
     if (raw.startsWith("//") || lower.startsWith("http://") || lower.startsWith("https://")) {
       let url;
@@ -5035,11 +5469,11 @@
         return null;
       }
       if (url.host !== location.host) return null;
-      target = pick(url.pathname + url.hash);
+      target2 = pick(url.pathname + url.hash);
     } else {
-      target = pick(raw);
+      target2 = pick(raw);
     }
-    return ROOM_RE.test(target) ? target : null;
+    return ROOM_RE.test(target2) ? target2 : null;
   }
   function openDoor(zone) {
     if (!zone || !zone.exit) return false;
@@ -5197,7 +5631,7 @@
   }
   function worldHook() {
     return {
-      stats: () => ({ ...worldStats, frames: view ? view.frames : 0 }),
+      stats: () => ({ ...worldStats, frames: view ? view.frames : 0, eventsSent: eventStats.sent }),
       pos: () => view && view.local ? {
         x: Math.round(view.local.x),
         y: Math.round(view.local.y),
@@ -5237,7 +5671,12 @@
           // aboveBand is the height of one of them:
           // the browser test reads them to prove the depth bands exist.
           aboveRows: world.above ? aboveFilled(world.above) : 0,
-          aboveBand: world.above ? world.above.band : 0
+          aboveBand: world.above ? world.above.band : 0,
+          // animCells counts the map cells whose tileset tile animates, so a
+          // browser test can prove the frames were read and not only drawn.
+          animCells: world.anim ? world.anim.cells : 0,
+          // script is the file the map named, empty for a map that named none.
+          script: world.script
         };
       },
       // step is one position tick by hand: the place was set, this makes the
@@ -5280,6 +5719,16 @@
       },
       // doors is every door zone of this map with the room it names.
       doors: () => view ? view.world.zones.filter((one) => !!one.exit).map((one) => ({ id: one.id, room: roomOfExit(one.exit) })) : [],
+      // script is the map's script as the page sees it: the file it named, whether
+      // the frame answered, the lines it asked the room to say, and the events it
+      // received. A map with no script reports an empty url and the idle phase.
+      script: () => ({
+        url: view ? view.world.script : "",
+        phase: host ? host.phase() : "idle",
+        said: host ? host.says() : [],
+        npcs: host ? host.npcs() : [],
+        events: host ? host.events() : []
+      }),
       // start is the zone this room lands a guest on, if the map names one.
       start: () => view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : [],
       near: () => view ? [...near] : [],
@@ -9499,6 +9948,8 @@
       fileOnMessage(peer, obj);
     } else if (obj.k === "side") {
       sideOnFrame(peer, obj);
+    } else if (obj.k === "evt") {
+      eventIn(obj);
     }
   }
   function sealedOnGate(peer, obj) {
@@ -9900,7 +10351,7 @@
   function paintPin(peer) {
     updatePinCount();
     paintState(peer);
-    for (const host of [peer.tile, rowOf.get(peer.tile)]) refreshCodeCard(host, peer);
+    for (const host2 of [peer.tile, rowOf.get(peer.tile)]) refreshCodeCard(host2, peer);
     const chip = peer.tile ? peer.tile.querySelector(".pin") : null;
     if (!chip) return;
     const what = pinState(peer);
@@ -10394,10 +10845,10 @@
       return;
     }
     if (!state.peers.has(peer.id)) return;
-    const target = connectPeer(peer.id, false);
-    for (const cand of target.candEarly || []) onCandidate(target, cand);
-    target.candEarly = [];
-    await onDescription(target, "offer", sdp);
+    const target2 = connectPeer(peer.id, false);
+    for (const cand of target2.candEarly || []) onCandidate(target2, cand);
+    target2.candEarly = [];
+    await onDescription(target2, "offer", sdp);
   }
 
   // src/chat.ts
@@ -12127,9 +12578,9 @@
   }
   function volumePairs(peer) {
     const out = [];
-    for (const host of [peer.tile, rowOf.get(peer.tile)]) {
-      const range = host ? host.querySelector(".vol-range") : null;
-      const num = host ? host.querySelector(".vol-num") : null;
+    for (const host2 of [peer.tile, rowOf.get(peer.tile)]) {
+      const range = host2 ? host2.querySelector(".vol-range") : null;
+      const num = host2 ? host2.querySelector(".vol-num") : null;
       if (range && num) out.push({ range, num });
     }
     return out;
@@ -12189,9 +12640,9 @@
 
   // src/host.ts
   var rowMenuEl = null;
-  function hostMenu(host) {
-    if (!host) return null;
-    if (!host.classList.contains("plist-row")) return host.querySelector(".menu");
+  function hostMenu(host2) {
+    if (!host2) return null;
+    if (!host2.classList.contains("plist-row")) return host2.querySelector(".menu");
     if (!rowMenuEl) {
       rowMenuEl = document.createElement("div");
       rowMenuEl.className = "menu row-menu";
@@ -12200,9 +12651,9 @@
     }
     return rowMenuEl;
   }
-  function wireDots(host) {
-    const dots = host.querySelector(".dots");
-    const menu = hostMenu(host);
+  function wireDots(host2) {
+    const dots = host2.querySelector(".dots");
+    const menu = hostMenu(host2);
     if (!dots || !menu) return;
     dots.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -12215,8 +12666,8 @@
         return;
       }
       menu.replaceChildren();
-      menu.dataset.peer = host.dataset.peer || "";
-      const peer = state.peers.get(host.dataset.peer);
+      menu.dataset.peer = host2.dataset.peer || "";
+      const peer = state.peers.get(host2.dataset.peer);
       const add = (label, run) => {
         const b = document.createElement("button");
         b.type = "button";
@@ -12229,22 +12680,22 @@
       };
       if (isAdmin(state.self)) {
         add("give admin", () => {
-          const id = host.dataset.peer;
+          const id = host2.dataset.peer;
           if (!id || isAdmin(id)) return;
           void issueClaim(state.auth.n + 1, [...state.auth.admins, id]);
         });
         add("mute", () => {
-          const peer2 = state.peers.get(host.dataset.peer);
+          const peer2 = state.peers.get(host2.dataset.peer);
           if (peer2) sealedMute(peer2);
         });
-        add("remove from room", () => sealedKick(host.dataset.peer));
-        const target = state.peers.get(host.dataset.peer);
-        if (target && target.fp && banOf(target.fp)) {
-          add("lift the ban on this identity", () => void unbanPeer(target.fp));
-        } else if (target && target.fp) {
+        add("remove from room", () => sealedKick(host2.dataset.peer));
+        const target2 = state.peers.get(host2.dataset.peer);
+        if (target2 && target2.fp && banOf(target2.fp)) {
+          add("lift the ban on this identity", () => void unbanPeer(target2.fp));
+        } else if (target2 && target2.fp) {
           add("ban for 30 days", () => {
-            void banPeer(target.fp, target.name);
-            sealedKick(target.id);
+            void banPeer(target2.fp, target2.name);
+            sealedKick(target2.id);
           });
         }
       }
@@ -12279,13 +12730,13 @@
       menu.hidden = false;
     });
   }
-  function wireAdmit(host) {
-    const button = host.querySelector(".admit");
+  function wireAdmit(host2) {
+    const button = host2.querySelector(".admit");
     if (!button) return;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (state.waiting || !host.dataset.peer) return;
-      const peer = state.peers.get(host.dataset.peer);
+      if (state.waiting || !host2.dataset.peer) return;
+      const peer = state.peers.get(host2.dataset.peer);
       if (peer) sealedAdmit(peer);
     });
   }
@@ -12667,8 +13118,8 @@
     box.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      const target = event.target;
-      if (target.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
+      const target2 = event.target;
+      if (target2.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
         return;
       const rect = box.getBoundingClientRect();
       const frame = grid.getBoundingClientRect();
@@ -13102,9 +13553,9 @@
       throw new Error("the padding key is reserved");
     const withPad = Object.assign({}, obj, { [PAD_KEY]: "" });
     const bytes = sealUtf8.encode(JSON.stringify(withPad)).length;
-    let target = PAD_BUCKETS.find((n) => n >= bytes);
-    if (!target) target = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
-    const need = target - bytes;
+    let target2 = PAD_BUCKETS.find((n) => n >= bytes);
+    if (!target2) target2 = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
+    const need = target2 - bytes;
     if (need > 0) withPad[PAD_KEY] = "A".repeat(need);
     return JSON.stringify(withPad);
   }
@@ -13191,10 +13642,10 @@
     paintState(peer);
     paintPin(peer);
   }
-  function refreshCodeCard(host, peer) {
-    const menu = hostMenu(host);
+  function refreshCodeCard(host2, peer) {
+    const menu = hostMenu(host2);
     if (!menu || menu.hidden) return;
-    if (menu.classList.contains("row-menu") && menu.dataset.peer !== (host.dataset.peer || ""))
+    if (menu.classList.contains("row-menu") && menu.dataset.peer !== (host2.dataset.peer || ""))
       return;
     let card = menu.querySelector(".sas");
     if (!peer.sas) {
@@ -13335,8 +13786,8 @@
         setBoardOpen(false);
         return;
       }
-      const target = event.target;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+      const target2 = event.target;
+      if (target2 && (target2.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target2.tagName))) {
         return;
       }
       if (!/^[1-9]$/.test(event.key)) return;
@@ -13986,20 +14437,20 @@
     const touch = window.matchMedia ? window.matchMedia("(hover: none)") : { matches: false };
     $("grid").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
-      const target = event.target;
-      if (target.closest("#self-pip")) {
+      const target2 = event.target;
+      if (target2.closest("#self-pip")) {
         state.selfPip = false;
         store("selfpip", 0);
         updateButtons();
         layoutStage();
         return;
       }
-      const tile = target.closest(".tile");
+      const tile = target2.closest(".tile");
       if (!tile) {
         setSpotlight("");
         return;
       }
-      if (target.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
+      if (target2.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
       if (pairStage()) {
         state.selfPip = !state.selfPip;
         store("selfpip", state.selfPip ? 1 : 0);
@@ -14010,7 +14461,7 @@
       const el2 = tile;
       const id = tileId(el2);
       if (!id) return;
-      if (touch.matches && !target.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
+      if (touch.matches && !target2.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
         for (const open of document.querySelectorAll(".tile.ctl")) open.classList.remove("ctl");
         el2.classList.add("ctl");
         clearTimeout(el2.ctlTimer);
@@ -14022,8 +14473,8 @@
     $("stage").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
       if (!$("stage").classList.contains("immersive")) return;
-      const target = event.target;
-      if (target.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
+      const target2 = event.target;
+      if (target2.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
       setChrome(!$("stage").classList.contains("chrome"));
     });
     $("chrome-btn").addEventListener("click", () => setChrome(true));
@@ -14031,9 +14482,9 @@
     const railEl = $("stage-rail");
     if (railEl) {
       railEl.addEventListener("click", (event) => {
-        const target = event.target;
-        if (target.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
-        const row = target.closest(".plist-row");
+        const target2 = event.target;
+        if (target2.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
+        const row = target2.closest(".plist-row");
         if (!row) return;
         const id = tileId(row);
         if (id) setSpotlight(id);
