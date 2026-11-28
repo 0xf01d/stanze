@@ -39,6 +39,13 @@
             </span>
           </label>
           <p id="room-hint" class="field-hint">leave empty to make a new room</p>
+          <label class="field"><span>kind</span>
+            <select id="room-mode" aria-describedby="room-mode-hint">
+              <option value="world" selected>world: a walkable map</option>
+              <option value="call">call: a grid of tiles</option>
+            </select>
+          </label>
+          <p id="room-mode-hint" class="field-hint">a new room's kind, fixed for as long as it lives; a room that exists keeps its own</p>
           <label class="check"><input id="noise" type="checkbox" checked> noise cancel</label>
         </fieldset>
 
@@ -268,7 +275,7 @@
         <button id="deaf-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F507.svg" alt="" width="22" height="22"><span>deafen</span></button>
         <button id="share-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F5A5.svg" alt="" width="22" height="22"><span>share screen</span></button>
         <button id="hand-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F590.svg" alt="" width="22" height="22"><span>raise hand</span></button>
-        <button id="world-btn" type="button" class="ctrl" aria-pressed="true" aria-label="show the call grid"><img class="ico" src="/openmoji/1F5BC.svg" alt="" width="22" height="22"><span>call grid</span></button>
+        <button id="world-btn" type="button" class="ctrl" aria-pressed="true" disabled aria-label="this room is a world: a walkable map"><img class="ico" src="/openmoji/1F5BC.svg" alt="" width="22" height="22"><span>world</span></button>
         <button id="stats-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F4C9.svg" alt="" width="22" height="22"><span>stats</span></button>
         <label class="pick perf-pick">performance
           <input id="perf-live" type="range" min="0" max="3" step="1" value="3" aria-label="performance: picture quality against bandwidth and compute" aria-describedby="perf-live-text">

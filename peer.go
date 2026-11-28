@@ -120,6 +120,13 @@ type clientMsg struct {
 	Room string `json:"room,omitempty"`
 	To   string `json:"to,omitempty"`
 
+	// Mode is what the join asks the room to be: `world` or `call`, and nothing
+	// else. It is read only on the join that makes a room, and only there; a
+	// join to a room that already exists is seated without it, and is told the
+	// room's own mode instead. An empty field is the default, which is world.
+	// A value that is neither word is a refused join and not a repaired one.
+	Mode string `json:"mode,omitempty"`
+
 	// b is an opaque, already encrypted payload for another peer or for the
 	// whole room. It stays raw JSON: the relay copies it without unquoting or
 	// quoting it again, and the server never reads it.
@@ -133,12 +140,18 @@ type clientMsg struct {
 // and no roster field, so a one-line change cannot ship one either. The ice
 // list rides its own frame and is only ever minted for a pair that proved
 // itself.
+//
+// Mode is the one field that describes the room and not the guests: it is the
+// word the room was made with, `world` or `call`, and it rides the `joined`
+// frame so both guests of a room read the same answer. It names nothing about
+// who is inside, and it is set from the room record and from nowhere else.
 type serverMsg struct {
 	T    string      `json:"t"`
 	Self string      `json:"self,omitempty"`
 	Peer *peerInfo   `json:"peer,omitempty"`
 	From string      `json:"from,omitempty"`
 	Code string      `json:"code,omitempty"`
+	Mode string      `json:"mode,omitempty"`
 	Ice  []iceServer `json:"ice,omitempty"`
 }
 

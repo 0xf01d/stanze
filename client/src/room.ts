@@ -35,6 +35,7 @@ import { canary } from './audit.js';
 import { roomW } from './gate.js';
 import { applyImmersive } from './phone.js';
 import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
+import { requestRoomMode, roomModeReset } from './roommode.js';
 import { clearChat, chatRestore } from './chat.js';
 
 // worldStart is the start area the next join of a room lands on. It comes from
@@ -43,13 +44,22 @@ import { clearChat, chatRestore } from './chat.js';
 let worldStart = '';
 
 // ---------------------------------------------------------------- room flow
-export async function enterRoom(room, pass, start?: string) {
+// enterRoom joins a room. `mode` is what the lobby picked for a room this page
+// is about to make, and it is empty for a join of a room that already exists (a
+// link, the last room, a door): a room's kind is decided once, by whoever made
+// it, and every later join is told it on the `joined` frame instead.
+export async function enterRoom(room, pass, start?: string, mode?: string) {
   worldStart = start || '';
   // A second submit while the first join is still loading would start the room
   // twice and leave the first pass holding a worker nobody owns any more.
   if (state.entering || state.ws) return;
   state.entering = true;
   try {
+    // The kind of the room this page is leaving goes with it, and the kind of
+    // this one is asked for here and answered by the server. Nothing about a
+    // room's kind is stored, so a second room cannot inherit the first one's.
+    roomModeReset();
+    requestRoomMode(mode);
     ensureSfx();
     preloadSfx();
     cancelReconnect();
@@ -348,6 +358,11 @@ export function leave(message) {
   if ($('chat-log')) clearChat();
   setHash('');
   worldStart = '';
+  // The kind goes with the room. `enterRoom` asks again for the room it is about
+  // to join, so a page that leaves a call and joins a world is a world from the
+  // first frame of the wait, and a page that is back in the lobby is holding no
+  // room's answer at all.
+  roomModeReset();
   // The room field keeps the last room, so another try needs no retyping.
   if (was) $('room').value = was;
   else suggestRoom();

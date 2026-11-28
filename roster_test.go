@@ -13,8 +13,10 @@ import (
 // sending its key bundle to ids nobody had confirmed.
 //
 // The field is gone from both sides. This pins the server half: the key set of
-// a marshalled frame is exactly the six fields below, and no `peers` key can
-// appear on it again without failing here first.
+// a marshalled frame is exactly the seven fields below, and no `peers` key can
+// appear on it again without failing here first. `mode` is the seventh and it is
+// not a roster: it is the room's own kind, one word of `world`/`call`, and it
+// names nobody.
 func TestJoinedFrameCarriesNoRoster(t *testing.T) {
 	raw, err := json.Marshal(serverMsg{
 		T:    "joined",
@@ -33,20 +35,22 @@ func TestJoinedFrameCarriesNoRoster(t *testing.T) {
 
 	// `omitempty` keeps the empty fields out, so the set is a subset of the
 	// allowed names rather than all of them. What matters is that nothing
-	// outside the list is ever written.
+	// outside the list is ever written. `mode` is written by handleJoin from
+	// the room record and by nothing else, so it cannot carry a roster either.
 	allowed := map[string]bool{
 		"t":    true,
 		"self": true,
 		"peer": true,
 		"from": true,
 		"code": true,
+		"mode": true,
 		"ice":  true,
 	}
 	var names []string
 	for name := range frame {
 		names = append(names, name)
 		if !allowed[name] {
-			t.Errorf("the joined frame carries %q, which is not one of the six fields", name)
+			t.Errorf("the joined frame carries %q, which is not one of the seven fields", name)
 		}
 	}
 	sort.Strings(names)
@@ -65,11 +69,11 @@ func TestJoinedFrameCarriesNoRoster(t *testing.T) {
 	if err := json.Unmarshal(zero, &zeroFrame); err != nil {
 		t.Fatalf("unmarshal zero: %v", err)
 	}
-	// The zero frame writes the two fields that have no omitempty; everything
+	// The zero frame writes the one field that has no omitempty; everything
 	// it writes must still be allowed.
 	for name := range zeroFrame {
 		if !allowed[name] {
-			t.Errorf("a zero frame writes %q, which is not one of the six fields", name)
+			t.Errorf("a zero frame writes %q, which is not one of the seven fields", name)
 		}
 	}
 }
