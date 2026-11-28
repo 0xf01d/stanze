@@ -190,7 +190,8 @@ jobs:
 
       # No filter stage, no client stage: the artifacts are in the checkout, so
       # the binary is one `go build` away and the drift job is what proves they
-      # are the right ones.
+      # are the right ones. The cross compile is the same stage build.sh runs,
+      # with GOOS and GOARCH in the environment and the matrix's GOAMD64.
       - name: build
         env:
           GOOS: linux
@@ -198,13 +199,10 @@ jobs:
           GOAMD64: ${{ matrix.goamd64 }}
           GIT_COMMIT: ${{ github.sha }}
         run: |
-          ./build.sh pack
-          id="${GIT_COMMIT:0:7}"
+          ./build.sh binaries
           mkdir -p out
-          go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commitID=$id" \
-            -o out/stanze-${{ matrix.label }} .
-          go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commitID=$id" \
-            -o out/selftest-${{ matrix.label }} ./cmd/selftest
+          mv bin/stanze out/stanze-${{ matrix.label }}
+          mv bin/selftest out/selftest-${{ matrix.label }}
           (cd out && sha256sum * > SHA256SUMS-${{ matrix.label }})
 
       - uses: actions/upload-artifact@v4
@@ -275,9 +273,11 @@ jobs:
       # a user gets from git. The drift job is what proves they are current;
       # this job is what proves they work.
       - name: build
+        env:
+          GIT_COMMIT: ${{ github.sha }}
         run: |
-          ./build.sh pack
-          go build -trimpath -buildvcs=false -ldflags "-s -w -X main.commitID=${GITHUB_SHA:0:7}" -o /tmp/stanze .
+          ./build.sh binaries
+          cp bin/stanze /tmp/stanze
 
       - name: smoke
         env: {PW: /tmp/pw/node_modules/playwright-core, ROOMSBASE: "http://127.0.0.1:8095", OUTDIR: shots}
