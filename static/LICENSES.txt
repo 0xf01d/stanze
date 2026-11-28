@@ -66,6 +66,13 @@ unmodified. Apache License 2.0.
 Full text: static/facemesh/LICENSE and static/facemesh/NOTICE.txt
 
 
+FACE SEGMENT: static/facemesh/selfie_segmenter.tflite
+-----------------------------------------------------
+MediaPipe Selfie Segmenter, unmodified. Apache License 2.0.
+  https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float32/latest/selfie_segmenter.tflite
+Full text: static/facemesh/LICENSE and static/facemesh/NOTICE.txt
+
+
 SPEECH AND AVATAR MASKS
 -----------------------
 static/gtcrn.wasm, static/gtcrn.js — the GTCRN streaming speech enhancer, built

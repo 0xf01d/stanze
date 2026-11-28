@@ -1,0 +1,192 @@
+/*
+ The parts of one room: a map a door names inside the room the guest is already
+ in, and the few decisions every page has to make the same way.
+
+ A room is a call with one conversation in it. A part is one of the maps that
+ conversation is held on: `office` and `conference` are two parts of one room, and
+ walking from one to the other does not leave the call. The room id is the room's
+ and never the map's, so the socket, the pairs, the role claim, the chat log and
+ every media track are the same before and after a move. What changes is the map
+ and everything drawn from it.
+
+ **A part is a map file, and its identity is the file.** `office.tmj` is the part
+ `office` whoever asked for it: the room that is named office, or a `part:` door of
+ any other room. That is the one rule that makes two pages able to answer "are we
+ standing on the same map" without agreeing on a room-wide naming scheme, and it
+ is why the position frame carries the map's own name and nothing longer.
+
+ Nothing here touches the page: no DOM, no socket, no map. Every decision below is
+ a function of its arguments, so `client/tools/part-test.mjs` drives all of it
+ without a browser, exactly as `zones.ts` and `proximity.ts` are driven.
+*/
+
+// PART_PREFIX is the one spelling that means "a part of this room". WorkAdventure's
+// exitUrl names a room three ways ('conference.tmj#from-office', '/#r=conference',
+// a full address) and every one of them still means "leave this room": a part is a
+// fourth spelling and nothing else is read as one, so a map ported from there keeps
+// behaving exactly as it did.
+export const PART_PREFIX = 'part:';
+
+// PART_RE is the shape of a part name: a plain slug, no scheme, no query, no
+// fragment, no dot and no slash that could climb, and nothing that is not a map of
+// this tree's own world folder. It is stricter than ROOM_RE on purpose — a part is
+// resolved under `/world/maps/` and nowhere else, and a name with a folder in it is
+// the one way out of that folder.
+export const PART_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+// PART_MAX is the longest part name PART_RE accepts, as a number. The part field of
+// a position frame is bounded by it, so a page that names a part longer than this
+// can not make every receiver hold a string of its choosing.
+export const PART_MAX = 64;
+
+// START_RE is the shape of the fragment a part door may carry: the id of a start
+// zone of the target map, which is the same alphabet a zone id has.
+const START_RE = /^[a-z0-9-]{1,32}$/;
+
+// partName answers a part name this tree will resolve, or an empty string for
+// anything else. It never trims, never lower cases and never repairs: a name that
+// is not exactly a part is not a part, because a guessed name would open a map
+// nobody asked for.
+export function partName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return PART_RE.test(raw) ? raw : '';
+}
+
+// partMapPath is the one file a part can be: a map beside this tree's own maps. It
+// answers an empty string for a name that is not a part, so a caller that forgot
+// partName fetches nothing rather than something outside `/world/maps/`.
+export function partMapPath(part: unknown): string {
+  const name = partName(part);
+  return name ? '/world/maps/' + name + '.tmj' : '';
+}
+
+// mapStem is the name a map file answers to: its last path segment without the
+// suffix. It is the part identity of a page, so `office.tmj` and the room `office`
+// are one name and two pages on one file agree whatever word they arrived with.
+export function mapStem(path: unknown): string {
+  const text = typeof path === 'string' ? path : '';
+  const last = text.slice(text.lastIndexOf('/') + 1);
+  return partName(last.replace(/\.[A-Za-z0-9]+$/, ''));
+}
+
+// DoorTarget is what an exitUrl names, decided before anything moves: a part of
+// this room, a room to leave for, or nothing this page can walk to. `why` is the
+// sentence a door with nothing to do hands to the note printer, and it is empty
+// for the two kinds that do move a guest.
+export type DoorTarget =
+  | { kind: 'part'; part: string; start: string }
+  | { kind: 'room'; room: string }
+  | { kind: 'none'; why: string };
+
+// doorTarget classifies one exitUrl. `roomOf` is the room reader the door already
+// had (`roomOfExit`), handed in rather than imported so this file stays free of
+// `location` and can be driven headless; it answers a room id or null.
+//
+// The part spelling is `part:<name>` with an optional `#<start zone>`, which is the
+// shape of a map door ('office.tmj#from-conference') with the one word that says
+// the map is inside the room. A part door whose fragment is not a zone id is
+// refused whole: landing on the map's own spawn instead would be this page
+// guessing where an author meant to put a guest.
+export function doorTarget(exit: unknown, roomOf: (exit: string) => string | null): DoorTarget {
+  const raw = typeof exit === 'string' ? exit : '';
+  const text = raw.trim();
+  if (!text) return { kind: 'none', why: 'names nothing' };
+  if (text.toLowerCase().startsWith(PART_PREFIX)) {
+    const rest = text.slice(PART_PREFIX.length);
+    const hash = rest.indexOf('#');
+    const part = partName(hash < 0 ? rest : rest.slice(0, hash));
+    if (!part) {
+      return { kind: 'none', why: 'a part is a plain map name, not a link: ' + text };
+    }
+    const start = hash < 0 ? '' : rest.slice(hash + 1);
+    if (start && !START_RE.test(start)) {
+      return { kind: 'none', why: 'a part door names a start zone or nothing: ' + text };
+    }
+    return { kind: 'part', part, start };
+  }
+  const room = roomOf(text);
+  if (room) return { kind: 'room', room };
+  return { kind: 'none', why: 'names a room this page cannot walk to: ' + text };
+}
+
+// partStep is whether a door may move this guest onto the part it names, and the
+// word to print when it may not.
+//
+// `here` is the map the guest stands on, by the name its file answers to, so a door
+// naming the map already under the guest moves nobody: the two are one map, and
+// re-entering it would drop the walk, the remotes and the script for a step nobody
+// took.
+//
+// `from` is the part the guest arrived from, while it is still standing in the door
+// that carried it there. A landing area that sits inside another door — the two
+// maps of one building each have one at the end of a corridor — would otherwise
+// carry the guest straight back, one bounce per cool window, and the room would
+// watch a guest flicker between two maps for as long as it stood still. The way
+// back is refused only until the guest has stepped out of that door, so a guest
+// that walks away and comes back later takes the same door it always could.
+export function partStep(
+  next: unknown,
+  here: unknown,
+  from = '',
+): { move: boolean; part: string; why: string } {
+  const part = partName(next);
+  if (!part) return { move: false, part: '', why: 'not a part of this room: ' + String(next) };
+  if (part === mapStem(here)) {
+    return { move: false, part, why: 'already standing on ' + part };
+  }
+  if (from && part === mapStem(from)) {
+    return { move: false, part, why: 'just came from ' + part };
+  }
+  return { move: true, part, why: '' };
+}
+
+// shouldRollAvatar is the one decision about the character a guest is drawn as: the
+// sheet is rolled on the join, and only when this browser has never stored a
+// choice. A door is not a join — a part move reloads the map and keeps the guest,
+// and a move between rooms is one page's second join of a browser that already
+// holds the character it picked — so neither may roll over a choice.
+//
+// `picked` is whether a sheet was ever stored, which is not the same question as
+// which sheet is stored: sheet 0 is a real choice and its absence alike, and a
+// truthiness test on the stored value can not tell them apart. `join` is whether
+// this mount is the first of the call, because a browser whose storage is blocked
+// (a private window) stores nothing and would otherwise roll on every door.
+export function shouldRollAvatar(picked: boolean, join: boolean): boolean {
+  return !!join && !picked;
+}
+
+// posPartOf reads the part field of a position frame as a receiver may trust it:
+// the empty string for a frame that carries none, a map name, and null for a field
+// that is there and is not a map name. The empty string is not "no map": it is a
+// page of a build that has no parts, standing on the map its room joined on. Null is
+// a field this page will not draw from at all.
+export function posPartOf(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === '') return '';
+  return partName(raw) || null;
+}
+
+// samePlace answers whether a peer whose frame named `theirs` stands on the map
+// under this page's feet. `mine` is this page's map name, and `base` is the map
+// this call joined on, which is where a frame with no part field stands: a build
+// without parts can only be on the map its room opened.
+//
+// A false here is the whole of the rule that keeps an avatar out of a wall. Two
+// maps of one room share an origin and nothing else, so (900, 700) is a place on
+// one and a wall on the other; the only honest answer for a guest on another part
+// is to draw it nowhere.
+export function samePlace(mine: string, theirs: string | null, base: string): boolean {
+  if (theirs === null) return false;
+  const at = theirs === '' ? partName(base) : theirs;
+  const here = mapStem(mine);
+  return !!at && !!here && at === here;
+}
+
+// acrossWord is the word a row carries about a peer this page can not draw: nothing
+// while it stands where this page does, and the part it is in otherwise. It is the
+// honest answer to "where is that guest" when the answer is a different map, and it
+// is a word and not a place, so the row can never be read as a position.
+export function acrossWord(mine: string, theirs: string | null, base: string): string {
+  const here = mapStem(mine);
+  if (theirs === null || (theirs === '' ? partName(base) : theirs) === here) return '';
+  return 'in ' + (theirs || partName(base) || 'another room');
+}

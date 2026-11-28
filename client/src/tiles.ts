@@ -34,6 +34,26 @@ function paintRowName(row, name, local) {
   row.setAttribute('aria-label', local ? `${name}, you` : name);
 }
 
+// paintRowPart shows which part of the room a guest stands on, on its row: a word
+// and never a place. A guest that walked through a door into another map of this
+// same room is still paired, still in this conversation and still on every list
+// this page has; the one thing this page can not do is draw it, because its place
+// belongs to a map nobody here is standing on. The row is where that is said, so
+// the answer to "where did they go" is a word beside their name and not an avatar
+// clamped into a wall.
+//
+// The node is made with the rest of the row and starts hidden, so a room whose
+// guests all stand on one map is laid out and painted exactly as it was. An empty
+// word hides it again, which is what a guest walking back into this part does.
+export function paintRowPart(row, part) {
+  const tag = row && row.querySelector('.row-part');
+  if (!tag) return;
+  const word = String(part || '');
+  if (tag.textContent !== word) tag.textContent = word;
+  tag.hidden = !word;
+  tag.title = word ? 'this guest is on another part of the room: ' + word : '';
+}
+
 // paintRowDeaf shows the deafened mark on a member row: a deaf member hears and
 // sends nothing, so the row is the only place for it.
 export function paintRowDeaf(row, deaf) {
@@ -276,6 +296,10 @@ function makeRow(id, name, local = false) {
     // The same two marks as the tile, so a member in the rail carries its
     // status where the rail shows it and the stage can be in the grid.
     el('span', { class: 'row-status-word', hidden: true }),
+    // The part of the room this guest stands on, when it is not this page's. It
+    // is a word, and it is hidden on a row whose guest is on this map, so a room
+    // with one map never shows it.
+    el('span', { class: 'row-part', hidden: true }),
     el('span', {
       class: 'row-status-idle',
       hidden: true,

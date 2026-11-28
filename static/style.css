@@ -1764,6 +1764,24 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   white-space: nowrap;
 }
 .plist-row .row-you { flex: none; color: var(--soft); }
+/* The part of the room a guest stands on, on its row: a word and never a place.
+   A guest that walked through a door into another map of the same room is still
+   in the conversation and can not be drawn — (900, 700) on one map is a wall on
+   the other — so its row is the one place this page says where it went. Hidden
+   while the guest is on this page's own map, so a room with one map never shows
+   it and is laid out exactly as before. */
+.plist-row .row-part {
+  flex: none;
+  max-width: 40%;
+  padding: 0 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--soft);
+  border: 1px solid var(--edge);
+  font-size: var(--fs-tiny);
+}
+.plist-row .row-part[hidden] { display: none; }
 /* The deafened mark on a member row. It is the same drawing as the toolbar
    button. A hidden mark must stay hidden over the flex rule. */
 .plist-row .row-deaf { flex: none; display: flex; align-items: center; }
