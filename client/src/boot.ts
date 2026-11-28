@@ -293,10 +293,12 @@ win().e2eApp = {
     if (pick) pick.value = state.look;
     return lookRestart();
   },
-  setLookGrace: (ms) => {
+  setLookGrace: async (ms) => {
     state.lookGraceMs = Math.max(0, Number(ms) || 0);
     state.lookGrace = 0;
-    if (!lookOn()) return lookRestart();
+    // While an effect is on there is nothing to restart: the new grace is read
+    // when the last one goes off.
+    if (!lookOn()) await lookRestart();
   },
   setMask: (names) => {
     state.masks = maskSet(names);

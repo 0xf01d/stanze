@@ -488,7 +488,7 @@ function fileDiskAbort(rec) {
   rec.writes = pending.then(() => writer.abort()).catch(() => {});
 }
 
-function fileAccept(rec, button) {
+async function fileAccept(rec, button) {
   const peer = state.peers.get(rec.peerId);
   if (!peer || !peer.keys) {
     fileFinishIn(rec, 'gone');
@@ -496,13 +496,12 @@ function fileAccept(rec, button) {
   }
   // The picker must run inside the accepting click, or the browser refuses it. A
   // closed picker sends no accept and the offer stays for a second click.
-  return fileDiskOpen(rec).then((ok) => {
-    if (ok === null) {
-      if (button) button.disabled = false;
-      return;
-    }
-    fileAcceptGo(rec, peer, ok);
-  });
+  const ok = await fileDiskOpen(rec);
+  if (ok === null) {
+    if (button) button.disabled = false;
+    return;
+  }
+  fileAcceptGo(rec, peer, ok);
 }
 
 function fileAcceptGo(rec, peer, disk) {

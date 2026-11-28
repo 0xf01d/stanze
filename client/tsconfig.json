@@ -9,6 +9,7 @@
     "noImplicitAny": false,
     "strictNullChecks": false,
     "noImplicitThis": false,
+    "noImplicitReturns": true,
     "noEmit": true,
     "isolatedModules": true,
     "skipLibCheck": true,
