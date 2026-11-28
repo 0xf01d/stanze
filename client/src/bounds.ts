@@ -331,6 +331,139 @@ export const UI_ROWS_MAX = 5;
 // for this too.
 export const UI_ID = /^[A-Za-z0-9_.-]{1,32}$/;
 
+// ------------------------------------------------------------ WA.room
+// The bounds of the two members a script uses to change the room it is standing
+// in: `WA.room.load` asks to walk to another room, and `WA.room.setTiles`
+// repaints cells of the map. `WA.room.onEnterZone`/`onLeaveZone` are the third
+// member and they carry no bound of their own: the zone id and the display name
+// are the loader's (`zones.ts`), imported by the host rather than copied, and
+// the delivery half of that hook was already there.
+//
+// Every number here is applied twice, as the rest of this file is: once in the
+// frame (`static/script-host.js`, which can not import this module) and once on
+// the page. A cell a script names is a number off a frame, so the host refuses a
+// request that is not whole cells before the page sees it, and the page refuses
+// the whole request when one cell lands outside the map it holds.
+
+// ROOM_TILES_MAX is how many cells one `setTiles` may touch. WorkAdventure's
+// call takes a list of cells; this tree's subset is that list, capped, all in
+// one message and all or nothing. Thirty-two is four rows of eight: enough to
+// paint a door, a sign or a strip of floor, and small enough that the copy a
+// page makes of the request is one bounded array.
+export const ROOM_TILES_MAX = 32;
+
+// ROOM_GID_MAX is the largest tile id a request may name. Tiled keeps its flip
+// flags in the top three bits of a cell (`map.ts` gidOf masks 0x1fffffff), so a
+// cell id past this is not a tile at all and is refused rather than masked into
+// a different one.
+export const ROOM_GID_MAX = 0x1fffffff;
+
+// ROOM_LAYER is the alphabet a layer name is matched against. A layer is named
+// by the map's own author in the Tiled file, and the frame sends the name the
+// script typed: it is matched, never repaired, so a script that means the
+// floor layer has to spell it the way the map does.
+export const ROOM_LAYER = /^[A-Za-z0-9 _-]{1,32}$/;
+
+// ROOM_TILES_PER_SEC is how many repaints one page forwards in a second. A
+// repaint of thirty-two cells costs a canvas draw each, so a script in a loop
+// would be a page that draws nothing else; eight a second is more than a map
+// that changes a wall on a timer needs.
+export const ROOM_TILES_PER_SEC = 8;
+
+// ROOM_LOADS_PER_SEC is how many room moves one page starts in a second. A move
+// leaves the map and closes the frame that asked, which is the same shape as
+// `WA.nav.goToRoom` and takes the same rate: one a second is a guard against a
+// bug in a script, not against a map.
+export const ROOM_LOADS_PER_SEC = 1;
+
+// ROOM_LOAD_MAX is how long a room a script asks to walk to may be, before the
+// door's own rule (`roomworld.ts` roomOfExit) reads it. WorkAdventure names a
+// door as a map beside this one, as a page of this site, or as a full address,
+// so this is the length of a short path and not of a document.
+export const ROOM_LOAD_MAX = 256;
+
+// How many of each request a page keeps for a test to read. A script that loads
+// a room in a loop or repaints on every frame must not grow this page's memory:
+// the record is the newest few and the rest are acted on and forgotten.
+export const ROOM_LOADS_KEPT = 20;
+export const ROOM_TILES_KEPT = 20;
+
+// One cell a script asked to repaint, and one repaint request: a layer, which is
+// the empty string for "the map's own floor", and the cells. The cap on the list
+// is the host's and the cells are whole map cells by the time this type exists.
+export type RoomCell = { x: number; y: number; gid: number };
+export type RoomPaint = { layer: string; cells: RoomCell[] };
+
+// roomLayer answers the layer a repaint names, or an empty string. It is the
+// same rule as `uiId`: a name outside the alphabet is not repaired into one,
+// because a layer a page guessed at is a layer the map did not name.
+export function roomLayer(raw: unknown): string {
+  return typeof raw === 'string' && ROOM_LAYER.test(raw) ? raw : '';
+}
+
+// roomAsk answers the text a `WA.room.load` call may carry, or an empty string.
+// It is a bound and not a normalisation: the id a script names is whatever
+// WorkAdventure writes for a door (a map beside this one, a page of this site, a
+// full address), so the shape of it is the door's own rule and lives with the
+// door (`roomworld.ts` roomOfExit, handed in by the page). What is checked here
+// is only that the text is a string of a sane length with no control character:
+// those are the fields that would reach a URL parser looking like one string and
+// parsing as another, and a string over the cap is a path this tree does not
+// have. It refuses and never repairs, like every other rule in this file.
+export function roomAsk(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  if (!raw.length || raw.length > ROOM_LOAD_MAX) return '';
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return '';
+  }
+  return raw.trim();
+}
+
+// roomTiles reads one `setTiles` request into the shape the page acts on, and
+// answers null for a request this tree will not carry. It is all or nothing: one
+// entry that is not a whole, non-negative cell, one tile id past ROOM_GID_MAX,
+// or more than ROOM_TILES_MAX entries refuses the whole list, so a bad entry can
+// not leave a map half painted.
+//
+// Both spellings WorkAdventure accepts are read - `[[x, y, tile], ...]` and
+// `[{ x, y, tile }, ...]` - and neither invents a cell: a missing field is
+// NaN, which is not a whole number, which is a refusal.
+export function roomTiles(raw: unknown, layer: unknown): RoomPaint | null {
+  // A layer the script did not name is the map's own floor, which the page
+  // resolves; a layer it named must be inside the alphabet or nothing is sent.
+  if (layer !== undefined && layer !== null && layer !== '' && !roomLayer(layer)) return null;
+  const named = roomLayer(layer);
+  const list = Array.isArray(raw) ? raw : [];
+  if (!list.length || list.length > ROOM_TILES_MAX) return null;
+  const cells: RoomCell[] = [];
+  for (const one of list) {
+    let x: unknown;
+    let y: unknown;
+    let gid: unknown;
+    if (Array.isArray(one)) {
+      x = one[0];
+      y = one[1];
+      gid = one[2];
+    } else if (one && typeof one === 'object') {
+      const bag = one as Record<string, unknown>;
+      x = bag.x;
+      y = bag.y;
+      gid = bag.tile === undefined ? bag.gid : bag.tile;
+    } else {
+      return null;
+    }
+    // A field is a number and never a string that would coerce into one: a
+    // blank string is `0` to `Number`, so coercing would turn a typo in a cell
+    // into a write on the map's corner.
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof gid !== 'number') return null;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) return null;
+    if (!Number.isInteger(gid) || gid < 0 || gid > ROOM_GID_MAX) return null;
+    cells.push({ x, y, gid });
+  }
+  return { layer: named, cells };
+}
+
 // uiText keeps one message box's text printable and short, or answers an empty
 // string for a value that can not be one. A control character is dropped rather
 // than drawn: a message a map sends is read in this page, so a newline or an
