@@ -38,10 +38,10 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/room.ts](src/room.ts) | 383 | Create, join, wait, leave, and the lobby that drives them. |
+| [src/room.ts](src/room.ts) | 386 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 219 | The websocket frames, both directions. |
-| [src/peers.ts](src/peers.ts) | 382 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
+| [src/peers.ts](src/peers.ts) | 385 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 912 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/host.ts](src/host.ts) | 289 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
@@ -108,7 +108,7 @@ module in `src` has no row yet.
 | [src/asr.ts](src/asr.ts) | 1290 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2596 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 912 | The device pickers of the join card and the toolbar. |
+| [src/devices.ts](src/devices.ts) | 914 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1097 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory
@@ -116,8 +116,8 @@ module in `src` has no row yet.
 | File | What it does |
 | --- | --- |
 | [build.mjs](build.mjs) | Bundles `src/boot.ts` into `../static/app.js` with esbuild; `--watch` rebuilds on change. |
-| [tsconfig.json](tsconfig.json) | The checker settings: ES2022, bundler resolution, no emit. |
-| [eslint.config.mjs](eslint.config.mjs) | The lint rules: the recommended sets, and the security and HTML sink plugins. |
+| [tsconfig.json](tsconfig.json) | The checker settings: ES2022, bundler resolution, no emit, and `strict` — off for `noImplicitAny` and `strictNullChecks`, which the tree is not ready for yet. |
+| [eslint.config.mjs](eslint.config.mjs) | The lint rules: the recommended sets, the security and HTML sink plugins, and the per-file line, per-function line and complexity limits. |
 | [package.json](package.json) | The dev dependencies, all pinned to exact versions, and the build, check, lint, format and outdated scripts. |
 | [.npmrc](.npmrc) | `save-exact`, so the next installed version is written as a pin. |
 | [tools/overview.mjs](tools/overview.mjs) | Rewrites the counts in this file and names a module that has no row yet. |
