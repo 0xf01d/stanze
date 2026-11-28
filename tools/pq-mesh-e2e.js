@@ -297,8 +297,22 @@ async function dump(page, label, errors) {
       return p.length === 2 && p.every((x) => x.ready === 'ready' && x.fp) ? p : null;
     }, null, 90000, 'reload mesh');
     const idBack = await a.page.evaluate(() => window.e2eApp.identity());
-    check('the identity survives a reload', !!idBack && idBack.fp === fps.alice, idBack && idBack.fp);
-    check('the device is still reported as kept', !!idBack && idBack.device === 'kept', idBack && idBack.device);
+    // The two shapes promise different things and only one of them can promise
+    // continuity (#63). A sealed seed reopens, so the fingerprint and 'kept'
+    // come back exactly. A WebCrypto key cannot be exported and is not written
+    // as a handle, so that browser presents a new key and says 'page only': the
+    // assertion is that it says so, not that the key came back.
+    if (idBack && idBack.kind === 'webcrypto') {
+      check('a WebCrypto identity is a new key after the reload', !!idBack && idBack.fp !== fps.alice,
+        { before: fps.alice, after: idBack && idBack.fp });
+      check('and the page says the key is per page, not that it failed', !!idBack && idBack.device === 'page',
+        idBack && idBack.device);
+      check('the page does not call the reload an identity change', !!idBack && !/could not be reopened/.test(idBack.note),
+        idBack && idBack.note);
+    } else {
+      check('the identity survives a reload', !!idBack && idBack.fp === fps.alice, idBack && idBack.fp);
+      check('the device is still reported as kept', !!idBack && idBack.device === 'kept', idBack && idBack.device);
+    }
     const pinsBack = await a.page.evaluate(() => window.e2eApp.pins());
     check('the pin survives a reload', pinsBack.some((r) => r.label === 'bob' && r.fp === bobPeer.fp), JSON.stringify(pinsBack));
     const knownAgain = await a.page.evaluate((id) => window.e2eApp.pinState(id), bobPeer.id);

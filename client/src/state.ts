@@ -121,8 +121,8 @@ export const state = {
   wasmOk: false, // /pq.wasm loaded and the self test passed once
   wasmTest: null, // the result of that self test, for the stats panel
   identity: null, // our per-call key bundle, wiped in leave
-  idKey: null, // our long-term Ed25519 identity, kept when the browser allows it
-  device: '', // kept, fresh (stored record would not reopen) or session (nothing kept)
+  idKey: null, // our long-term Ed25519 identity; a WebCrypto one lives for this page only
+  device: '', // kept, page (per-page WebCrypto key), fresh (a record would not reopen) or session (nothing kept)
   sid: '', // session id of this call, public, never a secret
   w: '', // SPAKE2 scalar of the room passphrase, never sent
   wGen: 0, // the generation of the derivation in flight, so the newest one wins

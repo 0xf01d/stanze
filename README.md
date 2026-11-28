@@ -37,9 +37,15 @@ page, so nothing of a real room is in the pictures.
 - **Sealed by default.** Names, chat, files and every media frame are encrypted
   in the browser. The server forwards opaque `enc` blobs and has no clear path
   to fall back to.
-- **Pinned identities.** Each browser holds a long-term Ed25519 identity and a
-  per-origin pin list. A changed key closes the pair until someone confirms a
-  device reset.
+- **Pinned identities.** Each browser holds an Ed25519 identity and a per-origin
+  pin list: the public keys it has seen before, under local labels. A key that
+  comes back revoked, or a label asked to hold a second key, closes the pair
+  until someone confirms a device reset. The pin recognises a key, not a device:
+  it does not make an identity outlive the browser. Where the key can live in
+  non-extractable WebCrypto storage it is kept for the page only — the browser
+  will not export it and a second tab stalls on a stored handle — so after a
+  reload that browser presents a new key, and the app says so rather than
+  reporting an identity change.
 - **Optional waiting room.** An admin can hold new guests outside until a
   member lets them in; the server enforces who may admit whom.
 - **A passphrase that can change.** The value the lobby holds becomes a gate the
