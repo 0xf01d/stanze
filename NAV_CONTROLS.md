@@ -23,15 +23,15 @@ and the one `HANDLERS` table at `:341`.
 
 | member | verdict | where it stands today |
 |---|---|---|
-| `disablePlayerControls` / `restorePlayerControls` | **absent; the substrate is there** | the walk keys are one set on the view (`client/src/world.ts:1724` `held`), fed by the keyboard at `:1941` and the touch pad at `:1793`, and spent by `Walker.step` at `:2000`. Nothing reads a "movement is off" flag, because there is none |
+| `disablePlayerControls` / `restorePlayerControls` | **absent; the substrate is there** | the walk keys are one set on the view (`client/src/world.ts:447` `held`), fed by the keyboard at `:721` and the touch pad at `:569`, and spent by `Walker.step` at `:272`. Nothing reads a "movement is off" flag, because there is none |
 | `disableWebcam` / `disableMicrophone` / `turnOffWebcam` / `turnOffMicrophone` | **absent** | the guest's own toggles: `client/src/boot.ts:946` and `:951` wire the two buttons, and `client/src/media.ts:106` `ask()` is what actually opens a device |
 | `disablePlayerProximityMeeting` / `restore` | **absent** | the talk rule is one function, `client/src/proximity.ts:49` `judge()` |
 | `disableScreenSharing` / `restore` | **absent** | `client/src/screen.ts:33` `startShare()`, wired at `client/src/boot.ts:941` |
 | `disableMapEditor` / `restore` | **not applicable** | this tree has no map editor to disable |
 | `disableInviteButton` / `restore` | **not applicable** | there is no invite button; the room link is copied from `client/src/boot.ts:978` |
 | `disableRoomList` / `restore` | **not applicable** | there is no room list; a room is joined by its link |
-| `disableWheelZoom` / `disableRightClick` / `restore` | **not applicable** | there is no wheel zoom, and no right-click-to-move: the only pointer gesture on the map is a left drag to look around (`client/src/world.ts:1809` `startPan`) |
-| `WA.camera.*` (camera lock) | **absent, and refused** | the camera is the follow camera plus a drag, and a walk key is what puts it back (`client/src/world.ts:1877` `panTo`, `:1890` `panBack`, `:2038` the camera of the frame) |
+| `disableWheelZoom` / `disableRightClick` / `restore` | **not applicable** | there is no wheel zoom, and no right-click-to-move: the only pointer gesture on the map is a left drag to look around (`client/src/world.ts:589` `startPan`) |
+| `WA.camera.*` (camera lock) | **absent, and refused** | the camera is the follow camera plus a drag, and a walk key is what puts it back (`client/src/world.ts:657` `panTo`, `:670` `panBack`, `:842` the camera of the frame) |
 
 ## What this build does with each
 
@@ -66,7 +66,7 @@ than by a script at run time.
 
 **REFUSE: `WA.camera.*`.** A lock is a camera the guest can not take back, and
 the tree already promises the opposite in one line: a walk key is a walk and the
-the map comes back under the avatar (#20, `client/src/world.ts:1952`). A script that
+the map comes back under the avatar (#20, `client/src/world.ts:812`). A script that
 pinned the camera could point it away from the guest's own avatar — the guest
 would lose the one thing that says where they are — and WorkAdventure's camera
 API defines no visible indication to make that honest. It also collides head on

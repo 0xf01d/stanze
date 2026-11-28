@@ -76,7 +76,8 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/world.ts](src/world.ts) | 2336 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
+| [src/map.ts](src/map.ts) | 1306 | The map loader: one Tiled file into a `World` — its tilesets and layers, the collision grid, the zones, the spawn, the animation of its tiles, its parallax and the script URL its properties name. |
+| [src/world.ts](src/world.ts) | 1059 | The world on screen: the character sheets and the avatar pick, the walking avatar of this page, and the canvas view with its camera and its drag. Re-exports the loader, so `world.js` is still the whole world surface. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 219 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 164 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
