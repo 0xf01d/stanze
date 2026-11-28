@@ -31,7 +31,7 @@ One line per work item, newest last.
 - The microphone and the camera are off until their button is pressed; the first press asks for the permission, and a visitor can watch without sharing.
 - The rnnoise output goes through a ring buffer, so no frame tail is dropped: 480 is not a multiple of the 128 sample render quantum.
 - The rnnoise worklet has a safety net: if loud input comes out near silent for 300 ms, it passes the dry signal for 5 s and then tries again.
-- QUEUE.md and DONE.md are served by the server from the binary, and a copy is published at https://ocbot-files.ch-test.katia.sh/stanze/.
+- DONE.md is served by the server from the binary, and a copy is published at https://ocbot-files.ch-test.katia.sh/stanze/. The roadmap that used to sit beside it as QUEUE.md is a pinned issue on the tracker instead, because a file in a checkout cannot link to the work and goes stale between ships.
 - Pressing enter asks for the camera and the microphone in one prompt and starts the call with both on; a refusal or a missing device still joins, with the devices that did not open off and a short status line (this replaces the earlier watch-only default).
 - The browser remembers the microphone, camera, media path and rnnoise choice beside the name; a stored camera off joins without asking for the camera at all.
 - Every remote tile has a volume slider from 0 to 200 percent on its own Web Audio gain, 100 is unity, the percent is kept per peer name.
