@@ -21,9 +21,11 @@ import { paintState, refreshCodeCard } from './gate.js';
 // ------------------------------------------------------------- identity and pins
 //
 // The long-term identity is Ed25519 and signing only: never a KDF input, never
-// static ECDH, never a KEM. It lives in IndexedDB, non-extractable where the
-// browser can hold such a key, and never in localStorage, a cookie or the
-// server. A browser that can not keep a key gets a fresh one per page and says so.
+// static ECDH, never a KEM. It never reaches localStorage, a cookie or the
+// server. Where the browser can hold such a key non-extractable it is kept for
+// the page only, because the browser will not export it and a stored handle
+// stalls a second tab; elsewhere a sealed seed outlives the page. Either way the
+// page says which, and a browser that can keep nothing says that instead.
 const ID_DB = 'stanze-identity';
 
 // The root a room was handed, per identity. A room named without a root (a
@@ -69,9 +71,13 @@ const ID_CHALLENGE = 'stanze identity';
 
 const ID_NOTE = {
   kept: 'the identity is kept in this browser',
+  page: 'this browser keeps the identity for this page only: a reload presents a new key to the others',
   fresh: 'the stored identity could not be reopened: a new key for this page',
   session: 'this browser keeps no identity: a new key each load, the device stays unverified',
 };
+
+// The short word of the same fact, for a stats cell.
+const ID_WORD = { kept: 'kept', page: 'page only', fresh: 'stored key unusable', session: 'none' };
 
 let idDb = null;
 
@@ -234,25 +240,32 @@ async function provesKey(pub, sign) {
 
 // subtleIdentity is the preferred shape: WebCrypto holds a non-extractable
 // Ed25519 key and no script can export it, not even this origin.
+//
+// The price of that property is that the key cannot be handed back to a later
+// page: a non-extractable CryptoKey is not exportable, and the one way to keep
+// it (writing the handle into the record) stalls the read in a second tab, so
+// this page's key is a per-page key and `reopens` says so. Only the public half
+// is written, and its record kind is `page` rather than `public`, so the next
+// load can tell a key it was never going to reopen from a record that broke.
 function subtleIdentity(key, pub) {
   return {
     kind: 'webcrypto',
+    reopens: false,
     pub,
     fp: fingerprint(pub),
     sign: (msg) => crypto.subtle.sign({ name: 'Ed25519' }, key, b64d(msg)).then(b64e),
-    // Only the public half is written. A live CryptoKey in a record makes the
-    // read of that record stall in Firefox once a second tab of the same
-    // browser shares the profile, and a join then never starts. The key stays
-    // in this page; a reload that cannot rebuild it makes a fresh one.
-    store: () => ({ kind: 'public', pub }),
+    store: () => ({ kind: 'page', pub }),
   };
 }
 
 // seedIdentity is the fallback: the wasm module signs with a 32 byte seed, and
-// the database keeps it sealed under a non-extractable AES-GCM key.
+// the database keeps it sealed under a non-extractable AES-GCM key. Sealed is
+// something a later page can reopen, which is the one thing the WebCrypto shape
+// above cannot do.
 function seedIdentity(seed, pub, kind) {
   return {
     kind,
+    reopens: true,
     pub,
     fp: fingerprint(pub),
     seed,
@@ -298,23 +311,42 @@ let identityInPagePub = '';
 
 // reopenIdentity hands back the key this page already made, and otherwise looks
 // for one the browser kept. Only a sealed seed can be rebuilt: the public half
-// of a WebCrypto key cannot sign, so that shape needs the handle the record no
-// longer carries and is reported as unusable.
+// of a WebCrypto key cannot sign, so a `page` record is not a failure to report
+// as one, it is the shape saying plainly that it keeps nothing across a load.
+//
+// The answer names which of the three it was, because the caller has to tell a
+// browser that never intended to keep the key from a record that was there and
+// would not open. `state.device` is what the UI says, and saying "could not be
+// reopened" about a key that was never reopenable is the bug: it reads as a
+// changed device on an ordinary reload.
+//
+//   key     the key, when the record could be reopened
+//   why     'kept'    a sealed seed came back and proved itself
+//           'page'    a WebCrypto key from this page: per page by design
+//           'broken'  a record that should have reopened and did not
+//           'none'    no record at all
 async function reopenIdentity(rec) {
-  if (identityInPage && rec && rec.pub && rec.pub === identityInPagePub) return identityInPage;
-  if (!rec || !rec.pub) return null;
+  if (identityInPage && rec && rec.pub && rec.pub === identityInPagePub)
+    return { key: identityInPage, why: 'kept' };
+  if (!rec || !rec.pub) return { key: null, why: 'none' };
   if (rec.kind === 'sealed' && rec.wrap && rec.iv && rec.ct) {
     try {
       const seed = new Uint8Array(
         await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, rec.wrap, rec.ct),
       );
       const kept = seedIdentity(seed, rec.pub, 'sealed');
-      return (await provesKey(rec.pub, kept.sign)) ? kept : null;
+      return (await provesKey(rec.pub, kept.sign))
+        ? { key: kept, why: 'kept' }
+        : { key: null, why: 'broken' };
     } catch {
-      return null;
+      return { key: null, why: 'broken' };
     }
   }
-  return null;
+  // A record this build wrote for a WebCrypto key. It holds the public half by
+  // design, so there is nothing to reopen and nothing has gone wrong.
+  if (rec.kind === 'page') return { key: null, why: 'page' };
+  // An older record, or one whose fields do not have the shape a key needs.
+  return { key: null, why: 'broken' };
 }
 
 function loadPins() {
@@ -341,14 +373,27 @@ export function ensureIdentity() {
     } catch {
       /* no local database */
     }
-    let key = await reopenIdentity(rec);
+    const back = await reopenIdentity(rec);
+    let key = back.key;
     if (key) {
       state.device = 'kept';
     } else {
       key = await createIdentity();
       if (!key) throw new Error('no identity key');
-      // A record was there: its key could not be used, so this is a new one.
-      state.device = rec ? 'fresh' : 'kept';
+      // Three different things, three different words:
+      //
+      //   broken   a record was there and should have opened, and did not. That
+      //            is the one real failure and it keeps the alarm word, even
+      //            though the page has a working key again: the identity the
+      //            others pinned is gone and they will see a stranger.
+      //   page     the record was a WebCrypto public half, which this build
+      //            deliberately cannot reopen, so nothing went wrong. The new
+      //            key is per page too while this browser keeps that shape.
+      //   kept     no record yet, or a page record replaced by a sealed key
+      //            that a later load can reopen.
+      if (back.why === 'broken') state.device = 'fresh';
+      else if (key.reopens === false) state.device = 'page';
+      else state.device = 'kept';
       identityInPage = key;
       identityInPagePub = key.pub;
       try {
@@ -374,6 +419,12 @@ export function ensureIdentity() {
 
 export function deviceNote() {
   return ID_NOTE[state.device] || ID_NOTE.session;
+}
+
+// deviceWord is the same fact in a few words, for a row of the stats panel
+// where the full sentence would not fit.
+export function deviceWord() {
+  return ID_WORD[state.device] || ID_WORD.session;
 }
 
 // pinState says what a proved fingerprint means here. A pin is stored by

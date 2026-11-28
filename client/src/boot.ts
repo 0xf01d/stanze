@@ -69,6 +69,7 @@ import { setStatsOpen, startStats, statsOpen, stopStats, updateStats } from './s
 import { win } from './sealed.js';
 import {
   deviceNote,
+  deviceWord,
   pinPeer,
   pinState,
   renamePin,
@@ -161,6 +162,10 @@ win().e2eApp = {
           fp: state.idKey.fp,
           device: state.device,
           note: deviceNote(),
+          // The same fact in the few words the stats panel prints: a browser
+          // that keeps the key for the page only has to say so next to the
+          // fingerprint it will not have after a reload.
+          word: deviceWord(),
           sid: state.sid,
         }
       : null,
