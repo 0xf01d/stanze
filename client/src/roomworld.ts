@@ -191,32 +191,33 @@ export async function worldEnter(room: string, start?: string) {
     // sealed pair. A line it asks the room to say is drawn here, as the map's
     // script, never as a guest.
     if (host) host.close();
-    host = startScript('', () => {});
+    host = startScript('');
     chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
     // nothing here serves, so the file is checked before a frame is made for it.
     // A miss costs one HEAD and no console line.
     if (world.script) {
-      host = startScript(
-        world.script,
-        (text) => addChatLine('map script', text, Date.now()),
+      host = startScript(world.script, {
+        // A line the script asks the room to say is drawn as the map's script,
+        // never as a guest.
+        say: (text) => addChatLine('map script', text, Date.now()),
         // An event the script broadcasts goes to the room as a sealed frame on
         // every pair. A map with no script never reaches this, so a room that
         // names none pays for no framing at all.
-        (name, data) => {
+        emit: (name, data) => {
           eventSend(name, data);
         },
         // WA.state: a shared write goes to every proved pair as a sealed frame,
         // and a per-player write never leaves this page. Both were bounded in
         // the host before they got here.
-        (name, value) => {
+        state: (name, value) => {
           stSet(name, value);
         },
-        (name, value) => {
+        playerState: (name, value) => {
           pvSet(name, value);
         },
-      );
+      });
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
       // The lines other guests say are the script's chat feed. The sink is set
