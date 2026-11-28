@@ -17,7 +17,10 @@ R=$HERE/engine
 OUT=${1:-$HERE/build}
 CC=${CC:-clang}
 OPT=${OPT:--O3}
-TIER=${TIER:-medium}
+# The tree's own tier is one line in ./tier, and it is the default here, so a
+# plain tools/fewasm/build.sh makes the bake the page runs and no second copy
+# of that choice exists.
+TIER=${TIER:-$(cat "$HERE/tier" 2>/dev/null || echo medium)}
 
 case "$TIER" in
   base)   TIER_DEF=-DFE_TIER_BASE;  FRAME=512 ;;

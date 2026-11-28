@@ -1,10 +1,16 @@
-# Build context without the local build outputs and history: 50 MB become
-# 10 MB, and the image must never pick up a stale bin/ or packed/.
+# Build context without history and the local bin/: the image needs the
+# committed artifacts, so packed/ and static/*.wasm stay in the context. packed/
+# is rebuilt from static/ by the client stage, so a stale local one would be
+# overwritten anyway; it is excluded to keep the layer from depending on it.
 .git
 bin
 packed
 shots
-static/pq.wasm
 
-# Installed in the clientbundle stage, never from the build context.
+# Installed locally, never from the build context: the image does not run npm,
+# because the client artifacts are committed.
 client/node_modules
+tools/go
+tools/wasi-sdk
+tools/gopath
+tools/gocache

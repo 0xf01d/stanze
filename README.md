@@ -68,11 +68,10 @@ which is why the default cap is eight.
 
 ## Requirements
 
-- Go 1.24 or newer to build.
-- Node 22.13 or newer and `npm --prefix client install` once, for the client
-  bundle. The bundle is built here, it is not stored in the tree; a tree that
-  already carries a fresh `static/app.js` skips the step with
-  `SKIP_CLIENT=1 ./build.sh`.
+- Go 1.24 or newer. That is the whole list for building: the client artifacts
+  are in the tree, so `go build .` needs nothing else.
+- Node 22.13 or newer, only to *change* the client, and `npm --prefix client
+  install` once for that.
 - A modern browser with `RTCRtpScriptTransform` for a sealed room (Chromium,
   Firefox and Safari current at the time of writing).
 - A TLS terminator for anything but `http://localhost`, because
@@ -81,18 +80,38 @@ which is why the default cap is eight.
 ## Build
 
 ```sh
-npm --prefix client install   # once, for esbuild
-./build.sh                    # client bundle, then bin/stanze and bin/selftest
-# or
-make build
+go build .          # ./stanze, from the artifacts in the tree
+./stanze -h
 ```
+
+That is the whole build on a fresh clone. `bin/stanze` and `bin/selftest` come
+from `./build.sh`, which is one `go build` plus the pack and needs only Go:
+
+```sh
+./build.sh          # pack, then bin/stanze and bin/selftest
+make                # the same thing
+```
+
+The client is four committed artifacts — `static/app.js`, `static/pq.wasm`,
+`static/fe.wasm`, `static/fe.q8` — plus `packed/static.tgz`, which is packed
+from `static/`. They are committed so that a clone is buildable with Go alone;
+`tools/drift.sh` is what keeps that honest, regenerating every one of them from
+source in CI and failing on any difference. A change that needs them rebuilt
+says so:
+
+```sh
+./build.sh artifacts      # client, pq.wasm, the filter, then the pack
+```
+
+That needs Node (and a wasi-sdk clang for the filter, which
+`tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`).
+Commit the regenerated artifacts with the source change; the drift job will
+reject the pair otherwise.
 
 The client source is TypeScript under `client/src`, one module per area; the
 file-by-file map is in [client/README.md](client/README.md).
-`client/build.mjs` bundles it into `static/app.js` with esbuild, and the build
-does that before packing. The bundle is the file the page loads, so a client
-change is one build and no server change. The bundle is not in the tree: it is
-ignored by version control and every checkout builds it.
+`client/build.mjs` bundles it into `static/app.js` with esbuild. The bundle is
+the file the page loads, so a client change is one build and no server change.
 
 The client has nine dev dependencies, one set per job: the bundler, the
 checker, the linter with its two rule plugins, and the formatter. Every version
@@ -208,14 +227,16 @@ appears in a path or a query.
   id, no room fingerprint and no head count: the debug line says that a socket
   joined and nothing about which room or how large it is.
 
-Changing the post-quantum module requires rebuilding the Wasm file with `make
-wasm`, which runs:
+Changing the post-quantum module requires rebuilding the Wasm file with
+`./build.sh wasm`, which runs:
 
 ```sh
-GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
+GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
 ```
 
-`static/pq.wasm` is a build artifact and is not in git, like `static/app.js`.
+`static/pq.wasm` is a committed build artifact, like `static/app.js`: a change
+to `cmd/pqwasm` regenerates it with `./build.sh artifacts` and commits it, and
+`tools/drift.sh` fails if it was not.
 
 ## Signaling protocol
 

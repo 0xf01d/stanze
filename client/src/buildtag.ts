@@ -1,7 +1,8 @@
 /*
- The commit the running bundle was built from, so a deploy can be checked at a
- glance. build.sh and the image write static/version.txt; a local run without
- that file leaves the label hidden.
+ The commit the running binary was built from, so a deploy can be checked at a
+ glance. The server serves /version.txt from the commit it was compiled with;
+ a bare `go build` leaves it empty, the route answers unknown, and the label
+ stays hidden.
 */
 export function paintBuildTag(): void {
   const el = document.getElementById('buildtag');
