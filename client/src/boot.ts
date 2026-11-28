@@ -920,7 +920,8 @@ function wireStage() {
   });
 }
 
-// armLeave goes back to the unarmed label and drops a pending timer.
+// armLeave goes back to the unarmed label. It drops no timer because the arm
+// has none: a button stays armed until it is clicked again or the call leaves.
 function armLeave(btn: HTMLElement, label: HTMLElement | null) {
   btn.classList.remove('armed');
   if (label) label.textContent = 'leave';
@@ -929,9 +930,10 @@ function armLeave(btn: HTMLElement, label: HTMLElement | null) {
 
 // wireCallBar the buttons of the call toolbar.
 function wireCallBar() {
-  // The leave button asks once: a first click arms it for three seconds, a
-  // second one in that window leaves the call. A native dialog would block
-  // the page, so the button carries the question itself.
+  // The leave button asks once: a first click arms it, a second one leaves the
+  // call. The arm holds until that second click, because a timer that disarms it
+  // would need a page-wide lifetime this button does not have. A native dialog
+  // would block the page, so the button carries the question itself.
   const leaveBtn = $('leave-btn');
   const leaveLabel = leaveBtn.querySelector('span') as HTMLElement | null;
   $('share-btn').addEventListener('click', () => {

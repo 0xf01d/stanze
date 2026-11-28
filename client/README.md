@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1030 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 1032 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/state.ts](src/state.ts) | 222 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 165 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
@@ -75,7 +75,7 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/world.ts](src/world.ts) | 1987 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
+| [src/world.ts](src/world.ts) | 1986 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 219 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 164 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
@@ -90,8 +90,8 @@ module in `src` has no row yet.
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
 | [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
-| [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |
-| [src/fawkes.ts](src/fawkes.ts) | 1096 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
+| [src/asr.ts](src/asr.ts) | 1290 | Local transcription, one language and many. |
+| [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2438 | The drawn camera: the face mesh, the masks and the custom effect. |
 | [src/devices.ts](src/devices.ts) | 905 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1098 | File offers and the data channel that carries the bytes. |

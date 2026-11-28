@@ -26,8 +26,9 @@ const ASR_CACHE = 'stanze-vosk';
 const ASR_LINE_MAX = 400;
 
 // The multilingual engine is the sherpa-onnx OfflineRecognizer wasm build with
-// one Omnilingual model for every language. /omni/models lists the four files it
-// needs, with sizes and hashes, and answers only when the operator set the
+// one Omnilingual model for every language. /omni/models lists the five files of
+// the bundle, the model, its tokens, the API layer, the emscripten glue and the
+// wasm, with sizes and hashes, and answers only when the operator set the
 // directory; without it the engine is not offered.
 const OMNI_MODELS = '/omni/models';
 

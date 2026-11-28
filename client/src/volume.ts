@@ -31,7 +31,7 @@ export function purgeNamedVolume() {
 }
 
 // The slider is a position, not an amplitude. Loudness is heard on a log scale,
-// so the gain is a power of the position: 100 is unity, and every 50 points of
+// so the gain is a power of the position: 100 is unity, and every 100 points of
 // travel is about 10 dB, which the ear takes for half or double the loudness.
 // 0 is silence, 200 is +10 dB. The stored value is the position.
 const VOL_MAX = 200;

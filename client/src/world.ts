@@ -74,8 +74,6 @@ export const CHAR_MOVE_MS = 1000 / CHAR_FPS;
 // MAX_STEP is the longest a single collision probe may travel: half a tile, so
 // a wall of one tile can never be jumped over by a fast frame.
 const MAX_STEP = 16;
-// An avatar's depth is its foot, and two avatars are told apart by it.
-export const AVATAR_SORT_OFFSET = 0;
 // The halo under a guest is an ellipse this wide and this tall, and its rim is
 // the lowest pixel the guest draws: the depth rule reads it so the halo can
 // never be painted over the row the guest stands in.
@@ -441,10 +439,10 @@ function polygonRects(obj: any, points: any[]): { x: number; y: number; w: numbe
 // ellipse around a stage mutes a guest standing in the corner of the box, and a
 // meeting ellipse lets talk reach a guest who never stepped inside it.
 //
-// The rim is sampled at a point per tile of the longer axis, bounded to 64, and
-// the samples are closed as a polygon: the rasteriser above then answers the
-// rows every zone consumer already reads, so Zone.rects, ZoneGrid, ZoneWatch
-// and the position frame learn nothing new. A box too small to close is the box.
+// The rim is sampled at 64 points whatever the size, and the samples are
+// closed as a polygon: the rasteriser above then answers the rows every zone
+// consumer already reads, so Zone.rects, ZoneGrid, ZoneWatch and the position
+// frame learn nothing new. A box too small to close is the box.
 const ELLIPSE_POINTS = 64;
 
 function ellipseRects(obj: any): { x: number; y: number; w: number; h: number }[] {
@@ -1530,7 +1528,7 @@ export class Walker {
     const len = Math.hypot(dx, dy) || 1;
     const moveX = (dx / len) * speed * (ms / 1000);
     const moveY = (dy / len) * speed * (ms / 1000);
-    // A running frame covers up to 60 px, which is most of two tiles, and one
+    // A running frame covers up to 50 px, which is most of two tiles, and one
     // collision probe at the far end of it would walk through a one tile wall.
     // The step is therefore cut into pieces no longer than half a tile, and each
     // piece is tried alone on each axis, so a corner still slides.
@@ -1813,8 +1811,9 @@ export class WorldView {
     // The sort is by foot line, and the overhead paint goes between the guests:
     // the band of a map row is drawn before the first guest whose foot line has
     // left that row, so a plant covers the guest behind it and never the guest
-    // standing in front of it. With no overhead layer one plain loop runs.
-    const at = (one: Avatar) => one.y + AVATAR_SORT_OFFSET;
+    // standing in front of it. A guest's foot line is its `y`: that is the
+    // bottom of the cell, which is where the feet are drawn (CHAR_ORIGIN_Y).
+    // With no overhead layer one plain loop runs.
     const list = [...this.avatars.values()]
       .filter(
         (one) =>
@@ -1823,7 +1822,7 @@ export class WorldView {
           one.y >= view.y0 &&
           one.y - CHAR_H <= view.y1,
       )
-      .sort((a, b) => at(a) - at(b) || (a.id < b.id ? -1 : 1));
+      .sort((a, b) => a.y - b.y || (a.id < b.id ? -1 : 1));
     const above = this.world.above;
     if (!above) {
       for (const one of list) this.drawAvatar(one);
@@ -1866,7 +1865,7 @@ export class WorldView {
       const ordered = [...list].sort(
         (a, b) =>
           (where.get(a) as number) - (where.get(b) as number) ||
-          at(a) - at(b) ||
+          a.y - b.y ||
           (a.id < b.id ? -1 : 1),
       );
       for (const one of ordered) {
