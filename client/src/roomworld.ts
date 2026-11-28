@@ -2,9 +2,10 @@
  The world of a room: join it after the mesh is up, walk it, send positions on
  the files channel, and hand the conversation set to the presence layer.
 
- One map is one room. A zone with an exitUrl is the one thing that moves a guest
- to another room: it leaves this call and joins the room the map names, landing
- on that room's start area.
+ One room is one conversation and one or more maps. A zone with an exitUrl is the
+ one thing that moves a guest: `part:<map>` swaps the map under the guest's feet
+ and the call is untouched, and the three spellings WorkAdventure had still leave
+ this call and join the room they name.
 */
 
 import { $ } from './dom.js';
@@ -32,6 +33,7 @@ import { pageClose, pageCloseAll, pageOpen, pageWire, pageZoneIds } from './side
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
+import { acrossWord, doorTarget, mapStem, partMapPath, partStep, samePlace } from './part.js';
 import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import { roomIsCall, roomModeSettled } from './roommode.js';
@@ -45,10 +47,11 @@ import {
   remoteDir,
   remoteMoving,
   remotePoints,
+  remotePart,
   remoteSheet,
   statusFlags,
 } from './positions.js';
-import { layoutStage, ownTile, paintStatusFor } from './tiles.js';
+import { layoutStage, ownTile, paintRowPart, paintStatusFor, rowOf } from './tiles.js';
 import { updateCount } from './host.js';
 import { statusMark, statusOf } from './status.js';
 import {
@@ -74,6 +77,22 @@ let sheets: CharSheet[] = [];
 // names none: every read answers nothing, so the tick needs no branch.
 let host: ScriptHost | null = null;
 let raf = 0;
+// partOn is the map this page stands on, by the name its file answers to, and
+// baseOn is the map this call joined on. Both are the stem of a map file and
+// nothing else: `office.tmj` is `office` whoever asked for it.
+//
+// Two of them, because a frame has to say "this is not the map we all joined on"
+// and a page that has never walked through a door must send the frame it always
+// sent. `partOn === baseOn` is that page, and `samePlace` is the comparison the
+// receiver makes against its own `partOn`.
+let partOn = '';
+let baseOn = '';
+// partFrom is the part the guest arrived from, and it is set only while the guest
+// is still standing in the door that carried it. A landing area that sits inside
+// another door would otherwise bounce the guest back one cool window after every
+// move; the way back is refused until the guest steps out of the door it came
+// through, and then it is an ordinary door again.
+let partFrom = '';
 // leaveRoom is what a door calls: room.ts hands it in, so this file moves a
 // guest between rooms without importing the room flow back into itself.
 let leaveRoom: ((room: string, pass: string) => void) | null = null;
@@ -262,7 +281,13 @@ function worldNode(): { box: HTMLElement; canvas: HTMLCanvasElement; note: HTMLE
 // room's own answer, which arrives on the `joined` frame a moment after the
 // socket opens. A page that has not heard yet waits rather than guessing, so a
 // call room does not flash a map on its way to the grid.
-export async function worldEnter(room: string, start?: string) {
+//
+// `part` names another map of the same room, for a door inside the room: the
+// socket, the pairs, the role claim, the chat log and every media track are the
+// room's and are untouched, and what this rebuilds is the map and everything drawn
+// from it. `join` says whether this is the first mount of the call, which is the
+// only mount that may roll the character: a door is not a join.
+export async function worldEnter(room: string, start?: string, part = '', join = false) {
   const gen = ++generation;
   await roomModeSettled();
   // The leave that happened while the wait was on has already bumped the
@@ -278,11 +303,23 @@ export async function worldEnter(room: string, start?: string) {
   note.hidden = true;
   try {
     // The map is public content over HTTP and never a sealed frame; /world/ is
-    // its own folder in the archive.
-    const world = await loadWorld(room);
+    // its own folder in the archive. A part is a map of this same room, resolved
+    // beside this tree's own maps and nowhere else.
+    const world = await loadWorld(room, undefined, part);
     if (gen !== generation || state.leaving) return;
     sheets = await loadSheets();
     if (gen !== generation || state.leaving) return;
+    // The map that landed is the part this page stands on, by the name its file
+    // answers to. It is read off the world and not off the door, so a room whose
+    // own map is `office.tmj` and a door that named `part:office` are one place,
+    // and a page that landed on a fallback map knows which one it is standing on.
+    // Written only here, after every wait that can decide the load is stale, so a
+    // map that never lands never moves the guest's part either.
+    partOn = mapStem(world.map);
+    // The join is the map everything else is measured against: the room's own map,
+    // which every guest of this call arrived on and the one a frame with no part
+    // field is standing on.
+    if (join || !baseOn) baseOn = partOn;
     // Rolled on the join; the menu overrides it and the select shows it.
     const pick = document.getElementById('avatar-pick') as HTMLSelectElement | null;
     if (pick) pick.value = String(rollAvatar());
@@ -454,7 +491,17 @@ export function setWorldLeave(fn: ((room: string, pass: string) => void) | null)
 
 // worldLeave stops the loop and drops every remote of the old room. The map
 // itself goes with the view: a second room may have a different one.
-export function worldLeave() {
+//
+// `keep` is a move inside the room — a door that names a part — and the one table
+// it spares is `WA.state`: a guest who walks through a door is the same guest in
+// the same room, and a script that counted something must not lose its count on a
+// step. It does not leak one map's variables into another, because a part is a map
+// of the same room and a `WA.state` table is the room's: the table is keyed by the
+// room the socket joined, every peer that holds it is still paired, and the new
+// map's script is seeded from the table this page already has (stSeed). A room
+// that is genuinely left still clears both tables, which is the rule the room's
+// own teardown is for.
+export function worldLeave(keep = false) {
   generation++;
   stopLoop();
   if (view) view.destroy();
@@ -491,10 +538,32 @@ export function worldLeave() {
   chatOnHeard(null);
   // The variables go with the room: a second room's script is a different map
   // and must not inherit the first one's values. A page that stays drops its
-  // table and seeds itself again from the pairs it proves next.
-  stReset();
+  // table and seeds itself again from the pairs it proves next. A move between
+  // parts of one room is not a second room, so it keeps the table: the room is
+  // the same room and so is every peer that holds a value in it.
+  if (!keep) stReset();
+  // Every remote place is forgotten either way. A place is a pixel of one map and
+  // means nothing on another: (900, 700) is a corner of the office and a wall of
+  // the conference room, so the only honest answer for the frames that arrived
+  // before the move is to forget them and wait for the next one.
   posReset();
+  lastOwnX = Number.NaN;
+  lastOwnY = Number.NaN;
   sheets = [];
+  // A door id belongs to the map that drew it: the zone that fired is on the map
+  // being left, and a second map may name its own door the same word. Forgetting
+  // it here is what lets a guest walk back the way it came — `doorCool` is the
+  // rule that stops a ping-pong, and `partStep` refuses the part already stood on,
+  // so neither job depends on a stale id.
+  doorOn = '';
+  // The part goes with the map: a page that leaves a room stands on no part, and
+  // the next join writes the one its map answers to. A move between parts keeps
+  // `baseOn`, which is the map the call joined on and not the one in front.
+  partOn = '';
+  if (!keep) {
+    baseOn = '';
+    partFrom = '';
+  }
   worldStats.npcs = 0;
 
   lastPosFlags = 0;
@@ -580,10 +649,23 @@ function sendPos(now: number) {
   lastPosMoving = walker.moving;
   lastPosFlags = flags;
   // The sheet and the status byte ride every frame: a menu change of either is
-  // seen at once.
-  posSend(state.peers.values(), posFrame(walker.x, walker.y, walker.dir, avatarIndex(), flags));
+  // seen at once. The part rides it too, and only when it is not the map the room
+  // is named after: a room whose map has no parts sends the frame it always sent.
+  posSend(
+    state.peers.values(),
+    posFrame(walker.x, walker.y, walker.dir, avatarIndex(), flags, sendPart()),
+  );
   worldStats.sent++;
   worldStats.lastSentAt = now;
+}
+
+// sendPart is the part field of this page's frames: the map it stands on, named
+// only when that is not the map the room is named after. A room whose map is its
+// own sends no field at all, so its frames are the frames they were and a receiver
+// that knows nothing of parts reads them as it always did.
+function sendPart(): string {
+  if (!view || !partOn || partOn === baseOn) return '';
+  return partOn;
 }
 
 function stopLoop() {
@@ -660,9 +742,19 @@ export function openDoor(zone: Zone | null): boolean {
   return true;
 }
 
-// door is what a zone with an exitUrl does when a guest steps into it: the page
-// leaves this call and joins the room the door names. The landing is the start
-// zone of that room, a link the room itself reads on the way in.
+// door is what a zone with an exitUrl does when a guest steps into it. Two kinds
+// of door, and the word in the exitUrl is what tells them apart:
+//
+// - `part:<map>` names another map of **this** room. The guest stays in the call
+//   and only the map under its feet changes: `worldLeave(true)` tears down the old
+//   map with its zones, its script frame and its NPCs, `worldEnter` builds the new
+//   one, and the socket, the pairs, the role claim, the chat log and every media
+//   track are exactly what they were. `WA.state` is kept by the same flag.
+// - the three spellings WorkAdventure already had name a **room**: the page leaves
+//   this call and joins that one, as it always did.
+//
+// A door naming a part that is not there, or that this page can not parse, is one
+// note and no move.
 function door(enter: Zone[], leave: Zone[]) {
   const now = Date.now();
   for (const zone of leave) if (zone.id === doorOn) doorOn = '';
@@ -670,24 +762,109 @@ function door(enter: Zone[], leave: Zone[]) {
   if (!zone || !view || !state.room) return;
   doorOn = zone.id;
   if (now < doorCool) return;
-  const to = roomOfExit(zone.exit as string);
-  if (!to) {
-    proxNote('door ' + zone.id + ' names a room this page cannot walk to: ' + zone.exit);
+  const to = doorTarget(zone.exit, roomOfExit);
+  if (to.kind === 'none') {
+    proxNote('door ' + zone.id + ' ' + to.why);
+    return;
+  }
+  if (to.kind === 'part') {
+    // A door onto the map the guest already stands on moves nobody, and the cool
+    // window is not spent on it: the guest is still in the zone and a second tick
+    // would otherwise fire the same refusal again.
+    const step = partStep(to.part, partHere(), partFrom);
+    if (!step.move) {
+      proxNote('door ' + zone.id + ' ' + step.why);
+      return;
+    }
+    doorCool = now + DOOR_COOL_MS;
+    worldStats.doors++;
+    worldStats.lastDoor = step.part;
+    // The part is asked for before the map under the guest is torn down. A door
+    // naming a map this tree does not serve is a note and the guest stays where it
+    // stands: leaving it on a map that never arrives is the one outcome worse than
+    // not opening the door.
+    movePart(zone.id, step.part, to.start);
     return;
   }
   doorCool = now + DOOR_COOL_MS;
-  proxNote('door ' + zone.id + ' to ' + to);
+  proxNote('door ' + zone.id + ' to ' + to.room);
   worldStats.doors++;
-  worldStats.lastDoor = to;
+  worldStats.lastDoor = to.room;
   if (!leaveRoom) {
-    location.hash = 'r=' + encodeURIComponent(to);
+    location.hash = 'r=' + encodeURIComponent(to.room);
     return;
   }
   // The passphrase of the room being left opens the room being entered. It is
   // read here and never carried by a map or a position frame.
   const st = state as unknown as Record<string, unknown>;
   const pass = st.pass;
-  leaveRoom(to, typeof pass === 'string' ? pass : '');
+  leaveRoom(to.room, typeof pass === 'string' ? pass : '');
+}
+
+// partHere is the map this page stands on by the name its file answers to, and it
+// is the one word a door compares against. A part that is still loading counts as
+// the part being stood on, so a second tick of the same door waits for the map
+// rather than tearing down one that is not there yet.
+function partHere(): string {
+  return view ? mapStem(view.world.map) : partOn;
+}
+
+// partExists asks whether a part is a map this tree serves, before anything is torn
+// down. It is one HEAD on a path `partMapPath` built itself, so it can not be made
+// to ask for a file outside `/world/maps/`; a transport that fails answers false,
+// which leaves the guest standing rather than dropping it on a map that never
+// lands. The real load that follows finds the file in the browser's cache and
+// revalidates it to a 304 (`Cache-Control: no-cache` and an ETag on every asset),
+// so the probe costs no second download.
+async function partExists(part: string): Promise<boolean> {
+  const at = partMapPath(part);
+  if (!at) return false;
+  try {
+    const res = await fetch(at, { method: 'HEAD', credentials: 'same-origin' });
+    return !!res && res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// movePart is a door inside the room: the map changes and nothing else does. It is
+// the one place the teardown is called with `keep`, and the sentence a reader
+// should be able to check is that the room flow — `leave`, `leaveFor`,
+// `enterRoom` — is not on this path at all.
+//
+// `posReset` has just forgotten every remote place, and `posSend` is what fills
+// them again. The move asks for that frame at once instead of waiting for the next
+// animation frame's cadence, because a guest standing still sends once a second
+// (IDLE_DELAY) and a second of an empty map is a second of the room looking empty.
+// The frame that goes out is the frame the tick would have sent; the move only
+// changes when.
+async function movePart(doorId: string, to: string, start: string) {
+  if (!(await partExists(to))) {
+    proxNote('door ' + doorId + ' names a part this tree does not serve: ' + to);
+    return;
+  }
+  const was = partHere();
+  stopLoop();
+  worldLeave(true);
+  const landed = await worldEnter(String(state.room || ''), start, to, false).then(
+    () => true,
+    () => false,
+  );
+  if (!landed || !view) {
+    // The map did not arrive after all. The guest is not left on nothing: the room
+    // it was in is put back under it, from the map this call joined on.
+    proxNote('door ' + doorId + ' could not load part ' + to);
+    await worldEnter(String(state.room || ''), '', '', false).catch(() => {});
+    return;
+  }
+  proxNote('door ' + doorId + ' to part ' + to);
+  // The way back is shut while the guest stands in the door it just came through,
+  // and the first tick that finds it out of every door opens it again.
+  partFrom = was;
+  // The map is loaded and the loop is running: one frame goes out now, so every
+  // peer learns the map this guest stands on before the second is up.
+  lastPosAt = 0;
+  sendPos(performance.now());
 }
 
 // pagesOn is what a zone that names a web page does when a guest steps into it:
@@ -798,8 +975,12 @@ function step() {
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
   const peers = [...state.peers.values()];
   // The judgement, on the exact places: this page and every remote at the
-  // place its last frame named, with every area counted once.
-  const points = remotePoints();
+  // place its last frame named, with every area counted once. A peer on another
+  // part of the room is not among them: its place is a pixel of a different map,
+  // so the distance between the two numbers is not a distance between two people,
+  // and routing audio over it would put a floor between this guest and a listener
+  // the map never put them beside.
+  const points = herePoints();
   const load = new Map<string, number>();
   if (zones) {
     for (const zone of zones.at(walker.x, walker.y)) load.set(zone.id, 1);
@@ -819,12 +1000,11 @@ function step() {
   // The proximity decision as one log line, at most every 1.5 s: the own
   // place, every remote place, the area the own guest stands in, and the pairs
   // the rule routed. A guest reading "hearing: nobody" here sees the distance.
-  const ownZones = zones
-    ? zones
-        .at(walker.x, walker.y)
-        .map((z) => z.id)
-        .join('+')
-    : '';
+  const hereZones = zones ? zones.at(walker.x, walker.y) : [];
+  // A guest that has stepped out of the door it came through is an ordinary guest
+  // again: the way back is open, and the guard costs one check per new map cell.
+  if (partFrom && !hereZones.some((z) => !!z.exit)) partFrom = '';
+  const ownZones = hereZones.map((z) => z.id).join('+');
   proxNote(
     'prox self ' +
       Math.round(walker.x) +
@@ -882,6 +1062,10 @@ function paintStatusMarks(peers: any[]) {
   for (const peer of peers) {
     if (!peer.tile) continue;
     paintStatusFor(peer.tile, peer.id);
+    // The part a guest stands on rides the same tick and the same change test as
+    // the two marks: the word is a word and not a pixel of the map, so a guest
+    // that walked through a door costs this page one comparison and no repaint.
+    paintRowPart(rowOf.get(peer.tile), acrossWord(partOn, remotePart(peer.id), baseOn));
   }
 }
 
@@ -914,6 +1098,38 @@ export function worldOnPos(peer: any) {
   worldStats.recv++;
 }
 
+// awayPart is the part a peer stands on when it is not this page's, and the empty
+// string when it is on this page's map: the one answer `syncAvatars` and the rail
+// both read. A frame that named no part is a page of a build without parts, which
+// is on the map this call joined on, so it is here when this page is too.
+function awayPart(id: string): string {
+  const theirs = remotePart(id);
+  if (samePlace(partOn, theirs, baseOn)) return '';
+  return theirs || baseOn;
+}
+
+// herePoints is `remotePoints` with the guests of another part taken out: the
+// places the pair rule is judged on and the ones the avatars are drawn from, so
+// the two can never disagree about who is on this map.
+const hereOut = new Map<string, Point>();
+function herePoints(): ReadonlyMap<string, Point> {
+  const all = remotePoints();
+  for (const id of hereOut.keys()) if (!all.has(id)) hereOut.delete(id);
+  for (const [id, at] of all) {
+    if (awayPart(id)) {
+      hereOut.delete(id);
+      continue;
+    }
+    const one = hereOut.get(id);
+    if (!one) hereOut.set(id, { x: at.x, y: at.y });
+    else if (one.x !== at.x || one.y !== at.y) {
+      one.x = at.x;
+      one.y = at.y;
+    }
+  }
+  return hereOut;
+}
+
 // syncPeers adds, moves and removes the remote avatars from the peer map and
 // the frames that arrived. It runs on every animation frame — a slide is
 // measured in frames, so a 5 Hz move would read as a hop — and it asks for a
@@ -921,8 +1137,10 @@ export function worldOnPos(peer: any) {
 // guests standing still used to be thirty repaints of the whole map.
 function syncPeers() {
   if (!view) return;
-  const points = remotePoints();
-  if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points)) view.mark();
+  const points = herePoints();
+  if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points, awayPart)) {
+    view.mark();
+  }
 }
 
 // syncAvatars is the bookkeeping of one peer frame: it adds, moves, renames and
@@ -953,11 +1171,29 @@ export function syncAvatars(
   sheetList: CharSheet[],
   now: number,
   points: ReadonlyMap<string, Point>,
+  // place tells whether a peer's frames stand on the map under this page's feet,
+  // and answers the part it is in when they do not. It is the whole of "what does a
+  // guest on part A draw for a guest on part B": nothing, and the rail row says
+  // which part. A peer with no answer at all is a peer on this map, which is what
+  // every caller that never had parts means. A peer whose answer is a part is
+  // removed from the drawn list, so the sweep below forgets its samples too: a
+  // stale place is not clamped and not kept, it is gone.
+  place: (id: string) => string = () => '',
 ): boolean {
   let dirty = false;
   for (const [id, peer] of peers) {
     const at = points.get(id);
     const one = avatars.get(id);
+    // A peer on another part is drawn nowhere. This is not the same as a peer with
+    // no frame yet: that one is simply absent until its first frame lands, and a
+    // guest on another map never lands here at all.
+    if (place(id)) {
+      if (one) {
+        avatars.delete(id);
+        dirty = true;
+      }
+      continue;
+    }
     if (!at) {
       if (one) {
         avatars.delete(id);
@@ -1149,6 +1385,12 @@ export function worldHook() {
       const world = view.world;
       return {
         room: world.room,
+        // part is the map under the guest, by the stem of its file, and base is
+        // the map this call joined on. A browser test reads them to prove a door
+        // moved the map and not the room.
+        part: partOn,
+        base: baseOn,
+        mapFile: world.map,
         widthPx: world.widthPx,
         heightPx: world.heightPx,
         zones: world.zones.length,
@@ -1310,13 +1552,46 @@ export function worldHook() {
       holdLeft: view ? view.holdLeft() : 0,
       stats: { ...navStats },
     }),
-    // doors is every door zone of this map with the room it names.
-    doors: () =>
-      view
-        ? view.world.zones
-            .filter((one) => !!one.exit)
-            .map((one) => ({ id: one.id, room: roomOfExit(one.exit as string) }))
-        : [],
+    // here is the place of every guest the drawing and the pair rule see: the
+    // remotes standing on this page's own map, and nobody else. It is the list a
+    // browser test reads to prove a guest on another part is drawn nowhere, which
+    // `points()` can not say — that one is every frame that arrived.
+    here: () => [...herePoints().entries()].map(([id, at]) => ({ id, x: at.x, y: at.y })),
+    // away is the rail word of every guest that is not on this page's map: the
+    // rows as a browser test reads them, so a case can prove the one page that can
+    // not draw a guest still says where it went. A guest on this map is not in the
+    // list at all.
+    away: () => {
+      const out: { id: string; word: string; row: string }[] = [];
+      for (const peer of state.peers.values()) {
+        const word = acrossWord(partOn, remotePart(peer.id), baseOn);
+        if (!word) continue;
+        const row = rowOf.get(peer.tile);
+        const tag = row && row.querySelector('.row-part');
+        out.push({ id: peer.id, word, row: tag ? tag.textContent || '' : '' });
+      }
+      return out;
+    },
+    // doors is every door zone of this map with what it names: `room` for a door
+    // that leaves this call, `part` for a door that changes the map inside it, and
+    // `why` for one this page will not walk through.
+    doors: () => {
+      if (!view) return [];
+      const out: any[] = [];
+      for (const zone of view.world.zones) {
+        if (!zone.exit) continue;
+        const to = doorTarget(zone.exit, roomOfExit);
+        out.push({
+          id: zone.id,
+          exit: zone.exit,
+          room: to.kind === 'room' ? to.room : null,
+          part: to.kind === 'part' ? to.part : '',
+          start: to.kind === 'part' ? to.start : '',
+          why: to.kind === 'none' ? to.why : '',
+        });
+      }
+      return out;
+    },
     // script is the map's script as the page sees it: the file it named, whether
     // the frame answered, the lines it asked the room to say, and the events it
     // received. A map with no script reports an empty url and the idle phase.

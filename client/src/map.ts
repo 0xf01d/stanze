@@ -10,6 +10,7 @@
 */
 
 import { ROOM_RE } from './config.js';
+import { mapStem, partMapPath } from './part.js';
 // The zone list and its point lookup are read through the namespace as well as
 // by name: the annotation of `zoneGrid` is the import type, so the rest of the
 // file names no value of zones.ts.
@@ -57,6 +58,11 @@ export type Paint = {
 
 export type World = {
   room: string;
+  // map is the file that was actually loaded, resolved: the room's own map, the
+  // default office of a room that ships none, or the part a door named. `room`
+  // stays the room id, which is what every table keyed by a room reads; `map` is
+  // the geometry, and its stem is the part identity two pages compare.
+  map: string;
   widthPx: number;
   heightPx: number;
   // tiles is the map in paint order, one canvas per distinct scroll factor: a
@@ -761,6 +767,12 @@ function wamStart(doc: any): { x: number; y: number; w: number; h: number } | nu
   return null;
 }
 
+// partStemOf is the part identity of a loaded world, by the name its file answers
+// to: `office` for `/world/maps/office.tmj`. It is exported here so the loader's
+// own answer and the drawing's comparison can not drift into two rules, and so a
+// test can read the part a world landed on without parsing a path itself.
+export const partStemOf = (mapPathUsed: string): string => mapStem(mapPathUsed);
+
 // DEFAULT_MAP is the map of a room that ships none. It is the WorkAdventure
 // office, the same file the room of that name opens: one world for every room
 // that authored nothing, which is what a WorkAdventure deployment serves. The
@@ -819,16 +831,25 @@ async function atlasFrames(
 // loadWorld fetches the map of one room, its zone sidecar, every tileset it
 // names and the atlas. The room is checked against ROOM_RE first, so a room id
 // can never name a file outside /world/.
-export async function loadWorld(room: string, signal?: AbortSignal): Promise<World> {
+//
+// `part` names another map of the same room, for a door that carries a guest
+// between parts of one world: it is resolved to `/world/maps/<part>.tmj` and
+// nothing else, and a name that is not a part of the world folder is a failed
+// load rather than a guess. The room id is still the room's, so every table
+// keyed by a room — the chat log, the map's own sidecar — reads the same room
+// whichever part is in front.
+export async function loadWorld(room: string, signal?: AbortSignal, part = ''): Promise<World> {
   if (!ROOM_RE.test(room)) throw new Error('bad room name');
+  const partPath = part ? partMapPath(part) : '';
+  if (part && !partPath) throw new Error('bad part name');
   const base = '/world/';
-  const own = mapPath(room);
+  const own = partPath || mapPath(room);
   let map: any = null;
   // The .wam a room answered, when it answered one: its areas become zones and
   // its start area may be the spawn.
   let wam: any = null;
   let mapPathUsed = own;
-  for (const path of mapCandidates(room)) {
+  for (const path of partPath ? [partPath] : mapCandidates(room)) {
     const doc = await loadJSON(path, signal, true);
     if (!doc) continue;
     // A world is followed to its map; a map is itself.
@@ -840,11 +861,15 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     mapPathUsed = path;
     break;
   }
-  if (!map && own !== DEFAULT_MAP) {
+  // A room that ships no map walks the default office. A part that is not there
+  // does not: a door named that map and the guest stays where it stands, which is
+  // `partStep`'s answer and not a silent landing on somebody else's floor.
+  if (!map && !part && own !== DEFAULT_MAP) {
     mapPathUsed = DEFAULT_MAP;
     map = await loadJSON(DEFAULT_MAP, signal);
   }
-  if (!map || typeof map !== 'object') throw new Error('no map for ' + room);
+  if (!map || typeof map !== 'object')
+    throw new Error('no map for ' + room + (part ? ' part ' + part : ''));
   // A WorkAdventure map carries its behaviour in a `script` map property: the
   // path of a JS file, resolved beside the map file the way a tileset image is,
   // so a map moved from the editor keeps its script. The value is a path, never
@@ -881,7 +906,7 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
   // default office has no sidecar of its own either.
   const sidecarPath = own.replace(/\.\w+$/, '') + '.zones.json';
   const sidecar =
-    mapPathUsed !== DEFAULT_MAP && !OWN_MAPS.test(room)
+    !partPath && mapPathUsed !== DEFAULT_MAP && !OWN_MAPS.test(room)
       ? await loadJSON(sidecarPath, signal, true)
       : null;
   const fromSidecar = sidecar && Array.isArray(sidecar.zones) ? sidecar.zones : [];
@@ -1267,6 +1292,7 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
   });
   return {
     room,
+    map: mapPathUsed,
     widthPx: px,
     heightPx: py,
     // The canvases in the order their first layer was painted, which is map

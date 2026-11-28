@@ -11,6 +11,7 @@
 
 import { state } from './state.js';
 import { b64d, b64e, fileAAD, pqCall, pqModule } from './sealed.js';
+import { PART_MAX, posPartOf } from './part.js';
 import type { Point } from './proximity.js';
 
 // The cadence follows the walker instead of a fixed clock. A guest on the move
@@ -128,6 +129,13 @@ export type PosFrame = {
   d: number;
   a: number; // the sheet this page picked: the avatar is the sender's
   f: number; // status bitfield, the guest's own word about itself
+  // p is the map the sender stands on, and it is the one field that says whether
+  // a place means anything to the receiver: two maps of one room share an origin
+  // and nothing else, so (900, 700) on one is a wall on the other. It is absent
+  // for a page on the map its room is named after, which is every page that has
+  // never walked through a door, so a frame that carried no part reads as the base
+  // map and an older build keeps drawing exactly as it did.
+  p?: string;
   n: number;
 };
 
@@ -151,6 +159,11 @@ type Sample = {
   d: number;
   a: number;
   f: number;
+  // part is the map the frame named: the empty string for a page on its room's own
+  // map, a part name for a page that walked through a door, and null for a field
+  // that was there and was not a map name. A place is drawn only where the part
+  // matches this page's, and null matches nothing.
+  part: string | null;
   mv: boolean;
   at: number;
   stillAt: number;
@@ -253,8 +266,20 @@ export function remoteIdle(id: string, now: number): boolean {
 // is this page's own word and rides every frame, so a guest that changes it
 // while standing still is seen within the once-a-second heartbeat, and a guest
 // that walks is seen on its next step.
-export function posFrame(x: number, y: number, d: number, a: number, f = statusFlags()): PosFrame {
-  return {
+//
+// `part` is the map this page stands on, named only when it is not the map the
+// room is named after: a room whose map has no parts sends the frame it always
+// sent, byte for byte, and a receiver that knows nothing of parts reads it as it
+// did. The name is bounded here and again at the receiver.
+export function posFrame(
+  x: number,
+  y: number,
+  d: number,
+  a: number,
+  f = statusFlags(),
+  part = '',
+): PosFrame {
+  const frame: PosFrame = {
     x: Math.round(Math.max(0, Math.min(POS_MAX_POINT, x))),
     y: Math.round(Math.max(0, Math.min(POS_MAX_POINT, y))),
     d: d === 1 || d === 2 || d === 3 ? d : 0,
@@ -262,6 +287,19 @@ export function posFrame(x: number, y: number, d: number, a: number, f = statusF
     f: Math.max(0, Math.min(POS_MAX_FLAGS, Math.floor(Number(f) || 0))),
     n: 0,
   };
+  const at = typeof part === 'string' ? part.slice(0, PART_MAX) : '';
+  if (at) frame.p = at;
+  return frame;
+}
+
+// remotePart is the map a remote frame named: the empty string for a page on its
+// room's own map, the part it is on, and null for a page whose frames are not to
+// be drawn here. It is the receiver's answer and not the sender's claim about
+// geometry: a part is compared to this page's own map name, and nothing is drawn
+// across the comparison.
+export function remotePart(id: string): string | null {
+  const sample = remotes.get(id);
+  return sample ? sample.part : null;
 }
 
 // posDelay is how long to wait before the next frame. A walking guest sends at
@@ -350,6 +388,12 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
     f: Number.isSafeInteger(body.f) && body.f >= 0 && body.f <= POS_MAX_FLAGS ? body.f : 0,
     n,
   };
+  // The part is bounded as every other field is, and a value that is there and is
+  // not a map name is kept as null rather than dropped: the frame is legal, its
+  // place is not usable here, and the receiver has to be able to tell that apart
+  // from a page that stands on this map.
+  const part = posPartOf(body.p);
+  if (part) frame.p = part;
   const before = remotes.get(peer.id);
   const now = performance.now();
   // A frame that changed place is a step, and the filter that draws it is kept:
@@ -362,6 +406,7 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
     d: frame.d,
     a: frame.a,
     f: frame.f,
+    part,
     mv: moved,
     at: now,
     // A first frame starts the still clock: a pair that has just spoken is not
