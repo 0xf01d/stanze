@@ -51,12 +51,12 @@ ahead; on the map-authoring surface it is behind.
 | `WA.chat.sendChatMessage`, `WA.chat.onChatMessage` | done | `static/script-host.js` publishes both on the bridge; a line the script says is drawn in the room log as `map script`, and a sealed line from **another guest** is handed to every registered handler, cut to 500 with the name to 32. A script never hears its own page, so answering every line can not echo. The option bag is accepted and ignored: this tree has one log and no bubble scope (`docs/WORLD_CONTRACT.md` §2) |
 | `WA.player.*` (position, moveTo, setProperty, tags) | **missing** | |
 | `WA.room.*` (load, setTiles, onEnterZone/onLeaveZone) | **missing** | zone enter/leave *is* in `zones.ts` `ZoneWatch`; the script hook is what is absent |
-| `WA.state` variables, shared and per-player | **missing** | a script cannot share state between guests |
+| `WA.state` variables, shared and per-player | done | `mapstate.ts`, `static/script-host.js` `WA.state` and `WA.player.state`; `st`/`stq` frames in `WORLD_CONTRACT` §1. A shared value lives in every page and a joiner is seeded over the sealed pair channel, one frame per key, last write wins by a per-key counter with a tie to the lower peer id. A value is one scalar, not JSON |
 | `WA.ui.*` (popup, modal, menu commands, registerMenuCommand) | **missing** | |
 | `WA.nav.*`, `WA.controls.*` (disable controls, camera lock) | **missing** | |
 | `WA.event` broadcast between guests | done | `events.ts`, `static/script-host.js` `WA.event`; `evt` frame in `WORLD_CONTRACT` §1 |
 | iframe areas: a URL opened on a zone | **missing** | see 2.4 |
-| NPCs driven by a script | **missing** | |
+| NPCs driven by a script | done, read-only | `WA.room.addNpc(id, name, x, y)` names a figure at a place; the page draws it (avatar id `npc:<id>`), clamped to the map, capped at 8, name cleaned like a chat line, and never on a square a guest holds (`npcs.ts`, `WORLD_CONTRACT` §2). A figure is fixed: there is no `moveNpc` and no walk path yet |
 | Inline map editor (place objects, define areas, live) | **missing** | WA authors without Tiled have no path here |
 
 Cost note: a script host is not one feature. It is an isolated frame, a message
@@ -68,13 +68,13 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Run with a modifier key, 2.5x | **missing** | `world.ts` has `WALK_SPEED` and one speed. WA's run is 2.5x (`PORT_NOTES` §0 row 4) |
+| Run with a modifier key, 2.5x | done | `world.ts` `RUN_SPEED = WALK_SPEED * 2.5`, held `Shift`; the walk clock follows so the feet do not slide (`node client/tools/move-test.mjs`) |
 | Click or tap to walk there, along a path | **missing** | no click-to-move, no A* |
 | Path following: 8 directions, no corner cutting, tile costs | **missing** | blocks click-to-walk and follow |
 | Follow another guest | **missing** | |
 | Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster. **Settled as a decision, not a port**: `WORLD_CONTRACT.md` §3, pinned by `client/tools/walk-speed-test.mjs` |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
-| Rebindable keys | **missing** | hardcoded `WASD`/arrows in `world.ts` `KEYS` |
+| Rebindable keys | done | `world.ts` `moveKeys`/`setMoveKeys`, stored under `rooms.walk`; four rows in the you menu, the arrows and `Shift` always kept |
 | Idle / away status shown on the avatar | partial | a status bitfield travels; only the local mic sets a bit (`presence.ts`) |
 
 ### 2.3 Conversation at scale
@@ -94,7 +94,7 @@ all live behind it).
 |---|---|---|
 | Direct messages / private conversation | **shipped** | the room log itself is a room log only (`addChatLine`, `chatEmpty`, `clearChat`), but a private conversation is the whisper of §2.3: a sealed `side` frame on the pair channel, one conversation per page, bounded by `SIDE_MAX`, text only and never routed as audio. `docs/WORLD_CONTRACT.md` §1 is the shape, `client/tools/whisper-test.mjs` is the test |
 | Images, videos, arbitrary files inline in chat | partial | `files.ts` sends bytes over a data channel; no inline preview, no paste-image |
-| Chat persistence across a reload | **missing** | the log is in memory |
+| Chat persistence across a reload | done, locally | `chat.ts` `addChatLine`/`chatRestore`/`clearChat` keep this browser's own copy of one room's log under `rooms.chat.<room>`, bounded on both ends and cleared when the call ends (`chatstore.ts`). Unencrypted at rest and never the sealed channel: the relay still keeps no history (`docs/WORLD_CONTRACT.md` §1) |
 | Availability status (busy, away) on the avatar | partial | same bit as 2.2 |
 | Mute on tab hidden | **missing** | WA gates the mic on a hidden tab; this tree only stops the stats poll and parks the drawn camera (`boot.ts` `visibilitychange`) |
 | Virtual background: blur or replace | **missing** | `look.ts` is a drawn face mesh and masks, not a background segmenter |

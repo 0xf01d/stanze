@@ -498,6 +498,10 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .menu-item:hover,
 .menu-item:focus-within { background: var(--navy); color: #fff; }
 .menu-item input:focus-visible ~ .menu-text { outline: 1px dotted currentColor; outline-offset: 2px; }
+/* A walk row of the you menu: a button that names the key in force, and a
+ * pressed row is waiting for the next key, so it says so in the tick column. */
+.menu-item[aria-pressed="true"] { background: var(--navy); color: #fff; }
+.menu-item[aria-pressed="true"] .menu-tick::after { content: "\2026"; }
 /* The transcription panel carries a picker in one of its rows and a line of
  * state under the rows, so it is a little wider than the settings panel and
  * the picker takes the room the words leave. */
@@ -688,6 +692,19 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   gap: 6px;
 }
 .chat-head .muted { color: var(--navy-soft); }
+/* The note in the chat head now says two things: the lines are sealed with no
+   server history, and this browser keeps its own copy of the log. The second
+   half is the one a guest has to be able to read, so the note is cut with an
+   ellipsis rather than pushed under the whisper button, and its title carries
+   the whole sentence. */
+.chat-head #chat-note {
+  display: inline-block;
+  max-width: calc(100% - 74px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .stats-head button, .sfx-head button {
   font: inherit;
   font-weight: bold;

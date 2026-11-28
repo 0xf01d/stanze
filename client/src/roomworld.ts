@@ -24,7 +24,9 @@ import {
 import { Guest, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
+import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
+import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
 import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import {
@@ -93,6 +95,9 @@ export const worldStats = {
   zones: [] as string[],
   doors: 0,
   lastDoor: '',
+  // npcs is how many figures a map's script asked for are on the map this tick,
+  // after the bounds. A map with no script reports 0.
+  npcs: 0,
   lastSentAt: 0, // the clock of the last frame out, for a test of the stop edge
 };
 
@@ -168,6 +173,7 @@ export async function worldEnter(room: string, start?: string) {
     } as any);
     worldStats.loaded++;
     worldStats.frames = 0;
+    worldStats.npcs = 0;
     // The script of the map, if it names one. It runs in its own frame with an
     // opaque origin and reaches this page only through the host's one channel,
     // so a map that ships a script cannot read this page, this room, or its
@@ -190,6 +196,15 @@ export async function worldEnter(room: string, start?: string) {
         (name, data) => {
           eventSend(name, data);
         },
+        // WA.state: a shared write goes to every proved pair as a sealed frame,
+        // and a per-player write never leaves this page. Both were bounded in
+        // the host before they got here.
+        (name, value) => {
+          stSet(name, value);
+        },
+        (name, value) => {
+          pvSet(name, value);
+        },
       );
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
@@ -204,6 +219,12 @@ export async function worldEnter(room: string, start?: string) {
     // Only a map with a frame hears events; a null binding is a room where an
     // incoming event costs one check and no delivery.
     eventBind(host.frame ? host : null);
+    // The variables: a value another guest wrote is delivered to this frame, a
+    // seed hands the frame what this page already holds, and a per-player write
+    // is kept here. A map with no script binds null and seeds nothing, so it
+    // holds no table and answers no stq.
+    stBind(host.frame ? host : null);
+    stSeed();
     lastPosAt = 0;
     lastJudgeAt = 0;
     lastPosX = walker.x;
@@ -265,8 +286,13 @@ export function worldLeave() {
   host = null;
   eventBind(null);
   chatOnHeard(null);
+  // The variables go with the room: a second room's script is a different map
+  // and must not inherit the first one's values. A page that stays drops its
+  // table and seeds itself again from the pairs it proves next.
+  stReset();
   posReset();
   sheets = [];
+  worldStats.npcs = 0;
   paintPresence();
   const box = document.getElementById('world-view');
   if (box) box.hidden = true;
@@ -513,6 +539,10 @@ function step() {
     }
   }
   if (changed) view.paintNear(near);
+  // The figures the map's script asked for are placed on the same tick and
+  // against the same exact guest places the pair rule just judged, so a figure
+  // can never appear on a square somebody is standing on.
+  syncNpcs(points);
   // The remotes are already where this tick judged them: syncPeers runs on the
   // animation frame, so the picture and the rule never disagree for longer than
   // one frame.
@@ -587,12 +617,62 @@ function syncPeers() {
   }
   for (const id of [...avatars.keys()]) {
     if (id === 'self') continue;
+    // A figure a map's script asked for is not a peer and has no frames: it is
+    // kept by syncNpcs and never swept with the remotes.
+    if (id.startsWith(NPC_KEY)) continue;
     if (!state.peers.has(id) || !points.has(id)) {
       avatars.delete(id);
       posForget(id);
     }
   }
   view.mark();
+}
+
+// syncNpcs draws the figures the map's script asked for. The script only asks:
+// where a figure stands, whether it is drawn at all, and the name over its head
+// are decided here, from the map's own size and the squares the guests hold.
+// A figure is an avatar with a fixed place — no walker, no frames, never in the
+// conversation — so the view draws it with the code it already has and a map
+// with no figures costs one empty list per tick.
+function syncNpcs(points: Map<string, { x: number; y: number }>) {
+  if (!view || !walker || !sheets.length) return;
+  const held = new Set<string>();
+  held.add(npcCell(walker.x, walker.y));
+  for (const at of points.values()) held.add(npcCell(at.x, at.y));
+  const spots = npcSpots(
+    host ? host.npcs() : [],
+    { width: view.world.widthPx, height: view.world.heightPx },
+    held,
+  );
+  const avatars = view.avatars;
+  const keep = new Set<string>();
+  for (const spot of spots) {
+    keep.add(spot.key);
+    const one = avatars.get(spot.key);
+    if (!one) {
+      avatars.set(spot.key, {
+        id: spot.key,
+        name: spot.name,
+        x: spot.x,
+        y: spot.y,
+        dir: 0,
+        moving: false,
+        sheet: sheetFor(spot.key, sheets, false),
+      } as any);
+      continue;
+    }
+    // A figure does not walk, so a change of place is a change of the script's
+    // mind and the same avatar is moved rather than replaced.
+    if (one.x !== spot.x || one.y !== spot.y || one.name !== spot.name) {
+      one.x = spot.x;
+      one.y = spot.y;
+      one.name = spot.name;
+    }
+  }
+  for (const id of [...avatars.keys()]) {
+    if (id.startsWith(NPC_KEY) && !keep.has(id)) avatars.delete(id);
+  }
+  worldStats.npcs = keep.size;
 }
 
 // worldDrop is the peer removal the mesh already does, seen by the world.
@@ -736,6 +816,19 @@ export function worldHook() {
       npcs: host ? host.npcs() : [],
       events: host ? host.events() : [],
     }),
+    // figures is what the map actually draws for the script's npc requests: the
+    // avatar key, the place after the clamp, and the name after the clean. It is
+    // the observable for a browser test that wants the drawn figure and not the
+    // request, and it answers an empty list for a map with no script.
+    figures: () => {
+      const out: { key: string; name: string; x: number; y: number }[] = [];
+      if (!view) return out;
+      for (const one of view.avatars.values()) {
+        if (!String(one.id).startsWith(NPC_KEY)) continue;
+        out.push({ key: one.id, name: one.name, x: Math.round(one.x), y: Math.round(one.y) });
+      }
+      return out.sort((a, b) => (a.key < b.key ? -1 : 1));
+    },
     // start is the zone this room lands a guest on, if the map names one.
     start: () => (view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : []),
     near: () => (view ? [...near] : []),

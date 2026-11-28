@@ -233,6 +233,13 @@
             <option value="3">pipoya 4</option>
           </select>
         </label>
+        <div class="menu-sep" role="separator"></div>
+        <button class="menu-item" id="move-up" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk up</span><span class="menu-note" id="move-up-key">w</span></button>
+        <button class="menu-item" id="move-left" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk left</span><span class="menu-note" id="move-left-key">a</span></button>
+        <button class="menu-item" id="move-down" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk down</span><span class="menu-note" id="move-down-key">s</span></button>
+        <button class="menu-item" id="move-right" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk right</span><span class="menu-note" id="move-right-key">d</span></button>
+        <button class="menu-item" id="move-reset" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk keys, default</span></button>
+        <p class="menu-note" id="move-note">a click on a row, then the key. the arrows always walk, and shift runs.</p>
       </div>
     </div>
     <div class="menubar-slot menubar-right">
@@ -329,7 +336,7 @@
       </section>
 
       <aside class="chat" id="chat-panel">
-        <div class="chat-head">chat <span id="chat-note" class="muted" hidden>(sealed, no server history)</span>
+        <div class="chat-head">chat <span id="chat-note" class="muted" hidden title="lines are sealed end to end and the server keeps no history of them. This browser keeps its own copy of this room's log so a reload does not lose it: that copy is unencrypted at rest and goes when the call ends.">(sealed, no server history; local copy)</span>
           <button id="side-open" type="button" class="side-open" title="a private side conversation with a guest" aria-pressed="false">whisper</button>
         </div>
         <ol id="chat-log" class="chat-log"></ol>

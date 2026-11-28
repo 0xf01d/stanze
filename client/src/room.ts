@@ -35,7 +35,7 @@ import { canary } from './audit.js';
 import { roomW } from './gate.js';
 import { applyImmersive } from './phone.js';
 import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
-import { clearChat } from './chat.js';
+import { clearChat, chatRestore } from './chat.js';
 
 // worldStart is the start area the next join of a room lands on. It comes from
 // the link of a door, never from a stored value, so it cannot outlive the step
@@ -148,6 +148,9 @@ export async function enterRoom(room, pass, start?: string) {
       applyImmersive();
       document.title = 'stanze - ' + room;
       $('chat-note').hidden = false;
+      // The log this browser kept for this room comes back into the box, bounded
+      // on the way in, and it is the one read of a stored log in a call.
+      chatRestore();
       updatePinCount();
       setHash(room);
       startCallClock();

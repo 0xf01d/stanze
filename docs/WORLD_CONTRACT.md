@@ -210,6 +210,156 @@ incoming `evt` is dropped after one bound check, and a room whose map names no
 frame. The handler cap is a page matter, not a wire one: one frame registers at
 most **32** distinct event names.
 
+### The room log's local copy (not a wire frame)
+
+This is the one thing in this document that is **not** a frame and **not** the
+sealed channel, so it is written down before anyone reads it as one.
+
+The room log stays sealed end to end and the relay still keeps **no history**: a
+line goes to the pairs of the room and to nowhere else, and a guest that joins
+later has missed everything said before it. What a page does keep is its **own**
+copy of the log it drew, so a reload lands in the room it left.
+
+- **Not encrypted at rest, and not the sealed channel.** It is a local note in
+  `localStorage` under the page's `rooms.` prefix. Any script on this origin, and
+  anyone who opens the browser profile, reads it. Nothing in it is a secret the
+  sealed channel holds: no key, no fingerprint, no SDP, no peer id. A row is
+  `{ n: <display name>, x: <text>, ts: <ms> }` and nothing else.
+- **One key per room.** `chatStoreKey(room)` is `chat.<room id>`, and the id has
+  to match `ROOM_RE`, so a value off the fragment can not name an entry of its
+  own choosing. A log is read only under the key of the room being joined, and
+  the document carries the room id it was written for; a document for another
+  room is refused, so room A's log never appears in room B.
+- **Bounded on the way out and again on the way in.** At most `CHAT_STORE_MAX`
+  (**200**, equal to `CHAT_MAX`), a name of 32 and a text of 500, and a document
+  larger than the largest one this build writes is refused before it is parsed.
+  Everything read back out of the store is attacker-controlled — `localStorage`
+  is writable by any script on the origin — so a field that is not a string is
+  dropped, not coerced, and a line that does not fit is dropped, not repaired.
+  A restored line goes through the same `chatRow` a live line does: `textContent`
+  and an anchor, never `innerHTML`.
+- **Bounded per browser.** At most `CHAT_ROOMS_MAX` (**8**) rooms' logs are kept;
+  over the cap the least recently written room goes, on the write that would go
+  over and never on a read.
+- **A `clear` really clears.** `clearChat` drops the room's key as well as the
+  box, so the log a guest emptied does not come back on the next load. `leave`
+  calls it, so an explicit leave takes this room's copy with it and a door takes
+  the copy of the room it left. A **reload** does not call `leave` — the browser
+  tears the page down — which is exactly why the copy is still there when the
+  guest rejoins the same room. That is the one difference: reload keeps, leave
+  clears.
+- **The rules are a module of their own.** `client/src/chatstore.ts` holds them
+  and touches no browser API, so `client/tools/chatstore-test.mjs` pins them
+  without a browser: the key per room, the caps, the type checks and the refusal
+  of a foreign or torn document.
+
+### The `st` frame and the `stq` question (a map script's WA.state variables)
+
+`WA.state` is **not** a broadcast, and this is the first feature in the tree that
+needs state between guests. `WA.event` (above) stores nothing, so a guest that
+joins later has missed every earlier event; a variable has a **current value**
+that a joiner must be able to read. There is no server in this tree, so the value
+lives in every page that holds it, and a joiner is seeded by the pairs it has
+already proved over the sealed channel. It is a fourth use of the pair channel
+that already exists, and the blind relay still learns nothing.
+
+The two halves of the WA API are two different problems and are carried
+differently on purpose:
+
+- **`WA.player.state`** is this page's own. Nothing is agreed with anybody, so
+  there is no wire at all: the page holds the table, the frame reads and writes
+  it through the host, and it survives a reload of the map because the page
+  outlives the frame. The frame still tells the page (`pv`) so the table can be
+  handed back after a reload; `pv` never becomes a sealed frame.
+- **`WA.state`** is shared. It is the `st` frame.
+
+```
+{ k: 'st', n: '<key>', v: <string|number|boolean>, c: <counter> }
+{ k: 'stq' }                          // ask one proved pair for its table
+```
+
+- Sealed with the pair's chat key and `chatAAD`, inside the same `app` envelope
+  and the same strict counter as every other sealed frame.
+- `n` is matched against `/^[A-Za-z0-9_.-]{1,32}$/` and is **never** trimmed,
+  case-folded or transliterated. Same reasoning as an event name: cleaning a key
+  up would make two spellings meet half way, which is a gate nobody asked for.
+- `v` is **one scalar**: a finite number with `|v| <= 1e9`, a boolean, or a
+  string of at most **256 characters**. It is **not** JSON and it is never an
+  object graph of the sender's choosing. WA accepts JSON here; this tree does
+  not, because a receiver would then have to walk a shape the sender picked, and
+  the value crosses to a guest. A map that stores an object reads `undefined`
+  back. `null`, `undefined`, `NaN`, an infinity, an array, a function and an
+  over-long string are all refused at every hop.
+- `c` is the per-key counter, a `Number.isSafeInteger` in `0..1e9`. It is
+  **checked as a number**, not coerced: `Number('3')` is a frame the sender built
+  carelessly and is refused rather than ordered against a real write.
+- A page holds at most **64** keys (`KEYS_MAX`). A 65th key is refused, and an
+  existing key still takes writes when the table is full, so a busy map degrades
+  into a full table and not into a stopped one.
+- One page sends at most **10** shared writes a second and reads at most **200**
+  `st` frames a second. The read cap is the looser one because an answer is one
+  frame per key and a joiner may be handed a full table; the write is the one a
+  map-script loop can drive, so it is the tight one. A refused write and a
+  refused frame are both silent and both counted in `mapStateStats.refused`.
+
+**The tie-break, stated plainly.** The order on one key is the pair
+`(c, author peer id)`: a higher counter always wins, and at an equal counter the
+**lower peer id** wins. That is exactly the rule `sealedOnWait` and
+`sealedOnGate` already use, which is why it is the one used here. A frame with
+the same counter **and** the same author as the value a page already holds is a
+repeat and changes nothing, so a duplicate cannot wake a script twice. The
+sender's own clock is never read: a timestamp is spoofable and would let any
+guest win every race by lying.
+
+**What that rule does and does not promise.**
+
+- It promises that no page moves a key **backwards**: a counter never falls, so
+  a late `st` frame is dropped and a value does not flicker.
+- It promises that two pages which have seen the **same frames** hold the
+  **same value**, because `(c, id)` is a total order both ends compute the same
+  way. It does not depend on arrival order, so two guests whose frames cross on
+  the wire still agree.
+- It does **not** promise convergence of a simultaneous write. This is a
+  last-writer-wins register per key, not a CRDT: two guests who write one key at
+  the same moment from counters that never saw each other can end on different
+  values, and the page that heard the other frame last keeps the loser. A mesh
+  with no server cannot close that; the partition is the mesh itself, and the
+  honest statement is that a shared variable is eventually consistent per pair.
+- The cost, stated: a **hostile guest can pin a key** by sending a very large
+  counter, and nothing here can out-vote it until the room is left, because there
+  is no authority to appeal to. What bounds the damage is that the value is one
+  scalar and the key count is capped, so a pin corrupts a variable and never the
+  page. A map that needs an authority for a value needs a room the tree cannot
+  give it today, and the row says so.
+
+**Where it goes.** To **every proved pair**, in and out of earshot, on the same
+rule as `evt`: a variable is room state, not a conversation, so the talk stays
+local and the variable is the room's. A guest held outside the room has no keys
+and gets nothing, and a held guest's `st` frame is dropped.
+
+**Lifecycle.** A pair that proves the room is asked for its table (`stq`), so a
+late joiner learns what the room holds from the pages it can already talk to and
+not only from the first one that answers. The answer is one `st` per key to the
+asking pair alone. When a map's script says it is ready, the frame is seeded with
+everything the page holds, shared and per-player, which is also what makes a map
+reloaded under a running room come back with its variables instead of reading as
+a fresh guest. Leaving the room **clears both tables** (`stReset`): a second
+room's script is a different map and must not inherit the first one's values.
+
+**Degrading cleanly.** A map that never touches `WA.state` writes nothing, holds
+no table and answers no `stq`, so the office map behaves exactly as before. A
+page from an older build receives `k: 'st'` or `k: 'stq'` and drops it at the
+`default` arm of `sealedDispatchApp`, which is already the behaviour for any kind
+it does not know. A page whose map names no script binds no target: `stIn` drops
+the frame before it parses it, and `stq` is answered with nothing.
+
+**What it may not do.** A variable never carries a place, never touches
+`positions`, `near`, `judge` or `route`, and is never rebroadcast: a page that
+adopts a value delivers it to its own script frame and stops. A guest that lies
+in a sealed frame can therefore move its own avatar with a position frame at
+worst, and still cannot make a variable mean anything this page trusts beyond the
+one value it names.
+
 ---
 
 ## 2. Zone object schema (Tiled object layer -> runtime)
@@ -377,7 +527,17 @@ script named in the query — because the page's policy refuses a srcdoc and a
 WA.chat.sendChatMessage(text: string, options?: unknown): void
 WA.chat.onChatMessage(fn: (text: string, event: { name: string }) => void): void
 WA.room.addNpc(id: string, name: string, x: number, y: number): void
+WA.state.loadVariable(key): string|number|boolean|undefined
+WA.state.saveVariable(key, value): void
+WA.state.loadVariables(keys: string[]): Record<string, string|number|boolean>
+WA.state.saveVariables(bag: Record<string, unknown>): void
+WA.state.onVariableChange(fn: (value, previous, meta: { key: string }) => void): void
+WA.player.state.*                     // the same five, on this page's own table
 ```
+
+The two `WA.state` halves are the variables section below in §1; both are bounded
+in the frame, again in `client/src/scripthost.ts`, and for the shared half a third
+time in `client/src/mapstate.ts`.
 
 **Messages the frame sends** — every one is checked and bounded by the host
 (`client/src/scripthost.ts`) before the page acts on it, and a kind the host does
@@ -388,13 +548,17 @@ not name is dropped:
 | `ready` | none | the script ran its whole body; held chat lines are handed over |
 | `failed` | none | the script did not load or threw; the map keeps walking |
 | `say` | `text` | draws one line in the room log as `map script`, never as a guest; `text` is sliced to 500 and the last 50 are kept |
-| `npc` | `id`, `name`, `x`, `y` | asks the map for one avatar; the first 8 only, `id` normalised to `[a-z0-9-]{1,24}`, coordinates rounded |
+| `npc` | `id`, `name`, `x`, `y` | asks the map for one figure; see "Figures a script asks for" below |
+| `sv` | `name`, `value` | one shared `WA.state` write; key matched, value bounded to a scalar, then `mapstate.ts` `stSet` sends one sealed `st` per proved pair |
+| `pv` | `name`, `value` | one `WA.player.state` write; the same bounds, kept in this page's own table and **never** sent to a pair |
 
-**Messages the page sends** — one kind, and it is the room's chat:
+**Messages the page sends** — the room's chat, and a variable:
 
 | `k` | fields | where it comes from |
 |---|---|---|
 | `chat` | `name`, `text` | `chatHeard` in `client/src/chat.ts`, the one function a sealed `chat` frame from **another guest** goes through |
+| `state` | `n`, `v` | `mapstate.ts` `stIn` on an adopted shared value, and `stSeed` for what the page already held |
+| `pstate` | `d: {n,v}[]` | `stSeed` once per frame start: the per-player table, ≤ 64 entries, restored across a reload |
 
 - `name` is cut to **32** characters and `text` to **500** before the message is
   built, and a line that is not a string, or is empty after the cut, is dropped:
@@ -416,6 +580,64 @@ not name is dropped:
   for a map that has a script and cleared on `worldLeave`. A map with no script
   sets no sink, so a room that never uses this costs one null check per heard
   line and behaves exactly as before.
+
+#### Figures a script asks for: `WA.room.addNpc`
+
+`WA.room.addNpc(id, name, x, y)` asks for a **figure** on the map: a named
+character at a place, driven by the script and by nothing else. The script asks
+and the map decides. Nothing a script sends is trusted with a place or a name.
+
+The request is recorded by the host (`client/src/scripthost.ts`) and turned into
+a drawn avatar by `client/src/npcs.ts`, and the bounds are applied in both places
+because both read a script's data:
+
+- **Count.** At most **8** figures (`NPC_MAX`, in both files). A request under an
+  id the page already holds is the same figure *moved or renamed*, not a ninth:
+  a script that steers one on a timer does not spend the cap on one name.
+- **Id.** Lowercased, everything outside `[a-z0-9-]` collapsed to one dash, the
+  dashes at either end dropped, cut to **24**. An id that comes out empty is
+  dropped, and so is a second figure that slugs to an id already held.
+- **Place.** `x` and `y` must be finite numbers or the figure is dropped — a
+  script that writes `NaN` named no place, and a guess would put a figure
+  somewhere the author never asked for. A real place is **rounded and clamped to
+  the map's pixel size**, so no script can draw a figure off the edge or in the
+  void past it. Two figures on one square are one figure: the first wins.
+- **Guests win every square.** A figure that lands on the cell (`npcCell`, the
+  rounded place) of the own guest or of any remote is **not drawn**. A script can
+  not stand a figure inside a person, and this is decided on each world tick
+  against the same exact places the proximity rule is judged on, so a guest that
+  walks onto a figure's square takes it and the figure comes back when they leave.
+- **Name.** Script-supplied text, cleaned the way a chat line is: control
+  characters out, trimmed, cut to **24**, and the id when nothing readable is
+  left. A name that is not a string is ignored, never coerced.
+- **Key.** Every figure is drawn under an avatar id of `npc:` + its id. Guest ids
+  are twelve hex characters and the own avatar is `self`, so the two namespaces
+  cannot meet: no guest's frame overwrites a figure, a figure never takes a
+  guest's name tag, and **a figure is never in the conversation** — it is not a
+  peer, has no sealed pair, and the proximity rule never sees it.
+- **Lifetime.** A figure is a fixed place and does not walk (`dir` 0, never
+  `moving`). It is drawn from the map's own script on every page in the room, so
+  two guests see the same figures. It lives as long as the map: `worldLeave`
+  closes the host, and the next map's `worldEnter` starts from an empty list.
+  A map with no script sets no host and draws no figures, at a cost of one empty
+  list per tick.
+
+The shape the view draws is `Avatar`, unchanged: `{ id: 'npc:<slug>', name, x, y,
+dir: 0, moving: false, sheet }`. That is why `client/src/world.ts` needed no
+change to its paint: a figure **is** an avatar with a fixed place. The test
+observable is `world.hook().figures()` — the drawn list after the bounds — and
+`world.stats().npcs`, its count.
+
+One known visual consequence, and it is `world.ts`'s to fix, not this section's:
+the avatar paint draws every avatar that is not `local` and not in `view.near`
+in greyscale (`drawAvatar`, "a guest this page is not in a conversation with is
+drawn grey"). A figure is never in `view.near` — it has no audio and is not a
+peer — so it is drawn grey, exactly as a remote guest out of earshot is. The one
+line that finishes this is in `drawAvatar`:
+`const heard = one.local || one.id.startsWith('npc:') || this.near.has(one.id)`.
+It is left out here because that function is another change's region; a figure
+that is grey is drawn, placed, named and bounded, which is the behaviour this
+section settles.
 
 ---
 
@@ -470,6 +692,27 @@ const AVATAR_SORT_OFFSET = 16;    // depth = y + AVATAR_SORT_OFFSET
   is one deliberate edit here plus that constant in the test, never a drive-by.
   `WALK_SPEED` itself is still the number under the bullet above and is not
   settled by this one.
+- **The run is a multiplier on that one number, not a second speed.** `RUN_SPEED
+  = WALK_SPEED * 2.5` (the WA ratio, `WA_PORT_NOTES.md` §0 row 4) and the
+  modifier is `Shift`. The walker advances the sheet clock by the same factor it
+  advances the ground, so a run does not slide its feet, and it cuts a long step
+  into pieces of at most half a tile, so a fast frame can not jump a one tile
+  wall. The speed input is the keyboard and never the wire: no position frame
+  says whether a guest runs. **The receiver keeps no pixel-per-tick constant** —
+  the 1 euro filter of `positions.ts` raises its cutoff with the measured speed,
+  so a running guest is followed more closely and is not mis-interpolated. If a
+  frame rate or a "px per tick" guess is ever added to a receiver, it must use
+  `RUN_SPEED`, not `WALK_SPEED`, or a running guest will be drawn behind where
+  its owner says it is.
+
+- **The movement keys are a display preference, never the wire.** The binding is
+  one stored string under `rooms.walk`, `up,left,down,right` in lowercase (the
+  arrows always walk whatever it says, and `Shift` always runs). It is read by
+  the walker of the page that holds it; a receiver's clock, a peer's avatar and
+  every frame are untouched, so two guests with two bindings agree on every
+  position. `parseMoveKeys` stands each field on its own, so a torn or
+  hand-edited value keeps what it can and falls back to the default letter, and
+  a key bound twice moves one direction only rather than two at once.
 
 - A cell is **32x32**, exactly one tile; the avatar is one tile tall. This is the
   opposite of what the current `world.ts` hardcodes (`CHAR_W=32, CHAR_H=48,

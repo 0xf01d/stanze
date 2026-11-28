@@ -411,6 +411,26 @@
       return "";
     }
   }
+  function drop(key) {
+    if (!window.localStorage) return;
+    try {
+      localStorage.removeItem("rooms." + key);
+    } catch {
+    }
+  }
+  function keys(prefix) {
+    if (!window.localStorage) return [];
+    const out = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) || "";
+        if (key.startsWith("rooms." + prefix)) out.push(key.slice("rooms.".length));
+      }
+    } catch {
+      return [];
+    }
+    return out;
+  }
 
   // src/audit.ts
   function canary(value) {
@@ -553,8 +573,8 @@
       });
     }
     document.addEventListener("click", (event) => {
-      const target2 = event.target;
-      if (target2.closest("#menubar")) return;
+      const target3 = event.target;
+      if (target3.closest("#menubar")) return;
       const inside2 = document.activeElement && document.activeElement.closest(".menubar-menu");
       menuSet(false);
       const owner = inside2 ? inside2.closest(".menubar-slot") : null;
@@ -3394,16 +3414,16 @@
       this.dhat = 0;
       this.at = now;
     }
-    step(target2, now) {
+    step(target3, now) {
       const dt = Math.max(1e-3, Math.min(0.25, (now - this.at) / 1e3));
       this.at = now;
       const rate3 = 1 / dt;
-      const dx = (target2 - this.hat) * rate3;
+      const dx = (target3 - this.hat) * rate3;
       const aD = 1 / (1 + rate3 / (2 * Math.PI * D_CUTOFF));
       this.dhat = aD * dx + (1 - aD) * this.dhat;
       const cutoff = MIN_CUTOFF + BETA * Math.abs(this.dhat);
       const a = 1 / (1 + rate3 / (2 * Math.PI * cutoff));
-      this.hat = a * target2 + (1 - a) * this.hat;
+      this.hat = a * target3 + (1 - a) * this.hat;
       return this.hat;
     }
   };
@@ -3692,6 +3712,10 @@
   var CHAR_FPS = 10;
   var CHAR_MOVE_MS = 1e3 / CHAR_FPS;
   var WALK_SPEED = 200;
+  var RUN_MULTIPLIER = 2.5;
+  var RUN_SPEED = WALK_SPEED * RUN_MULTIPLIER;
+  var RUN_KEY = "Shift";
+  var MAX_STEP = 16;
   var AVATAR_SORT_OFFSET = 0;
   var HALO_RX = 10;
   var HALO_RY = 4;
@@ -4232,15 +4256,15 @@
     const cells = /* @__PURE__ */ new Map();
     const animated = /* @__PURE__ */ new Set();
     const canvasName = /* @__PURE__ */ new Map();
-    const cellKey = (target2, i) => {
-      let name = canvasName.get(target2);
+    const cellKey = (target3, i) => {
+      let name = canvasName.get(target3);
       if (!name) {
         name = "c" + canvasName.size;
-        canvasName.set(target2, name);
+        canvasName.set(target3, name);
       }
       return name + ":" + i;
     };
-    const paint = (target2, layer, data) => {
+    const paint = (target3, layer, data) => {
       const opacity = layer.opacity === void 0 ? 1 : Number(layer.opacity);
       const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
       const count = Math.min(data.length, width * height);
@@ -4249,7 +4273,7 @@
         if (!gid) continue;
         const dx = i % width * tw;
         const dy = Math.floor(i / width) * th;
-        target2.globalAlpha = alpha;
+        target3.globalAlpha = alpha;
         const hit = lookup(gid);
         if (!hit) continue;
         const { frame, set } = hit;
@@ -4263,13 +4287,13 @@
             h: frame.h,
             alpha
           };
-          target2.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+          target3.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
         } else if (set) {
           const index = gid - set.firstgid;
           const sx = set.margin + index % set.columns * (set.tileWidth + set.spacing);
           const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
           op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
-          target2.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+          target3.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
           const list = set.anim.get(index);
           if (list) {
             const frames = [];
@@ -4285,16 +4309,16 @@
             }
             op.frames = frames;
             op.runs = runs;
-            animated.add(cellKey(target2, i));
+            animated.add(cellKey(target3, i));
           }
         }
         if (!op || !animates) continue;
-        const at = cellKey(target2, i);
+        const at = cellKey(target3, i);
         const cell = cells.get(at);
         if (cell) cell.ops.push(op);
-        else cells.set(at, { ctx: target2, x: dx, y: dy, ops: [op] });
+        else cells.set(at, { ctx: target3, x: dx, y: dy, ops: [op] });
       }
-      target2.globalAlpha = 1;
+      target3.globalAlpha = 1;
     };
     for (const layer of tiles) {
       const data = await layerData(layer);
@@ -4533,6 +4557,10 @@
     y;
     dir = 0;
     moving = false;
+    // running is true while the modifier and a direction are held. The walk clock
+    // is scaled by the speed, so the sheet frames of a run follow without it; it
+    // is kept for the tests and for anything that wants to say "running".
+    running = false;
     frame = 0;
     clock = 0;
     world;
@@ -4543,15 +4571,13 @@
     }
     // step advances the avatar by one frame of time with the keys held now. A
     // diagonal is normalised, so a corner is not walked twice as fast, and each
-    // axis is tried alone, so a wall on one side still lets the other slide.
-    step(dt, keys) {
-      let dx = 0;
-      let dy = 0;
-      if (keys.has("ArrowLeft") || keys.has("a")) dx -= 1;
-      if (keys.has("ArrowRight") || keys.has("d")) dx += 1;
-      if (keys.has("ArrowUp") || keys.has("w")) dy -= 1;
-      if (keys.has("ArrowDown") || keys.has("s")) dy += 1;
+    // axis is tried alone, so a wall on one side still lets the other slide. The
+    // run modifier multiplies the speed and the walk clock by the same factor, so
+    // the feet keep pace with the ground under them.
+    step(dt, keys2) {
+      const { dx, dy } = moveAxis(keys2);
       this.moving = dx !== 0 || dy !== 0;
+      this.running = this.moving && keys2.has(RUN_KEY);
       if (!this.moving) {
         this.clock = 0;
         this.frame = 0;
@@ -4560,13 +4586,19 @@
       if (dx !== 0 && dy === 0) this.dir = dx < 0 ? 1 : 2;
       else if (dy !== 0 && dx === 0) this.dir = dy < 0 ? 3 : 0;
       const ms = Math.min(Math.max(dt, 0), 100);
+      const speed = walkSpeed(this.running);
       const len = Math.hypot(dx, dy) || 1;
-      const moveX = dx / len * WALK_SPEED * (ms / 1e3);
-      const moveY = dy / len * WALK_SPEED * (ms / 1e3);
-      if (moveX && !this.world.collision(this.x + moveX, this.y)) this.x += moveX;
-      if (moveY && !this.world.collision(this.x, this.y + moveY)) this.y += moveY;
-      this.clock += ms;
-      if (this.clock >= CHAR_MOVE_MS) {
+      const moveX = dx / len * speed * (ms / 1e3);
+      const moveY = dy / len * speed * (ms / 1e3);
+      const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
+      for (let i = 0; i < pieces; i++) {
+        const stepX = moveX / pieces;
+        const stepY = moveY / pieces;
+        if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
+        if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
+      }
+      this.clock += ms * (speed / WALK_SPEED);
+      while (this.clock >= CHAR_MOVE_MS) {
         this.clock -= CHAR_MOVE_MS;
         this.frame++;
       }
@@ -4581,13 +4613,114 @@
       return { col: walk[this.frame % walk.length], row };
     }
   };
-  var KEYS = /* @__PURE__ */ new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"]);
+  var MOVE_AXES = ["up", "left", "down", "right"];
+  var MOVE_ARROWS = {
+    up: "ArrowUp",
+    left: "ArrowLeft",
+    down: "ArrowDown",
+    right: "ArrowRight"
+  };
+  var MOVE_DEFAULT = { up: "w", left: "a", down: "s", right: "d" };
+  var MOVE_KEY_SLOTS = "walk";
+  var NAMED_MOVE = /* @__PURE__ */ new Set([...Object.values(MOVE_ARROWS), " ", "Spacebar"]);
+  var RESERVED = /* @__PURE__ */ new Set([
+    "Shift",
+    "Control",
+    "Alt",
+    "Meta",
+    "AltGraph",
+    "CapsLock",
+    "Tab",
+    "Enter",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "Insert",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "Unidentified"
+  ]);
+  function normalizeMoveKey(key) {
+    const raw = String(key == null ? "" : key);
+    if (raw.length === 1) {
+      const low = raw.toLowerCase();
+      return low === "," ? "" : low;
+    }
+    if (raw === "Spacebar") return " ";
+    return raw;
+  }
+  function legalMoveKey(key) {
+    const one = normalizeMoveKey(key);
+    if (!one) return false;
+    if (one.length === 1) {
+      const code = one.charCodeAt(0);
+      return code >= 32 && code <= 126 && !RESERVED.has(one);
+    }
+    return NAMED_MOVE.has(one) && one !== "Spacebar";
+  }
+  function parseMoveKeys(text) {
+    const fields = String(text == null ? "" : text).split(",");
+    const out = { ...MOVE_DEFAULT };
+    const taken = /* @__PURE__ */ new Set();
+    MOVE_AXES.forEach((axis, i) => {
+      const want = normalizeMoveKey(fields[i] || "");
+      if (legalMoveKey(want) && !taken.has(want)) {
+        out[axis] = want;
+      } else if (legalMoveKey(want)) {
+        out[axis] = MOVE_ARROWS[axis];
+      }
+      taken.add(out[axis]);
+    });
+    return out;
+  }
+  function formatMoveKeys(keys2) {
+    return MOVE_AXES.map((axis) => keys2[axis] || MOVE_DEFAULT[axis]).join(",");
+  }
+  var binding = null;
+  function moveKeys() {
+    if (!binding) binding = parseMoveKeys(load(MOVE_KEY_SLOTS));
+    return binding;
+  }
+  function setMoveKeys(keys2) {
+    binding = parseMoveKeys(formatMoveKeys(keys2));
+    store(MOVE_KEY_SLOTS, formatMoveKeys(binding));
+    return binding;
+  }
+  function moveAxis(held, keys2 = moveKeys()) {
+    const hit = (key) => !!key && (held.has(key) || key.length === 1 && held.has(key.toUpperCase()));
+    const has = (axis) => hit(MOVE_ARROWS[axis]) || hit(keys2[axis]);
+    let dx = 0;
+    let dy = 0;
+    if (has("left")) dx -= 1;
+    if (has("right")) dx += 1;
+    if (has("up")) dy -= 1;
+    if (has("down")) dy += 1;
+    return { dx, dy };
+  }
+  function isMoveKey(key) {
+    if (!key) return false;
+    if (key === RUN_KEY) return true;
+    const keys2 = moveKeys();
+    for (const axis of MOVE_AXES) {
+      if (key === MOVE_ARROWS[axis] || key === keys2[axis]) return true;
+    }
+    return false;
+  }
+  function walkSpeed(running) {
+    return running ? RUN_SPEED : WALK_SPEED;
+  }
+  function moveLabel() {
+    const keys2 = moveKeys();
+    return "the world of this room, walk with the arrow keys or " + MOVE_AXES.map((axis) => keys2[axis]).join(" ") + ", hold " + RUN_KEY + " to run";
+  }
   var TYPING = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
   function typing(event) {
-    const target2 = event.target;
-    if (!target2) return false;
+    const target3 = event.target;
+    if (!target3) return false;
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
-    return TYPING.has(target2.tagName) || !!target2.isContentEditable;
+    return TYPING.has(target3.tagName) || !!target3.isContentEditable;
   }
   function makePad(host2, hold) {
     const box = document.createElement("div");
@@ -4649,6 +4782,14 @@
     observer = null;
     onKeyDown = (event) => this.key(event, true);
     onKeyUp = (event) => this.key(event, false);
+    // A tab that loses the focus while Shift is down never sees the keyup, and a
+    // stuck modifier is a guest that runs to the next wall. The walk keys are
+    // dropped with it, for the same reason.
+    onBlur = () => {
+      if (!this.held.size) return;
+      this.held.clear();
+      this.dirty = true;
+    };
     constructor(canvas, world) {
       this.canvas = canvas;
       const ctx = canvas.getContext("2d", { alpha: false });
@@ -4657,12 +4798,10 @@
       this.world = world;
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "img");
-      canvas.setAttribute(
-        "aria-label",
-        "the world of this room, walk with the arrow keys or w a s d"
-      );
+      canvas.setAttribute("aria-label", moveLabel());
       window.addEventListener("keydown", this.onKeyDown);
       window.addEventListener("keyup", this.onKeyUp);
+      window.addEventListener("blur", this.onBlur);
       this.pad = makePad(canvas, (key, down) => this.touch(key, down));
       if (typeof ResizeObserver === "function") {
         const observe = new ResizeObserver(() => {
@@ -4674,9 +4813,10 @@
       this.raf = requestAnimationFrame((t) => this.tick(t));
     }
     // touch is one arrow button of the pad: it holds the same key a finger on a
-    // keyboard would, so the walker needs no second path.
+    // keyboard would, so the walker needs no second path. The pad walks only; a
+    // run on a touch screen would need a second thumb, so it is not offered.
     touch(key, down) {
-      if (!KEYS.has(key)) return;
+      if (!isMoveKey(key)) return;
       if (down) {
         if (document.visibilityState === "visible") this.held.add(key);
       } else {
@@ -4693,6 +4833,7 @@
       this.raf = 0;
       window.removeEventListener("keydown", this.onKeyDown);
       window.removeEventListener("keyup", this.onKeyUp);
+      window.removeEventListener("blur", this.onBlur);
       if (this.observer) this.observer.disconnect();
       this.observer = null;
       if (this.pad && this.pad.parentNode) this.pad.parentNode.removeChild(this.pad);
@@ -4701,13 +4842,14 @@
       this.held.clear();
     }
     key(event, down) {
-      if (!KEYS.has(event.key) || typing(event)) return;
+      const key = normalizeMoveKey(event.key);
+      if (!isMoveKey(key) || typing(event)) return;
       if (down && document.visibilityState !== "visible") return;
       if (down) {
-        this.held.add(event.key);
+        this.held.add(key);
         event.preventDefault();
       } else {
-        this.held.delete(event.key);
+        this.held.delete(key);
       }
       this.dirty = true;
     }
@@ -4854,8 +4996,10 @@
       const sheet = one.sheet;
       const name = DIR[one.dir] || DIR[0];
       const walk = sheet.walk[name] && sheet.walk[name].length ? sheet.walk[name] : WALK_ORDER;
-      const col = one.moving ? walk[Math.floor(performance.now() / CHAR_MOVE_MS) % walk.length] : sheet.idle[name] ?? IDLE_FRAME;
-      const row = SHEET_ROW[one.dir] ?? 0;
+      const mine = one.local ? one.walker : void 0;
+      const at = mine ? mine.cell(sheet) : null;
+      const col = at ? at.col : one.moving ? walk[Math.floor(performance.now() / CHAR_MOVE_MS) % walk.length] : sheet.idle[name] ?? IDLE_FRAME;
+      const row = at ? at.row : SHEET_ROW[one.dir] ?? 0;
       const dx = Math.round(one.x - CHAR_W / 2);
       const dy = Math.round(one.y - CHAR_ORIGIN_Y);
       const heard = one.local || this.near.has(one.id);
@@ -5034,6 +5178,10 @@
   var CHAT_NAME_MAX = 32;
   var CHAT_TEXT_MAX = 500;
   var CHAT_QUEUE_MAX = 20;
+  var STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
+  var STATE_TEXT_MAX = 256;
+  var STATE_NUM_MAX = 1e9;
+  var STATE_LIST_MAX = 64;
   function inert(reason) {
     return {
       url: "",
@@ -5044,6 +5192,8 @@
       npcs: () => [],
       events: () => [],
       event: () => false,
+      state: () => false,
+      playerState: () => false,
       chat: () => {
       },
       close: () => {
@@ -5073,7 +5223,29 @@
     }
     return typeof text === "string" && text.length <= EVENT_MAX ? text : "";
   }
-  function startScript(url, onSay, onEmit) {
+  function stateValue(raw) {
+    if (typeof raw === "number") {
+      return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : void 0;
+    }
+    if (typeof raw === "boolean") return raw;
+    if (typeof raw === "string") return raw.length <= STATE_TEXT_MAX ? raw : void 0;
+    return void 0;
+  }
+  function stateEntries(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const one of raw) {
+      if (out.length >= STATE_LIST_MAX) break;
+      if (!one || typeof one !== "object") continue;
+      const key = one.n;
+      if (typeof key !== "string" || !STATE_KEY.test(key)) continue;
+      const v = stateValue(one.v);
+      if (v === void 0) continue;
+      out.push({ n: key, v });
+    }
+    return out;
+  }
+  function startScript(url, onSay, onEmit, onState, onPlayerState) {
     if (!url) return inert("idle");
     if (typeof document === "undefined") return inert("idle");
     let phase = "loading";
@@ -5081,6 +5253,7 @@
     const npcs = [];
     const events = [];
     const pending = [];
+    const pendingState = [];
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("referrerpolicy", "no-referrer");
@@ -5103,6 +5276,9 @@
           const one = pending.shift();
           if (one && frame.contentWindow) frame.contentWindow.postMessage(one, "*");
         }
+        const held = pendingState.slice();
+        pendingState.length = 0;
+        for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, "*");
         return;
       }
       if (kind === "say") {
@@ -5121,15 +5297,33 @@
         if (onEmit) onEmit(name, payload);
         return;
       }
+      if (kind === "sv") {
+        const key = typeof data.name === "string" ? data.name : "";
+        if (!STATE_KEY.test(key)) return;
+        const v = stateValue(data.value);
+        if (v === void 0) return;
+        if (onState) onState(key, v);
+        return;
+      }
+      if (kind === "pv") {
+        const key = typeof data.name === "string" ? data.name : "";
+        if (!STATE_KEY.test(key)) return;
+        const v = stateValue(data.value);
+        if (v === void 0) return;
+        if (onPlayerState) onPlayerState(key, v);
+        return;
+      }
       if (kind === "npc") {
-        if (npcs.length >= NPC_MAX) return;
         const x = Number(data.x);
         const y = Number(data.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, NAME_MAX);
+        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_MAX);
         if (!id) return;
         const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NAME_MAX);
-        npcs.push({ id, name: name || id, x: Math.round(x), y: Math.round(y) });
+        const at = npcs.findIndex((one) => one.id === id);
+        const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
+        if (at >= 0) npcs[at] = spot;
+        else if (npcs.length < NPC_MAX) npcs.push(spot);
       }
     };
     window.addEventListener("message", onMessage);
@@ -5161,6 +5355,45 @@
         win2.postMessage({ k: "event", name, data: payload }, "*");
         return true;
       },
+      // A shared value the page adopted, handed to the frame as text or a number
+      // it already holds. A value the page would not hold never reaches here, and
+      // the frame checks it once more: two bounds, because the frame has no way
+      // to know the page was the one that bounded it.
+      state(name, value) {
+        const win2 = frame.contentWindow;
+        if (!win2) return false;
+        const key = typeof name === "string" ? name : "";
+        if (!STATE_KEY.test(key)) return false;
+        const v = stateValue(value);
+        if (v === void 0) return false;
+        const msg = { k: "state", n: key, v };
+        if (phase !== "ready") {
+          const at = pendingState.findIndex((one) => one.k === "state" && one.n === key);
+          if (at >= 0) pendingState.splice(at, 1);
+          if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+          return true;
+        }
+        win2.postMessage(msg, "*");
+        return true;
+      },
+      // The per-player table, handed over in one message when the frame starts:
+      // one message rather than one per key, because a reload of the map is one
+      // moment and the table is already capped at STATE_LIST_MAX entries.
+      playerState(entries) {
+        const win2 = frame.contentWindow;
+        if (!win2) return false;
+        const list = stateEntries(entries);
+        if (!list.length) return false;
+        const msg = { k: "pstate", d: list };
+        if (phase !== "ready") {
+          const at = pendingState.findIndex((one) => one.k === "pstate");
+          if (at >= 0) pendingState.splice(at, 1);
+          if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+          return true;
+        }
+        win2.postMessage(msg, "*");
+        return true;
+      },
       chat(name, text) {
         const who = typeof name === "string" ? name.slice(0, CHAT_NAME_MAX).trim() : "";
         const line = typeof text === "string" ? text.slice(0, CHAT_TEXT_MAX) : "";
@@ -5179,9 +5412,54 @@
         window.removeEventListener("message", onMessage);
         if (frame.parentNode) frame.parentNode.removeChild(frame);
         pending.length = 0;
+        pendingState.length = 0;
         phase = "idle";
       }
     };
+  }
+
+  // src/npcs.ts
+  var NPC_KEY = "npc:";
+  var NPC_ID_MAX = 24;
+  var NPC_NAME_MAX = 24;
+  function npcCell(x, y) {
+    return Math.round(Number(x) || 0) + "," + Math.round(Number(y) || 0);
+  }
+  function npcSlug(raw) {
+    return String(raw ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NPC_ID_MAX);
+  }
+  function npcName(raw, id) {
+    if (typeof raw !== "string") return id;
+    const clean = raw.replace(/[\p{C}]/gu, "").trim().slice(0, NPC_NAME_MAX).trim();
+    return clean || id;
+  }
+  function npcSpots(asked, map, held) {
+    const out = [];
+    if (!Array.isArray(asked)) return out;
+    const width = Number(map && map.width);
+    const height = Number(map && map.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return out;
+    const ids = /* @__PURE__ */ new Set();
+    const cells = /* @__PURE__ */ new Set();
+    for (const one of asked) {
+      if (out.length >= NPC_MAX) break;
+      if (!one || typeof one !== "object") continue;
+      const record = one;
+      const id = npcSlug(record.id);
+      if (!id || ids.has(id)) continue;
+      if (typeof record.x !== "number" || typeof record.y !== "number") continue;
+      const x = record.x;
+      const y = record.y;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const px = Math.round(Math.max(0, Math.min(width, x)));
+      const py = Math.round(Math.max(0, Math.min(height, y)));
+      const cell = npcCell(px, py);
+      if (cells.has(cell) || held && held.has(cell)) continue;
+      ids.add(id);
+      cells.add(cell);
+      out.push({ key: NPC_KEY + id, id, name: npcName(record.name, id), x: px, y: py });
+    }
+    return out;
   }
 
   // src/events.ts
@@ -5251,6 +5529,155 @@
     if (target.event(ev.n, ev.d)) eventStats.recv++;
   }
 
+  // src/mapstate.ts
+  var KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/;
+  var KEYS_MAX = 64;
+  var TEXT_MAX = 256;
+  var NUM_MAX = 1e9;
+  var COUNT_MAX = 1e9;
+  var WRITES_PER_SEC = 10;
+  var FRAMES_PER_SEC = 200;
+  var mapStateStats = { sent: 0, recv: 0, refused: 0 };
+  var target2 = null;
+  var shared = /* @__PURE__ */ new Map();
+  var player = /* @__PURE__ */ new Map();
+  var outStart2 = 0;
+  var outCount2 = 0;
+  var inStart2 = 0;
+  var inCount2 = 0;
+  function allow2(start, count, limit, now) {
+    if (now - start >= 1e3) return { start: now, count: 1, ok: true };
+    const next = count + 1;
+    return { start, count: next, ok: next <= limit };
+  }
+  function stKey(name) {
+    return typeof name === "string" && KEY_RE.test(name) ? name : "";
+  }
+  function stValue(raw) {
+    if (typeof raw === "number") {
+      return Number.isFinite(raw) && Math.abs(raw) <= NUM_MAX ? raw : void 0;
+    }
+    if (typeof raw === "boolean") return raw;
+    if (typeof raw === "string") return raw.length <= TEXT_MAX ? raw : void 0;
+    return void 0;
+  }
+  function stBind(host2) {
+    target2 = host2;
+  }
+  function stSet(name, value) {
+    const key = stKey(name);
+    const v = stValue(value);
+    if (!key || v === void 0 || !state.self || state.leaving) {
+      mapStateStats.refused++;
+      return false;
+    }
+    const held = shared.get(key);
+    if (!held && shared.size >= KEYS_MAX) {
+      mapStateStats.refused++;
+      return false;
+    }
+    const c = (held ? held.c : 0) + 1;
+    if (c > COUNT_MAX) {
+      mapStateStats.refused++;
+      return false;
+    }
+    const gate = allow2(outStart2, outCount2, WRITES_PER_SEC, Date.now());
+    outStart2 = gate.start;
+    outCount2 = gate.count;
+    if (!gate.ok) {
+      mapStateStats.refused++;
+      return false;
+    }
+    shared.set(key, { v, c, by: state.self });
+    let sent = 0;
+    for (const peer of state.peers.values()) {
+      if (!peer.keys || peer.waiting) continue;
+      sealedSend(peer, { k: "st", n: key, v, c });
+      sent++;
+    }
+    mapStateStats.sent += sent;
+    return true;
+  }
+  function pvSet(name, value) {
+    const key = stKey(name);
+    const v = stValue(value);
+    if (!key || v === void 0) return false;
+    if (!player.has(key) && player.size >= KEYS_MAX) return false;
+    player.set(key, v);
+    return true;
+  }
+  function stAdopt(key, v, c, by) {
+    const held = shared.get(key);
+    if (held) {
+      if (c < held.c) return false;
+      if (c === held.c && (by === held.by || by >= held.by)) return false;
+    } else if (shared.size >= KEYS_MAX) {
+      return false;
+    }
+    shared.set(key, { v, c, by });
+    return true;
+  }
+  function stIn(peer, obj) {
+    if (!target2) return;
+    if (!peer || peer.waiting) return;
+    const frame = obj && typeof obj === "object" ? obj : null;
+    if (!frame) return;
+    const key = stKey(frame.n);
+    const v = stValue(frame.v);
+    const c = frame.c;
+    if (!key || v === void 0 || typeof c !== "number" || !Number.isSafeInteger(c) || c < 0 || c > COUNT_MAX) {
+      mapStateStats.refused++;
+      return;
+    }
+    const gate = allow2(inStart2, inCount2, FRAMES_PER_SEC, Date.now());
+    inStart2 = gate.start;
+    inCount2 = gate.count;
+    if (!gate.ok) {
+      mapStateStats.refused++;
+      return;
+    }
+    const by = typeof peer.id === "string" ? peer.id : "";
+    if (!by || !stAdopt(key, v, c, by)) return;
+    mapStateStats.recv++;
+    if (target2) target2.state(key, v);
+  }
+  function stAsk(peer) {
+    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self) return;
+    sealedSend(peer, { k: "stq" });
+  }
+  function stAnswer(peer) {
+    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self || state.leaving) return;
+    const gate = allow2(outStart2, outCount2, FRAMES_PER_SEC, Date.now());
+    outStart2 = gate.start;
+    outCount2 = gate.count;
+    if (!gate.ok) {
+      mapStateStats.refused++;
+      return;
+    }
+    let sent = 0;
+    for (const [key, entry] of shared) {
+      if (sent >= KEYS_MAX) break;
+      sealedSend(peer, { k: "st", n: key, v: entry.v, c: entry.c });
+      sent++;
+    }
+    mapStateStats.sent += sent;
+  }
+  function stSeed() {
+    if (!target2) return;
+    for (const [key, entry] of shared) target2.state(key, entry.v);
+    target2.playerState([...player].map(([n, v]) => ({ n, v })));
+    for (const peer of state.peers.values()) stAsk(peer);
+  }
+  function stReset() {
+    shared.clear();
+    player.clear();
+    target2 = null;
+    outStart2 = 0;
+    outCount2 = 0;
+    inStart2 = 0;
+    inCount2 = 0;
+  }
+
   // src/roomworld.ts
   var view = null;
   var walker = null;
@@ -5281,6 +5708,9 @@
     zones: [],
     doors: 0,
     lastDoor: "",
+    // npcs is how many figures a map's script asked for are on the map this tick,
+    // after the bounds. A map with no script reports 0.
+    npcs: 0,
     lastSentAt: 0
     // the clock of the last frame out, for a test of the stop edge
   };
@@ -5338,6 +5768,7 @@
       });
       worldStats.loaded++;
       worldStats.frames = 0;
+      worldStats.npcs = 0;
       if (host) host.close();
       host = startScript("", () => {
       });
@@ -5351,6 +5782,15 @@
           // names none pays for no framing at all.
           (name, data) => {
             eventSend(name, data);
+          },
+          // WA.state: a shared write goes to every proved pair as a sealed frame,
+          // and a per-player write never leaves this page. Both were bounded in
+          // the host before they got here.
+          (name, value) => {
+            stSet(name, value);
+          },
+          (name, value) => {
+            pvSet(name, value);
           }
         );
         const hold = document.getElementById("world-view");
@@ -5360,6 +5800,8 @@
         });
       }
       eventBind(host.frame ? host : null);
+      stBind(host.frame ? host : null);
+      stSeed();
       lastPosAt = 0;
       lastJudgeAt = 0;
       lastPosX = walker.x;
@@ -5404,8 +5846,10 @@
     host = null;
     eventBind(null);
     chatOnHeard(null);
+    stReset();
     posReset();
     sheets = [];
+    worldStats.npcs = 0;
     paintPresence();
     const box = document.getElementById("world-view");
     if (box) box.hidden = true;
@@ -5485,7 +5929,7 @@
       if (!/^[A-Za-z0-9._-]{1,64}$/.test(seg)) return "";
       return seg.replace(/\.(tmj|json|png)$/i, "").toLowerCase();
     };
-    let target2;
+    let target3;
     const lower = raw.toLowerCase();
     if (raw.startsWith("//") || lower.startsWith("http://") || lower.startsWith("https://")) {
       let url;
@@ -5495,11 +5939,11 @@
         return null;
       }
       if (url.host !== location.host) return null;
-      target2 = pick(url.pathname + url.hash);
+      target3 = pick(url.pathname + url.hash);
     } else {
-      target2 = pick(raw);
+      target3 = pick(raw);
     }
-    return ROOM_RE.test(target2) ? target2 : null;
+    return ROOM_RE.test(target3) ? target3 : null;
   }
   function openDoor(zone) {
     if (!zone || !zone.exit) return false;
@@ -5573,6 +6017,7 @@
       }
     }
     if (changed) view.paintNear(near);
+    syncNpcs(points);
     const cams = /* @__PURE__ */ new Map();
     for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
     view.marks(cams);
@@ -5628,12 +6073,51 @@
     }
     for (const id of [...avatars.keys()]) {
       if (id === "self") continue;
+      if (id.startsWith(NPC_KEY)) continue;
       if (!state.peers.has(id) || !points.has(id)) {
         avatars.delete(id);
         posForget(id);
       }
     }
     view.mark();
+  }
+  function syncNpcs(points) {
+    if (!view || !walker || !sheets.length) return;
+    const held = /* @__PURE__ */ new Set();
+    held.add(npcCell(walker.x, walker.y));
+    for (const at of points.values()) held.add(npcCell(at.x, at.y));
+    const spots = npcSpots(
+      host ? host.npcs() : [],
+      { width: view.world.widthPx, height: view.world.heightPx },
+      held
+    );
+    const avatars = view.avatars;
+    const keep = /* @__PURE__ */ new Set();
+    for (const spot of spots) {
+      keep.add(spot.key);
+      const one = avatars.get(spot.key);
+      if (!one) {
+        avatars.set(spot.key, {
+          id: spot.key,
+          name: spot.name,
+          x: spot.x,
+          y: spot.y,
+          dir: 0,
+          moving: false,
+          sheet: sheetFor(spot.key, sheets, false)
+        });
+        continue;
+      }
+      if (one.x !== spot.x || one.y !== spot.y || one.name !== spot.name) {
+        one.x = spot.x;
+        one.y = spot.y;
+        one.name = spot.name;
+      }
+    }
+    for (const id of [...avatars.keys()]) {
+      if (id.startsWith(NPC_KEY) && !keep.has(id)) avatars.delete(id);
+    }
+    worldStats.npcs = keep.size;
   }
   function worldDrop(peerId) {
     if (view) view.avatars.delete(peerId);
@@ -5755,6 +6239,19 @@
         npcs: host ? host.npcs() : [],
         events: host ? host.events() : []
       }),
+      // figures is what the map actually draws for the script's npc requests: the
+      // avatar key, the place after the clamp, and the name after the clean. It is
+      // the observable for a browser test that wants the drawn figure and not the
+      // request, and it answers an empty list for a map with no script.
+      figures: () => {
+        const out = [];
+        if (!view) return out;
+        for (const one of view.avatars.values()) {
+          if (!String(one.id).startsWith(NPC_KEY)) continue;
+          out.push({ key: one.id, name: one.name, x: Math.round(one.x), y: Math.round(one.y) });
+        }
+        return out.sort((a, b) => a.key < b.key ? -1 : 1);
+      },
       // start is the zone this room lands a guest on, if the map names one.
       start: () => view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : [],
       near: () => view ? [...near] : [],
@@ -9280,6 +9777,7 @@
         applyImmersive();
         document.title = "stanze - " + room;
         $("chat-note").hidden = false;
+        chatRestore();
         updatePinCount();
         setHash(room);
         startCallClock();
@@ -9779,11 +10277,11 @@
       sealedRefuse(peer, "is banned from this room");
       return;
     }
-    const keys = sealedInstallKeys(peer);
-    peer.keyPromise = keys;
+    const keys2 = sealedInstallKeys(peer);
+    peer.keyPromise = keys2;
     sealedSetE2E(peer, "ready");
-    Promise.resolve(keys).then((ok) => {
-      if (peer.keyPromise === keys) peer.keyPromise = null;
+    Promise.resolve(keys2).then((ok) => {
+      if (peer.keyPromise === keys2) peer.keyPromise = null;
       if (!ok || !state.peers.has(peer.id) || state.leaving) return;
       sealedFlushApp(peer);
       if (startPassNow(peer)) sealedOfferPass(peer);
@@ -9939,6 +10437,7 @@
     if (!peer.waiting) sealedSend(peer, { k: "gateq" });
     sealedSend(peer, { k: "wait", on: state.wait.on, n: state.wait.n });
     sealedSend(peer, { k: "claimq" });
+    stAsk(peer);
     if (state.waiting) sealedSend(peer, { k: "held" });
     else sealedSend(peer, { k: "in" });
     if (peer.waiting) maybeAdmitHeld(peer);
@@ -10095,6 +10594,10 @@
       sideOnFrame(peer, obj);
     } else if (obj.k === "evt") {
       eventIn(obj);
+    } else if (obj.k === "st") {
+      stIn(peer, obj);
+    } else if (obj.k === "stq") {
+      stAnswer(peer);
     }
   }
   function sealedOnGate(peer, obj) {
@@ -10999,10 +11502,97 @@
       return;
     }
     if (!state.peers.has(peer.id)) return;
-    const target2 = connectPeer(peer.id, false);
-    for (const cand of target2.candEarly || []) onCandidate(target2, cand);
-    target2.candEarly = [];
-    await onDescription(target2, "offer", sdp);
+    const target3 = connectPeer(peer.id, false);
+    for (const cand of target3.candEarly || []) onCandidate(target3, cand);
+    target3.candEarly = [];
+    await onDescription(target3, "offer", sdp);
+  }
+
+  // src/chatstore.ts
+  var CHAT_STORE_MAX = 200;
+  var CHAT_NAME_MAX2 = 32;
+  var CHAT_TEXT_MAX2 = 500;
+  var CHAT_STORE_V = 1;
+  var CHAT_ROOMS_MAX = 4;
+  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX2 + CHAT_NAME_MAX2 + 64) + 512;
+  function chatClean(text) {
+    let out = "";
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      if (code <= 31 || code === 127) continue;
+      if (code === 8206 || code === 8207) continue;
+      if (code >= 8234 && code <= 8238) continue;
+      if (code >= 8294 && code <= 8297) continue;
+      out += ch;
+    }
+    return out.trim();
+  }
+  function chatStoreKey(room) {
+    const id = String(room || "");
+    return ROOM_RE.test(id) ? "chat." + id : "";
+  }
+  function chatStoreLine(entry, now) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const one = entry;
+    if (typeof one.n !== "string" || typeof one.x !== "string") return null;
+    if (!Number.isSafeInteger(one.ts)) return null;
+    const ts = one.ts;
+    if (ts <= 0 || ts > now + 864e5) return null;
+    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX2);
+    if (!text) return null;
+    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX2), x: text, ts };
+  }
+  function chatStoreAppend(list, entry, now) {
+    const kept = [];
+    for (const old of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
+      const line2 = chatStoreLine(old, now);
+      if (line2) kept.push(line2);
+    }
+    const line = chatStoreLine(entry, now);
+    if (line) kept.push(line);
+    return kept.length > CHAT_STORE_MAX ? kept.slice(kept.length - CHAT_STORE_MAX) : kept;
+  }
+  function chatStoreParse(raw, room, now) {
+    const out = [];
+    const text = typeof raw === "string" ? raw : "";
+    if (!text || text.length > CHAT_STORE_BYTES) return out;
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      return out;
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return out;
+    const shape = doc;
+    if (shape.v !== CHAT_STORE_V) return out;
+    if (shape.r !== String(room || "")) return out;
+    const lines = Array.isArray(shape.lines) ? shape.lines.slice(-CHAT_STORE_MAX) : [];
+    for (const entry of lines) {
+      const line = chatStoreLine(entry, now);
+      if (line) out.push(line);
+    }
+    return out;
+  }
+  function chatStorePack(list, room, now) {
+    const lines = [];
+    for (const entry of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
+      const line = chatStoreLine(entry, now);
+      if (line) lines.push(line);
+    }
+    return JSON.stringify({ v: CHAT_STORE_V, r: String(room || ""), at: now, lines });
+  }
+  function chatStoreAt(raw) {
+    const text = typeof raw === "string" ? raw : "";
+    if (!text || text.length > CHAT_STORE_BYTES) return 0;
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      return 0;
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
+    const at = doc.at;
+    return Number.isSafeInteger(at) && at > 0 ? at : 0;
   }
 
   // src/chat.ts
@@ -11097,12 +11687,66 @@
     addLine(log, name, text, ts);
     chatEmpty(log);
   }
+  function chatSay(name, text, ts) {
+    addChatLine(name, text, ts);
+    chatKeep(name, text, ts);
+  }
+  var chatBook = [];
+  var chatRoom = "";
+  function chatSweep(keep) {
+    const all = keys("chat.");
+    if (all.length <= CHAT_ROOMS_MAX) return;
+    const held = all.map((key) => ({ key, at: key === keep ? Date.now() : chatStoreAt(load(key)) })).sort((a, b) => a.at - b.at);
+    for (const one of held.slice(0, held.length - CHAT_ROOMS_MAX)) {
+      if (one.key !== keep) drop(one.key);
+    }
+  }
+  function chatFlush() {
+    const key = chatStoreKey(chatRoom);
+    if (!key) return;
+    if (!chatBook.length) {
+      drop(key);
+      return;
+    }
+    store(key, chatStorePack(chatBook, chatRoom, Date.now()));
+    chatSweep(key);
+  }
+  function chatKeep(name, text, ts) {
+    if (!chatRoom || !chatStoreKey(chatRoom)) return;
+    chatBook = chatStoreAppend(
+      chatBook,
+      { n: String(name || ""), x: String(text || ""), ts },
+      Date.now()
+    );
+    if (chatBook.length > CHAT_MAX) chatBook = chatBook.slice(chatBook.length - CHAT_MAX);
+    chatFlush();
+  }
+  function chatRestore() {
+    const log = $("chat-log");
+    const room = String(state.room || "");
+    chatRoom = chatStoreKey(room) ? room : "";
+    chatBook = [];
+    const key = chatStoreKey(room);
+    if (!key) return;
+    const lines = chatStoreParse(load(key), room, Date.now());
+    if (!log || !lines.length) return;
+    for (const line of lines) {
+      addLine(log, line.n, line.x, line.ts);
+      chatBook.push(line);
+    }
+    chatEmpty(log);
+  }
+  function chatForget() {
+    const key = chatStoreKey(chatRoom);
+    chatBook = [];
+    if (key) drop(key);
+  }
   var heardSink = null;
   function chatOnHeard(fn) {
     heardSink = fn;
   }
   function chatHeard(name, text, ts) {
-    addChatLine(name, text, ts);
+    chatSay(name, text, ts);
     const sink = heardSink;
     if (!sink) return;
     try {
@@ -11116,6 +11760,8 @@
   }
   function clearChat() {
     const log = $("chat-log");
+    chatForget();
+    chatRoom = "";
     if (!log) return;
     log.replaceChildren();
     chatEmpty(log);
@@ -12317,8 +12963,8 @@
   function noteLine(label, frames, ms, dropped) {
     if (!frames) return `${label}, warming up`;
     const per = ms / frames;
-    const drop = dropped / frames > 5e-4 ? `, ${(100 * dropped / frames).toFixed(1)}% drop` : "";
-    return `${label} ${per.toFixed(per < 1 ? 2 : 1)} ms/frame${drop}`;
+    const drop2 = dropped / frames > 5e-4 ? `, ${(100 * dropped / frames).toFixed(1)}% drop` : "";
+    return `${label} ${per.toFixed(per < 1 ? 2 : 1)} ms/frame${drop2}`;
   }
   function paintFilterNote() {
     const out = $("noise-note-out");
@@ -12849,13 +13495,13 @@
           if (peer2) sealedMute(peer2);
         });
         add("remove from room", () => sealedKick(host2.dataset.peer));
-        const target2 = state.peers.get(host2.dataset.peer);
-        if (target2 && target2.fp && banOf(target2.fp)) {
-          add("lift the ban on this identity", () => void unbanPeer(target2.fp));
-        } else if (target2 && target2.fp) {
+        const target3 = state.peers.get(host2.dataset.peer);
+        if (target3 && target3.fp && banOf(target3.fp)) {
+          add("lift the ban on this identity", () => void unbanPeer(target3.fp));
+        } else if (target3 && target3.fp) {
           add("ban for 30 days", () => {
-            void banPeer(target2.fp, target2.name);
-            sealedKick(target2.id);
+            void banPeer(target3.fp, target3.name);
+            sealedKick(target3.id);
           });
         }
       }
@@ -13276,8 +13922,8 @@
     box.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      const target2 = event.target;
-      if (target2.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
+      const target3 = event.target;
+      if (target3.closest(".vol, .vol-range, .vol-num, .dots, .menu, .sas, .pin, .admit, .zoom"))
         return;
       const rect = box.getBoundingClientRect();
       const frame = grid.getBoundingClientRect();
@@ -13722,9 +14368,9 @@
       throw new Error("the padding key is reserved");
     const withPad = Object.assign({}, obj, { [PAD_KEY]: "" });
     const bytes = sealUtf8.encode(JSON.stringify(withPad)).length;
-    let target2 = PAD_BUCKETS.find((n) => n >= bytes);
-    if (!target2) target2 = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
-    const need = target2 - bytes;
+    let target3 = PAD_BUCKETS.find((n) => n >= bytes);
+    if (!target3) target3 = Math.ceil(bytes / PAD_LAST) * PAD_LAST;
+    const need = target3 - bytes;
     if (need > 0) withPad[PAD_KEY] = "A".repeat(need);
     return JSON.stringify(withPad);
   }
@@ -13792,7 +14438,7 @@
     if (!text || !state.self || state.waiting) return;
     input.value = "";
     canary(text);
-    addChatLine(state.name, text, Date.now());
+    chatSay(state.name, text, Date.now());
     state.chatSent++;
     toSealed({ k: "chat", n: state.name, x: text, ts: Date.now() });
   }
@@ -13955,8 +14601,8 @@
         setBoardOpen(false);
         return;
       }
-      const target2 = event.target;
-      if (target2 && (target2.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target2.tagName))) {
+      const target3 = event.target;
+      if (target3 && (target3.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target3.tagName))) {
         return;
       }
       if (!/^[1-9]$/.test(event.key)) return;
@@ -14009,15 +14655,15 @@
       if (!grab || event.pointerId !== grab.id) return;
       lobbyPlace(win2, event.clientX - grab.dx, event.clientY - grab.dy);
     });
-    const drop = (event) => {
+    const drop2 = (event) => {
       if (!grab || event.pointerId !== grab.id) return;
       grab = null;
       win2.classList.remove("dragging");
       keep(at());
       if (!bar.matches(":hover")) focusable(false);
     };
-    bar.addEventListener("pointerup", drop);
-    bar.addEventListener("pointercancel", drop);
+    bar.addEventListener("pointerup", drop2);
+    bar.addEventListener("pointercancel", drop2);
     const focusable = (on) => {
       if (on) {
         bar.tabIndex = 0;
@@ -14498,11 +15144,85 @@
       for (const file of list) fileOffer(file);
     });
     panel.addEventListener("drop", (event) => {
-      const drop = event;
-      drop.preventDefault();
+      const drop2 = event;
+      drop2.preventDefault();
       panel.classList.remove("drop");
-      for (const file of drop.dataTransfer?.files || []) fileOffer(file);
+      for (const file of drop2.dataTransfer?.files || []) fileOffer(file);
     });
+  }
+  function paintMoveKeys() {
+    const keys2 = moveKeys();
+    for (const axis of MOVE_AXES) {
+      const note = document.getElementById("move-" + axis + "-key");
+      if (note) note.textContent = keyWord(keys2[axis]);
+    }
+    const canvas = document.getElementById("world-canvas");
+    if (canvas) canvas.setAttribute("aria-label", moveLabel());
+  }
+  function keyWord(key) {
+    if (key === " ") return "space";
+    const arrow = MOVE_AXES.findIndex((axis) => MOVE_ARROWS[axis] === key);
+    if (arrow >= 0) return ["\u2191", "\u2190", "\u2193", "\u2192"][arrow];
+    return key;
+  }
+  function wireMoveKeys() {
+    let waiting = null;
+    const note = (text) => {
+      const line = $("move-note");
+      if (line) line.textContent = text;
+    };
+    const stop = () => {
+      if (!waiting) return;
+      const row = document.getElementById("move-" + waiting);
+      if (row) row.setAttribute("aria-pressed", "false");
+      waiting = null;
+      window.removeEventListener("keydown", capture, true);
+    };
+    const capture = (event) => {
+      if (!waiting) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        stop();
+        note("left as it was. the arrows always walk, and shift runs.");
+        return;
+      }
+      const key = normalizeMoveKey(event.key);
+      if (!legalMoveKey(key)) {
+        note("that key can not walk. the arrows always do.");
+        return;
+      }
+      const axis = waiting;
+      stop();
+      setMoveKeys({ ...moveKeys(), [axis]: key });
+      paintMoveKeys();
+      note("kept. the arrows always walk, and shift runs.");
+    };
+    for (const axis of MOVE_AXES) {
+      const row = document.getElementById("move-" + axis);
+      if (!row) continue;
+      row.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const again = waiting === axis;
+        stop();
+        if (again) return;
+        waiting = axis;
+        row.setAttribute("aria-pressed", "true");
+        note("press the key that walks " + axis + ".");
+        window.addEventListener("keydown", capture, true);
+      });
+    }
+    const reset = document.getElementById("move-reset");
+    if (reset) {
+      reset.addEventListener("click", (event) => {
+        event.stopPropagation();
+        stop();
+        setMoveKeys(MOVE_DEFAULT);
+        paintMoveKeys();
+        note("default keys: " + formatMoveKeys(MOVE_DEFAULT) + ".");
+      });
+    }
+    paintMoveKeys();
   }
   function wireSwitches() {
     const noise = $("noise-live");
@@ -14632,20 +15352,20 @@
     const touch = window.matchMedia ? window.matchMedia("(hover: none)") : { matches: false };
     $("grid").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
-      const target2 = event.target;
-      if (target2.closest("#self-pip")) {
+      const target3 = event.target;
+      if (target3.closest("#self-pip")) {
         state.selfPip = false;
         store("selfpip", 0);
         updateButtons();
         layoutStage();
         return;
       }
-      const tile = target2.closest(".tile");
+      const tile = target3.closest(".tile");
       if (!tile) {
         setSpotlight("");
         return;
       }
-      if (target2.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
+      if (target3.closest(".vol, .dots, .menu, .sas, .pin, .admit")) return;
       if (pairStage()) {
         state.selfPip = !state.selfPip;
         store("selfpip", state.selfPip ? 1 : 0);
@@ -14656,7 +15376,7 @@
       const el2 = tile;
       const id = tileId(el2);
       if (!id) return;
-      if (touch.matches && !target2.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
+      if (touch.matches && !target3.closest(".zoom") && el2.parentElement === $("stage-main") && !el2.classList.contains("ctl")) {
         for (const open of document.querySelectorAll(".tile.ctl")) open.classList.remove("ctl");
         el2.classList.add("ctl");
         clearTimeout(el2.ctlTimer);
@@ -14668,8 +15388,8 @@
     $("stage").addEventListener("click", (event) => {
       if (Date.now() - cornerDropAt < 300) return;
       if (!$("stage").classList.contains("immersive")) return;
-      const target2 = event.target;
-      if (target2.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
+      const target3 = event.target;
+      if (target3.closest(".titlebar, .menubar, .statusline, .side, .stats, .chrome-handle")) return;
       setChrome(!$("stage").classList.contains("chrome"));
     });
     $("chrome-btn").addEventListener("click", () => setChrome(true));
@@ -14677,9 +15397,9 @@
     const railEl = $("stage-rail");
     if (railEl) {
       railEl.addEventListener("click", (event) => {
-        const target2 = event.target;
-        if (target2.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
-        const row = target2.closest(".plist-row");
+        const target3 = event.target;
+        if (target3.closest(".vol-range, .vol-num, .dots, .menu, .sas, .admit")) return;
+        const row = target3.closest(".plist-row");
         if (!row) return;
         const id = tileId(row);
         if (id) setSpotlight(id);
@@ -14709,6 +15429,7 @@
         worldAvatar();
       });
     }
+    wireMoveKeys();
     document.addEventListener("click", closeMenus);
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
