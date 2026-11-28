@@ -1,0 +1,108 @@
+/*
+ The megaphone: one guest speaks to the whole room, and the room is a place.
+
+ WorkAdventure sells a megaphone as a capability a person switches on. That is
+ the one shape this tree will not have, because a bit a page may set for itself
+ is a bit a page may set for itself in a frame: the rule every other media path
+ here is built on — nobody is subscribed to a stream they cannot see — would
+ then be a promise kept only by the pages that chose to keep it, and the one
+ page that did not would be heard by the whole room.
+
+ So the right to speak to the room is a property of the map, and of standing in
+ it: a zone whose kind is `speaker` (`zones.ts` SPEAKER_KIND). It reaches this
+ module the one way `meeting` and `silent` do — an author word in the map file,
+ parsed by `map.ts`, held by `zones.ts`, and judged against the place a guest
+ stands on. Nothing on the wire carries it: no position byte, no sealed state
+ word, no script call. The rule below reads the kinds of a place and nothing
+ else, so a page cannot turn a megaphone on by sending anything at all; it can
+ only walk into the rectangle the author drew. The status byte's megaphone bit
+ (0x20) is named in the contract and set by nobody: this rule does not read it,
+ and a page that sets it is a page with a word beside its name and no listener.
+
+ The rule is one way, and it is a question asked about one pair at a time. Every
+ page asks it about itself as `mine`, so `hearsSpeaker(mine, them)` answers "does
+ this page hear that guest", and it is on only when `them` stands in a speaker
+ zone. The reach therefore goes outward from the podium: the room hears the
+ speaker, and the speaker is not subscribed to the room by drawing a stage. Two
+ guests who are both off the podium are judged by proximity among themselves,
+ exactly as before, which is what keeps a room with a talk in it from becoming an
+ open bridge where every pair hears every pair.
+
+ Silence wins. A guest in a `silent` zone hears no megaphone, and a guest in a
+ silent zone is no megaphone even if a speaker rectangle was drawn over it: an
+ author's explicit "no talk here" is a stronger statement than the podium beside
+ it, and a rule that let a speaker through it would make the one kind an author
+ uses to guarantee quiet the one kind that can be shouted over. It is read first,
+ on both sides of the pair, so the overlap of two rectangles can never turn
+ silence off.
+
+ Capacity holds on the podium too. A speaker zone with a capacity is an area like
+ any other, so a guest over its cap is not on the podium and is heard by nobody
+ across the map: the author asked for a stage for N, not for a way around the cap.
+
+ The rule is asked from exactly one place, `judge` in `proximity.ts`, which is the
+ only decider of who hears whom. Everything downstream — `isRouted`, the gain the
+ listener set, the send gate, the presence line — already asks that one answer, so
+ this is a fifth input to the routing rule and not a fifth copy of it.
+
+ One thing this file does not decide, because a route here is a property of a
+ pair and not of a direction: `setRouted` turns a pair on for both its streams at
+ once, so a listener that routes a podium also offers its own camera on that pair,
+ the way it does on any pair it hears. Splitting "may receive" from "may send"
+ per pair is a second mark read by `devices.ts` `attach`, and no such mark is
+ invented here.
+*/
+
+import { SPEAKER_KIND } from './zones.js';
+
+// SILENT_KIND is the author's word for no talk at all. It is spelled here
+// because this module is what says the megaphone loses to it, and because a word
+// compared in two files should not be typed twice.
+export const SILENT_KIND = 'silent';
+
+// A zone of a place, as the pair rule carries it: enough to know which area it
+// is and what kind of ground it is. The other fields of `Zone` (exit, start) are
+// not part of a judgement.
+export type PlaceZone = { id: string; kind: string; proximity: number };
+
+// A place is one guest as the tick judged it, the same shape `proximity.ts`
+// `Guest` has. It is written out here rather than imported so the two files can
+// be read one after the other with no cycle between them.
+export type Place = { at: { x: number; y: number }; zones: PlaceZone[]; full: string };
+
+// inKind answers whether a place stands in an area of one kind. It reads the list
+// the loader built for this page and never a word a peer sent.
+export function inKind(place: Place | null, kind: string): boolean {
+  if (!place || !Array.isArray(place.zones)) return false;
+  return place.zones.some((zone) => !!zone && zone.kind === kind);
+}
+
+// silentPlace is the question silence asks: is this guest in an area that means
+// no talk at all.
+export function silentPlace(place: Place | null): boolean {
+  return inKind(place, SILENT_KIND);
+}
+
+// onPodium is the half of the rule that reads the speaker kind: this guest stands
+// in a speaker zone that has room for it, and it is not standing in a silent one.
+// `full` is the area the judge already found over its capacity for that guest, so
+// a capped stage caps the megaphone with it.
+export function onPodium(place: Place | null): boolean {
+  if (!place || silentPlace(place) || !Array.isArray(place.zones)) return false;
+  for (const zone of place.zones) {
+    if (!zone || zone.kind !== SPEAKER_KIND) continue;
+    if (place.full === zone.id) continue;
+    return true;
+  }
+  return false;
+}
+
+// hearsSpeaker is the whole megaphone rule, asked the way `judge` asks it: `mine`
+// is this page and `them` is one other guest. Silence is read first, on both
+// sides, and then the podium — and only `them`, never `mine`, so a page that
+// stands on a stage is heard by the room and is not given the room's streams in
+// return.
+export function hearsSpeaker(mine: Place | null, them: Place | null): boolean {
+  if (silentPlace(mine) || silentPlace(them)) return false;
+  return onPodium(them);
+}

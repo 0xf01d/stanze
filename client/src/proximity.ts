@@ -7,6 +7,14 @@
  the conversation bubble around the guest. Nothing else connects anybody:
  there is no room wide stream and no hidden subscription.
 
+ The one thing that reaches past the bubble is the megaphone (`megaphone.ts`): a
+ guest standing in a speaker zone of the map is heard by every other guest in the
+ room, at any distance, and nothing hears it from them in return. It is read here
+ and only here, because `judge` is the only decider of who hears whom and a fifth
+ input belongs in the one function and not in a fifth copy of it. The order below
+ is the whole of the rule: a silent area is read before the speaker zone, on
+ either side, so an author's silence beats a podium however the two overlap.
+
  A side conversation (a whisper) is not part of this rule and must not be bent
  into it. `judge` is decided by place alone, so a page that lies in a frame can
  not make itself heard; a whisper is decided by consent, so it is a second and
@@ -17,6 +25,7 @@
 */
 
 import { legalPeerId } from './config.js';
+import { hearsSpeaker } from './megaphone.js';
 
 export type Point = { x: number; y: number };
 
@@ -35,7 +44,10 @@ export type Guest = {
 };
 
 // order is one pair's answer.
-export type Pair = { on: boolean; why: 'meeting' | 'near' | 'bubble' | 'silent' | 'full' | 'far' };
+export type Pair = {
+  on: boolean;
+  why: 'meeting' | 'near' | 'bubble' | 'silent' | 'full' | 'far' | 'speaker';
+};
 
 function dist2(a: Point, b: Point): number {
   const dx = a.x - b.x;
@@ -46,7 +58,14 @@ function dist2(a: Point, b: Point): number {
 // judge decides one pair from both guests as they stand now. It never reads a
 // word a peer sent about its own state, only the places, so a page that lies in
 // a frame can not make itself heard across the map.
+//
+// A speaker zone is the one area that reaches past distance, and it is asked
+// here — in the one function — and not in a second copy of the rule. It is asked
+// first and it can only route one way (this page hears a guest on the podium),
+// so a room with a talk in it is still a room of neighbours among everybody off
+// the podium. `megaphone.ts` is the rule; this is its single call site.
 export function judge(mine: Guest, them: Guest): Pair {
+  if (hearsSpeaker(mine, them)) return { on: true, why: 'speaker' };
   for (const a of mine.zones) {
     if (a.kind === 'silent') return { on: false, why: 'silent' };
     const b = them.zones.find((one) => one.id === a.id);

@@ -107,6 +107,16 @@ export function isRouted(peerId: string): boolean {
   return routed.get(peerId) === true;
 }
 
+// What `isRouted` answers is *whether* a pair's media is exchanged, and it is
+// the only thing the pair rule (and, for a guest on a map's speaker zone, the
+// megaphone of `megaphone.ts`) may change. It is not how loud or whether the
+// guest is muted: those are the list's own — `state.deaf` and the slider the
+// listener set, read by `remoteGain` in `volume.ts` and written on the outputs
+// by `applyGain`. The two questions are separate on purpose, so a talk on a
+// podium turns a stream on or off and never raises, lowers or unmutes one. A
+// wired `setRouted` call that also touched a gain would be a listener's volume
+// being changed by somebody else's place on the map.
+
 // setTalks takes the one word a guest sends about whom it is talking to. Only
 // ids that are in this room are kept, so the line never names a stranger.
 export function setTalks(peerId: string, ids: unknown) {
