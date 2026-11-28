@@ -177,6 +177,8 @@
     // this guest has a raised hand
     handTs: 0,
     // when it went up, so every guest orders the queue the same
+    status: 0,
+    // the availability bits this guest put in the position frame (busy, away)
     insideFps: /* @__PURE__ */ new Set(),
     // fingerprints of proven guests seen inside this call, for a quick return
     mirror: true,
@@ -453,7 +455,11 @@
     ["menu-settings-btn", "menu-settings"],
     ["menu-effects-btn", "menu-effects"],
     ["menu-asr-btn", "menu-asr"],
-    ["menu-devices-btn", "menu-devices"]
+    ["menu-devices-btn", "menu-devices"],
+    // The `you` slot ships in the markup and was never in this list, so its panel
+    // could not open and the avatar pick inside it could not be reached. It holds
+    // the two choices about the guest itself: the sheet and the availability.
+    ["menu-you-btn", "menu-you"]
   ];
   function fitMenu(list) {
     if (!(list instanceof HTMLElement)) return;
@@ -3431,6 +3437,19 @@
   var POS_MAX_POINT = 65535;
   var POS_MAX_SHEET = 63;
   var POS_XFER = "pos";
+  var FLAG_DND = 1;
+  var FLAG_BACK_SOON = 2;
+  var POS_MAX_FLAGS = 255;
+  var IDLE_AFTER = 12e4;
+  function statusFlags() {
+    return Number(state.status) & (FLAG_DND | FLAG_BACK_SOON);
+  }
+  function statusWord(flags) {
+    const f = Number(flags) || 0;
+    if (f & FLAG_DND) return "busy";
+    if (f & FLAG_BACK_SOON) return "away";
+    return "";
+  }
   var remotes = /* @__PURE__ */ new Map();
   var seqOut = /* @__PURE__ */ new Map();
   var seqIn = /* @__PURE__ */ new Map();
@@ -3470,12 +3489,21 @@
   function remoteSheet(id) {
     return remotes.get(id)?.a ?? -1;
   }
-  function posFrame(x, y, d, a) {
+  function remoteStatus(id) {
+    const sample = remotes.get(id);
+    return sample ? statusWord(sample.f) : "";
+  }
+  function remoteIdle(id, now) {
+    const sample = remotes.get(id);
+    return !!sample && now - sample.stillAt >= IDLE_AFTER;
+  }
+  function posFrame(x, y, d, a, f = statusFlags()) {
     return {
       x: Math.round(Math.max(0, Math.min(POS_MAX_POINT, x))),
       y: Math.round(Math.max(0, Math.min(POS_MAX_POINT, y))),
       d: d === 1 || d === 2 || d === 3 ? d : 0,
       a: Math.max(0, Math.min(POS_MAX_SHEET, Math.floor(Number(a) || 0))),
+      f: Math.max(0, Math.min(POS_MAX_FLAGS, Math.floor(Number(f) || 0))),
       n: 0
     };
   }
@@ -3534,6 +3562,10 @@
       y: body.y,
       d: body.d === 1 || body.d === 2 || body.d === 3 ? body.d : 0,
       a: Number.isSafeInteger(body.a) && body.a >= 0 && body.a <= POS_MAX_SHEET ? body.a : 0,
+      // The status byte is the sender's own word. It is bounded to one byte and
+      // nothing else, because a bit this tree does not know is a bit another
+      // build of this tree may; the drawing reads the two bits it names.
+      f: Number.isSafeInteger(body.f) && body.f >= 0 && body.f <= POS_MAX_FLAGS ? body.f : 0,
       n
     };
     const before = remotes.get(peer.id);
@@ -3544,8 +3576,13 @@
       y: frame.y,
       d: frame.d,
       a: frame.a,
+      f: frame.f,
       mv: moved,
       at: now,
+      // A first frame starts the still clock: a pair that has just spoken is not
+      // a guest that has been standing there. A frame that did not change place
+      // keeps the clock it had, which is what makes a stop measurable at all.
+      stillAt: before && !moved ? before.stillAt : now,
       n,
       fx: before && moved ? before.fx : null,
       fy: before && moved ? before.fy : null
@@ -5728,6 +5765,7 @@
   var lastPosY = 0;
   var lastPosDir = 0;
   var lastPosMoving = false;
+  var lastPosFlags = 0;
   var generation = 0;
   var near = [];
   var worldStats = {
@@ -5881,6 +5919,7 @@
     posReset();
     sheets = [];
     worldStats.npcs = 0;
+    lastPosFlags = 0;
     paintPresence();
     const box = document.getElementById("world-view");
     if (box) box.hidden = true;
@@ -5922,14 +5961,16 @@
     if (!walker) return;
     const moved = walker.x !== lastPosX || walker.y !== lastPosY;
     const turned = walker.dir !== lastPosDir;
-    const edge = moved && !walker.moving || turned || walker.moving !== lastPosMoving;
+    const flags = statusFlags();
+    const edge = moved && !walker.moving || turned || walker.moving !== lastPosMoving || flags !== lastPosFlags;
     if (!shouldSend(now, lastPosAt, walker.moving, edge)) return;
     lastPosAt = now;
     lastPosX = walker.x;
     lastPosY = walker.y;
     lastPosDir = walker.dir;
     lastPosMoving = walker.moving;
-    posSend(state.peers.values(), posFrame(walker.x, walker.y, walker.dir, avatarIndex()));
+    lastPosFlags = flags;
+    posSend(state.peers.values(), posFrame(walker.x, walker.y, walker.dir, avatarIndex(), flags));
     worldStats.sent++;
     worldStats.lastSentAt = now;
   }
@@ -5937,6 +5978,9 @@
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
   }
+  statusHook(() => {
+    lastPosAt = 0;
+  });
   function guestOf(x, y, load2) {
     const list = [];
     let full = "";
@@ -6058,7 +6102,15 @@
     const cams = /* @__PURE__ */ new Map();
     for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
     view.marks(cams);
+    paintStatusMarks(peers);
     view.mark();
+  }
+  function paintStatusMarks(peers) {
+    paintStatusFor(ownTile(), "");
+    for (const peer of peers) {
+      if (!peer.tile) continue;
+      paintStatusFor(peer.tile, peer.id);
+    }
   }
   function route(peers, nearIds = peers.map((one) => one.id)) {
     const on = new Set(nearIds);
@@ -6070,6 +6122,7 @@
     stageLayoutSoon();
   }
   function worldOnPos(peer) {
+    paintStatusFor(peer && peer.tile, peer ? peer.id : "");
     if (!view || !peer) return;
     worldStats.recv++;
     view.mark();
@@ -12104,6 +12157,41 @@
     if (peer.camOn !== false) return "camera on";
     return peer.micOn === false ? "mic off" : "voice";
   }
+  function statusDeclared(peerId) {
+    return remoteStatus(peerId);
+  }
+  function idleNow(peerId, now) {
+    return remoteIdle(peerId, now);
+  }
+  var SET_STATUS = {
+    online: 0,
+    busy: FLAG_DND,
+    away: FLAG_BACK_SOON
+  };
+  function setStatus(word2) {
+    const key = String(word2 || "").toLowerCase();
+    const bits = Object.hasOwn(SET_STATUS, key) ? SET_STATUS[key] : 0;
+    state.status = bits;
+    store("status", Object.hasOwn(SET_STATUS, key) ? key : "online");
+    paintStatus(ownTile(), statusWord(bits), false);
+    statusChanged();
+    paintPresence();
+    return statusWord(bits) || "online";
+  }
+  function statusRestore() {
+    const kept = load("status").toLowerCase();
+    state.status = Object.hasOwn(SET_STATUS, kept) ? SET_STATUS[kept] : 0;
+  }
+  var statusChanged = () => {
+  };
+  function statusHook(fn) {
+    statusChanged = fn;
+  }
+  function statusLine(peerId, now) {
+    const word2 = statusDeclared(peerId);
+    if (word2) return word2;
+    return idleNow(peerId, now) ? "idle" : "";
+  }
   function paintPresence() {
     const room = $("presence-room");
     const near2 = $("presence-near");
@@ -12118,7 +12206,8 @@
       const peer = state.peers.get(id);
       if (!peer) continue;
       const name = peerName(peer);
-      mine.push(name + " [" + channelOf(id) + "]");
+      const mark = statusLine(id, performance.now());
+      mine.push(name + " [" + channelOf(id) + (mark ? ", " + mark : "") + "]");
       const list = [];
       for (const other of talks.get(id) || []) {
         if (other === state.self) continue;
@@ -12521,6 +12610,7 @@
   function refreshSelf() {
     const self2 = ownTile();
     applyFlags(self2, state.mic, state.cam, isAdmin(state.self));
+    paintStatusFor(self2, "");
     paintRowDeaf(document.querySelector('.plist-row[data-local="yes"]'), state.deaf);
     updateButtons();
     if (state.waiting) paintWaiting();
@@ -13689,6 +13779,41 @@
     const mark = row.querySelector(".row-hand");
     if (mark) mark.hidden = !hand;
   }
+  function paintStatus(tile, word2, idle) {
+    if (!tile) return;
+    const row = rowOf.get(tile);
+    for (const [host2, chipSel, dotSel] of [
+      [tile, ".status-word", ".status-idle"],
+      [row, ".row-status-word", ".row-status-idle"]
+    ]) {
+      if (!host2) continue;
+      const chip = host2.querySelector(chipSel);
+      if (chip) {
+        chip.textContent = word2 || "";
+        chip.hidden = !word2;
+        if (word2) chip.dataset.status = word2;
+        else delete chip.dataset.status;
+      }
+      const dot = host2.querySelector(dotSel);
+      if (dot) dot.hidden = !!word2 || !idle;
+    }
+    if (word2) tile.dataset.status = word2;
+    else delete tile.dataset.status;
+    if (row) {
+      if (word2) row.dataset.status = word2;
+      else delete row.dataset.status;
+    }
+  }
+  var statusOf = /* @__PURE__ */ new WeakMap();
+  function paintStatusFor(tile, id) {
+    if (!tile) return;
+    const declared = id ? remoteStatus(id) : statusWord(state.status);
+    const idle = declared || !id ? false : remoteIdle(id, performance.now());
+    const word2 = declared || (idle ? "idle" : "");
+    if (statusOf.get(tile) === word2) return;
+    statusOf.set(tile, word2);
+    paintStatus(tile, declared, idle);
+  }
   function tileId(tile) {
     const id = tile.dataset.peer || (tile.dataset.local ? "self" : "");
     return id && tile.dataset.screen ? id + ":screen" : id;
@@ -13767,6 +13892,17 @@
         "div",
         { class: "tag" },
         el("span", { class: "name" }),
+        // The availability marks sit right after the name, where WorkAdventure
+        // draws its dot: the word the guest declared about itself, then the idle
+        // dot this page measured. Both start hidden, so a room where nobody sets
+        // a status is laid out and painted exactly as before.
+        el("span", { class: "status-word", hidden: true }),
+        el("span", {
+          class: "status-idle",
+          hidden: true,
+          title: "has not moved for a while",
+          "aria-label": "idle"
+        }),
         el("span", { class: "flags" }),
         el("span", { class: "state" }),
         ...plain ? [] : [
@@ -13819,7 +13955,16 @@
           height: 16
         })
       ),
-      el("span", { class: "row-hand", hidden: true }, "hand")
+      el("span", { class: "row-hand", hidden: true }, "hand"),
+      // The same two marks as the tile, so a member in the rail carries its
+      // status where the rail shows it and the stage can be in the grid.
+      el("span", { class: "row-status-word", hidden: true }),
+      el("span", {
+        class: "row-status-idle",
+        hidden: true,
+        title: "has not moved for a while",
+        "aria-label": "idle"
+      })
     );
     if (local) {
       row.append(el("span", { class: "row-you" }, "you"));
@@ -15128,6 +15273,9 @@
     $("noise-live").checked = state.noiseWanted;
     state.noiseEngine = load("noiseengine") === "fastenhancer" ? "fastenhancer" : "gtcrn";
     $("noise-engine").value = state.noiseEngine;
+    statusRestore();
+    const statusPick = $("status-pick");
+    if (statusPick) statusPick.value = statusWord(state.status) || "online";
     state.selfPip = load("selfpip") === "1";
     $("pip").checked = state.selfPip;
     state.muteOnHidden = load("mutehidden") !== "0";
@@ -15470,6 +15618,14 @@
       });
     }
     wireMoveKeys();
+    const statusPick = $("status-pick");
+    if (statusPick) {
+      statusPick.value = statusWord(state.status) || "online";
+      statusPick.addEventListener("change", () => {
+        setStatus(statusPick.value);
+        statusPick.value = statusWord(state.status) || "online";
+      });
+    }
     document.addEventListener("click", closeMenus);
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
