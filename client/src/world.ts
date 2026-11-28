@@ -83,6 +83,10 @@ export type World = {
   // anim is the tile animation of the map, already painted on its first frame.
   // A map whose tilesets carry no animation holds null and costs nothing.
   anim: Anim | null;
+  // script is the URL a map's `script` property names, resolved against the
+  // map's own folder the way its tilesets are. A map with no script holds an
+  // empty string and the page runs nothing.
+  script: string;
 };
 
 // Above is the overhead paint, cut into one band per map row. A guest is drawn
@@ -596,6 +600,30 @@ async function startLayerRect(
   return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
 }
 
+// scriptUrl resolves the `script` property of a map to the file beside it. A
+// WorkAdventure map names the path relative to the map file (./script.js) or to
+// the world folder (/world/script.js); anything else, and anything that climbs
+// out of the folder with .., is refused rather than fetched. A refused script is
+// an inert map, not a broken join: the page says nothing and draws the map.
+function scriptUrl(raw: string, roomBase: string): string {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  if (text.length > 512) return '';
+  // A query or a fragment is not a file this tree serves, and a URL with a
+  // scheme is another host: neither is a map's own script.
+  if (/[:?#\\]/.test(text)) return '';
+  const path = text.startsWith('/') ? text : roomBase + text.replace(/^\.\//, '');
+  if (!path.startsWith('/world/')) return '';
+  // A segment of .. would read a file outside the folder the server lists.
+  if (path.split('/').some((one) => one === '..')) return '';
+  // Only a JS module is a script this tree can run. WorkAdventure's own maps
+  // name their TypeScript source (`src/main.ts`) because the editor compiles it
+  // upstream; stanze serves plain JS and has no compiler in the loop, so a .ts
+  // path is a map with no script rather than a 404 in every join.
+  if (!/\.m?js$/i.test(path)) return '';
+  return path;
+}
+
 // The maps this tree ships are WorkAdventure's own .tmj files, byte for byte,
 // and they keep that suffix: the file on disk is the map, and a room called
 // office opens office.tmj. One room per file and no probing: a miss would be a
@@ -603,7 +631,7 @@ async function startLayerRect(
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
 // tools/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
-const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax)$/;
+const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure
@@ -783,6 +811,15 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     map = await loadJSON(DEFAULT_MAP, signal);
   }
   if (!map || typeof map !== 'object') throw new Error('no map for ' + room);
+  // A WorkAdventure map carries its behaviour in a `script` map property: the
+  // path of a JS file, resolved beside the map file the way a tileset image is,
+  // so a map moved from the editor keeps its script. The value is a path, never
+  // inline code, so nothing here has to run a string a map chose.
+  const scriptProp = (Array.isArray(map.properties) ? map.properties : []).find(
+    (one: any) => one && one.name === 'script',
+  );
+  const scriptRaw =
+    scriptProp && typeof scriptProp.value === 'string' ? scriptProp.value.trim() : '';
   const width = Math.max(1, Math.floor(Number(map.width)) || 1);
   const height = Math.max(1, Math.floor(Number(map.height)) || 1);
   const tw = Math.max(1, Math.floor(Number(map.tilewidth)) || TILE);
@@ -1193,6 +1230,10 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     },
     images,
     above,
+    // A script the map names is loaded from beside the map, never from a path
+    // that leaves the world folder: a map is public content and its script is
+    // one more file of it.
+    script: scriptUrl(scriptRaw, roomBase),
     anim: animated.size
       ? animClock(
           [...animated].map((at) => cells.get(at)).filter((one) => !!one) as AnimCell[],

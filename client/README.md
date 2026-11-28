@@ -73,11 +73,12 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/tiles.ts](src/tiles.ts) | 508 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
-| [src/world.ts](src/world.ts) | 1916 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar, the camera and the touch pad. |
+| [src/world.ts](src/world.ts) | 1957 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar, the camera and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 205 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 163 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 | [src/positions.ts](src/positions.ts) | 324 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
-| [src/roomworld.ts](src/roomworld.ts) | 722 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/scripthost.ts](src/scripthost.ts) | 159 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
+| [src/roomworld.ts](src/roomworld.ts) | 758 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/presence.ts](src/presence.ts) | 203 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/chat.ts](src/chat.ts) | 455 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
 | [src/board.ts](src/board.ts) | 82 | The cue board: eight one shot notification cues, a volume and a stop. |

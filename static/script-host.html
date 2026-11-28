@@ -1,0 +1,19 @@
+<!doctype html>
+<!--
+ The frame a map's script runs in.
+
+ A file of this origin, framed by the page with sandbox="allow-scripts", so the
+ document has an opaque origin: it can not read a cookie, a storage key, the
+ room id, or anything else the page holds, and it can not reach the DOM of the
+ page that made it. The code lives in script-host.js because the page's policy
+ refuses inline script; this file is the document and nothing more.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>map script</title>
+  </head>
+  <body>
+    <script type="module" src="/script-host.js"></script>
+  </body>
+</html>

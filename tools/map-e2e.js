@@ -549,6 +549,68 @@ const YELLOW = [224, 200, 48];
     check('no page error in the parallax room', para.errors.length === 0, para.errors.slice(0, 4));
     await para.page.close();
 
+    // ---- a map's script runs, and a map with none runs nothing
+    // The scripted room names ./fixture-script.js beside its map. The script runs
+    // in a sandboxed frame of an opaque origin and reaches the page only through
+    // the host's channel, so what a test can see is what a guest can see: the
+    // line it asked the room to say, in the room log.
+    const scripted = await join(browser, 'scripted', 'scripter');
+    const scriptInfo = await until(
+      scripted.page,
+      () => {
+        const s = window.e2eApp.world.script();
+        return s.phase === 'ready' ? s : null;
+      },
+      null,
+      30000,
+      'the map script to answer',
+    ).catch(() => ({ url: '', phase: 'none', said: [] }));
+    check('the map names a script beside itself', /\/world\/maps\/fixture-script\.js$/.test(scriptInfo.url), {
+      url: scriptInfo.url,
+    });
+    check('the script runs and answers', scriptInfo.phase === 'ready', scriptInfo);
+    check(
+      'the line the script asked for reaches the room',
+      (scriptInfo.said || []).includes('the map script is running'),
+      scriptInfo.said,
+    );
+    check(
+      'the script runs its whole body',
+      (scriptInfo.said || []).length === 2 &&
+        scriptInfo.said[1] === 'second line from the map',
+      scriptInfo.said,
+    );
+    // The line is drawn in the room log as the map's script and not as a guest.
+    const rows = await scripted.page.evaluate(() =>
+      [...document.querySelectorAll('#chat-log li .who')].map((one) => one.textContent),
+    );
+    check('the line is drawn as the map script', rows.filter((one) => one === 'map script:').length === 2, rows);
+    // The frame is sandboxed to allow-scripts alone: no same-origin flag, so it
+    // can not reach this page, its storage, or its sealed pair.
+    const sandbox = await scripted.page.evaluate(() => {
+      const frame = document.querySelector('#world-view iframe');
+      return frame ? frame.getAttribute('sandbox') : null;
+    });
+    check('the script frame is sandboxed to scripts alone', sandbox === 'allow-scripts', { sandbox });
+    check('no page error in the scripted room', scripted.errors.length === 0, scripted.errors.slice(0, 4));
+    await scripted.page.close();
+
+    // A map that names no script runs nothing and says nothing.
+    const noScript = await join(browser, 'office', 'nosc');
+    const quiet = await noScript.page.evaluate(() => window.e2eApp.world.script());
+    // The office is WorkAdventure's own map and names src/main.ts, which this
+    // tree does not serve: a map whose script is not there is an inert map, not
+    // a room that waits on a frame. The URL is still reported, because the map
+    // did name it.
+    check('a map whose script is not a JS module runs nothing', quiet.phase === 'idle', quiet);
+    check('a map with no runnable script says nothing', quiet.said.length === 0, quiet);
+    const noFrames = await noScript.page.evaluate(
+      () => document.querySelectorAll('#world-view iframe').length,
+    );
+    check('a map with no script adds no frame to the page', noFrames === 0, { frames: noFrames });
+    check('no page error in the quiet room', noScript.errors.length === 0, noScript.errors.slice(0, 4));
+    await noScript.page.close();
+
     if (OUT) fs.mkdirSync(OUT, { recursive: true });
   } catch (err) {
     check('the run finished', false, err && err.message ? err.message : String(err));

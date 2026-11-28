@@ -23,6 +23,8 @@ import {
 } from './world.js';
 import { Guest, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
+import { ScriptHost, startScript } from './scripthost.js';
+import { addChatLine } from './chat.js';
 import { ROOM_RE } from './config.js';
 import {
   posAt,
@@ -50,6 +52,9 @@ let proximity: Proximity | null = null;
 let zones: ZoneGrid | null = null;
 let watch: ZoneWatch | null = null;
 let sheets: CharSheet[] = [];
+// host is the script of the map in this room, or the inert host of a map that
+// names none: every read answers nothing, so the tick needs no branch.
+let host: ScriptHost | null = null;
 let raf = 0;
 // leaveRoom is what a door calls: room.ts hands it in, so this file moves a
 // guest between rooms without importing the room flow back into itself.
@@ -162,6 +167,22 @@ export async function worldEnter(room: string, start?: string) {
     } as any);
     worldStats.loaded++;
     worldStats.frames = 0;
+    // The script of the map, if it names one. It runs in its own frame with an
+    // opaque origin and reaches this page only through the host's one channel,
+    // so a map that ships a script cannot read this page, this room, or its
+    // sealed pair. A line it asks the room to say is drawn here, as the map's
+    // script, never as a guest.
+    if (host) host.close();
+    host = startScript('', () => {});
+    // A map that names a script the tree does not hold stays an inert map: the
+    // shipped office map is WorkAdventure's own and names src/main.ts, which
+    // nothing here serves, so the file is checked before a frame is made for it.
+    // A miss costs one HEAD and no console line.
+    if (world.script) {
+      host = startScript(world.script, (text) => addChatLine('map script', text, Date.now()));
+      const hold = document.getElementById('world-view');
+      if (hold && host.frame) hold.appendChild(host.frame);
+    }
     lastPosAt = 0;
     lastJudgeAt = 0;
     lastPosX = walker.x;
@@ -215,6 +236,10 @@ export function worldLeave() {
   zones = null;
   watch = null;
   near = [];
+  // The script of the old room goes with the map: a second room's script is a
+  // different file and must not inherit the first one's frame.
+  if (host) host.close();
+  host = null;
   posReset();
   sheets = [];
   paintPresence();
@@ -623,6 +648,8 @@ export function worldHook() {
         // animCells counts the map cells whose tileset tile animates, so a
         // browser test can prove the frames were read and not only drawn.
         animCells: world.anim ? world.anim.cells : 0,
+        // script is the file the map named, empty for a map that named none.
+        script: world.script,
       };
     },
     // step is one position tick by hand: the place was set, this makes the
@@ -674,6 +701,15 @@ export function worldHook() {
             .filter((one) => !!one.exit)
             .map((one) => ({ id: one.id, room: roomOfExit(one.exit as string) }))
         : [],
+    // script is the map's script as the page sees it: the file it named, whether
+    // the frame answered, and the lines it asked the room to say. A map with no
+    // script reports an empty url and the idle phase.
+    script: () => ({
+      url: view ? view.world.script : '',
+      phase: host ? host.phase() : 'idle',
+      said: host ? host.says() : [],
+      npcs: host ? host.npcs() : [],
+    }),
     // start is the zone this room lands a guest on, if the map names one.
     start: () => (view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : []),
     near: () => (view ? [...near] : []),

@@ -3982,7 +3982,18 @@
     if (!Number.isFinite(minX)) return null;
     return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
   }
-  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax)$/;
+  function scriptUrl(raw, roomBase) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    if (text.length > 512) return "";
+    if (/[:?#\\]/.test(text)) return "";
+    const path = text.startsWith("/") ? text : roomBase + text.replace(/^\.\//, "");
+    if (!path.startsWith("/world/")) return "";
+    if (path.split("/").some((one) => one === "..")) return "";
+    if (!/\.m?js$/i.test(path)) return "";
+    return path;
+  }
+  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax|scripted)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
@@ -4089,6 +4100,10 @@
       map = await loadJSON(DEFAULT_MAP, signal);
     }
     if (!map || typeof map !== "object") throw new Error("no map for " + room);
+    const scriptProp = (Array.isArray(map.properties) ? map.properties : []).find(
+      (one) => one && one.name === "script"
+    );
+    const scriptRaw = scriptProp && typeof scriptProp.value === "string" ? scriptProp.value.trim() : "";
     const width = Math.max(1, Math.floor(Number(map.width)) || 1);
     const height = Math.max(1, Math.floor(Number(map.height)) || 1);
     const tw = Math.max(1, Math.floor(Number(map.tilewidth)) || TILE);
@@ -4367,6 +4382,10 @@
       },
       images,
       above,
+      // A script the map names is loaded from beside the map, never from a path
+      // that leaves the world folder: a map is public content and its script is
+      // one more file of it.
+      script: scriptUrl(scriptRaw, roomBase),
       anim: animated.size ? animClock(
         [...animated].map((at) => cells.get(at)).filter((one) => !!one),
         tw,
@@ -4573,7 +4592,7 @@
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
     return TYPING.has(target.tagName) || !!target.isContentEditable;
   }
-  function makePad(host, hold) {
+  function makePad(host2, hold) {
     const box = document.createElement("div");
     box.className = "world-pad";
     box.setAttribute("aria-label", "walk");
@@ -4601,7 +4620,7 @@
       b.addEventListener("lostpointercapture", release);
       box.appendChild(b);
     }
-    const parent = host.parentElement;
+    const parent = host2.parentElement;
     if (!parent) return null;
     parent.classList.add("has-pad");
     parent.appendChild(box);
@@ -5007,6 +5026,89 @@
     return others > 0;
   }
 
+  // src/scripthost.ts
+  var HOST_PAGE = "/script-host.html";
+  var SAY_MAX = 500;
+  var NPC_MAX = 8;
+  var NAME_MAX = 24;
+  function inert(reason) {
+    return {
+      url: "",
+      frame: null,
+      phase: () => reason,
+      says: () => [],
+      first: () => "",
+      npcs: () => [],
+      close: () => {
+      }
+    };
+  }
+  function startScript(url, onSay) {
+    if (!url) return inert("idle");
+    if (typeof document === "undefined") return inert("idle");
+    let phase = "loading";
+    const said = [];
+    const npcs = [];
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.setAttribute("title", "the script of this map");
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.style.position = "absolute";
+    frame.style.width = "0";
+    frame.style.height = "0";
+    frame.style.border = "0";
+    frame.style.visibility = "hidden";
+    const onMessage = (event) => {
+      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const kind = typeof data.k === "string" ? data.k : "";
+      if (kind === "ready") {
+        phase = "ready";
+        return;
+      }
+      if (kind === "say") {
+        const text = typeof data.text === "string" ? data.text.slice(0, SAY_MAX).trim() : "";
+        if (!text) return;
+        said.push(text);
+        if (said.length > 50) said.shift();
+        if (onSay) onSay(text);
+        return;
+      }
+      if (kind === "npc") {
+        if (npcs.length >= NPC_MAX) return;
+        const x = Number(data.x);
+        const y = Number(data.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, NAME_MAX);
+        if (!id) return;
+        const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NAME_MAX);
+        npcs.push({ id, name: name || id, x: Math.round(x), y: Math.round(y) });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const timer = setTimeout(() => {
+      if (phase === "loading") phase = "failed";
+    }, 8e3);
+    frame.src = HOST_PAGE + "?src=" + encodeURIComponent(url);
+    return {
+      url,
+      frame,
+      phase: () => phase,
+      says: () => said.slice(),
+      first: () => said[0] || "",
+      npcs: () => npcs.map((one) => ({ ...one })),
+      close() {
+        clearTimeout(timer);
+        window.removeEventListener("message", onMessage);
+        if (frame.parentNode) frame.parentNode.removeChild(frame);
+        phase = "idle";
+      }
+    };
+  }
+
   // src/roomworld.ts
   var view = null;
   var walker = null;
@@ -5014,6 +5116,7 @@
   var zones = null;
   var watch = null;
   var sheets = [];
+  var host = null;
   var raf = 0;
   var leaveRoom = null;
   var doorOn = "";
@@ -5093,6 +5196,14 @@
       });
       worldStats.loaded++;
       worldStats.frames = 0;
+      if (host) host.close();
+      host = startScript("", () => {
+      });
+      if (world.script) {
+        host = startScript(world.script, (text) => addChatLine("map script", text, Date.now()));
+        const hold = document.getElementById("world-view");
+        if (hold && host.frame) hold.appendChild(host.frame);
+      }
       lastPosAt = 0;
       lastJudgeAt = 0;
       lastPosX = walker.x;
@@ -5133,6 +5244,8 @@
     zones = null;
     watch = null;
     near = [];
+    if (host) host.close();
+    host = null;
     posReset();
     sheets = [];
     paintPresence();
@@ -5429,7 +5542,9 @@
           aboveBand: world.above ? world.above.band : 0,
           // animCells counts the map cells whose tileset tile animates, so a
           // browser test can prove the frames were read and not only drawn.
-          animCells: world.anim ? world.anim.cells : 0
+          animCells: world.anim ? world.anim.cells : 0,
+          // script is the file the map named, empty for a map that named none.
+          script: world.script
         };
       },
       // step is one position tick by hand: the place was set, this makes the
@@ -5472,6 +5587,15 @@
       },
       // doors is every door zone of this map with the room it names.
       doors: () => view ? view.world.zones.filter((one) => !!one.exit).map((one) => ({ id: one.id, room: roomOfExit(one.exit) })) : [],
+      // script is the map's script as the page sees it: the file it named, whether
+      // the frame answered, and the lines it asked the room to say. A map with no
+      // script reports an empty url and the idle phase.
+      script: () => ({
+        url: view ? view.world.script : "",
+        phase: host ? host.phase() : "idle",
+        said: host ? host.says() : [],
+        npcs: host ? host.npcs() : []
+      }),
       // start is the zone this room lands a guest on, if the map names one.
       start: () => view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : [],
       near: () => view ? [...near] : [],
@@ -10092,7 +10216,7 @@
   function paintPin(peer) {
     updatePinCount();
     paintState(peer);
-    for (const host of [peer.tile, rowOf.get(peer.tile)]) refreshCodeCard(host, peer);
+    for (const host2 of [peer.tile, rowOf.get(peer.tile)]) refreshCodeCard(host2, peer);
     const chip = peer.tile ? peer.tile.querySelector(".pin") : null;
     if (!chip) return;
     const what = pinState(peer);
@@ -12319,9 +12443,9 @@
   }
   function volumePairs(peer) {
     const out = [];
-    for (const host of [peer.tile, rowOf.get(peer.tile)]) {
-      const range = host ? host.querySelector(".vol-range") : null;
-      const num = host ? host.querySelector(".vol-num") : null;
+    for (const host2 of [peer.tile, rowOf.get(peer.tile)]) {
+      const range = host2 ? host2.querySelector(".vol-range") : null;
+      const num = host2 ? host2.querySelector(".vol-num") : null;
       if (range && num) out.push({ range, num });
     }
     return out;
@@ -12381,9 +12505,9 @@
 
   // src/host.ts
   var rowMenuEl = null;
-  function hostMenu(host) {
-    if (!host) return null;
-    if (!host.classList.contains("plist-row")) return host.querySelector(".menu");
+  function hostMenu(host2) {
+    if (!host2) return null;
+    if (!host2.classList.contains("plist-row")) return host2.querySelector(".menu");
     if (!rowMenuEl) {
       rowMenuEl = document.createElement("div");
       rowMenuEl.className = "menu row-menu";
@@ -12392,9 +12516,9 @@
     }
     return rowMenuEl;
   }
-  function wireDots(host) {
-    const dots = host.querySelector(".dots");
-    const menu = hostMenu(host);
+  function wireDots(host2) {
+    const dots = host2.querySelector(".dots");
+    const menu = hostMenu(host2);
     if (!dots || !menu) return;
     dots.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -12407,8 +12531,8 @@
         return;
       }
       menu.replaceChildren();
-      menu.dataset.peer = host.dataset.peer || "";
-      const peer = state.peers.get(host.dataset.peer);
+      menu.dataset.peer = host2.dataset.peer || "";
+      const peer = state.peers.get(host2.dataset.peer);
       const add = (label, run) => {
         const b = document.createElement("button");
         b.type = "button";
@@ -12421,16 +12545,16 @@
       };
       if (isAdmin(state.self)) {
         add("give admin", () => {
-          const id = host.dataset.peer;
+          const id = host2.dataset.peer;
           if (!id || isAdmin(id)) return;
           void issueClaim(state.auth.n + 1, [...state.auth.admins, id]);
         });
         add("mute", () => {
-          const peer2 = state.peers.get(host.dataset.peer);
+          const peer2 = state.peers.get(host2.dataset.peer);
           if (peer2) sealedMute(peer2);
         });
-        add("remove from room", () => sealedKick(host.dataset.peer));
-        const target = state.peers.get(host.dataset.peer);
+        add("remove from room", () => sealedKick(host2.dataset.peer));
+        const target = state.peers.get(host2.dataset.peer);
         if (target && target.fp && banOf(target.fp)) {
           add("lift the ban on this identity", () => void unbanPeer(target.fp));
         } else if (target && target.fp) {
@@ -12471,13 +12595,13 @@
       menu.hidden = false;
     });
   }
-  function wireAdmit(host) {
-    const button = host.querySelector(".admit");
+  function wireAdmit(host2) {
+    const button = host2.querySelector(".admit");
     if (!button) return;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (state.waiting || !host.dataset.peer) return;
-      const peer = state.peers.get(host.dataset.peer);
+      if (state.waiting || !host2.dataset.peer) return;
+      const peer = state.peers.get(host2.dataset.peer);
       if (peer) sealedAdmit(peer);
     });
   }
@@ -13383,10 +13507,10 @@
     paintState(peer);
     paintPin(peer);
   }
-  function refreshCodeCard(host, peer) {
-    const menu = hostMenu(host);
+  function refreshCodeCard(host2, peer) {
+    const menu = hostMenu(host2);
     if (!menu || menu.hidden) return;
-    if (menu.classList.contains("row-menu") && menu.dataset.peer !== (host.dataset.peer || ""))
+    if (menu.classList.contains("row-menu") && menu.dataset.peer !== (host2.dataset.peer || ""))
       return;
     let card = menu.querySelector(".sas");
     if (!peer.sas) {
