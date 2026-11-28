@@ -3473,10 +3473,18 @@
     if (!sample.fy) sample.fy = new OneEuro(sample.y, now);
     return { x: sample.fx.step(sample.x, now), y: sample.fy.step(sample.y, now) };
   }
+  var pointsOut = /* @__PURE__ */ new Map();
   function remotePoints() {
-    const out = /* @__PURE__ */ new Map();
-    for (const [id, sample] of remotes) out.set(id, { x: sample.x, y: sample.y });
-    return out;
+    for (const id of pointsOut.keys()) if (!remotes.has(id)) pointsOut.delete(id);
+    for (const [id, sample] of remotes) {
+      const at = pointsOut.get(id);
+      if (!at) pointsOut.set(id, { x: sample.x, y: sample.y });
+      else if (at.x !== sample.x || at.y !== sample.y) {
+        at.x = sample.x;
+        at.y = sample.y;
+      }
+    }
+    return pointsOut;
   }
   function remoteDir(id) {
     const sample = remotes.get(id);
@@ -6051,10 +6059,13 @@
     if (!view || !walker || !proximity) return;
     const local = view.local;
     if (local && walker) {
-      local.x = walker.x;
-      local.y = walker.y;
-      local.dir = walker.dir;
-      local.moving = walker.moving;
+      if (local.x !== walker.x || local.y !== walker.y || local.dir !== walker.dir || local.moving !== walker.moving) {
+        local.x = walker.x;
+        local.y = walker.y;
+        local.dir = walker.dir;
+        local.moving = walker.moving;
+        view.mark();
+      }
     }
     const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
     door(walked.enter, walked.leave);
@@ -6091,12 +6102,11 @@
       }
     }
     if (changed) view.paintNear(near);
-    syncNpcs(points);
+    if (syncNpcs(points)) view.mark();
     const cams = /* @__PURE__ */ new Map();
     for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
     view.marks(cams);
     paintStatusMarks(peers);
-    view.mark();
   }
   function paintStatusMarks(peers) {
     paintStatusFor(ownTile(), "");
@@ -6118,54 +6128,69 @@
     paintStatusFor(peer && peer.tile, peer ? peer.id : "");
     if (!view || !peer) return;
     worldStats.recv++;
-    view.mark();
   }
   function syncPeers() {
     if (!view) return;
-    const avatars = view.avatars;
-    const now = performance.now();
     const points = remotePoints();
-    for (const [id, peer] of state.peers) {
+    if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points)) view.mark();
+  }
+  function syncAvatars(avatars, peers, nearIds, sheetList, now, points) {
+    let dirty = false;
+    for (const [id, peer] of peers) {
       const at = points.get(id);
-      let one = avatars.get(id);
+      const one = avatars.get(id);
       if (!at) {
-        if (one) avatars.delete(id);
+        if (one) {
+          avatars.delete(id);
+          dirty = true;
+        }
         continue;
       }
-      const draw = posAt(id, now, near.includes(id));
-      const sheet = sheetFor(id, sheets, false, remoteSheet(id));
+      const draw = posAt(id, now, nearIds.includes(id));
+      const sheet = sheetFor(id, sheetList, false, remoteSheet(id));
+      const dir = remoteDir(id);
+      const moving = remoteMoving(id);
       if (!one) {
-        one = {
-          id,
-          name: peerName(peer),
-          x: draw.x,
-          y: draw.y,
-          dir: remoteDir(id),
-          moving: remoteMoving(id),
-          sheet
-        };
-        avatars.set(id, one);
-      } else {
+        avatars.set(id, { id, name: peerName(peer), x: draw.x, y: draw.y, dir, moving, sheet });
+        dirty = true;
+        continue;
+      }
+      const name = peerName(peer);
+      if (one.x !== draw.x || one.y !== draw.y) {
         one.x = draw.x;
         one.y = draw.y;
-        one.dir = remoteDir(id);
-        one.moving = remoteMoving(id);
+        dirty = true;
+      }
+      if (one.dir !== dir) {
+        one.dir = dir;
+        dirty = true;
+      }
+      if (one.moving !== moving) {
+        one.moving = moving;
+        dirty = true;
+      }
+      if (one.sheet !== sheet) {
         one.sheet = sheet;
-        one.name = peer.name || one.name;
+        dirty = true;
+      }
+      if (one.name !== name) {
+        one.name = name;
+        dirty = true;
       }
     }
-    for (const id of [...avatars.keys()]) {
+    for (const id of avatars.keys()) {
       if (id === "self") continue;
       if (id.startsWith(NPC_KEY)) continue;
-      if (!state.peers.has(id) || !points.has(id)) {
+      if (!peers.has(id) || !points.has(id)) {
         avatars.delete(id);
         posForget(id);
+        dirty = true;
       }
     }
-    view.mark();
+    return dirty;
   }
   function syncNpcs(points) {
-    if (!view || !walker || !sheets.length) return;
+    if (!view || !walker || !sheets.length) return false;
     const held = /* @__PURE__ */ new Set();
     held.add(npcCell(walker.x, walker.y));
     for (const at of points.values()) held.add(npcCell(at.x, at.y));
@@ -6176,6 +6201,7 @@
     );
     const avatars = view.avatars;
     const keep = /* @__PURE__ */ new Set();
+    let dirty = false;
     for (const spot of spots) {
       keep.add(spot.key);
       const one = avatars.get(spot.key);
@@ -6189,21 +6215,29 @@
           moving: false,
           sheet: sheetFor(spot.key, sheets, false)
         });
+        dirty = true;
         continue;
       }
       if (one.x !== spot.x || one.y !== spot.y || one.name !== spot.name) {
         one.x = spot.x;
         one.y = spot.y;
         one.name = spot.name;
+        dirty = true;
       }
     }
     for (const id of [...avatars.keys()]) {
-      if (id.startsWith(NPC_KEY) && !keep.has(id)) avatars.delete(id);
+      if (id.startsWith(NPC_KEY) && !keep.has(id)) {
+        avatars.delete(id);
+        dirty = true;
+      }
     }
     worldStats.npcs = keep.size;
+    return dirty;
   }
   function worldDrop(peerId) {
-    if (view) view.avatars.delete(peerId);
+    if (view) {
+      if (view.avatars.delete(peerId)) view.mark();
+    }
     posForget(peerId);
   }
   function aboveFilled(above) {
