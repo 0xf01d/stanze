@@ -122,6 +122,46 @@ export function pairLabel(peerId) {
   return [state.self, peerId].sort().join('|');
 }
 
+// --------------------------------------------------------- pair eligibility
+//
+// Two rules live one word apart, and confusing them is not a style problem:
+//
+//   reachable   keys && !waiting  the pair is routed and the room has let this
+//                                 guest in, so it may receive room news: a chat
+//                                 line, a flag, a file offer, a variable, an
+//                                 event, a name of whom we talk to.
+//   announceable keys             the pair can be sealed to at all: the
+//                                 handshake, the name, the negotiation and the
+//                                 gate's own control frames (held, admit, in,
+//                                 wait, gateq, claimq) must reach a guest the
+//                                 room is still holding out, or it could never
+//                                 be let in.
+//
+// `waiting` means the pair is routed but not yet admitted. A frame of room
+// content to a waiting guest is a frame whose recipient the room rule has not
+// cleared, so a broadcast uses reachable and never its own spelling of it.
+export function reachable(peer) {
+  return !!peer && !!peer.keys && !peer.waiting;
+}
+
+export function announceable(peer) {
+  return !!peer && !!peer.keys;
+}
+
+// forEachReachable is the broadcast shape: one sealed copy for every guest the
+// room has let in, and the count, so a caller that reports what it sent keeps
+// its own counter. A caller with extra work per guest (a file offer that keeps
+// state) passes it here rather than writing the loop and the rule again.
+export function forEachReachable(peers, fn) {
+  let n = 0;
+  for (const peer of peers.values()) {
+    if (!reachable(peer)) continue;
+    fn(peer);
+    n++;
+  }
+  return n;
+}
+
 export function verifyEmojis(code) {
   const out = [];
   for (const ch of String(code || '').toLowerCase()) {

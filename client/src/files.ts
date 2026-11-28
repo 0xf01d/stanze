@@ -6,7 +6,7 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { clamp, say } from './util.js';
 import { CHAT_MAX, addChatLine, chatEmpty, chatTime } from './chat.js';
-import { b64d, b64e, fileAAD, peerName, pqCall, pqModule } from './sealed.js';
+import { b64d, b64e, fileAAD, forEachReachable, peerName, pqCall, pqModule } from './sealed.js';
 import { canary } from './audit.js';
 import { sealedSend } from './gate.js';
 import { posOnMessage } from './positions.js';
@@ -337,11 +337,10 @@ export function fileOffer(file) {
   const type = String(file.type || '').slice(0, 64);
   const x = fileID();
   const out = { x, file, name, size, type, peers: new Map(), cancelled: false, el: null };
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
+  forEachReachable(state.peers, (peer) => {
     out.peers.set(peer.id, { peer, status: 'offered', sent: 0, dead: false, wake: null });
     sealedSend(peer, { k: 'file', a: 'offer', x, n: name, z: size, m: type });
-  }
+  });
   if (!out.peers.size) {
     addChatLine(state.name, 'no sealed peer for ' + name, Date.now());
     return;

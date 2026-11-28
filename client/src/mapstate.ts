@@ -42,6 +42,7 @@
 
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
+import { forEachReachable, reachable } from './sealed.js';
 
 // The alphabet a key is drawn from. The same expression is in
 // static/script-host.js and in client/src/scripthost.ts: a key a script can
@@ -175,12 +176,7 @@ export function stSet(name: unknown, value: unknown): boolean {
     return false;
   }
   shared.set(key, { v, c, by: state.self });
-  let sent = 0;
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
-    sealedSend(peer, { k: 'st', n: key, v, c });
-    sent++;
-  }
+  const sent = forEachReachable(state.peers, (peer) => sealedSend(peer, { k: 'st', n: key, v, c }));
   mapStateStats.sent += sent;
   // A write with nobody to tell is still a write: the map reads it back and a
   // guest that joins later is seeded from the table.
@@ -263,7 +259,7 @@ export function stIn(peer: { id?: string; waiting?: boolean }, obj: unknown) {
 // script asks nothing: a room that does not use variables must produce no
 // state frame at all, which is the same rule the emit arm follows.
 export function stAsk(peer: { keys?: unknown; waiting?: boolean }) {
-  if (!target || !peer || !peer.keys || peer.waiting || !state.self) return;
+  if (!target || !reachable(peer) || !state.self) return;
   sealedSend(peer, { k: 'stq' });
 }
 
@@ -271,7 +267,7 @@ export function stAsk(peer: { keys?: unknown; waiting?: boolean }) {
 // to stAsk and it goes to the asking peer alone: a variable is room state, but
 // there is no reason to push a table at a guest that did not ask.
 export function stAnswer(peer: { keys?: unknown; waiting?: boolean }) {
-  if (!target || !peer || !peer.keys || peer.waiting || !state.self || state.leaving) return;
+  if (!target || !reachable(peer) || !state.self || state.leaving) return;
   const gate = allow(outStart, outCount, FRAMES_PER_SEC, Date.now());
   outStart = gate.start;
   outCount = gate.count;

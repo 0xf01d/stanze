@@ -6,7 +6,7 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
 import { addChatLine } from './chat.js';
-import { peerName } from './sealed.js';
+import { peerName, reachable } from './sealed.js';
 import { disconnectQuietly } from './util.js';
 import { sealedSend, toSealed } from './gate.js';
 import { scriptURL } from './trust.js';
@@ -393,7 +393,7 @@ function asrSay(obj) {
 // asrAnnounce tells a guest who joined later that this tab transcribes; the
 // message is the same for either engine.
 export function asrAnnounce(peer) {
-  if ((!asr.on && !omni.on) || !peer.keys || peer.waiting) return;
+  if ((!asr.on && !omni.on) || !reachable(peer)) return;
   sealedSend(peer, { k: 'asr', s: 'on' });
 }
 
