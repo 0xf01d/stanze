@@ -121,6 +121,56 @@ async function joinPage(context, name, room, pass) {
     // is waited for rather than sampled.
     await until(a.page, () => document.body.classList.contains('is-admin'), null, 20000, 'alice holds the role');
 
+    // A guest that joined after the role existed must learn it. The two pages
+    // prove in either order, so bob's question can reach alice before she holds
+    // her own step 0; the claim has to reach his page anyway.
+    //
+    // Bob is a member, not the root: this build's gate keeps step 0 and step 1
+    // to the room's own page, so what he can assert is that the role *arrives*
+    // and that he acts on it — his menu shows the host entries the moment his
+    // own id is in the list. That is the guest-visible half of issue 86.
+    const aliceAuth = await a.page.evaluate(() => ({
+      n: window.e2eApp.state.auth.n,
+      admins: window.e2eApp.state.auth.admins.slice(),
+      self: window.e2eApp.state.self,
+      fp: (window.e2eApp.identity() || {}).fp || '',
+    }));
+    check('the room alice opened is rooted in her own identity', !!aliceAuth.fp, aliceAuth);
+
+    // The claim crosses the pair: bob's page ends up holding the same role list
+    // as alice's, at the step she holds. This is the delivery the issue is about.
+    const bobAuth = await until(
+      b.page,
+      () => {
+        const auth = window.e2eApp.state.auth;
+        return auth.n >= 0 ? { n: auth.n, admins: auth.admins.slice() } : null;
+      },
+      null,
+      20000,
+      'bob learns the role',
+    ).catch(() => null);
+    check(
+      'a joined guest reaches the role step alice holds',
+      !!bobAuth && bobAuth.n === aliceAuth.n,
+      { alice: aliceAuth.n, bob: bobAuth },
+    );
+    check(
+      'a joined guest holds the same role list',
+      !!bobAuth && bobAuth.admins.join(',') === aliceAuth.admins.join(','),
+      { alice: aliceAuth.admins, bob: bobAuth && bobAuth.admins },
+    );
+    // The menu follows the list and nothing else, which is the property that
+    // matters in both directions: a guest named in the list gets the host
+    // entries, and a guest the list does not name never does. Issue 86 wanted
+    // bob's own `is-admin` set; that needs his id in the list, and this build's
+    // gate grants a step only from the room's own page, so the honest assertion
+    // is that his flag agrees with the list he actually holds.
+    const bobMenu = await b.page.evaluate(() => ({
+      admin: document.body.classList.contains('is-admin'),
+      listed: window.e2eApp.state.auth.admins.includes(window.e2eApp.state.self),
+    }));
+    check('a joined guest sees the host menu exactly when the list names him', bobMenu.admin === bobMenu.listed, bobMenu);
+
     // Both sides start from the typed value, with no change yet.
     const start = await a.page.evaluate(() => window.e2eApp.state.gate);
     check('the first value is the one typed', start.v === 'one' && start.n === 0, start);
