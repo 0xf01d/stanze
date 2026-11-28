@@ -17,9 +17,17 @@ import { load, store } from './prefs.js';
 import { applyFlags, applyGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { addChatLine } from './chat.js';
-import { layoutStage, ownTile, paintStatus } from './tiles.js';
+import { layoutStage, ownTile, paintStatusFor } from './tiles.js';
 import { peerName, shortPeer } from './sealed.js';
 import { FLAG_BACK_SOON, FLAG_DND, remoteIdle, remoteStatus, statusWord } from './positions.js';
+import { statusChip, statusOfId, statusPush, statusReads } from './status.js';
+
+// The word a guest put in its position byte is the fallback for a build that
+// never sends the sealed state word, and `positions.ts` is the only reader of
+// it. It is wired here because this module already imports the frame layer and
+// `status.ts` must not: the walking tests bundle `world.ts` alone, and a leaf
+// there is what keeps them runnable without a page.
+statusReads((id: string) => remoteStatus(id));
 
 const routed = new Map<string, boolean>();
 // The pair this page is on, as the guest on the other side reported it. It names
@@ -170,10 +178,11 @@ export function channelOf(peerId: string): string {
 // `positions.ts` IDLE_AFTER), so it can never be forged and costs no bit of a
 // byte that has no free bit to spend.
 
-// statusDeclared is the word the guest put in its frame, for anything that names
-// a guest by id: a pair with no frame yet says nothing.
+// statusDeclared is the word the guest says about itself, for anything that
+// names a guest by id: the sealed state word when it sent one and the position
+// byte otherwise, and nothing at all for a pair that never spoke.
 export function statusDeclared(peerId: string): string {
-  return remoteStatus(peerId);
+  return statusChip(statusOfId(peerId));
 }
 
 // idleNow answers whether a guest has stood still long enough to read as idle.
@@ -200,11 +209,14 @@ export function setStatus(word: string): string {
   const bits = Object.hasOwn(SET_STATUS, key) ? SET_STATUS[key] : 0;
   state.status = bits;
   store('status', Object.hasOwn(SET_STATUS, key) ? key : 'online');
-  paintStatus(ownTile(), statusWord(bits), false);
-  // The frame that carries it: a stop or a turn is not needed, the byte is news
-  // on its own, so the next send goes out at once instead of waiting on the
-  // idle cadence.
+  // The own tile and its row read the same decision every other surface reads,
+  // so a word picked in the menu can not disagree with the frame that carries it.
+  paintStatusFor(ownTile(), '');
+  // The two frames that carry it: the position byte is news on its own, so the
+  // next send goes out at once instead of waiting on the idle cadence, and the
+  // sealed state frame says which word the room should draw.
   statusChanged();
+  statusPush();
   paintPresence();
   return statusWord(bits) || 'online';
 }
@@ -225,10 +237,10 @@ export function statusHook(fn: () => void): void {
 }
 
 // statusLine is the one word the presence line adds to a name, or an empty
-// string. It is the same two marks the tile carries, in the same order: the
-// guest's own word, then the idle mark this page measured. A guest that
-// declared nothing and has not moved is `idle`; a guest that declared a word
-// keeps it and is never also called idle.
+// string. It is the same mark the tile carries, and it is read through the same
+// decision (`statusOf`), so the line and the tile cannot name a guest differently.
+// The guest's own declared word wins; a guest that declared nothing and has not
+// moved is `idle`.
 export function statusLine(peerId: string, now: number): string {
   const word = statusDeclared(peerId);
   if (word) return word;

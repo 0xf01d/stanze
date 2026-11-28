@@ -11,6 +11,7 @@ import { applyFlags, applyGain } from './volume.js';
 import { refreshSelf } from './devices.js';
 import { sealedSend } from './gate.js';
 import { forEachReachable, reachable } from './sealed.js';
+import { statusLive, statusMark } from './status.js';
 import { scriptURL } from './trust.js';
 
 // ------------------------------------------------------------- talking light
@@ -72,6 +73,11 @@ export function speakTick() {
     // A muted microphone sends silence, so the guest is not shown as talking.
     paintSpeaking(own, state.mic ? level : 0, state.ownSpoke);
   }
+  // A word spoken is a person in front of the page, so the idle clock is reset
+  // by it the same way a step resets it. A microphone that is off measures
+  // nothing, and its analyser reads noise on some platforms, so only a word the
+  // page is actually sending counts.
+  if (state.mic && level >= SPEAK_ON) statusMark();
   for (const peer of state.peers.values()) {
     // One read per tick feeds the light and the stats line. The light follows
     // the microphone flag, but the level is measured either way, so a stats row
@@ -568,6 +574,10 @@ function stateFrame(peer) {
     screen: !!state.screen,
     hand: state.hand,
     ts: state.handTs,
+    // The availability word this page says about itself, with the idle guess
+    // applied: the position frame carries only the frozen bits the guest picked,
+    // so a guest that walked away from the page is news that has to travel here.
+    status: statusLive(),
     // This build reads padded frames, so a peer may round its frame sizes up.
     pad: 1,
     outFilter: state.denoiseOn ? state.denoiseEngine : 'off',

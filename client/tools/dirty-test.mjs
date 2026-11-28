@@ -26,8 +26,10 @@
  *
  * The availability word, the idle mark, volume, mute and the raised hand are
  * tiles and rows of the stage, painted by `paintStatusFor` on a change of its
- * own; none of them is a pixel of this canvas, so none of them may ask for a
- * repaint of the map. They are checked here as "no mark", which is the point.
+ * own, so none of them may ask `syncAvatars` for a repaint of the map. The word
+ * itself is drawn on the canvas too, as the mark beside a name, but that is
+ * `WorldView.paintStatus`, fed and compared on the world tick beside `marks`;
+ * the frame path below is checked as "no mark", which is the point.
  *
  * The frames are driven through the real `posOnMessage`, so an avatar is moved
  * by the code that moves it on a page. The remote place is unfiltered and the
