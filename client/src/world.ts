@@ -74,6 +74,12 @@ export const CHAR_MOVE_MS = 1000 / CHAR_FPS;
 // MAX_STEP is the longest a single collision probe may travel: half a tile, so
 // a wall of one tile can never be jumped over by a fast frame.
 const MAX_STEP = 16;
+// ARRIVE_PX is how close a place a script asked for has to be before the walk
+// calls it reached. It is under a pixel because the body's lower half is what
+// the collision grid tests: a walk that stops a whole pixel short is a walk
+// that never arrives, and one that overshoots to reach the exact number would
+// be a position written rather than walked.
+const ARRIVE_PX = 0.5;
 // An avatar's depth is its foot, and two avatars are told apart by it.
 export const AVATAR_SORT_OFFSET = 0;
 // The halo under a guest is an ellipse this wide and this tall, and its rim is
@@ -1497,6 +1503,14 @@ export class Walker {
   // is scaled by the speed, so the sheet frames of a run follow without it; it
   // is kept for the tests and for anything that wants to say "running".
   running = false;
+  // goal is a place a map script asked this guest to walk to, and goalSpeed the
+  // pixels per second it asked to walk there at. A goal is walked, never
+  // written: the step below drives it through the same collision and the same
+  // MAX_STEP slices a held key goes through, one axis at a time, so a script can
+  // not put a guest through a wall. A held direction cancels it, which is what
+  // makes the controls the guest's: the person at the keyboard wins.
+  private goal: { x: number; y: number } | null = null;
+  private goalSpeed = WALK_SPEED;
   private frame = 0;
   private clock = 0;
   private world: World;
@@ -1507,39 +1521,79 @@ export class Walker {
     this.y = start.y;
   }
 
+  // moveTo sets the place a script asked this guest to walk to. The place is
+  // already clamped to the map by the caller (`playerapi.ts`), and the walk
+  // itself is this class's: nothing here assigns x or y, so a goal is not a
+  // teleport and the goal is dropped by `step` the moment it can not advance.
+  moveTo(x: number, y: number, speed: number) {
+    this.goal = { x, y };
+    this.goalSpeed = speed > 0 && Number.isFinite(speed) ? speed : WALK_SPEED;
+  }
+
+  // goalAt is the place a move is walking to, for the tests and for anything
+  // that wants to say whether a guest is on its way somewhere.
+  get goalAt(): { x: number; y: number } | null {
+    return this.goal ? { ...this.goal } : null;
+  }
+
   // step advances the avatar by one frame of time with the keys held now. A
   // diagonal is normalised, so a corner is not walked twice as fast, and each
   // axis is tried alone, so a wall on one side still lets the other slide. The
   // run modifier multiplies the speed and the walk clock by the same factor, so
   // the feet keep pace with the ground under them.
+  //
+  // A direction held cancels a script's goal before anything else, so the guest
+  // always has the last word about where it walks. With no key held and a goal
+  // set, the goal is the direction and the speed is the one the script asked
+  // for, bounded by the caller.
   step(dt: number, keys: Set<string>) {
     const { dx, dy } = moveAxis(keys);
-    this.moving = dx !== 0 || dy !== 0;
-    this.running = this.moving && keys.has(RUN_KEY);
+    if (dx !== 0 || dy !== 0) this.goal = null;
+    const aim = dx !== 0 || dy !== 0 ? { dx, dy } : this.goalAxis();
+    this.moving = aim.dx !== 0 || aim.dy !== 0;
+    this.running = this.moving && (this.goal ? false : keys.has(RUN_KEY));
     if (!this.moving) {
       this.clock = 0;
       this.frame = 0;
       return;
     }
+    const { dx: ax, dy: ay } = aim;
     // A single axis decides the facing; a diagonal keeps the last one, so the
     // sprite does not flicker between two rows every frame.
-    if (dx !== 0 && dy === 0) this.dir = dx < 0 ? 1 : 2;
-    else if (dy !== 0 && dx === 0) this.dir = dy < 0 ? 3 : 0;
+    if (ax !== 0 && ay === 0) this.dir = ax < 0 ? 1 : 2;
+    else if (ay !== 0 && ax === 0) this.dir = ay < 0 ? 3 : 0;
     const ms = Math.min(Math.max(dt, 0), 100);
-    const speed = walkSpeed(this.running);
-    const len = Math.hypot(dx, dy) || 1;
-    const moveX = (dx / len) * speed * (ms / 1000);
-    const moveY = (dy / len) * speed * (ms / 1000);
+    const speed = this.goal ? this.goalSpeed : walkSpeed(this.running);
+    const len = Math.hypot(ax, ay) || 1;
+    let moveX = (ax / len) * speed * (ms / 1000);
+    let moveY = (ay / len) * speed * (ms / 1000);
+    // A goal is landed on, never overshot. A frame at the run speed covers 50 px
+    // and a goal can be four pixels away: without this the walker would step
+    // past it, turn round on the next frame and oscillate for ever around a place
+    // it was asked to stand on. The step is therefore cut to the gap on each
+    // axis, so the last frame of a scripted walk is short and the guest stops on
+    // the place the script named.
+    if (this.goal) {
+      moveX = Math.sign(moveX) * Math.min(Math.abs(moveX), Math.abs(this.goal.x - this.x));
+      moveY = Math.sign(moveY) * Math.min(Math.abs(moveY), Math.abs(this.goal.y - this.y));
+    }
     // A running frame covers up to 60 px, which is most of two tiles, and one
     // collision probe at the far end of it would walk through a one tile wall.
     // The step is therefore cut into pieces no longer than half a tile, and each
     // piece is tried alone on each axis, so a corner still slides.
     const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
+    let moved = false;
     for (let i = 0; i < pieces; i++) {
       const stepX = moveX / pieces;
       const stepY = moveY / pieces;
-      if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
-      if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
+      if (stepX && !this.world.collision(this.x + stepX, this.y)) {
+        this.x += stepX;
+        moved = true;
+      }
+      if (stepY && !this.world.collision(this.x, this.y + stepY)) {
+        this.y += stepY;
+        moved = true;
+      }
     }
     this.clock += ms * (speed / WALK_SPEED);
     // A run fills the walk clock 2.5 times as fast, so one frame of the screen
@@ -1548,6 +1602,43 @@ export class Walker {
       this.clock -= CHAR_MOVE_MS;
       this.frame++;
     }
+    this.arrive(moved);
+  }
+
+  // goalAxis turns the goal into one step of the walk: the sign of each axis,
+  // and zero on an axis already within a pixel of the goal. A walk to a corner
+  // is therefore still a walk, and it arrives on both axes rather than
+  // oscillating around one of them.
+  private goalAxis(): { dx: number; dy: number } {
+    const goal = this.goal;
+    if (!goal) return { dx: 0, dy: 0 };
+    const gapX = goal.x - this.x;
+    const gapY = goal.y - this.y;
+    if (Math.abs(gapX) <= ARRIVE_PX && Math.abs(gapY) <= ARRIVE_PX) {
+      this.goal = null;
+      return { dx: 0, dy: 0 };
+    }
+    const dx = Math.abs(gapX) > ARRIVE_PX ? Math.sign(gapX) : 0;
+    const dy = Math.abs(gapY) > ARRIVE_PX ? Math.sign(gapY) : 0;
+    return { dx, dy };
+  }
+
+  // arrive ends the walk when it reached the goal, and ends it when the last
+  // frame could not move: a wall, or the edge of the map. Both are the script's
+  // goal being satisfied as far as the map allows, and neither is an error a
+  // script has to hear about. A person's walk holds no goal and pays one branch.
+  private arrive(moved: boolean) {
+    const goal = this.goal;
+    if (!goal) return;
+    if (Math.abs(goal.x - this.x) <= ARRIVE_PX && Math.abs(goal.y - this.y) <= ARRIVE_PX) {
+      this.goal = null;
+      return;
+    }
+    // The walk was cut short by a wall or by the map's own edge: the goal is as
+    // far as this map allows and pressing on would keep the walker `moving`
+    // against a wall for ever, which is a position frame every 30 ms and a
+    // guest's sheet playing a walk it is not walking.
+    if (!moved) this.goal = null;
   }
 
   // cell is the sheet cell of the current facing and step: the row of the

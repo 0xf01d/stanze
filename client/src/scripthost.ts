@@ -31,6 +31,16 @@
  a script reads a shared value that another guest wrote. Every field is bounded
  here on both sides, and the page bounds it again: the key alphabet and length,
  a scalar value, and a cap on how many keys one frame may name at once.
+
+ A map script may also ask about its own guest. It reads where it stands and
+ listens for a change of place, asks it to walk somewhere, and reads the tags the
+ room's own claim gave it; `WA.player.setProperty` is the per-player table above
+ under WorkAdventure's other spelling, because in WA they are one thing. The
+ place a script reads is this page's walker, handed over as `pos` on the frame
+ the walk happened; the place it asks for comes back as `mv` and is walked by the
+ walker through the map's collision, never written. Both are bounded here and
+ again by the page, and both directions are signed so a script can not hand a
+ guest a place to be trusted with.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -58,6 +68,12 @@ import {
   NPC_MAX,
   npcCleanName,
   npcSlug,
+  PLAYER_MOVES_KEPT,
+  PLAYER_POS_MAX,
+  PLAYER_SPEED_MAX,
+  PLAYER_SPEED_MIN,
+  PLAYER_TAGS_MAX,
+  PLAYER_TAG_MAX,
   SAYS_KEPT,
   STATE_KEY,
   STATE_LIST_MAX,
@@ -93,6 +109,10 @@ export type ScriptHost = {
   // npcs is the avatars a script asked to be drawn, as it named them. The map
   // draws them; this file only carries the request.
   npcs(): { id: string; name: string; x: number; y: number }[];
+  // moves is every place a script asked this guest to walk to, oldest first,
+  // after the page's bounds: the observable a test reads to prove a move was
+  // accepted, refused or clamped, and capped so a loop cannot grow it.
+  moves(): { x: number; y: number; speed: number }[];
   // events is every event this page has handed to the script, oldest first: the
   // name and the JSON text as the script received them. It is the observable the
   // browser suite reads, and it is capped so a busy room cannot grow it.
@@ -109,6 +129,18 @@ export type ScriptHost = {
   // was reloaded, so a reload does not read as a fresh guest. Values that break
   // a bound are dropped one by one and the rest still arrive.
   playerState(entries: { n: string; v: string | number | boolean }[]): boolean;
+  // pos hands the script where this guest stands, after the page's own bounds.
+  // It is called from the walk's own frame with the walker and from nowhere
+  // else: a position a script receives is always this page's own, never a place
+  // a script sent and never one a sealed frame carried. The message is posted
+  // only when the place changed, so a still guest costs one comparison a frame
+  // and no framing, and a turn costs nothing at all: a facing is not a place and
+  // `WA.player` publishes none.
+  pos(x: number, y: number): boolean;
+  // tags hands the frame the tags this guest carries, as the page derived them
+  // (`admin` from the sealed claim). A tag is never taken from a script: the
+  // list only ever travels this way, so a map can not grant itself a role.
+  tags(list: string[]): boolean;
   // zone hands the script one zone boundary: `enter` or `leave`, the zone's id
   // and its display name. It is called by the world tick and never by the
   // script, and it answers false when there is no frame to deliver to.
@@ -136,10 +168,13 @@ function inert(reason: string): ScriptHost {
     says: () => [],
     first: () => '',
     npcs: () => [],
+    moves: () => [],
     events: () => [],
     event: () => false,
     state: () => false,
     playerState: () => false,
+    pos: () => false,
+    tags: () => false,
     zone: () => false,
     zones: () => [],
     chat: () => {},
@@ -226,6 +261,12 @@ export type ScriptSink = {
   // per-player write never leaves the page at all.
   state?: (name: string, value: string | number | boolean) => void;
   playerState?: (name: string, value: string | number | boolean) => void;
+  // move is a place the script asked this guest to walk to, already bounded: a
+  // whole map pixel inside PLAYER_POS_MAX and a speed inside this tree's walk
+  // and run. The page walks it through the same collision a held key goes
+  // through and may still refuse it on the move rate; this is a request and
+  // never a place the guest is at.
+  move?: (x: number, y: number, speed: number) => void;
 };
 
 // One message as far as this file trusts it: an object out of a frame whose
@@ -252,11 +293,16 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   // is not a reason to keep a room's whole history on this page. A zone
   // boundary waits in the same queue: it is the same news, and the same cap.
   const pending: Held[] = [];
-  // The values the page adopted before the frame said hello. A seed is written
+  // The variables the page adopted before the frame said hello. A seed is written
   // by mapstate at the moment the script starts, which is before the frame has
   // run its body, so without this queue a joiner would read an empty table: one
   // entry per key, capped, and only the newest of one key survives.
   const pendingState: { k: string; n?: string; v?: string | number | boolean; d?: unknown }[] = [];
+  // What a script asked for about this guest, as this page bounded it: the
+  // places it asked to walk to. The list is this page's record for a test, not a
+  // buffer a script writes into, and a request past PLAYER_MOVES_KEPT is walked
+  // and forgotten.
+  const moves: { x: number; y: number; speed: number }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -273,7 +319,18 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
 
   // The sink's members, read once: a message kind calls the one member the page
   // named for it, and a member the page left out is a message that goes nowhere.
-  const { say: onSay, emit: onEmit, state: onState, playerState: onPlayerState } = sink;
+  const {
+    say: onSay,
+    emit: onEmit,
+    state: onState,
+    playerState: onPlayerState,
+    move: onMove,
+  } = sink;
+
+  // The last place and tag list the tick handed the frame, so a still guest
+  // posts nothing and a guest whose role did not change costs one comparison.
+  let lastPos = '';
+  let lastTags = '';
 
   // The parent side of the one channel. Every message is read as data and
   // checked: a string field is sliced, a number is clamped, and a kind this file
@@ -335,6 +392,34 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const v = stateValue(data.value);
       if (v === undefined) return;
       if (onPlayerState) onPlayerState(key, v);
+    },
+    mv(data) {
+      // A place the script asked this guest to walk to. It is bounded here to the
+      // same ceiling a position frame carries and to this tree's walk and run,
+      // and it is recorded as a request, never as a place: the page's own walker
+      // is the only thing that decides where the guest ends up, and `pos` is the
+      // only way a place goes back the other way. A field that is not a finite
+      // number is a move this page drops rather than guesses at.
+      const x = Number(data.x);
+      const y = Number(data.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      // A speed the script did not name crosses as 0 and means "the walk", which
+      // is the one thing both ends can agree on without a shared module: a map
+      // that calls `moveTo(x, y)` is asking for a walk, and 0 is not a speed
+      // this tree walks at, so it can not be mistaken for one.
+      const raw = Number(data.speed);
+      const speed =
+        Number.isFinite(raw) && raw > 0
+          ? Math.min(Math.max(raw, PLAYER_SPEED_MIN), PLAYER_SPEED_MAX)
+          : 0;
+      const spot = {
+        x: Math.round(Math.min(Math.max(x, 0), PLAYER_POS_MAX)),
+        y: Math.round(Math.min(Math.max(y, 0), PLAYER_POS_MAX)),
+        speed,
+      };
+      moves.push(spot);
+      if (moves.length > PLAYER_MOVES_KEPT) moves.shift();
+      if (onMove) onMove(spot.x, spot.y, spot.speed);
     },
     npc(data) {
       const x = Number(data.x);
@@ -454,6 +539,62 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       return true;
     },
     zones: () => zonesSent.map((one) => ({ ...one })),
+    moves: () => moves.map((one) => ({ ...one })),
+    // A place this page's own walker is at, handed to the frame so a script's
+    // `getPosition` is this guest and never a number off a wire. The message goes
+    // out only when the rounded place changed: a still guest costs one string
+    // comparison a tick, and a walking guest one small message, which is the
+    // cadence a script's `onPositionChange` runs at.
+    pos(x: number, y: number) {
+      const win = frame.contentWindow;
+      if (!win) return false;
+      const px = Number(x);
+      const py = Number(y);
+      if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+      const spot = {
+        x: Math.round(Math.min(Math.max(px, 0), PLAYER_POS_MAX)),
+        y: Math.round(Math.min(Math.max(py, 0), PLAYER_POS_MAX)),
+      };
+      const key = spot.x + ',' + spot.y;
+      if (key === lastPos) return false;
+      lastPos = key;
+      const msg = { k: 'pos', x: spot.x, y: spot.y };
+      if (phase !== 'ready') {
+        const at = pendingState.findIndex((one) => one.k === 'pos');
+        if (at >= 0) pendingState.splice(at, 1);
+        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+        return true;
+      }
+      win.postMessage(msg, '*');
+      return true;
+    },
+    // The tags this guest carries, as the page decided them. A tag is a short word
+    // out of a closed set the page derives (`admin` from the sealed claim), so a
+    // list is re-bounded here by count and by length and a word that is not a
+    // string is dropped: the frame then hands a script an array of strings.
+    tags(list: string[]) {
+      const win = frame.contentWindow;
+      if (!win) return false;
+      const clean: string[] = [];
+      for (const one of Array.isArray(list) ? list : []) {
+        if (clean.length >= PLAYER_TAGS_MAX) break;
+        if (typeof one !== 'string') continue;
+        const tag = one.slice(0, PLAYER_TAG_MAX);
+        if (tag) clean.push(tag);
+      }
+      const key = clean.join(',');
+      if (key === lastTags) return false;
+      lastTags = key;
+      const msg = { k: 'tags', d: clean };
+      if (phase !== 'ready') {
+        const at = pendingState.findIndex((one) => one.k === 'tags');
+        if (at >= 0) pendingState.splice(at, 1);
+        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+        return true;
+      }
+      win.postMessage(msg, '*');
+      return true;
+    },
     // A boundary is decided by the tick that already knows the map and this
     // guest's own place: nothing here trusts the id or the name, and both are
     // re-bounded to the loader's own sizes before they go near the frame. A
@@ -501,6 +642,9 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       if (frame.parentNode) frame.parentNode.removeChild(frame);
       pending.length = 0;
       pendingState.length = 0;
+      moves.length = 0;
+      lastPos = '';
+      lastTags = '';
       phase = 'idle';
     },
   };
