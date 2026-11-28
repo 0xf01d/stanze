@@ -68,6 +68,18 @@ for (let i = 0; i < lines.length; i += 1) {
   }
 }
 
+// A conflict marker in the table means the file is not a table any more: the
+// rows on both sides were counted, the duplicate rows agreed on their line
+// numbers, and this check passed while the committed readme said "<<<<<<<".
+// Six markers sat on main for three merges because nothing looked at the shape
+// of the file, only at the numbers in it.
+const markers = lines
+  .map((line, i) => [i, line])
+  .filter(([, line]) => /^(<<<<<<<|=======|>>>>>>>)/.test(line));
+for (const [i, line] of markers) {
+  console.error(`conflict marker at line ${i + 1}: ${line.trim()}`);
+}
+
 const missing = [...modules.keys()].filter((name) => !listed.has(name)).sort();
 for (const name of missing) {
   console.error(`not in the readme: src/${name} (${modules.get(name)} lines)`);
@@ -78,7 +90,8 @@ if (modes[0] === '--write') {
   console.log(`counts written${stale ? `, ${stale} updated` : ', already current'}`);
 }
 
-const failed = missing.length > 0 || orphans > 0 || (modes[0] === '--check' && stale > 0);
+const failed =
+  missing.length > 0 || orphans > 0 || markers.length > 0 || (modes[0] === '--check' && stale > 0);
 if (failed && missing.length) {
   console.error('write a line for each module above, then run it again');
 }
