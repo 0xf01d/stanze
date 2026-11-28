@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1058 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 1079 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/state.ts](src/state.ts) | 225 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 371 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
@@ -37,8 +37,8 @@ module in `src` has no row yet.
 | [src/room.ts](src/room.ts) | 378 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 219 | The websocket frames, both directions. |
-| [src/peers.ts](src/peers.ts) | 375 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 893 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/peers.ts](src/peers.ts) | 382 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
+| [src/gate.ts](src/gate.ts) | 899 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/host.ts](src/host.ts) | 260 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
 | [src/menu.ts](src/menu.ts) | 230 | The drop-down menu bar. |
@@ -48,10 +48,10 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/media.ts](src/media.ts) | 183 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
+| [src/media.ts](src/media.ts) | 188 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
 | [src/backdrop.ts](src/backdrop.ts) | 383 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
 | [src/audio.ts](src/audio.ts) | 703 | The talking light, the remote audio graph and the noise suppression worklet. |
-| [src/screen.ts](src/screen.ts) | 105 | Screen share: points the screen sender at the display track, never the camera sender. |
+| [src/screen.ts](src/screen.ts) | 185 | Screen share: points the screen sender at the display track, never the camera sender, and the ceiling that steps several shares in one room down. |
 | [src/volume.ts](src/volume.ts) | 172 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 208 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 43 | The call clock. |
@@ -100,7 +100,7 @@ module in `src` has no row yet.
 | [src/asr.ts](src/asr.ts) | 1290 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2463 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 905 | The device pickers of the join card and the toolbar. |
+| [src/devices.ts](src/devices.ts) | 912 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1097 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

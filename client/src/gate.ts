@@ -9,6 +9,7 @@ import { ownTile, paintName, paintRowDeaf, rowOf } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { admitPeer, hostMenu, markAdmins, paintWaiting } from './host.js';
 import { dropPeerCamera, dropPeerScreen, paintPeerScreen, paintPeerVideo } from './devices.js';
+import { capScreenSenders } from './screen.js';
 import { paintHandQueue } from './audio.js';
 import { dropPeer } from './peers.js';
 import { leave } from './room.js';
@@ -572,6 +573,11 @@ export function sealedOnState(peer, obj) {
     // replaces it with nothing, so the flag is the only news.
     if (peer.screenShared) paintPeerScreen(peer);
     else dropPeerScreen(peer);
+    // This flag is the count of shares in the room, and the count is what the
+    // ceiling of this page's own share is worked out from. A share that starts
+    // elsewhere steps this one down; a share that ends puts it back on its full
+    // step. Nothing else has to be said to anyone.
+    capScreenSenders();
   }
   if (obj.hand !== undefined) {
     const was = peer.hand;

@@ -8,6 +8,7 @@ import { layoutStage, makeTile, paintRowDeaf, rowOf } from './tiles.js';
 import { applyFlags, storedVolume, wireVolume } from './volume.js';
 import { updateCount } from './host.js';
 import { capCameraSenders } from './media.js';
+import { capScreenSenders } from './screen.js';
 import { paintPeerScreen, paintPeerVideo, preparePeer } from './devices.js';
 import { dropAudio, paintHandQueue, routeAudio } from './audio.js';
 import { FILE_LABEL, fileBindChannel, fileDropPeer } from './files.js';
@@ -211,6 +212,7 @@ export function connectPeer(id, initiator) {
     if (pc.connectionState === 'connected') {
       // The encodings exist now, so a cap that was too early applies here.
       capCameraSenders(pc);
+      capScreenSenders();
       markRelay(peer);
       // One ask over the sealed channel, answered with a key frame: the only
       // frame a fresh receiver decodes. No live video throws in Gecko.
@@ -306,8 +308,10 @@ async function applyDescription(peer, type, sdp) {
     }
     await flushPending(peer);
     // The description is in place, so a camera cap set before the negotiation
-    // can land.
+    // can land. The screen ceiling is asked the same way, for the pairs whose
+    // screen sender has just gained encodings.
     capCameraSenders(pc);
+    capScreenSenders();
   } catch (err) {
     peer.settingAnswer = false;
     // A rejected description leaves the pair at "new": no media, no retry,
@@ -368,6 +372,9 @@ export function dropPeer(id) {
   // The pair secrets go with the peer, zeroed: no later join can resume them.
   wipeKeys(peer);
   state.peers.delete(id);
+  // A guest that shared and left without a stop flag is off the count here,
+  // which is the moment the shares that are left may spend their full step.
+  capScreenSenders();
   layoutStage();
   updatePinCount();
   updateCount();

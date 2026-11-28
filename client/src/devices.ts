@@ -29,7 +29,7 @@ import {
   updateButtons,
 } from './audio.js';
 import { lookRestart, lookStop, lookTrack } from './look.js';
-import { stopShare } from './screen.js';
+import { stopShare, capScreenSenders } from './screen.js';
 import { playSfx } from './sfx.js';
 import { pairLabel, sealingAvailable } from './sealed.js';
 
@@ -204,6 +204,9 @@ export function paintDeviceMenu() {
     state.shareQuality = value;
     store('sharequality', value);
     paintDeviceMenu();
+    // A share already in flight follows the new step now, unless the room
+    // carries another share, which holds it to the crowded ceiling anyway.
+    capScreenSenders();
   });
 }
 
@@ -516,6 +519,10 @@ export function attach(peer, kind: string, track = liveTrack(kind)) {
   if (!track && !tr.sender.track) return;
   tr.sender.replaceTrack(track).catch(() => {});
   if (track && kind === 'video') capVideoSender(tr.sender);
+  // The screen has a ceiling that depends on how many guests share, so the one
+  // place a screen track reaches a sender is where it is applied: a pair that
+  // walks back into earshot mid-share gets it here, as a new pair does.
+  if (kind === 'screen') capScreenSenders();
 }
 
 // preparePeer seals one transceiver per kind both ways and attaches the live
