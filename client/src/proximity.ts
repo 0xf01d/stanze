@@ -16,6 +16,8 @@
  `sideSet` are the whole of what a whisper borrows from this file.
 */
 
+import { legalPeerId } from './config.js';
+
 export type Point = { x: number; y: number };
 
 // BUBBLE is the radius of a conversation with no area in it: WorkAdventure's
@@ -129,10 +131,9 @@ export function sideIds(ids: unknown): string[] {
   const out: string[] = [];
   if (!Array.isArray(ids)) return out;
   for (const one of ids) {
-    const id = String(one || '');
-    if (!/^[0-9a-f]{12}$/.test(id)) continue;
-    if (out.includes(id)) continue;
-    out.push(id);
+    if (!legalPeerId(one)) continue;
+    if (out.includes(one)) continue;
+    out.push(one);
     if (out.length >= SIDE_MAX) break;
   }
   return out;

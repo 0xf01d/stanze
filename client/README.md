@@ -21,7 +21,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/boot.ts](src/boot.ts) | 1030 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/state.ts](src/state.ts) | 222 | The client state, one object per page. |
-| [src/config.ts](src/config.ts) | 77 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
+| [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 120 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 53 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
@@ -38,9 +38,9 @@ module in `src` has no row yet.
 | [src/signaling.ts](src/signaling.ts) | 207 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 375 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 <<<<<<< HEAD
-| [src/gate.ts](src/gate.ts) | 892 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/gate.ts](src/gate.ts) | 893 | The room gate: the passphrase, the member list and the sealed claims. |
 =======
-| [src/gate.ts](src/gate.ts) | 892 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/gate.ts](src/gate.ts) | 893 | The room gate: the passphrase, the member list and the sealed claims. |
 >>>>>>> clarity/bounds
 | [src/host.ts](src/host.ts) | 260 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
@@ -65,10 +65,10 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 <<<<<<< HEAD
-| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1106 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 297 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 =======
-| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1106 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 297 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 >>>>>>> clarity/bounds
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
@@ -86,7 +86,7 @@ module in `src` has no row yet.
 | [src/tiles.ts](src/tiles.ts) | 583 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
 | [src/world.ts](src/world.ts) | 2167 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar, the camera and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 219 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
-| [src/proximity.ts](src/proximity.ts) | 163 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
+| [src/proximity.ts](src/proximity.ts) | 164 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 <<<<<<< HEAD
 <<<<<<< HEAD
 | [src/positions.ts](src/positions.ts) | 413 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
@@ -102,7 +102,7 @@ module in `src` has no row yet.
 | [src/scripthost.ts](src/scripthost.ts) | 511 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/events.ts](src/events.ts) | 130 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 >>>>>>> clarity/dirty
-| [src/npcs.ts](src/npcs.ts) | 131 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
+| [src/npcs.ts](src/npcs.ts) | 132 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
 | [src/mapstate.ts](src/mapstate.ts) | 309 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 <<<<<<< HEAD
@@ -114,7 +114,7 @@ module in `src` has no row yet.
 | [src/positions.ts](src/positions.ts) | 413 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 511 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/events.ts](src/events.ts) | 130 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
-| [src/npcs.ts](src/npcs.ts) | 131 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
+| [src/npcs.ts](src/npcs.ts) | 132 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
 | [src/mapstate.ts](src/mapstate.ts) | 309 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 | [src/roomworld.ts](src/roomworld.ts) | 1032 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
