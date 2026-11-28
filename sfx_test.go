@@ -11,7 +11,11 @@ import (
 // A route is one list shared with the map load, so a folder the client loads
 // from is in it. The sound cues are the newest folder, and a guest's browser
 // fetches them by name: without the route every cue is a 404 the console shows.
+//
+// The route is built from the embedded archive, so a tree with no artifacts
+// skips: see needPack.
 func TestSfxFolderIsRouted(t *testing.T) {
+	needPack(t)
 	cfg := &Config{MaxPeers: 8, MaxRooms: 4}
 	h, err := buildHandler(cfg, newServer(cfg, newHub(cfg), slog.New(slog.NewTextHandler(io.Discard, nil))))
 	if err != nil {

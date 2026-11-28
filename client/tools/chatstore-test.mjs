@@ -23,7 +23,8 @@ const clientDir = join(here, '..');
 // is built with, so the code under test is the code that ships. It is bundled,
 // not transformed, because config.ts is a real import and not a stub.
 const { build } = await import('esbuild');
-const bundle = join(mkdtempSync(join(tmpdir(), 'chatstore-')), 'chatstore.mjs');
+const out = mkdtempSync(join(tmpdir(), 'chatstore-'));
+const bundle = join(out, 'chatstore.mjs');
 await build({
   entryPoints: [join(clientDir, 'src', 'chatstore.ts')],
   bundle: true,
@@ -32,6 +33,18 @@ await build({
   logLevel: 'error',
   outfile: bundle,
 });
+// bounds.ts on its own, so the cap of the box can be read as the value it is
+// rather than scraped out of chat.ts as text.
+const boundsBundle = join(out, 'bounds.mjs');
+await build({
+  entryPoints: [join(clientDir, 'src', 'bounds.ts')],
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  logLevel: 'error',
+  outfile: boundsBundle,
+});
+const { CHAT_MAX: BOX_MAX } = await import(pathToFileURL(boundsBundle).href);
 const {
   CHAT_STORE_MAX,
   CHAT_ROOMS_MAX,
@@ -48,14 +61,25 @@ const {
 const NOW = 1_800_000_000_000;
 const line = (n, x, ts = NOW - 1000) => ({ n, x, ts });
 
-// The cap of the box and the cap of the store are the same number, and the page
-// imports both: a store that keeps more than the log shows would restore lines a
-// guest never saw, and one that keeps fewer would drop lines the log had.
-test('the stored cap is the cap of the log', () => {
-  const chat = readFileSync(join(clientDir, 'src', 'chat.ts'), 'utf8');
-  const m = chat.match(/export const CHAT_MAX = (\d+)/);
-  assert.ok(m, 'chat.ts still names CHAT_MAX');
-  assert.equal(Number(m[1]), CHAT_STORE_MAX);
+// The cap of the box and the cap of the store are one value: the store re-exports
+// the name bounds.ts declares, so there is no second declaration left to compare.
+// What is still worth pinning is that number, since every stored line is sized
+// against it, and the one copy that has not gone away: the frame's chat table,
+// which can not import and is the only other place these two sizes are written.
+test('the stored cap is the cap of the log, and it is 200', () => {
+  assert.equal(CHAT_STORE_MAX, 200);
+  assert.equal(BOX_MAX, CHAT_STORE_MAX);
+});
+
+test('the frame caps a chat line at the page sizes', () => {
+  // static/script-host.js is sandboxed to `allow-scripts` alone, so its origin is
+  // opaque and it can not import bounds.ts. That one copy is load-bearing; this
+  // is the comparison across the boundary that still has two ends.
+  const frame = readFileSync(join(clientDir, '..', 'static', 'script-host.js'), 'utf8');
+  const m = frame.match(/const BOUNDS = \{ name: (\d+), text: (\d+) \};/);
+  assert.ok(m, 'static/script-host.js still states the chat bounds as one table');
+  assert.equal(Number(m[1]), CHAT_NAME_MAX, 'the frame cuts a name at the page size');
+  assert.equal(Number(m[2]), CHAT_TEXT_MAX, 'the frame cuts a line at the page size');
 });
 
 test('a key names one room and never another', () => {

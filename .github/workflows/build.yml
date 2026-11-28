@@ -1,4 +1,4 @@
-# Binaries, the artifact drift check, the promise check and the container image.
+# The fresh-clone promise, the Go checks, the binaries, e2e and the image.
 #
 # Nothing here reimplements the build: every step that makes an artifact or a
 # binary calls ./build.sh, which is the one copy of the sequence. The wasi-sdk
@@ -65,54 +65,51 @@ jobs:
       - name: audit
         run: npm --prefix client audit --omit=dev --audit-level=high
 
-  # The gate that makes committed artifacts trustworthy, and the reason shape A
-  # is safe. Every artifact is regenerated from source and compared byte for
-  # byte with the bytes in the tree: a bundle that disagrees with client/src
-  # fails here, which is exactly what #99 walked past. It also fails when an
-  # artifact is tracked and ignored at once, and when one is not tracked.
+  # The shape, not the bytes. The drift job is gone with the committed
+  # artifacts it compared (#125): an artifact that is not in git cannot be stale
+  # in git, so there is nothing left to compare against the tree. What is left
+  # is the shape, and it fails silently, so it is a job:
   #
-  # This is the job that pays for committed artifacts: it needs Node, an npm
-  # install and a wasi-sdk. Nobody who only runs `go build` pays it.
-  drift:
-    name: artifacts match their source
+  #   - an artifact force-added back to the index, which returns the tree to the
+  #     state where a merge takes one side of a binary whole;
+  #   - a .gitignore entry deleted, so the next `git add .` picks one up;
+  #   - packed/README untracked, which turns the legible failure back into
+  #     "pattern packed/static.tgz: no matching files found";
+  #   - the embed changed back to a file pattern, same fault, same silence.
+  #
+  # No toolchain, no artifacts, no network: it reads the index and the ignore
+  # rules. The proof that the artifacts are what their source makes is the
+  # fresh-clone job, which runs the real sequence from a real clone — a byte
+  # comparison against git is no longer a thing that can exist.
+  artifacts:
+    name: artifacts stay out of git
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-      - name: install
-        run: npm ci --prefix client
-      # The filter is part of the comparison, so the clang that made it has to
-      # be the pinned one. The version and the checksum come from the tree; the
-      # script verifies the download before unpacking it.
-      - name: wasi-sdk
-        run: tools/fewasm/wasi-sdk.sh "$RUNNER_TEMP/wasi-sdk"
-      # The filter pair, before the drift run: a module and its weights only
-      # work together, and that mismatch is the exact class of mistake a
-      # committed module invites. It stays in CI whatever else changes.
-      - name: filter check
-        run: FE_TIER="$(cat tools/fewasm/tier)" node tools/fe-check.mjs
-      - name: drift
-        env:
-          WASI_SDK_DIR: ${{ runner.temp }}/wasi-sdk
-        run: tools/drift.sh
+      - name: shape
+        run: tools/artifacts-check.sh
 
-  # The promise, tested as a promise: a clone of this commit, Go and nothing
-  # else, `go build .`, then `./stanze -h`. No setup step, no artifact built
-  # here, no network beyond the clone and the module download Go does itself.
-  # If this is red the promise is broken and no other green job means anything.
+  # The promise, tested as a promise, and the job that decides what the others
+  # build. Option C (#125) traded one property for another, and both halves are
+  # asserted here:
+  #
+  #   1. a clone with Go and nothing else compiles: `go build .` succeeds,
+  #      because the embed names the directory packed/ and its README is in git;
+  #   2. the binary that clone produces says ONE line and stops, naming the
+  #      command that fixes it — not a compile error, not a panic, not a 500;
+  #   3. `go test ./...` is green on that clone: the tests that need a generated
+  #      file skip and say so, so the Go-only path is not held hostage to a
+  #      wasi-sdk;
+  #   4. `./build.sh artifacts && go build . && ./stanze -h` works, from source,
+  #      with no artifact anywhere in git;
+  #   5. the artifacts it made are uploaded, so binaries, go checks and e2e test
+  #      one bake instead of making four.
   #
   # A separate clone on purpose: a build in this checkout would see the caches
-  # and untracked files that only a working tree has.
+  # and files that only a working tree has, and the first two steps are about a
+  # clone that has neither.
   fresh-clone:
-    name: go build on a fresh clone
+    name: fresh clone, the legible failure and a real build
     runs-on: ubuntu-latest
     steps:
       # Cloned first, because even installing Go reads the clone's go.mod: the
@@ -127,20 +124,99 @@ jobs:
         with:
           go-version-file: fresh/go.mod
           cache: false
-      - name: go build . with nothing but Go
+      # 1 and 2. Nothing is generated before this: no npm install, no sdk, no
+      # artifact. The build must SUCCEED — that is the point of embedding a
+      # directory — and the binary must be the thing that explains the failure.
+      - name: go build . succeeds, and the binary says what is missing
         run: |
           set -eu
           cd fresh
-          # The artifacts are in the clone, so nothing is built before the
-          # server: this is the whole promise, and no step above it but the
-          # toolchain.
           export GOTOOLCHAIN=local
           go build .
-          ./stanze -h > /dev/null
-          echo "go build . && ./stanze -h: ok"
+          # The exact line, whole: a prefix match would pass on a stack trace
+          # that happened to start the same way, and the point is one line.
+          want='stanze: no client artifacts: run ./build.sh artifacts, then build again'
+          set +e
+          out=$(./stanze 2>&1 >/dev/null)
+          code=$?
+          set -e
+          [ "$code" = 1 ] || { echo "the artifact-less binary exited $code, want 1" >&2; exit 1; }
+          [ "$out" = "$want" ] || {
+            echo "the artifact-less binary printed:" >&2
+            printf '%s\n' "$out" >&2
+            echo "want exactly:" >&2
+            printf '%s\n' "$want" >&2
+            exit 1
+          }
+          [ "$(printf '%s\n' "$out" | wc -l)" = 0 ] || { echo "more than one line" >&2; exit 1; }
+          echo "one line, exit 1, no panic: $want"
 
+      # 3. The Go-only path stays green. The tests that read a generated file
+      # skip with the command that turns them on, and the ones that do not still
+      # run, so this is not a job that quietly checks nothing.
+      - name: go test on the bare clone
+        run: |
+          set -eu
+          cd fresh
+          export GOTOOLCHAIN=local
+          go vet ./...
+          # -v because a skip is invisible without it: a plain run prints "ok"
+          # for a package whose tests all skipped, which is the shape of a green
+          # job that checked nothing.
+          go test -v ./... 2>&1 | tee /tmp/test.log
+          # A skip prints its reason on the line under the --- SKIP line, so the
+          # reason is what is counted. Three today; a test added to that set
+          # raises the number, and one that stops skipping lowers it, which is a
+          # change someone should make on purpose rather than by accident.
+          n=$(grep -cE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log || true)
+          [ "$n" = 3 ] || { echo "$n tests skipped on the missing artifacts, want 3" >&2; exit 1; }
+
+      # 4. The other half: the artifacts from source, then a build that works.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: fresh/client/package-lock.json
+      - name: install client dependencies
+        run: npm ci --prefix fresh/client
+      # The pinned clang, from the tree's own env file through the script that
+      # checks its sha256. No version is spelled in this file.
+      - name: wasi-sdk
+        run: fresh/tools/fewasm/wasi-sdk.sh "$RUNNER_TEMP/wasi-sdk"
+      - name: artifacts from source, then a working build
+        env:
+          WASI_SDK_DIR: ${{ runner.temp }}/wasi-sdk
+        run: |
+          set -eu
+          cd fresh
+          export GOTOOLCHAIN=local
+          ./build.sh artifacts
+          go build .
+          ./stanze -h > /dev/null
+          echo "./build.sh artifacts && go build . && ./stanze -h: ok"
+
+      # 5. One bake, shared. Every job below that needs the client downloads
+      # this instead of making its own: the artifacts are platform independent,
+      # and a second bake would only prove the same bytes can be made twice.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-artifacts
+          path: |
+            fresh/static/app.js
+            fresh/static/pq.wasm
+            fresh/static/fe.wasm
+            fresh/static/fe.q8
+            fresh/static/fe.tier
+            fresh/packed/static.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # The Go side with the artifacts in place, so the tests that read one run
+  # instead of skipping: the coverage the bare clone deliberately does not pay
+  # for. The download is the bake fresh-clone made, not a second one.
   gochecks:
     name: go checks
+    needs: [fresh-clone]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -148,6 +224,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-artifacts
+      # The upload keeps the paths it was given, so this lands as static/ and
+      # packed/ beside the checkout.
+      - name: artifacts are in place
+        run: test -s static/app.js && test -s packed/static.tgz
       # A tree formatted two ways hides real diffs. This is the one check that
       # costs nothing and that every contributor can run offline.
       - name: gofmt
@@ -158,15 +241,22 @@ jobs:
             echo "$out" >&2
             exit 1
           fi
-      # The artifacts are committed, so the Go tests run with no build step at
-      # all: the same position a contributor is in after a clone.
+      # The artifacts are in place, so nothing here builds them; the fresh-clone
+      # job proved they are what their source makes. A skip in this output is a
+      # bug: everything a generated file gates should have run.
       - name: vet and test
         run: |
           go vet ./...
-          go test ./...
+          go test -v ./... 2>&1 | tee /tmp/test.log
+          if grep -qE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log; then
+            echo "a test skipped on the artifacts-present path; it should have run" >&2
+            grep -E '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log >&2
+            exit 1
+          fi
 
   binaries:
     name: stanze ${{ matrix.label }}
+    needs: [fresh-clone]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -187,11 +277,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # One bake, from fresh-clone: the client artifacts are the same bytes on
+      # every platform, so rebuilding them in three legs would triple the wasm
+      # compile to prove nothing new. The cross compile below is the same stage
+      # build.sh runs, with GOOS and GOARCH in the environment and the matrix's
+      # GOAMD64 — and `./build.sh binaries` refuses to run without the archive,
+      # which is what stops a missing download from shipping a binary whose only
+      # behaviour is one printed line.
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-artifacts
 
-      # No filter stage, no client stage: the artifacts are in the checkout, so
-      # the binary is one `go build` away and the drift job is what proves they
-      # are the right ones. The cross compile is the same stage build.sh runs,
-      # with GOOS and GOARCH in the environment and the matrix's GOAMD64.
+      # No filter stage, no client stage: the baked artifacts are downloaded,
+      # so the binary is one `go build` away and the fresh-clone job is what
+      # proves they are what the source makes.
       - name: build
         env:
           GOOS: linux
@@ -239,6 +338,7 @@ jobs:
 
   e2e:
     name: e2e
+    needs: [fresh-clone]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -263,15 +363,21 @@ jobs:
           npm install --prefix /tmp/pw --no-save playwright-core@1.47.2
           node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium firefox
 
-      # The module in a browser, against its weights: the guard for the one
-      # mistake a committed module invites, and the reason this job does not
-      # simply trust the tree.
+      # The bake fresh-clone made, not a second one of this job's own: the
+      # browser suite should test the bytes the binary embeds.
+      - name: artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: client-artifacts
+
+      # The module in a browser, against its weights: a module and its weights
+      # only work together, and a separate bake is exactly how the two get
+      # apart. It reads the pair that is packed, so it proves that pair.
       - name: filter check
         run: FE_TIER="$(cat tools/fewasm/tier)" node tools/fe-check.mjs
 
-      # The browser suite runs against the artifacts in the tree, which is what
-      # a user gets from git. The drift job is what proves they are current;
-      # this job is what proves they work.
+      # The browser suite runs against the artifacts the binary embeds. The
+      # build below refuses to run without them.
       - name: build
         env:
           GIT_COMMIT: ${{ github.sha }}

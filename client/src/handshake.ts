@@ -43,6 +43,9 @@ import { setTalks } from './presence.js';
 import { asrAnnounce, asrOnMessage } from './asr.js';
 import { eventIn } from './events.js';
 import { stAnswer, stAsk, stIn } from './mapstate.js';
+// The gate value's counter is ordered by the same ceiling as every other one:
+// bounds.ts COUNT_MAX, which mapstate.ts and gate.ts read too.
+import { COUNT_MAX } from './bounds.js';
 import {
   PAD_KEY,
   maybeAdmitHeld,
@@ -1008,7 +1011,7 @@ function sealedOnGate(peer, obj) {
   // now, and a sealed value must follow the same list.
   if (!isAdmin(peer.id)) return;
   const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
   if (typeof obj.v !== 'string' || obj.v.length > 256) return;
   if (n < state.gate.n) return;
   if (n === state.gate.n && (state.gate.v === obj.v || String(peer.id) >= String(state.self)))

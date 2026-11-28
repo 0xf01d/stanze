@@ -43,55 +43,34 @@ const HOST_PAGE = '/script-host.html';
 
 // A script may ask for a handful of things; nothing else is acted on. The list
 // is closed on purpose: a message a script invents is dropped, never guessed at.
-// The bounds a script's message is held to before it is read. A script is a
-// file a map names and can be wrong, so every field is clamped here and the rest
-// of the page never sees an unbounded string.
-const SAY_MAX = 500;
-// NPC_MAX is how many figures a script may put on the map. The ceiling lives
-// here because this file is where a script's request is bounded, and
-// `client/src/npcs.ts` imports it rather than keeping a second copy that could
-// drift.
-export const NPC_MAX = 8;
-const NAME_MAX = 24;
-// One event is bounded here harder than a line of chat, because it crosses to
-// every other guest: a name of 32 characters out of a slug alphabet, and a
-// payload whose serialised form is at most a kilobyte. A frame keeps its last
-// few of them, so a test can read what arrived without this page accumulating
-// what a script chose to broadcast.
-const EVENT_MAX = 1024;
-const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
-const EVENTS_KEPT = 50;
-// A chat line handed to a script is bounded before it goes near the frame,
-// exactly as a line coming the other way is: the page's sizes are the frame's
-// sizes, so a script can not be fed a string the room log would not draw.
-const CHAT_NAME_MAX = 32;
-const CHAT_TEXT_MAX = 500;
-// CHAT_QUEUE_MAX is how many lines a script that has not answered yet may miss
-// and still get. A frame that never answers keeps the tail of the conversation
-// and nothing else, so a broken script cannot grow this page's memory. The same
-// queue carries a zone boundary that arrives while the script is loading, so the
-// cap is the cap on both kinds of news held before `ready`.
-const CHAT_QUEUE_MAX = 20;
-// A variable is bounded harder than a line of chat and closer to an event: it is
-// small, it crosses to another guest, and a peer writes it as well as this
-// page's script. The key alphabet is the same one events.ts and mapstate.ts
-// match, and the value is one scalar of at most 256 characters: a script that
-// wants to move a document wants a file, not a variable.
-const STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
-const STATE_TEXT_MAX = 256;
-const STATE_NUM_MAX = 1e9;
-// STATE_LIST_MAX is how many values one `state` message hands the frame at
-// once: the seed of a table, and the cap that keeps a busy room from building
-// one enormous message.
-const STATE_LIST_MAX = 64;
+// The bounds a script's message is held to before it is read live in `bounds.ts`
+// with the rest of the page's: a script is a file a map names and can be wrong,
+// so every field is clamped there and the rest of the page never sees an
+// unbounded string. The frame's own copies are in static/script-host.js and are
+// the one duplication left: an opaque origin can not import this module.
+import {
+  CHAT_NAME_MAX,
+  CHAT_QUEUE_MAX,
+  CHAT_TEXT_MAX,
+  EVENTS_KEPT,
+  EVENT_DATA_MAX,
+  EVENT_NAME,
+  NPC_ID_MAX,
+  NPC_MAX,
+  NPC_NAME_MAX,
+  SAYS_KEPT,
+  STATE_KEY,
+  STATE_LIST_MAX,
+  STATE_NUM_MAX,
+  STATE_TEXT_MAX,
+  ZONES_KEPT,
+} from './bounds.js';
+// A zone's id alphabet and display name size are the loader's own: an id a map
+// is allowed to write must not be dropped after the trip into a frame, and the
+// frame is held to the same two values in its own file. Imported, never copied.
+import { ZONE_ID, ZONE_ID_MAX, ZONE_NAME_MAX } from './zones.js';
 
-// The bounds on a zone boundary handed to the script. They are the loader's own
-// (`zones.ts` IDs and display names), so a field that is legal in a map is never
-// dropped after the trip and a field that is not never reaches the frame.
-const ZONE_NAME_MAX = 64;
-// ZONES_KEPT is how many boundaries this page remembers handing over, so a test
-// can read what the script was told without the page accumulating a walk.
-const ZONES_KEPT = 20;
+export { NPC_MAX };
 
 // One message held for a frame that has not said hello yet.
 type Held = { k: string; name?: string; text?: string; side?: string; id?: string };
@@ -174,7 +153,7 @@ function inert(reason: string): ScriptHost {
 // a script that passes a deep or huge object costs the cap and no more.
 function eventText(data: unknown): string {
   if (typeof data === 'string') {
-    if (!data.length || data.length > EVENT_MAX) return '';
+    if (!data.length || data.length > EVENT_DATA_MAX) return '';
     try {
       JSON.parse(data);
     } catch {
@@ -187,13 +166,13 @@ function eventText(data: unknown): string {
   try {
     text = JSON.stringify(data, (_key, value) => {
       size += typeof value === 'string' ? value.length : 1;
-      if (size > EVENT_MAX) throw new Error('over the cap');
+      if (size > EVENT_DATA_MAX) throw new Error('over the cap');
       return value;
     });
   } catch {
     return '';
   }
-  return typeof text === 'string' && text.length <= EVENT_MAX ? text : '';
+  return typeof text === 'string' && text.length <= EVENT_DATA_MAX ? text : '';
 }
 
 // stateValue answers a value that may cross this channel, or undefined for one
@@ -226,21 +205,39 @@ function stateEntries(raw: unknown): { n: string; v: string | number | boolean }
   return out;
 }
 
+// The page's end of the one channel, as an object rather than a parameter list.
+// A bridge member that the page acts on is one member here: a line the script
+// says, an event it broadcasts, and the two halves of WA.state. Every member is
+// called with a value this file has already bounded, so a sink never has to
+// defend itself, and a member the page did not provide is a message that goes
+// nowhere. The object is the point: the next bridge member is one property at
+// the call site, not a sixth positional argument that every caller of
+// `startScript` has to be taught and every reader has to count.
+export type ScriptSink = {
+  // say is called for every line the script asks the room to say, so the room
+  // log is written by the page and never by the frame.
+  say?: (text: string) => void;
+  // emit is called for every event the script broadcasts, already bounded: what
+  // the page does with it is its own decision, and a map that names no script
+  // never runs this at all.
+  emit?: (name: string, data: string) => void;
+  // state and playerState are the two halves of WA.state, already bounded the
+  // same way: a shared write is the page's to send on every pair, and a
+  // per-player write never leaves the page at all.
+  state?: (name: string, value: string | number | boolean) => void;
+  playerState?: (name: string, value: string | number | boolean) => void;
+};
+
+// One message as far as this file trusts it: an object out of a frame whose
+// fields are read one at a time and bounded where they are read, never a shape
+// this page assumes.
+type Inbound = Record<string, unknown>;
+
 // start builds the frame of one map's script and wires the one channel it has.
-// onSay is called for every line the script asks the room to say, so the room
-// log is written by the page and never by the frame. onEmit is called for every
-// event the script broadcasts, already bounded: what the page does with it is
-// its own decision, and a map that names no script never runs this at all.
-// onState and onPlayerState are the two halves of WA.state, already bounded the
-// same way: a shared write is the page's to send on every pair, and a per-player
-// write never leaves the page at all.
-export function startScript(
-  url: string,
-  onSay?: (text: string) => void,
-  onEmit?: (name: string, data: string) => void,
-  onState?: (name: string, value: string | number | boolean) => void,
-  onPlayerState?: (name: string, value: string | number | boolean) => void,
-): ScriptHost {
+// The sink is what the page wants done with the messages the frame sends; a map
+// that names no script, or a page with no document, gets the inert host and
+// never builds a frame at all.
+export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   if (!url) return inert('idle');
   if (typeof document === 'undefined') return inert('idle');
 
@@ -274,17 +271,18 @@ export function startScript(
   frame.style.border = '0';
   frame.style.visibility = 'hidden';
 
+  // The sink's members, read once: a message kind calls the one member the page
+  // named for it, and a member the page left out is a message that goes nowhere.
+  const { say: onSay, emit: onEmit, state: onState, playerState: onPlayerState } = sink;
+
   // The parent side of the one channel. Every message is read as data and
   // checked: a string field is sliced, a number is clamped, and a kind this file
-  // does not name is dropped.
-  const onMessage = (event: MessageEvent) => {
-    // Only the frame this host made may speak, and only from its own window:
-    // the origin of a sandboxed frame is opaque, so the source is the check.
-    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
-    const data = event.data;
-    if (!data || typeof data !== 'object') return;
-    const kind = typeof data.k === 'string' ? data.k : '';
-    if (kind === 'ready') {
+  // does not name is dropped. One entry per kind, so a new kind is one line here
+  // instead of another arm in a chain of them, and the frame's own ladder
+  // (`static/script-host.js`) mirrors this table: it can not import it, because
+  // the frame is an opaque origin of its own.
+  const HANDLERS: Record<string, (data: Inbound) => void> = {
+    ready() {
       phase = 'ready';
       // The script has run its whole body, so its handlers exist: the lines that
       // arrived while it was loading are handed over now, oldest first.
@@ -299,18 +297,16 @@ export function startScript(
       const held = pendingState.slice();
       pendingState.length = 0;
       for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, '*');
-      return;
-    }
-    if (kind === 'say') {
-      const text = typeof data.text === 'string' ? data.text.slice(0, SAY_MAX).trim() : '';
+    },
+    say(data) {
+      const text = typeof data.text === 'string' ? data.text.slice(0, CHAT_TEXT_MAX).trim() : '';
       if (!text) return;
       said.push(text);
       // A script that keeps talking is bounded: the oldest line goes.
-      if (said.length > 50) said.shift();
+      if (said.length > SAYS_KEPT) said.shift();
       if (onSay) onSay(text);
-      return;
-    }
-    if (kind === 'emit') {
+    },
+    emit(data) {
       // A broadcast the script asked for. The name is matched and the payload is
       // bounded before anything is sent, so a script can not choose what a peer
       // spends on the frame. A refused event is dropped in silence: a script is
@@ -320,9 +316,8 @@ export function startScript(
       const payload = eventText(data.data);
       if (!payload) return;
       if (onEmit) onEmit(name, payload);
-      return;
-    }
-    if (kind === 'sv') {
+    },
+    sv(data) {
       // A write the script asked to share. The key is matched and the value is
       // bounded before the page sees either, so a script can not make a peer
       // hold a key outside the alphabet or a value that is not a scalar.
@@ -331,9 +326,8 @@ export function startScript(
       const v = stateValue(data.value);
       if (v === undefined) return;
       if (onState) onState(key, v);
-      return;
-    }
-    if (kind === 'pv') {
+    },
+    pv(data) {
       // A write the script keeps for itself. The same bounds, and the page holds
       // it in its own table: this one never crosses a pair at all.
       const key = typeof data.name === 'string' ? data.name : '';
@@ -341,9 +335,8 @@ export function startScript(
       const v = stateValue(data.value);
       if (v === undefined) return;
       if (onPlayerState) onPlayerState(key, v);
-      return;
-    }
-    if (kind === 'npc') {
+    },
+    npc(data) {
       const x = Number(data.x);
       const y = Number(data.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -353,12 +346,12 @@ export function startScript(
         // The dashes at either end are dropped, so two spellings of one name are
         // one id on both sides of the channel and the map draws one figure.
         .replace(/^-+|-+$/g, '')
-        .slice(0, NAME_MAX);
+        .slice(0, NPC_ID_MAX);
       if (!id) return;
       const name = String(data.name || id)
         .replace(/[\p{C}]/gu, '')
         .trim()
-        .slice(0, NAME_MAX);
+        .slice(0, NPC_NAME_MAX);
       // A second request under an id this page already holds is the figure
       // moving or being renamed, not a new figure: a script that steers one on a
       // timer must not spend the cap on the same name. The cap counts figures.
@@ -366,7 +359,22 @@ export function startScript(
       const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
       if (at >= 0) npcs[at] = spot;
       else if (npcs.length < NPC_MAX) npcs.push(spot);
-    }
+    },
+  };
+
+  // The one listener, and the one place a kind is looked up. `Object.hasOwn` is
+  // the guard and not a truthy read: the kind comes off a frame, and a kind that
+  // spells a prototype member (`constructor`, `__proto__`) must be no kind at
+  // all rather than a handler this page never wrote.
+  const onMessage = (event: MessageEvent) => {
+    // Only the frame this host made may speak, and only from its own window:
+    // the origin of a sandboxed frame is opaque, so the source is the check.
+    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    const kind = typeof data.k === 'string' ? data.k : '';
+    if (!Object.hasOwn(HANDLERS, kind)) return;
+    HANDLERS[kind](data as Inbound);
   };
   window.addEventListener('message', onMessage);
 
@@ -459,8 +467,8 @@ export function startScript(
     zone(side: string, id: string, name: string) {
       const dir = side === 'leave' ? 'leave' : side === 'enter' ? 'enter' : '';
       if (!dir || typeof id !== 'string') return false;
-      const zoneId = id.slice(0, 32);
-      if (!/^[a-z0-9-]{1,32}$/.test(zoneId)) return false;
+      const zoneId = id.slice(0, ZONE_ID_MAX);
+      if (!ZONE_ID.test(zoneId)) return false;
       const clean =
         typeof name === 'string' ? name.replace(/\p{C}/gu, '').slice(0, ZONE_NAME_MAX).trim() : '';
       const shown = clean || zoneId;

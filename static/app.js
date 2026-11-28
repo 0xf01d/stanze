@@ -3473,10 +3473,18 @@
     if (!sample.fy) sample.fy = new OneEuro(sample.y, now);
     return { x: sample.fx.step(sample.x, now), y: sample.fy.step(sample.y, now) };
   }
+  var pointsOut = /* @__PURE__ */ new Map();
   function remotePoints() {
-    const out = /* @__PURE__ */ new Map();
-    for (const [id, sample] of remotes) out.set(id, { x: sample.x, y: sample.y });
-    return out;
+    for (const id of pointsOut.keys()) if (!remotes.has(id)) pointsOut.delete(id);
+    for (const [id, sample] of remotes) {
+      const at = pointsOut.get(id);
+      if (!at) pointsOut.set(id, { x: sample.x, y: sample.y });
+      else if (at.x !== sample.x || at.y !== sample.y) {
+        at.x = sample.x;
+        at.y = sample.y;
+      }
+    }
+    return pointsOut;
   }
   function remoteDir(id) {
     const sample = remotes.get(id);
@@ -3622,11 +3630,13 @@
   var ZONE_KINDS = ["meeting", "silent"];
   var DEFAULT_PROXIMITY = 96;
   var ZONE_ID = /^[a-z0-9-]{1,32}$/;
+  var ZONE_ID_MAX = 32;
+  var ZONE_NAME_MAX = 64;
   function zoneCleanId(raw) {
-    return String(raw || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
+    return String(raw || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, ZONE_ID_MAX);
   }
   function zoneCleanName(raw) {
-    return String(raw || "").replace(/[^\p{L}\p{N}\p{P}\p{Zs}]+/gu, " ").trim().slice(0, 64);
+    return String(raw || "").replace(/[^\p{L}\p{N}\p{P}\p{Zs}]+/gu, " ").trim().slice(0, ZONE_NAME_MAX);
   }
   function rectOf(raw) {
     if (!raw) return null;
@@ -5204,23 +5214,32 @@
     return others > 0;
   }
 
-  // src/scripthost.ts
-  var HOST_PAGE = "/script-host.html";
-  var SAY_MAX = 500;
-  var NPC_MAX = 8;
-  var NAME_MAX = 24;
-  var EVENT_MAX = 1024;
-  var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
-  var EVENTS_KEPT = 50;
+  // src/bounds.ts
+  var CHAT_MAX = 200;
   var CHAT_NAME_MAX = 32;
   var CHAT_TEXT_MAX = 500;
   var CHAT_QUEUE_MAX = 20;
+  var CHAT_ROOMS_MAX = 4;
+  var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
+  var EVENT_DATA_MAX = 1024;
+  var EVENTS_PER_SEC = 20;
+  var EVENTS_KEPT = 50;
+  var SAYS_KEPT = 50;
+  var ZONES_KEPT = 20;
+  var NPC_MAX = 8;
+  var NPC_ID_MAX = 24;
+  var NPC_NAME_MAX = 24;
   var STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
   var STATE_TEXT_MAX = 256;
   var STATE_NUM_MAX = 1e9;
+  var KEYS_MAX = 64;
   var STATE_LIST_MAX = 64;
-  var ZONE_NAME_MAX = 64;
-  var ZONES_KEPT = 20;
+  var COUNT_MAX = 1e9;
+  var WRITES_PER_SEC = 10;
+  var FRAMES_PER_SEC = 200;
+
+  // src/scripthost.ts
+  var HOST_PAGE = "/script-host.html";
   function inert(reason) {
     return {
       url: "",
@@ -5243,7 +5262,7 @@
   }
   function eventText(data) {
     if (typeof data === "string") {
-      if (!data.length || data.length > EVENT_MAX) return "";
+      if (!data.length || data.length > EVENT_DATA_MAX) return "";
       try {
         JSON.parse(data);
       } catch {
@@ -5256,13 +5275,13 @@
     try {
       text = JSON.stringify(data, (_key, value) => {
         size += typeof value === "string" ? value.length : 1;
-        if (size > EVENT_MAX) throw new Error("over the cap");
+        if (size > EVENT_DATA_MAX) throw new Error("over the cap");
         return value;
       });
     } catch {
       return "";
     }
-    return typeof text === "string" && text.length <= EVENT_MAX ? text : "";
+    return typeof text === "string" && text.length <= EVENT_DATA_MAX ? text : "";
   }
   function stateValue(raw) {
     if (typeof raw === "number") {
@@ -5286,7 +5305,7 @@
     }
     return out;
   }
-  function startScript(url, onSay, onEmit, onState, onPlayerState) {
+  function startScript(url, sink = {}) {
     if (!url) return inert("idle");
     if (typeof document === "undefined") return inert("idle");
     let phase = "loading";
@@ -5307,12 +5326,9 @@
     frame.style.height = "0";
     frame.style.border = "0";
     frame.style.visibility = "hidden";
-    const onMessage = (event) => {
-      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
-      const data = event.data;
-      if (!data || typeof data !== "object") return;
-      const kind = typeof data.k === "string" ? data.k : "";
-      if (kind === "ready") {
+    const { say: onSay, emit: onEmit, state: onState, playerState: onPlayerState } = sink;
+    const HANDLERS = {
+      ready() {
         phase = "ready";
         while (pending.length) {
           const one = pending.shift();
@@ -5321,52 +5337,55 @@
         const held = pendingState.slice();
         pendingState.length = 0;
         for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, "*");
-        return;
-      }
-      if (kind === "say") {
-        const text = typeof data.text === "string" ? data.text.slice(0, SAY_MAX).trim() : "";
+      },
+      say(data) {
+        const text = typeof data.text === "string" ? data.text.slice(0, CHAT_TEXT_MAX).trim() : "";
         if (!text) return;
         said.push(text);
-        if (said.length > 50) said.shift();
+        if (said.length > SAYS_KEPT) said.shift();
         if (onSay) onSay(text);
-        return;
-      }
-      if (kind === "emit") {
+      },
+      emit(data) {
         const name = typeof data.name === "string" ? data.name : "";
         if (!EVENT_NAME.test(name)) return;
         const payload = eventText(data.data);
         if (!payload) return;
         if (onEmit) onEmit(name, payload);
-        return;
-      }
-      if (kind === "sv") {
+      },
+      sv(data) {
         const key = typeof data.name === "string" ? data.name : "";
         if (!STATE_KEY.test(key)) return;
         const v = stateValue(data.value);
         if (v === void 0) return;
         if (onState) onState(key, v);
-        return;
-      }
-      if (kind === "pv") {
+      },
+      pv(data) {
         const key = typeof data.name === "string" ? data.name : "";
         if (!STATE_KEY.test(key)) return;
         const v = stateValue(data.value);
         if (v === void 0) return;
         if (onPlayerState) onPlayerState(key, v);
-        return;
-      }
-      if (kind === "npc") {
+      },
+      npc(data) {
         const x = Number(data.x);
         const y = Number(data.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_MAX);
+        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NPC_ID_MAX);
         if (!id) return;
-        const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NAME_MAX);
+        const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NPC_NAME_MAX);
         const at = npcs.findIndex((one) => one.id === id);
         const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
         if (at >= 0) npcs[at] = spot;
         else if (npcs.length < NPC_MAX) npcs.push(spot);
       }
+    };
+    const onMessage = (event) => {
+      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const kind = typeof data.k === "string" ? data.k : "";
+      if (!Object.hasOwn(HANDLERS, kind)) return;
+      HANDLERS[kind](data);
     };
     window.addEventListener("message", onMessage);
     const timer = setTimeout(() => {
@@ -5446,8 +5465,8 @@
       zone(side2, id, name) {
         const dir = side2 === "leave" ? "leave" : side2 === "enter" ? "enter" : "";
         if (!dir || typeof id !== "string") return false;
-        const zoneId = id.slice(0, 32);
-        if (!/^[a-z0-9-]{1,32}$/.test(zoneId)) return false;
+        const zoneId = id.slice(0, ZONE_ID_MAX);
+        if (!ZONE_ID.test(zoneId)) return false;
         const clean = typeof name === "string" ? name.replace(/\p{C}/gu, "").slice(0, ZONE_NAME_MAX).trim() : "";
         const shown = clean || zoneId;
         const msg = { k: "zone", side: dir, id: zoneId, name: shown };
@@ -5488,8 +5507,6 @@
 
   // src/npcs.ts
   var NPC_KEY = "npc:";
-  var NPC_ID_MAX = 24;
-  var NPC_NAME_MAX = 24;
   function npcCell(x, y) {
     return Math.round(Number(x) || 0) + "," + Math.round(Number(y) || 0);
   }
@@ -5531,9 +5548,6 @@
   }
 
   // src/events.ts
-  var EVENT_NAME2 = /^[a-z0-9._-]{1,32}$/i;
-  var EVENT_DATA_MAX = 1024;
-  var EVENTS_PER_SEC = 20;
   var eventStats = { sent: 0, recv: 0, refused: 0 };
   var target = null;
   var outStart = 0;
@@ -5549,7 +5563,7 @@
     target = host2;
   }
   function eventName(name) {
-    return typeof name === "string" && EVENT_NAME2.test(name) ? name : "";
+    return typeof name === "string" && EVENT_NAME.test(name) ? name : "";
   }
   function eventWire(name, payload) {
     const n = eventName(name);
@@ -5569,12 +5583,10 @@
       eventStats.refused++;
       return false;
     }
-    let sent = 0;
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, { k: "evt", n: ev.n, d: ev.d });
-      sent++;
-    }
+    const sent = forEachReachable(
+      state.peers,
+      (peer) => sealedSend(peer, { k: "evt", n: ev.n, d: ev.d })
+    );
     eventStats.sent += sent;
     return sent > 0;
   }
@@ -5598,13 +5610,6 @@
   }
 
   // src/mapstate.ts
-  var KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/;
-  var KEYS_MAX = 64;
-  var TEXT_MAX = 256;
-  var NUM_MAX = 1e9;
-  var COUNT_MAX = 1e9;
-  var WRITES_PER_SEC = 10;
-  var FRAMES_PER_SEC = 200;
   var mapStateStats = { sent: 0, recv: 0, refused: 0 };
   var target2 = null;
   var shared = /* @__PURE__ */ new Map();
@@ -5619,14 +5624,14 @@
     return { start, count: next, ok: next <= limit };
   }
   function stKey(name) {
-    return typeof name === "string" && KEY_RE.test(name) ? name : "";
+    return typeof name === "string" && STATE_KEY.test(name) ? name : "";
   }
   function stValue(raw) {
     if (typeof raw === "number") {
-      return Number.isFinite(raw) && Math.abs(raw) <= NUM_MAX ? raw : void 0;
+      return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : void 0;
     }
     if (typeof raw === "boolean") return raw;
-    if (typeof raw === "string") return raw.length <= TEXT_MAX ? raw : void 0;
+    if (typeof raw === "string") return raw.length <= STATE_TEXT_MAX ? raw : void 0;
     return void 0;
   }
   function stBind(host2) {
@@ -5657,12 +5662,7 @@
       return false;
     }
     shared.set(key, { v, c, by: state.self });
-    let sent = 0;
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, { k: "st", n: key, v, c });
-      sent++;
-    }
+    const sent = forEachReachable(state.peers, (peer) => sealedSend(peer, { k: "st", n: key, v, c }));
     mapStateStats.sent += sent;
     return true;
   }
@@ -5710,11 +5710,11 @@
     if (target2) target2.state(key, v);
   }
   function stAsk(peer) {
-    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self) return;
+    if (!target2 || !reachable(peer) || !state.self) return;
     sealedSend(peer, { k: "stq" });
   }
   function stAnswer(peer) {
-    if (!target2 || !peer || !peer.keys || peer.waiting || !state.self || state.leaving) return;
+    if (!target2 || !reachable(peer) || !state.self || state.leaving) return;
     const gate = allow2(outStart2, outCount2, FRAMES_PER_SEC, Date.now());
     outStart2 = gate.start;
     outCount2 = gate.count;
@@ -5839,29 +5839,29 @@
       worldStats.frames = 0;
       worldStats.npcs = 0;
       if (host) host.close();
-      host = startScript("", () => {
-      });
+      host = startScript("");
       chatOnHeard(null);
       if (world.script) {
-        host = startScript(
-          world.script,
-          (text) => addChatLine("map script", text, Date.now()),
+        host = startScript(world.script, {
+          // A line the script asks the room to say is drawn as the map's script,
+          // never as a guest.
+          say: (text) => addChatLine("map script", text, Date.now()),
           // An event the script broadcasts goes to the room as a sealed frame on
           // every pair. A map with no script never reaches this, so a room that
           // names none pays for no framing at all.
-          (name, data) => {
+          emit: (name, data) => {
             eventSend(name, data);
           },
           // WA.state: a shared write goes to every proved pair as a sealed frame,
           // and a per-player write never leaves this page. Both were bounded in
           // the host before they got here.
-          (name, value) => {
+          state: (name, value) => {
             stSet(name, value);
           },
-          (name, value) => {
+          playerState: (name, value) => {
             pvSet(name, value);
           }
-        );
+        });
         const hold = document.getElementById("world-view");
         if (hold && host.frame) hold.appendChild(host.frame);
         chatOnHeard((name, text) => {
@@ -6058,10 +6058,13 @@
     if (!view || !walker || !proximity) return;
     const local = view.local;
     if (local && walker) {
-      local.x = walker.x;
-      local.y = walker.y;
-      local.dir = walker.dir;
-      local.moving = walker.moving;
+      if (local.x !== walker.x || local.y !== walker.y || local.dir !== walker.dir || local.moving !== walker.moving) {
+        local.x = walker.x;
+        local.y = walker.y;
+        local.dir = walker.dir;
+        local.moving = walker.moving;
+        view.mark();
+      }
     }
     const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
     door(walked.enter, walked.leave);
@@ -6098,12 +6101,11 @@
       }
     }
     if (changed) view.paintNear(near);
-    syncNpcs(points);
+    if (syncNpcs(points)) view.mark();
     const cams = /* @__PURE__ */ new Map();
     for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
     view.marks(cams);
     paintStatusMarks(peers);
-    view.mark();
   }
   function paintStatusMarks(peers) {
     paintStatusFor(ownTile(), "");
@@ -6125,54 +6127,69 @@
     paintStatusFor(peer && peer.tile, peer ? peer.id : "");
     if (!view || !peer) return;
     worldStats.recv++;
-    view.mark();
   }
   function syncPeers() {
     if (!view) return;
-    const avatars = view.avatars;
-    const now = performance.now();
     const points = remotePoints();
-    for (const [id, peer] of state.peers) {
+    if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points)) view.mark();
+  }
+  function syncAvatars(avatars, peers, nearIds, sheetList, now, points) {
+    let dirty = false;
+    for (const [id, peer] of peers) {
       const at = points.get(id);
-      let one = avatars.get(id);
+      const one = avatars.get(id);
       if (!at) {
-        if (one) avatars.delete(id);
+        if (one) {
+          avatars.delete(id);
+          dirty = true;
+        }
         continue;
       }
-      const draw = posAt(id, now, near.includes(id));
-      const sheet = sheetFor(id, sheets, false, remoteSheet(id));
+      const draw = posAt(id, now, nearIds.includes(id));
+      const sheet = sheetFor(id, sheetList, false, remoteSheet(id));
+      const dir = remoteDir(id);
+      const moving = remoteMoving(id);
       if (!one) {
-        one = {
-          id,
-          name: peerName(peer),
-          x: draw.x,
-          y: draw.y,
-          dir: remoteDir(id),
-          moving: remoteMoving(id),
-          sheet
-        };
-        avatars.set(id, one);
-      } else {
+        avatars.set(id, { id, name: peerName(peer), x: draw.x, y: draw.y, dir, moving, sheet });
+        dirty = true;
+        continue;
+      }
+      const name = peerName(peer);
+      if (one.x !== draw.x || one.y !== draw.y) {
         one.x = draw.x;
         one.y = draw.y;
-        one.dir = remoteDir(id);
-        one.moving = remoteMoving(id);
+        dirty = true;
+      }
+      if (one.dir !== dir) {
+        one.dir = dir;
+        dirty = true;
+      }
+      if (one.moving !== moving) {
+        one.moving = moving;
+        dirty = true;
+      }
+      if (one.sheet !== sheet) {
         one.sheet = sheet;
-        one.name = peer.name || one.name;
+        dirty = true;
+      }
+      if (one.name !== name) {
+        one.name = name;
+        dirty = true;
       }
     }
-    for (const id of [...avatars.keys()]) {
+    for (const id of avatars.keys()) {
       if (id === "self") continue;
       if (id.startsWith(NPC_KEY)) continue;
-      if (!state.peers.has(id) || !points.has(id)) {
+      if (!peers.has(id) || !points.has(id)) {
         avatars.delete(id);
         posForget(id);
+        dirty = true;
       }
     }
-    view.mark();
+    return dirty;
   }
   function syncNpcs(points) {
-    if (!view || !walker || !sheets.length) return;
+    if (!view || !walker || !sheets.length) return false;
     const held = /* @__PURE__ */ new Set();
     held.add(npcCell(walker.x, walker.y));
     for (const at of points.values()) held.add(npcCell(at.x, at.y));
@@ -6183,6 +6200,7 @@
     );
     const avatars = view.avatars;
     const keep = /* @__PURE__ */ new Set();
+    let dirty = false;
     for (const spot of spots) {
       keep.add(spot.key);
       const one = avatars.get(spot.key);
@@ -6196,21 +6214,29 @@
           moving: false,
           sheet: sheetFor(spot.key, sheets, false)
         });
+        dirty = true;
         continue;
       }
       if (one.x !== spot.x || one.y !== spot.y || one.name !== spot.name) {
         one.x = spot.x;
         one.y = spot.y;
         one.name = spot.name;
+        dirty = true;
       }
     }
     for (const id of [...avatars.keys()]) {
-      if (id.startsWith(NPC_KEY) && !keep.has(id)) avatars.delete(id);
+      if (id.startsWith(NPC_KEY) && !keep.has(id)) {
+        avatars.delete(id);
+        dirty = true;
+      }
     }
     worldStats.npcs = keep.size;
+    return dirty;
   }
   function worldDrop(peerId) {
-    if (view) view.avatars.delete(peerId);
+    if (view) {
+      if (view.avatars.delete(peerId)) view.mark();
+    }
     posForget(peerId);
   }
   function aboveFilled(above) {
@@ -6383,7 +6409,7 @@
     return { k: "talks", ids };
   }
   function sendTalks(peer, ids) {
-    if (!peer || !peer.keys || peer.waiting) return;
+    if (!reachable(peer)) return;
     sealedSend(peer, talksFrame(ids));
   }
 
@@ -6612,11 +6638,10 @@
     const type = String(file.type || "").slice(0, 64);
     const x = fileID();
     const out = { x, file, name, size, type, peers: /* @__PURE__ */ new Map(), cancelled: false, el: null };
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
+    forEachReachable(state.peers, (peer) => {
       out.peers.set(peer.id, { peer, status: "offered", sent: 0, dead: false, wake: null });
       sealedSend(peer, { k: "file", a: "offer", x, n: name, z: size, m: type });
-    }
+    });
     if (!out.peers.size) {
       addChatLine(state.name, "no sealed peer for " + name, Date.now());
       return;
@@ -7802,7 +7827,7 @@
     toSealed({ k: "asr", ...obj });
   }
   function asrAnnounce(peer) {
-    if (!asr.on && !omni.on || !peer.keys || peer.waiting) return;
+    if (!asr.on && !omni.on || !reachable(peer)) return;
     sealedSend(peer, { k: "asr", s: "on" });
   }
   function tapVoice(peer, onBlock) {
@@ -10711,7 +10736,7 @@
   function sealedOnGate(peer, obj) {
     if (!isAdmin(peer.id)) return;
     const n = Number(obj.n);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
     if (typeof obj.v !== "string" || obj.v.length > 256) return;
     if (n < state.gate.n) return;
     if (n === state.gate.n && (state.gate.v === obj.v || String(peer.id) >= String(state.self)))
@@ -11549,6 +11574,21 @@
   function pairLabel(peerId) {
     return [state.self, peerId].sort().join("|");
   }
+  function reachable(peer) {
+    return !!peer && !!peer.keys && !peer.waiting;
+  }
+  function announceable(peer) {
+    return !!peer && !!peer.keys;
+  }
+  function forEachReachable(peers, fn) {
+    let n = 0;
+    for (const peer of peers.values()) {
+      if (!reachable(peer)) continue;
+      fn(peer);
+      n++;
+    }
+    return n;
+  }
   function verifyEmojis(code) {
     const out = [];
     for (const ch of String(code || "").toLowerCase()) {
@@ -11617,12 +11657,9 @@
   }
 
   // src/chatstore.ts
-  var CHAT_STORE_MAX = 200;
-  var CHAT_NAME_MAX2 = 32;
-  var CHAT_TEXT_MAX2 = 500;
+  var CHAT_STORE_MAX = CHAT_MAX;
   var CHAT_STORE_V = 1;
-  var CHAT_ROOMS_MAX = 4;
-  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX2 + CHAT_NAME_MAX2 + 64) + 512;
+  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX + CHAT_NAME_MAX + 64) + 512;
   function chatClean(text) {
     let out = "";
     for (const ch of text) {
@@ -11646,9 +11683,9 @@
     if (!Number.isSafeInteger(one.ts)) return null;
     const ts = one.ts;
     if (ts <= 0 || ts > now + 864e5) return null;
-    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX2);
+    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX);
     if (!text) return null;
-    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX2), x: text, ts };
+    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX), x: text, ts };
   }
   function chatStoreAppend(list, entry, now) {
     const kept = [];
@@ -11704,7 +11741,6 @@
   }
 
   // src/chat.ts
-  var CHAT_MAX = 200;
   function chatTime(ts = null) {
     const d = ts ? new Date(ts) : /* @__PURE__ */ new Date();
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -12030,7 +12066,7 @@
       return;
     }
     if (obj.o === "say") {
-      const text = String(obj.x || "").slice(0, 500);
+      const text = String(obj.x || "").slice(0, CHAT_TEXT_MAX);
       if (!text) return;
       state.sideRecv++;
       sideSay(sideName(peer.id), text, Number(obj.ts) || Date.now());
@@ -13402,13 +13438,10 @@
   function sendState() {
     refreshSelf();
     if (!state.self || state.leaving) return;
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, stateFrame(peer));
-    }
+    forEachReachable(state.peers, (peer) => sealedSend(peer, stateFrame(peer)));
   }
   function sealedSendState(peer) {
-    if (!peer.keys || peer.waiting) return;
+    if (!reachable(peer)) return;
     sealedSend(peer, stateFrame(peer));
   }
   function setHand(on) {
@@ -14308,7 +14341,7 @@
     return list;
   }
   function handOver(peer, why) {
-    if (!peer || !peer.keys || peer.waiting) return;
+    if (!reachable(peer)) return;
     const root = rootFingerprint(state.room);
     if (!root || root === (state.idKey && state.idKey.fp)) return;
     peer.handAsks = (peer.handAsks || 0) + 1;
@@ -14326,7 +14359,7 @@
   function sealedOnClaim(peer, obj) {
     if (!peer.proven || !peer.pub || !peer.pub.id) return;
     const n = Number(obj.n);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
     if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return;
     if (obj.admins.some((id) => typeof id !== "string" || !/^[0-9a-f]{12}$/.test(id))) return;
     if (typeof obj.sig !== "string" || !obj.sig) return;
@@ -14375,7 +14408,7 @@
   function sealedOnWait(peer, obj) {
     if (!isAdmin(peer.id)) return;
     const n = Number(obj.n);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
     const on = !!obj.on;
     if (n < state.wait.n) return;
     if (n === state.wait.n && (on === state.wait.on || String(peer.id) >= String(state.self))) return;
@@ -14549,14 +14582,14 @@
     const self2 = ownTile();
     if (self2) paintName(self2, name, true);
     for (const peer of state.peers.values()) {
-      if (!peer.keys) continue;
+      if (!announceable(peer)) continue;
       peer.announcedName = "";
       sealedAnnounceName(peer);
     }
     return true;
   }
   function sealedAnnounceName(peer) {
-    if (!peer.keys || !state.name || peer.announcedName === state.name) return;
+    if (!announceable(peer) || !state.name || peer.announcedName === state.name) return;
     peer.announcedName = state.name;
     sealedSend(peer, { k: "name", n: state.name });
   }
@@ -14601,16 +14634,16 @@
     return out.w;
   }
   function sealedSendSdp(peer, kind, sdp) {
-    if (!peer.keys || !sdp) return;
+    if (!announceable(peer) || !sdp) return;
     sealedSend(peer, { k: "sdp", d: kind, s: sdp });
   }
   function sealedSendCand(peer, cand) {
-    if (!peer.keys || !cand) return;
+    if (!announceable(peer) || !cand) return;
     sealedSend(peer, { k: "cand", c: cand });
   }
   var ENC_MAX = 96 * 1024 + 2;
   function sealedSend(peer, obj) {
-    if (!peer.keys) return;
+    if (!announceable(peer)) return;
     const seq = peer.seqOut + 1;
     const out = pqCall((json) => pqModule().seal(json), {
       key: b64e(peer.keys.sendChat),
@@ -14627,10 +14660,7 @@
     sealedSendOpaque(peer.id, { k: "app", q: seq, b: out.b });
   }
   function toSealed(obj) {
-    for (const peer of state.peers.values()) {
-      if (!peer.keys || peer.waiting) continue;
-      sealedSend(peer, obj);
-    }
+    forEachReachable(state.peers, (peer) => sealedSend(peer, obj));
   }
   function sendSealedChat() {
     const input = $("chat-text");

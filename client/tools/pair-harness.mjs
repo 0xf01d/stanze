@@ -287,6 +287,7 @@ fs.writeFileSync(
     `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
     `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
     `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
+    `export * as events from ${JSON.stringify(srcFile('events.ts'))};`,
   ].join('\n'),
   'utf8',
 );

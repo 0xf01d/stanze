@@ -15,12 +15,15 @@ import { leave } from './room.js';
 import { chatSay } from './chat.js';
 import { playSfx } from './sfx.js';
 import {
+  announceable,
   b64e,
   chatAAD,
   cleanSealedName,
+  forEachReachable,
   pairLabel,
   pqCall,
   pqModule,
+  reachable,
   sealUtf8,
   sealedSendOpaque,
   verifyEmojis,
@@ -35,6 +38,10 @@ import {
   updatePinCount,
 } from './identity.js';
 import { canary } from './audit.js';
+// The counter ceiling is one number on every order this page computes: a claim,
+// the waiting switch and the state counter in mapstate.ts. It is the scripting
+// channel's bound too, so it is declared once in bounds.ts.
+import { COUNT_MAX } from './bounds.js';
 import { store } from './prefs.js';
 import { setChrome } from './phone.js';
 import { setGuestFlags } from './presence.js';
@@ -238,7 +245,7 @@ export function stepOneAdmins(want) {
 // it works in an open room and behind any passphrase the member holds. A page
 // asks twice at most: no answer is an answer too.
 export function handOver(peer, why) {
-  if (!peer || !peer.keys || peer.waiting) return;
+  if (!reachable(peer)) return;
   const root = rootFingerprint(state.room);
   if (!root || root === (state.idKey && state.idKey.fp)) return;
   peer.handAsks = (peer.handAsks || 0) + 1;
@@ -273,7 +280,7 @@ export function onHandover(peer) {
 export function sealedOnClaim(peer, obj) {
   if (!peer.proven || !peer.pub || !peer.pub.id) return;
   const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
   if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return;
   if (obj.admins.some((id) => typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id))) return;
   if (typeof obj.sig !== 'string' || !obj.sig) return;
@@ -345,7 +352,7 @@ export function resealOnLeave(id) {
 export function sealedOnWait(peer, obj) {
   if (!isAdmin(peer.id)) return;
   const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
   const on = !!obj.on;
   if (n < state.wait.n) return;
   if (n === state.wait.n && (on === state.wait.on || String(peer.id) >= String(state.self))) return;
@@ -593,7 +600,9 @@ export function renameSelf(raw) {
   const self = ownTile();
   if (self) paintName(self, name, true);
   for (const peer of state.peers.values()) {
-    if (!peer.keys) continue;
+    // A name may go to a pair the room still holds out: the name is exchanged
+    // at the proof, before admission, so this is the keys-only rule.
+    if (!announceable(peer)) continue;
     peer.announcedName = '';
     sealedAnnounceName(peer);
   }
@@ -601,7 +610,7 @@ export function renameSelf(raw) {
 }
 
 export function sealedAnnounceName(peer) {
-  if (!peer.keys || !state.name || peer.announcedName === state.name) return;
+  if (!announceable(peer) || !state.name || peer.announcedName === state.name) return;
   peer.announcedName = state.name;
   sealedSend(peer, { k: 'name', n: state.name });
 }
@@ -674,13 +683,16 @@ export function roomW(pass, room) {
 // Sealed negotiation: an offer, an answer and a candidate travel inside the pair
 // channel, so the server relays a blob and never sees a codec, a fingerprint or
 // an address. Both sides reach this point only after the handshake.
+//
+// These two ask the keys-only rule on purpose: the pair must be negotiated
+// before the room admits it, or the admitted guest would have no media path.
 export function sealedSendSdp(peer, kind, sdp) {
-  if (!peer.keys || !sdp) return;
+  if (!announceable(peer) || !sdp) return;
   sealedSend(peer, { k: 'sdp', d: kind, s: sdp });
 }
 
 export function sealedSendCand(peer, cand) {
-  if (!peer.keys || !cand) return;
+  if (!announceable(peer) || !cand) return;
   sealedSend(peer, { k: 'cand', c: cand });
 }
 
@@ -698,7 +710,11 @@ export const ENC_MAX = 96 * 1024 + 2;
 // `padPayload` rounds a large payload up, so the check runs on the sealed
 // result and not on the object it was made from.
 export function sealedSend(peer, obj) {
-  if (!peer.keys) return;
+  // The sink asks whether the blob can be sealed at all, not whether the room
+  // wants it sent: `admit` and `held` travel to a pair the room holds out, so
+  // this must stay the keys-only rule. The decision about room content belongs
+  // to the caller, which asks `reachable`.
+  if (!announceable(peer)) return;
   const seq = peer.seqOut + 1;
   const out = pqCall((json) => pqModule().seal(json), {
     key: b64e(peer.keys.sendChat),
@@ -717,13 +733,11 @@ export function sealedSend(peer, obj) {
   sealedSendOpaque(peer.id, { k: 'app', q: seq, b: out.b });
 }
 
-// toSealed sends one sealed message to every guest in the room. A guest that
-// waits outside has no keys, and the room is not its yet, so it gets nothing.
+// toSealed sends one sealed message to every guest the room has let in. A guest
+// the room still holds out keeps its keys from the handshake, so this is the
+// second rule and not a missing key: news of the room is for the room.
 export function toSealed(obj) {
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
-    sealedSend(peer, obj);
-  }
+  forEachReachable(state.peers, (peer) => sealedSend(peer, obj));
 }
 
 export function sendSealedChat() {

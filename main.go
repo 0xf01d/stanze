@@ -7,7 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -34,8 +34,39 @@ import (
 // unpacks it in memory at start. cmd/pack writes the archive before the build,
 // with no timestamps, so two builds of one commit give the same bytes.
 //
-//go:embed packed/static.tgz
-var embeddedPack []byte
+// The archive is generated, not committed: git cannot merge a binary, and a
+// committed one went stale on main every time a branch touched static/ without
+// touching it (#100, then #113). Nothing under packed/ is in git but the README,
+// so no merge can corrupt it and no clone can hold a stale one.
+//
+// The whole directory is embedded rather than the one file, and that is what
+// makes the failure legible. `//go:embed packed/static.tgz` on a fresh clone is
+// a compile error — "pattern packed/static.tgz: no matching files found" — which
+// says nothing a reader can act on, and go:embed has no way to print anything
+// else because it fails before any code of ours runs. A directory with one
+// committed placeholder always compiles; the check that the archive is really
+// in there happens at start, in main, and prints one line naming the command.
+//
+//go:embed packed
+var packedFS embed.FS
+
+// packPath is the one file the server needs out of packed/. It is a constant
+// because three places name it: the embed above, the readiness check, and the
+// unpack.
+const packPath = "packed/static.tgz"
+
+// errNoArtifacts is the whole of the legible failure. It is one line, it names
+// the one command that fixes it, and it is printed as it is: no panic, no stack
+// trace, no 500 from a handler that was already listening.
+var errNoArtifacts = errors.New("no client artifacts: run ./build.sh artifacts, then build again")
+
+// packBuilt reports whether this binary was built with the client archive in
+// it. A binary built from a clone that never ran ./build.sh artifacts holds the
+// README and nothing else, which is the case this answers.
+func packBuilt(fsys fs.FS) bool {
+	st, err := fs.Stat(fsys, packPath)
+	return err == nil && st.Size() > 0
+}
 
 func main() {
 	cfg, err := loadConfig(os.Args[1:])
@@ -45,6 +76,17 @@ func main() {
 		}
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(2)
+	}
+
+	// The one legible failure. A binary built before ./build.sh artifacts ran
+	// holds the placeholder README and no archive, so it can serve nothing; it
+	// says so in one line rather than starting a server whose every page is a
+	// 404, and rather than panicking on a nil archive later. A run that serves
+	// the client from a directory (-static-dir) needs no archive at all, so it
+	// is not asked for one.
+	if cfg.StaticDir == "" && !packBuilt(packedFS) {
+		fmt.Fprintln(os.Stderr, "stanze:", errNoArtifacts)
+		os.Exit(1)
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.logLevel()}))
@@ -243,9 +285,9 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 		})
 	}
 	// The commit the page reports, from the binary itself and not from a file
-	// in the archive: the archive is a pure function of static/ so the drift
-	// check can compare it byte for byte, and a commit id inside it would make
-	// every commit look like drift.
+	// in the archive: the archive stays a pure function of static/, so two
+	// builds of one tree give one archive and a deploy can be matched to a
+	// commit without regenerating anything.
 	mux.HandleFunc("/version.txt", commitHandler(commitID))
 	// Optional transcription files, served from disk only when an operator
 	// provides them; otherwise 404.
@@ -377,7 +419,13 @@ func loadAssets(dir string) (map[string][]byte, error) {
 // copy is the source of the served bytes, so a name in the archive that is not
 // in assetNames() is still kept: the drawings are found by their prefix.
 func unpackArchive(out map[string][]byte) error {
-	zr, err := gzip.NewReader(bytes.NewReader(embeddedPack))
+	pack, err := packedFS.ReadFile(packPath)
+	if err != nil {
+		// Only reachable from a caller that skipped the start check, so it
+		// carries the same one line rather than the fs error.
+		return errNoArtifacts
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(pack))
 	if err != nil {
 		return err
 	}
@@ -465,8 +513,9 @@ var commitID string
 
 // commitHandler serves /version.txt: the commit the page reports, one line, so
 // a deploy can be checked at a glance. It comes from the binary rather than
-// from a file packed into the client, because packed/static.tgz is committed
-// and a commit id inside it would differ from the tree on every commit.
+// from a file packed into the client, because an id inside the archive would
+// make it differ between two builds of one tree, and the archive is generated
+// per build now — the one thing that must not vary with when it ran.
 func commitHandler(id string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

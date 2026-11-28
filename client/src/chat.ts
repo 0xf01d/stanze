@@ -20,8 +20,10 @@ import { playSfx } from './sfx.js';
 import { canary } from './audit.js';
 import { sideAlive, sideClean, sideSet } from './proximity.js';
 import { drop, keys, load, store } from './prefs.js';
+// The box and this browser's copy of it share one cap, so it is declared once in
+// bounds.ts; CHAT_MAX is re-exported below for the modules that read it here.
+import { CHAT_MAX, CHAT_ROOMS_MAX, CHAT_TEXT_MAX } from './bounds.js';
 import {
-  CHAT_ROOMS_MAX,
   chatStoreAppend,
   chatStoreAt,
   chatStoreKey,
@@ -32,10 +34,11 @@ import type { StoredLine } from './chatstore.js';
 
 // ---------------------------------------------------------------- chat
 // The sealed chat lines of this call. They never leave the browser in the clear,
-// so there is no server history to replay. The box holds this many lines, and
-// this browser's own copy of the log is bounded to the same number
-// (chatstore.ts CHAT_STORE_MAX, which a test holds equal to this one).
-export const CHAT_MAX = 200;
+// so there is no server history to replay. The box holds CHAT_MAX lines, and
+// this browser's own copy of the log is bounded to the same number, because both
+// names are the one bound in bounds.ts. It is re-exported here because this is
+// where the room log is drawn and `files.ts` reads it from here.
+export { CHAT_MAX };
 
 export function chatTime(ts = null) {
   const d = ts ? new Date(ts) : new Date();
@@ -596,7 +599,10 @@ export function sideOnFrame(peer, obj) {
     return;
   }
   if (obj.o === 'say') {
-    const text = String(obj.x || '').slice(0, 500);
+    // A line of a whisper is bounded where every other line is: the same cap the
+    // box draws and the store keeps, so a peer can not hand this page a string
+    // the room log would never hold.
+    const text = String(obj.x || '').slice(0, CHAT_TEXT_MAX);
     if (!text) return;
     state.sideRecv++;
     sideSay(sideName(peer.id), text, Number(obj.ts) || Date.now());

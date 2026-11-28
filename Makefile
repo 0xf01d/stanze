@@ -3,7 +3,10 @@
 # module or the archive is made.
 #
 # `make` is optional. `go build .` needs neither make nor this file, and neither
-# does `./build.sh`.
+# does `./build.sh` — but an artifact is generated and gitignored, so a `go
+# build .` in a tree that has never been through `make artifacts` links the
+# placeholder and the binary prints one line asking for it. `make` is the path
+# that always works, and that is the trade option C (#125) made.
 
 GO ?= go
 BIN ?= bin
@@ -12,17 +15,19 @@ NODEBIN ?= $(patsubst %/node,%,$(shell command -v node 2>/dev/null))
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build artifacts binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check drift smoke tabmute sealed wam gate world maps door check clean
+.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check smoke tabmute sealed wam gate world maps door check clean
 
-all: build selftest
+all: build
 
-# From the committed artifacts: Go only, nothing downloaded, no tracked file
-# touched. This is `go build .` plus the self test binary.
+# The artifacts and the binaries, in one run: the normal build. It regenerates
+# from source every time, because there is no committed copy to fall back on and
+# a stale one is the exact fault this shape exists to prevent.
 build:
-	./build.sh binaries
+	./build.sh all
 
 # Regenerate the artifacts from source after a change to client/, cmd/pqwasm or
-# tools/fewasm. Needs Node and a wasi-sdk clang; commit the result.
+# tools/fewasm. Needs Node and a wasi-sdk clang. Nothing is committed: the
+# artifacts are gitignored.
 artifacts:
 	./build.sh artifacts
 
@@ -62,10 +67,12 @@ typecheck:
 lint:
 	PATH=$(NODEBIN):$$PATH client/node_modules/.bin/eslint client
 
-# The committed artifacts against their source: the check CI runs on every
-# push, and the one that makes committed artifacts trustworthy.
-drift:
-	tools/drift.sh
+# The invariants of the generated-artifact shape: none tracked, all ignored, the
+# embed placeholder present. Needs no toolchain and no artifacts, and it is what
+# replaced the drift check: an artifact that is not in git cannot be stale, so
+# what is left to check is that it stays out.
+artifacts-check:
+	tools/artifacts-check.sh
 
 # Refresh the line counts in client/README.md; a module that is missing from
 # the table is named and the target fails.
@@ -126,12 +133,13 @@ door:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
 	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/door-e2e.js
 
-# What a normal check runs: the artifacts against their source, the types, the
-# lint, the readme table, then the browser. Drift first: if the committed
-# artifacts are wrong, nothing below them proves anything.
-check: drift typecheck lint readme-check smoke
+# What a normal check runs: the artifact invariants, the types, the lint, the
+# readme table, then the browser. The invariants first: if an artifact is back
+# in git, nothing below proves what it looks like it proves.
+check: artifacts-check typecheck lint readme-check smoke
 
-# bin/ only. The artifacts are tracked, so deleting them is not a clean, it is
-# a checkout away from being able to build.
+# bin/ and the five artifacts. The artifacts are generated, so this is a real
+# clean: what is left is what git holds, and the next build remakes everything.
 clean:
-	rm -rf $(BIN)
+	rm -rf $(BIN) static/app.js static/pq.wasm static/fe.wasm static/fe.q8 \
+		static/fe.tier packed/static.tgz

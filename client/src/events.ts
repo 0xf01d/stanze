@@ -18,25 +18,12 @@
 
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
+import { forEachReachable } from './sealed.js';
 
-// The bound on an event name. It is a slug a map author types and it crosses a
-// frame boundary, a sealed frame and back into another frame, so it is short and
-// matched, never repaired.
-const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
-
-// The bound on one payload, as the length of its serialised form. A script that
-// wants to move more than this should move it as a map property or a file; a
-// broadcast is a nudge, and the cap is what keeps one scripted map from turning
-// every pair's sealed channel into a bulk transport.
-const EVENT_DATA_MAX = 1024;
-
-// EVENTS_PER_SEC is how many events one page forwards in a second, and how many
-// it delivers into its own frame. A script is a loop away from flooding every
-// pair it holds, and the sealed channel is strict: a queue of stale events costs
-// the same counters a chat line does. The receive side is capped as well,
-// because the sender of a sealed frame is a guest whose own cap this page can
-// not see.
-const EVENTS_PER_SEC = 20;
+// The event name alphabet, the payload cap and the rate are the scripting
+// channel's bounds, not this file's: `bounds.ts` holds the one copy the page
+// side compiles to, and the frame's own copy is load-bearing and separate.
+import { EVENTS_PER_SEC, EVENT_DATA_MAX, EVENT_NAME } from './bounds.js';
 
 // eventStats counts what crossed this page's event path: frames forwarded to the
 // pairs, events delivered into the frame, and broadcasts refused because they
@@ -112,12 +99,9 @@ export function eventSend(name: unknown, payload: unknown): boolean {
     eventStats.refused++;
     return false;
   }
-  let sent = 0;
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
-    sealedSend(peer, { k: 'evt', n: ev.n, d: ev.d });
-    sent++;
-  }
+  const sent = forEachReachable(state.peers, (peer) =>
+    sealedSend(peer, { k: 'evt', n: ev.n, d: ev.d }),
+  );
   eventStats.sent += sent;
   return sent > 0;
 }

@@ -1,14 +1,21 @@
-# Build context without history and the local bin/: the image needs the
-# committed artifacts, so packed/ and static/*.wasm stay in the context. packed/
-# is rebuilt from static/ by the client stage, so a stale local one would be
-# overwritten anyway; it is excluded to keep the layer from depending on it.
+# The context carries the tree and nothing a build made. The artifacts are
+# generated and gitignored (#125), and the client stage runs ./build.sh
+# artifacts itself, so any copy in the context would be overwritten at best and
+# picked up by mistake at worst. Excluding them makes the stage's input the
+# source and only the source.
 .git
 bin
-packed
 shots
+packed/*.tgz
+static/app.js
+static/pq.wasm
+static/fe.wasm
+static/fe.q8
+static/fe.tier
+tools/fewasm/out
 
-# Installed locally, never from the build context: the image does not run npm,
-# because the client artifacts are committed.
+# Installed locally, never from the build context: the image installs its own
+# from the lockfile, and a toolchain beside the tree belongs to that tree.
 client/node_modules
 tools/go
 tools/wasi-sdk

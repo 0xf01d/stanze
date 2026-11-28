@@ -42,33 +42,20 @@
 
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
-
-// The alphabet a key is drawn from. The same expression is in
-// static/script-host.js and in client/src/scripthost.ts: a key a script can
-// write is a key that crosses, and one that does not match is dropped at every
-// hop rather than cleaned up half way.
-const KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/;
-
-// KEYS_MAX is how many keys one page holds, in either half. Past it a new key is
-// refused and an existing one still takes writes, so a busy map degrades into a
-// full table and never into an unbounded one.
-const KEYS_MAX = 64;
-
-// A value is one scalar. TEXT_MAX is well under the event payload cap: a
-// variable is a value and not a document.
-const TEXT_MAX = 256;
-const NUM_MAX = 1e9;
-
-// COUNT_MAX is the counter ceiling, the same number the claim and the gate use.
-// A counter at the ceiling is a key nobody may write again.
-const COUNT_MAX = 1e9;
-
-// WRITES_PER_SEC is how many shared writes one page forwards; FRAMES_PER_SEC is
-// how many state frames it reads or answers in a second. The answer is the
-// larger because a seed is one frame per key and a joiner may be handed a full
-// table, while the write is the one a script loop can drive.
-const WRITES_PER_SEC = 10;
-const FRAMES_PER_SEC = 200;
+import { forEachReachable, reachable } from './sealed.js';
+// Every bound of this table is the scripting channel's, so it is declared once in
+// `bounds.ts`: the key alphabet, the value's size and ceiling, the key count, the
+// counter ceiling and the two rates. The frame matches them in its own file and
+// can not import this one.
+import {
+  COUNT_MAX,
+  FRAMES_PER_SEC,
+  KEYS_MAX,
+  STATE_KEY,
+  STATE_NUM_MAX,
+  STATE_TEXT_MAX,
+  WRITES_PER_SEC,
+} from './bounds.js';
 
 // A variable is one of these three and nothing else. undefined is not a value: a
 // key that was never written reads as undefined at the script.
@@ -110,17 +97,17 @@ function allow(start: number, count: number, limit: number, now: number) {
 // stKey answers a key this tree accepts, or an empty string. A key is never
 // trimmed or case-folded: two scripts that spell one differently never meet.
 export function stKey(name: unknown): string {
-  return typeof name === 'string' && KEY_RE.test(name) ? name : '';
+  return typeof name === 'string' && STATE_KEY.test(name) ? name : '';
 }
 
 // stValue answers a bounded scalar, or undefined for anything this tree will not
 // carry: an object, an array, a function, NaN, an infinity, an over-long string.
 export function stValue(raw: unknown): StateValue | undefined {
   if (typeof raw === 'number') {
-    return Number.isFinite(raw) && Math.abs(raw) <= NUM_MAX ? raw : undefined;
+    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
   }
   if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'string') return raw.length <= TEXT_MAX ? raw : undefined;
+  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
   return undefined;
 }
 
@@ -175,12 +162,7 @@ export function stSet(name: unknown, value: unknown): boolean {
     return false;
   }
   shared.set(key, { v, c, by: state.self });
-  let sent = 0;
-  for (const peer of state.peers.values()) {
-    if (!peer.keys || peer.waiting) continue;
-    sealedSend(peer, { k: 'st', n: key, v, c });
-    sent++;
-  }
+  const sent = forEachReachable(state.peers, (peer) => sealedSend(peer, { k: 'st', n: key, v, c }));
   mapStateStats.sent += sent;
   // A write with nobody to tell is still a write: the map reads it back and a
   // guest that joins later is seeded from the table.
@@ -263,7 +245,7 @@ export function stIn(peer: { id?: string; waiting?: boolean }, obj: unknown) {
 // script asks nothing: a room that does not use variables must produce no
 // state frame at all, which is the same rule the emit arm follows.
 export function stAsk(peer: { keys?: unknown; waiting?: boolean }) {
-  if (!target || !peer || !peer.keys || peer.waiting || !state.self) return;
+  if (!target || !reachable(peer) || !state.self) return;
   sealedSend(peer, { k: 'stq' });
 }
 
@@ -271,7 +253,7 @@ export function stAsk(peer: { keys?: unknown; waiting?: boolean }) {
 // to stAsk and it goes to the asking peer alone: a variable is room state, but
 // there is no reason to push a table at a guest that did not ask.
 export function stAnswer(peer: { keys?: unknown; waiting?: boolean }) {
-  if (!target || !peer || !peer.keys || peer.waiting || !state.self || state.leaving) return;
+  if (!target || !reachable(peer) || !state.self || state.leaving) return;
   const gate = allow(outStart, outCount, FRAMES_PER_SEC, Date.now());
   outStart = gate.start;
   outCount = gate.count;
