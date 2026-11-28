@@ -14,7 +14,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
-import { applyFlags, volGain } from './volume.js';
+import { applyFlags, applyGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { addChatLine } from './chat.js';
 import { layoutStage, ownTile, paintStatus } from './tiles.js';
@@ -118,15 +118,10 @@ export function setTalks(peerId: string, ids: unknown) {
   paintPresence();
 }
 
-// applyGain writes the one gain value of a pair: zero outside the conversation,
-// the guest's own volume inside it.
-export function applyGain(peer: any) {
-  if (!peer) return;
-  const on = isRouted(peer.id);
-  const g = state.deaf || !on ? 0 : volGain(peer.vol);
-  if (peer.gain) peer.gain.gain.value = g;
-  if (peer.audioEl) peer.audioEl.volume = Math.min(g, 1);
-}
+// The gain of a pair is written by `applyGain`, imported from the volume module
+// rather than written here. The rule is the earshot of this module and the slider
+// of that one at once, and `volume.ts` already imports this module, so the one
+// implementation lives below both; see it for why the direction is down.
 
 // routeNow applies the present state of one pair after its audio was built: a
 // track that arrives out of the conversation starts silent.

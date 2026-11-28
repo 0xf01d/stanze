@@ -52,9 +52,9 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/media.ts](src/media.ts) | 183 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
-| [src/audio.ts](src/audio.ts) | 701 | The talking light, the remote audio graph and the noise suppression worklet. |
+| [src/audio.ts](src/audio.ts) | 703 | The talking light, the remote audio graph and the noise suppression worklet. |
 | [src/screen.ts](src/screen.ts) | 105 | Screen share: points the screen sender at the display track, never the camera sender. |
-| [src/volume.ts](src/volume.ts) | 152 | Per peer volume, remembered by identity when one is pinned. |
+| [src/volume.ts](src/volume.ts) | 172 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 208 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 43 | The call clock. |
 | [src/water.ts](src/water.ts) | 124 | The hydration meter beside the clock: the millilitres a call costs, and the drink that starts it again. |
@@ -65,10 +65,10 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 <<<<<<< HEAD
-| [src/handshake.ts](src/handshake.ts) | 1104 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 297 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 =======
-| [src/handshake.ts](src/handshake.ts) | 1104 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 297 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 >>>>>>> clarity/bounds
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
@@ -119,8 +119,9 @@ module in `src` has no row yet.
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 | [src/roomworld.ts](src/roomworld.ts) | 1032 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 >>>>>>> clarity/bounds
-| [src/presence.ts](src/presence.ts) | 285 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
-| [src/chat.ts](src/chat.ts) | 658 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
+| [src/presence.ts](src/presence.ts) | 280 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
+| [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1096 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |

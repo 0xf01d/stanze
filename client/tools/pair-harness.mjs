@@ -20,7 +20,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const srcFile = (name) => path.join(clientDir, 'src', name);
+// PAIR_SRC points the bundle at another copy of the sources, which is how a
+// test is run against the code before a change and shown to fail on it.
+const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcFile = (name) => path.join(srcDir, name);
 
 const noop = () => {};
 
@@ -281,6 +284,7 @@ fs.writeFileSync(
     `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
     `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
+    `export * as whisper from ${JSON.stringify(srcFile('whisper.ts'))};`,
 
     `export * as positions from ${JSON.stringify(srcFile('positions.ts'))};`,
     `export * as tiles from ${JSON.stringify(srcFile('tiles.ts'))};`,
@@ -288,6 +292,8 @@ fs.writeFileSync(
     `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
     `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
     `export * as events from ${JSON.stringify(srcFile('events.ts'))};`,
+    `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
+    `export * as audio from ${JSON.stringify(srcFile('audio.ts'))};`,
   ].join('\n'),
   'utf8',
 );
