@@ -145,6 +145,10 @@
     // this browser plays no sound and sends no microphone
     micBeforeDeaf: false,
     // the microphone state to restore when deaf mode ends
+    micAway: false,
+    // the tab mute is in force, and the return turns it back on
+    muteOnHidden: true,
+    // a hidden tab mutes the microphone, unless the guest says no
     camBeforeDeaf: false,
     // the camera state to restore when deaf mode ends
     camId: "",
@@ -11696,8 +11700,10 @@
     }
     refreshDevices();
     refreshSelf();
+    if (document.hidden) setAway(true);
   }
   function prepareLocal() {
+    state.micAway = false;
     state.outStream = new MediaStream();
     const self2 = makeTile(state.name, state.name, true);
     setLocalTile(self2);
@@ -11990,27 +11996,43 @@
     refreshDevices();
     return true;
   }
-  async function enableMic() {
+  async function enableMic(away = false) {
     if (!sealingAvailable()) {
       say("this browser cannot seal media frames, so the microphone stays off");
       return;
     }
     if (!state.micTrack && !await openInput("audio")) return;
     state.mic = true;
-    store("mic", 1);
-    playSfx("unmuted");
+    if (!away) {
+      state.micAway = false;
+      store("mic", 1);
+      playSfx("unmuted");
+    }
     if (state.micGain) state.micGain.gain.value = 1;
     if (state.micTrack) state.micTrack.enabled = true;
     updateButtons();
     sendState();
   }
-  function disableMic(persist = true) {
-    playSfx("muted");
+  function disableMic(persist = true, away = false) {
+    state.micAway = state.micAway && away;
+    if (!away) playSfx("muted");
     state.mic = false;
     if (persist) store("mic", 0);
     if (state.micGain) state.micGain.gain.value = 0;
     updateButtons();
     sendState();
+  }
+  function setAway(hidden) {
+    const inCall = !!state.room && !state.leaving;
+    if (!inCall) state.micAway = false;
+    else if (hidden && state.muteOnHidden && state.mic) {
+      state.micAway = true;
+      disableMic(false, true);
+    } else if (!hidden && state.micAway) {
+      state.micAway = false;
+      if (state.micTrack && state.micTrack.readyState === "live") enableMic(true);
+    }
+    $("mic-btn").title = state.micAway ? "microphone off while the tab is hidden" : "";
   }
   async function enableCam() {
     if (!sealingAvailable()) {
@@ -14298,6 +14320,8 @@
     $("noise-engine").value = state.noiseEngine;
     state.selfPip = load("selfpip") === "1";
     $("pip").checked = state.selfPip;
+    state.muteOnHidden = load("mutehidden") !== "0";
+    $("mute-hidden").checked = state.muteOnHidden;
     state.voiceTiles = load("hidevoicetiles") !== "1";
     $("voice-tiles").checked = !state.voiceTiles;
     localStorage.removeItem("rooms.voicetiles");
@@ -14398,6 +14422,11 @@
       state.voiceTiles = !hide;
       store("hidevoicetiles", hide ? 1 : 0);
       layoutStage();
+    });
+    const muteHidden = $("mute-hidden");
+    muteHidden.addEventListener("change", () => {
+      state.muteOnHidden = muteHidden.checked;
+      store("mutehidden", muteHidden.checked ? 1 : 0);
     });
   }
   function wirePanels() {
@@ -14564,7 +14593,9 @@
       if (state.spotlight) setSpotlight("");
     });
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
+      const hidden = document.hidden;
+      setAway(hidden);
+      if (hidden) {
         stopStats();
         lookPark(true);
       } else {

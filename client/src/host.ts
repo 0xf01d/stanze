@@ -7,7 +7,7 @@ import { state } from './state.js';
 import { isAdmin } from './util.js';
 import { ownTile } from './tiles.js';
 import { applyFlags } from './volume.js';
-import { attachScreen, attachTrack } from './devices.js';
+import { attach } from './devices.js';
 import { paintHandQueue, sendState, setPeerNoise } from './audio.js';
 import { playSfx } from './sfx.js';
 import { updatePinCount } from './identity.js';
@@ -201,8 +201,7 @@ export function admitPeer(id) {
     // hears nothing of a guest it has just let in.
     if (state.outStream) {
       for (const peer of state.peers.values()) {
-        for (const track of state.outStream.getTracks()) attachTrack(peer, track);
-        attachScreen(peer);
+        for (const kind of ['audio', 'video', 'screen']) attach(peer, kind);
       }
     }
     // The flags were held back too; every pair gets them now.
@@ -217,8 +216,9 @@ export function admitPeer(id) {
   if (peer.fp) state.insideFps.add(peer.fp);
   asrAnnounce(peer);
   if (peer.pc && state.outStream) {
-    for (const track of state.outStream.getTracks()) attachTrack(peer, track);
-    attachScreen(peer);
+    // A guest that is let in gets whatever it may have: attach answers the
+    // proof, the waiting room and the earshot for each kind.
+    for (const kind of ['audio', 'video', 'screen']) attach(peer, kind);
   }
   paintWaiting();
 }

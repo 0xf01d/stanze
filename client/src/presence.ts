@@ -14,7 +14,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { applyFlags, volGain } from './volume.js';
-import { paintPeerScreen, paintPeerVideo, sendGate } from './devices.js';
+import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { addChatLine } from './chat.js';
 import { layoutStage } from './tiles.js';
 import { peerName, shortPeer } from './sealed.js';
@@ -72,10 +72,10 @@ export function stageLayoutSoon() {
 
 // setRouted turns the audio and the pictures of one pair on or off. It is the
 // only place a remote stream reaches its output, so a guest out of the
-// conversation has a silent gain and no picture. `sendGate` is the other half
-// and the more important one: the video and the screen are not sent to that
-// pair at all while it is out, so an out of earshot guest is never handed a
-// frame to drop, and nothing of the picture crosses the relay for it.
+// conversation has a silent gain and no picture. The senders are the other half
+// and the more important one: `attach` puts the camera and the screen on the
+// wire only for a pair in the conversation, so an out of earshot guest is never
+// handed a frame to drop and nothing of the picture crosses the relay for it.
 // `paintPeerScreen` tests `isRouted` itself, so the one call here also stops a
 // share that was already playing when the guest walked away.
 export function setRouted(peerId: string, on: boolean) {
@@ -85,7 +85,9 @@ export function setRouted(peerId: string, on: boolean) {
   presenceDebug('route ' + shortPeer(peerId) + ' ' + (on ? 'on' : 'off') + where(peer));
   if (!peer) return;
   applyGain(peer);
-  sendGate(peer, on);
+  // The same one path the senders use: on gives the pair what it may have, off
+  // takes the picture away. Audio is left to its gain.
+  for (const kind of ['video', 'screen']) attach(peer, kind, on ? undefined : null);
   paintPeerVideo(peer);
   paintPeerScreen(peer);
   stageLayoutSoon();
