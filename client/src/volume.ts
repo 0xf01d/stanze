@@ -45,6 +45,29 @@ export function volGain(pos) {
   return Math.pow(Math.min(n, VOL_MAX) / 100, VOL_EXP);
 }
 
+// remoteGain is the one rule for how loud a remote guest is: zero unless this
+// page is listening and the pair is in this page's conversation, the guest's own
+// slider otherwise. It sits here because the answer needs both halves — the
+// slider arithmetic of this module and `isRouted`, which the presence owns — and
+// this module already imports the presence, so the rule can live below both.
+//
+// Nothing else may spell it. Two answers to one question drift, and the one that
+// drifts leaves a guest audible while out of earshot.
+export function remoteGain(peer) {
+  if (!peer) return 0;
+  return state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
+}
+
+// applyGain writes that one value on both outputs of a pair. The gain node hears
+// it exactly; the media element fallback is a browser without Web Audio and can
+// not go over unity, so it takes the same number capped.
+export function applyGain(peer) {
+  if (!peer) return;
+  const g = remoteGain(peer);
+  if (peer.gain) peer.gain.gain.value = g;
+  if (peer.audioEl) peer.audioEl.volume = Math.min(g, 1);
+}
+
 // storedVolume reads the kept percent of one peer: from disk under its
 // fingerprint once that key is proven, from memory before that.
 export function storedVolume(peer) {
@@ -82,12 +105,9 @@ export function paintVolume(peer) {
     num.textContent = `${peer.vol}%`;
     range.value = String(peer.vol);
   }
-  // A guest out of the conversation is silent whatever its slider says: the
-  // routing of the presence owns the zero.
-  const g = state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
-  if (peer.gain) peer.gain.gain.value = g;
-  // The element path is only a fallback and can not go over unity.
-  if (peer.audioEl) peer.audioEl.volume = Math.min(g, 1);
+  // The labels are the slider; the sound is the one rule in `applyGain`, the
+  // same call the routing and the audio path make.
+  applyGain(peer);
 }
 
 // wireVolume connects the tile slider and the row slider of one peer to the one

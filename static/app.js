@@ -12136,13 +12136,6 @@
     );
     paintPresence();
   }
-  function applyGain(peer) {
-    if (!peer) return;
-    const on = isRouted(peer.id);
-    const g = state.deaf || !on ? 0 : volGain(peer.vol);
-    if (peer.gain) peer.gain.gain.value = g;
-    if (peer.audioEl) peer.audioEl.volume = Math.min(g, 1);
-  }
   function routeNow(peer) {
     applyGain(peer);
     if (!isRouted(peer.id)) paintPeerVideo(peer);
@@ -13256,10 +13249,10 @@
       const el2 = peer.audioEl || new Audio();
       el2.autoplay = true;
       el2.srcObject = new MediaStream([track]);
-      el2.volume = state.deaf || !isRouted(peer.id) ? 0 : Math.min(volGain(peer.vol), 1);
+      peer.audioEl = el2;
+      applyGain(peer);
       el2.play().catch(() => {
       });
-      peer.audioEl = el2;
       return;
     }
     dropAudio(peer);
@@ -13272,7 +13265,7 @@
     });
     peer.pump = pump;
     peer.gain = ctx.createGain();
-    peer.gain.gain.value = state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
+    applyGain(peer);
     peer.audioSrc = ctx.createMediaStreamSource(new MediaStream([track]));
     peer.audioSrc.connect(peer.gain);
     peer.gain.connect(ctx.destination);
@@ -13516,6 +13509,16 @@
     if (!Number.isFinite(n) || n <= 0) return 0;
     return Math.pow(Math.min(n, VOL_MAX) / 100, VOL_EXP);
   }
+  function remoteGain(peer) {
+    if (!peer) return 0;
+    return state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
+  }
+  function applyGain(peer) {
+    if (!peer) return;
+    const g = remoteGain(peer);
+    if (peer.gain) peer.gain.gain.value = g;
+    if (peer.audioEl) peer.audioEl.volume = Math.min(g, 1);
+  }
   function storedVolume(peer) {
     const raw = peer && peer.fp ? load(`vol.fp.${peer.fp}`) : "";
     const n = parseInt(raw || (peer ? volCall.get(peer.id) : ""), 10);
@@ -13541,9 +13544,7 @@
       num.textContent = `${peer.vol}%`;
       range.value = String(peer.vol);
     }
-    const g = state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
-    if (peer.gain) peer.gain.gain.value = g;
-    if (peer.audioEl) peer.audioEl.volume = Math.min(g, 1);
+    applyGain(peer);
   }
   function wireVolume(peer) {
     for (const { range } of volumePairs(peer)) {

@@ -20,7 +20,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const srcFile = (name) => path.join(clientDir, 'src', name);
+// PAIR_SRC points the bundle at another copy of the sources, which is how a
+// test is run against the code before a change and shown to fail on it.
+const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcFile = (name) => path.join(srcDir, name);
 
 const noop = () => {};
 
@@ -287,6 +290,8 @@ fs.writeFileSync(
     `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
     `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
     `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
+    `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
+    `export * as audio from ${JSON.stringify(srcFile('audio.ts'))};`,
   ].join('\n'),
   'utf8',
 );
