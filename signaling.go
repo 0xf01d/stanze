@@ -309,7 +309,7 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 				p.writeNow(conn, serverMsg{T: "error", Code: "unavailable"})
 				return
 			}
-			if !s.handleJoin(p, conn, m) {
+			if !s.handleJoin(p, conn, m, addr) {
 				return
 			}
 			// From here the deadline is the traffic budget. handleJoin armed
@@ -615,8 +615,13 @@ func mustJSON(v any) []byte {
 
 // handleJoin resolves the room and announces the new peer. It returns false if
 // the connection must be dropped.
-func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg) bool {
-	room, err := s.hub.join(m.Room, p)
+//
+// addr is the address the proxy saw, and it is what the per address share of
+// new rooms is counted against: without it one client can create rooms until
+// maxRooms is reached and lock everybody else out. The refusal is the same
+// `unavailable` a full room returns, so the two are not distinguishable.
+func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg, addr string) bool {
+	room, err := s.hub.joinFrom(m.Room, p, addr)
 	if err != nil {
 		// One answer for every failure: unknown room, malformed id, full
 		// room, over the room cap. Nothing is distinguishable.
