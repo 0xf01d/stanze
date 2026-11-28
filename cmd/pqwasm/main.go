@@ -9,8 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"math/big"
-	"sync"
 	"syscall/js"
 
 	"stanze/internal/pq"
@@ -416,39 +414,6 @@ func open(_ js.Value, args []js.Value) any {
 
 // ---------------------------------------------------------------- spake2
 
-// spakeRuns holds the exchanges in flight, so the scalar of a run stays in this
-// module and never reaches the page. The page only sees an id. The map is a
-// local resource, but a page that starts an exchange and never finishes it
-// would still grow it for as long as the tab lives, so it is capped and the
-// oldest run is evicted first. A run that is evicted fails its finish with
-// "no such exchange" instead of being kept forever.
-const spakeRunsMax = 256
-
-var (
-	spakeMu   sync.Mutex
-	spakeSeq  int
-	spakeRuns = map[int]*spake2.Side{}
-	spakeFifo []int
-)
-
-// spakeKeep adds one run and evicts the oldest while the map is over the cap.
-// Entries whose run is gone are dropped from the front on the way.
-func spakeKeep(id int, side *spake2.Side) {
-	spakeMu.Lock()
-	defer spakeMu.Unlock()
-	spakeRuns[id] = side
-	spakeFifo = append(spakeFifo, id)
-	for len(spakeFifo) > 0 {
-		if _, live := spakeRuns[spakeFifo[0]]; live {
-			if len(spakeRuns) <= spakeRunsMax {
-				break
-			}
-			delete(spakeRuns, spakeFifo[0])
-		}
-		spakeFifo = spakeFifo[1:]
-	}
-}
-
 // spakew derives w from the room passphrase. The salt is the room id, so the
 // same passphrase in another room gives another scalar.
 func spakew(_ js.Value, args []js.Value) any {
@@ -468,17 +433,6 @@ func spakew(_ js.Value, args []js.Value) any {
 	return reply(map[string]string{"w": b64e(out)})
 }
 
-func spakeScalar(s string) (*big.Int, error) {
-	raw, err := b64d(s)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || len(raw) > 32 {
-		return nil, errors.New("spake2: bad scalar")
-	}
-	return new(big.Int).SetBytes(raw), nil
-}
-
 func spakeStart(_ js.Value, args []js.Value) any {
 	var in struct {
 		W    string `json:"w"`
@@ -489,52 +443,11 @@ func spakeStart(_ js.Value, args []js.Value) any {
 	if err := json.Unmarshal([]byte(argString(args)), &in); err != nil {
 		return fail(err)
 	}
-	w, err := spakeScalar(in.W)
+	id, msg, err := spakeBegin(in.W, in.Role, in.A, in.B)
 	if err != nil {
 		return fail(err)
 	}
-	a, err := b64d(in.A)
-	if err != nil {
-		return fail(err)
-	}
-	b, err := b64d(in.B)
-	if err != nil {
-		return fail(err)
-	}
-	role := spake2.A
-	if in.Role == "B" {
-		role = spake2.B
-	}
-	side, err := spake2.Start(role, w, a, b)
-	if err != nil {
-		return fail(err)
-	}
-	spakeMu.Lock()
-	spakeSeq++
-	id := spakeSeq
-	spakeMu.Unlock()
-	spakeKeep(id, side)
-	return reply(map[string]any{"id": id, "msg": b64e(side.Message())})
-}
-
-// spakeLookup returns one run by id. The caller uses it outside the lock; the
-// side refuses a second Finish or Verify on its own.
-func spakeLookup(id int) (*spake2.Side, error) {
-	spakeMu.Lock()
-	defer spakeMu.Unlock()
-	side, ok := spakeRuns[id]
-	if !ok {
-		return nil, errors.New("spake2: no such exchange")
-	}
-	return side, nil
-}
-
-func spakeDrop(id int) {
-	spakeMu.Lock()
-	delete(spakeRuns, id)
-	// The fifo entry stays: it names a run that is gone, and the next eviction
-	// skips it, so the queue is trimmed from the front only.
-	spakeMu.Unlock()
+	return reply(map[string]any{"id": id, "msg": msg})
 }
 
 func spakeFinish(_ js.Value, args []js.Value) any {
@@ -545,23 +458,14 @@ func spakeFinish(_ js.Value, args []js.Value) any {
 	if err := json.Unmarshal([]byte(argString(args)), &in); err != nil {
 		return fail(err)
 	}
-	side, err := spakeLookup(in.ID)
+	ke, conf, err := spakeFinishRun(in.ID, in.Msg)
 	if err != nil {
+		if errors.Is(err, errNotAPoint) {
+			return reply(map[string]any{"error": "not a point"})
+		}
 		return fail(err)
 	}
-	msg, err := b64d(in.Msg)
-	if err != nil {
-		// A run whose peer message does not decode is dropped too: it can
-		// never finish, and keeping it would only hold its slot.
-		spakeDrop(in.ID)
-		return fail(err)
-	}
-	ke, conf, err := side.Finish(msg)
-	if err != nil {
-		spakeDrop(in.ID)
-		return reply(map[string]any{"error": "not a point"})
-	}
-	return reply(map[string]string{"ke": b64e(ke), "conf": b64e(conf)})
+	return reply(map[string]string{"ke": ke, "conf": conf})
 }
 
 // spakeverify checks the peer's confirmation and drops the run, so one exchange
@@ -574,15 +478,9 @@ func spakeverify(_ js.Value, args []js.Value) any {
 	if err := json.Unmarshal([]byte(argString(args)), &in); err != nil {
 		return fail(err)
 	}
-	side, err := spakeLookup(in.ID)
+	ok, err := spakeVerifyRun(in.ID, in.Tag)
 	if err != nil {
 		return fail(err)
 	}
-	tag, err := b64d(in.Tag)
-	if err != nil {
-		return fail(err)
-	}
-	ok := side.Verify(tag)
-	spakeDrop(in.ID)
 	return reply(map[string]any{"ok": ok})
 }
