@@ -17,6 +17,10 @@ const MENUS = [
   // could not open and the avatar pick inside it could not be reached. It holds
   // the two choices about the guest itself: the sheet and the availability.
   ['menu-you-btn', 'menu-you'],
+  // The slot a map's rows live in (WA.ui.registerMenuCommand). It is in the
+  // table so its own panel opens, closes and walks with the arrow keys like
+  // every other one; the slot is hidden until a map registers a row.
+  ['menu-map-btn', 'menu-map'],
 ];
 
 // fitMenu keeps a drop-down inside the window. A panel hangs from its slot to

@@ -49,6 +49,14 @@
  handed to the door the map already uses. `WA.controls` is one member: a hold on
  this guest's walk keys, which the page caps and ends on its own clock. The
  members this tree refuses, and why, are in NAV_CONTROLS.md.
+
+ A script may also put something on the page: `WA.ui.openPopup` asks for a
+ message box and `WA.ui.registerMenuCommand` for a row in the menu bar. Both
+ cross as text this file bounds and both are drawn by `uiapi.ts` from nodes it
+ builds, never from markup a map wrote; a button is an id and a label, so a
+ click on one is a message back into the frame and the map's own function runs
+ there. Both die with the frame. The members this tree refuses, and why, are in
+ WA_UI_INVENTORY.md.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -91,6 +99,12 @@ import {
   STATE_LIST_MAX,
   STATE_NUM_MAX,
   STATE_TEXT_MAX,
+  UI_BUTTONS_MAX,
+  UI_TEXT_MAX,
+  uiClass,
+  uiId,
+  uiLabel,
+  uiText,
   ZONES_KEPT,
 } from './bounds.js';
 // A zone's id alphabet and display name size are the loader's own: an id a map
@@ -184,6 +198,23 @@ export type ScriptHost = {
   // line that arrives before the frame says ready waits in a short queue and
   // goes out when it does; a frame that never answers keeps the tail and no more.
   chat(name: string, text: string): void;
+  // What this page holds of a box or a row is the drawing module's to answer
+  // (`uiapi.ts` `uiBoxes` and `uiRows`): one record of one thing, so a host that
+  // also kept a list would be a second answer to "what does the guest see". This
+  // file records only the picks it posted, because a click leaves it and nothing
+  // else here could say whether it arrived.
+  //
+  // picked is every click on a box button or a menu row this page has posted
+  // back into the frame, oldest first: the pair the frame received. It is the
+  // observable a test reads to prove a click left the page at all, and a click
+  // the page dropped never appears here.
+  picked(): { id: string; button: string }[];
+  // pick posts one click back into the frame: the id of the box or the row, and
+  // for a box the button within it. It is called by the page's one click
+  // handler and never by a script, and it answers false when there is no frame
+  // to deliver to. It is the only way a map's function ever runs after a click,
+  // and it runs in the frame, where the map's code already lives.
+  pick(id: string, button: string): boolean;
   // close takes the frame out of the page and stops listening.
   close(): void;
 };
@@ -211,6 +242,8 @@ function inert(reason: string): ScriptHost {
     zone: () => false,
     zones: () => [],
     chat: () => {},
+    picked: () => [],
+    pick: () => false,
     close: () => {},
   };
 }
@@ -317,6 +350,27 @@ export type ScriptSink = {
   // release ends a hold early. It is a courtesy: the page's own deadline ends one
   // whether a script asks or not.
   release?: () => boolean;
+  // popup is a message box a script asked this page to draw, already bounded:
+  // an id, the words, up to UI_BUTTONS_MAX buttons of an id and a label, and the
+  // one link this tree adds, already through `navUrl` so it is an `http`/`https`
+  // URL or an empty string. The page paints it from nodes it builds and answers
+  // the id it holds, or an empty string when it could not draw one.
+  popup?: (
+    id: string,
+    text: string,
+    buttons: { id: string; label: string; cls: string }[],
+    link: string,
+  ) => string;
+  // closePopup is a box a script asked to take down, by the id it opened it
+  // under. It answers whether there was one.
+  closePopup?: (id: string) => boolean;
+  // menu is one row a script registered, already bounded: an id, the words, and
+  // nothing that runs code. The page draws the row and answers the id it holds,
+  // or an empty string when it could not add one.
+  menu?: (id: string, text: string) => string;
+  // unmenu is the row's unregister handle: the id a script wants gone, answered
+  // true when there was one.
+  unmenu?: (id: string) => boolean;
 };
 
 // One message as far as this file trusts it: an object out of a frame whose
@@ -359,6 +413,11 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   const offers: { url: string }[] = [];
   const roomsAsked: { id: string }[] = [];
   const holdsAsked: { ms: number }[] = [];
+  // Every click on a box button or a menu row this host has posted back into the
+  // frame, oldest first and capped like the rest. It is the one record here: the
+  // boxes and the rows themselves are the drawing module's ("uiapi.ts"), so
+  // there is one answer to what a guest sees and this is only the traffic.
+  const picksHeld: { id: string; button: string }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -385,6 +444,10 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     room: onRoom,
     hold: onHold,
     release: onRelease,
+    popup: onPopup,
+    closePopup: onClosePopup,
+    menu: onMenu,
+    unmenu: onUnmenu,
   } = sink;
 
   // The last place and tag list the tick handed the frame, so a still guest
@@ -526,6 +589,63 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // that calls restore and never the thing a hold depends on.
       if (onRelease) onRelease();
     },
+    pop(data) {
+      // A message box a script asked this page to draw. Every field is read here
+      // and bounded here, so `uiapi.ts` is handed values it can trust and never
+      // a shape it has to guess at: the id is matched against the same alphabet
+      // a shared variable uses, the words and every label are printed and cut,
+      // each button is one id and one label with a class word from WA's own six,
+      // and the one link goes through `navUrl` — the allowlist `WA.nav.openTab`
+      // uses, imported rather than written again — so a `javascript:` in a
+      // message is dropped before a node exists for it and the box still draws
+      // its words. A refused link is not an error: it is a box with no link.
+      const id = uiId(data.id);
+      if (!id) return;
+      const text = uiText(data.text, UI_TEXT_MAX);
+      if (!text) return;
+      const buttons: { id: string; label: string; cls: string }[] = [];
+      for (const one of Array.isArray(data.buttons) ? data.buttons : []) {
+        if (buttons.length >= UI_BUTTONS_MAX) break;
+        if (!one || typeof one !== 'object') continue;
+        const bag = one as Record<string, unknown>;
+        const label = uiLabel(bag.label);
+        if (!label) continue;
+        buttons.push({
+          id: uiId(bag.id) || 'b' + (buttons.length + 1),
+          label,
+          cls: uiClass(bag.className),
+        });
+      }
+      const link = navUrl(data.link);
+      if (onPopup) onPopup(id, text, buttons, link);
+    },
+    unpop(data) {
+      // `WA.ui.closePopup`, which carries one id: a box the page is holding goes
+      // down, and one it never drew is a close that does nothing rather than an
+      // error. A script that closes a box twice is a script with its own bug,
+      // and its complaint belongs in its own frame.
+      const id = uiId(data.id);
+      if (!id) return;
+      if (onClosePopup) onClosePopup(id);
+    },
+    menu(data) {
+      // One row a script asked to add to the menu bar. The id and the words are
+      // bounded the same way a box's are; the row carries no code, so the click
+      // that follows is a message back into the frame and the map's own
+      // function is what runs. A row the page refuses to add (over its cap) is a
+      // row a later `unmenu` finds nothing for, which is honest silence.
+      const id = uiId(data.id);
+      const text = uiLabel(data.text);
+      if (!id || !text) return;
+      if (onMenu) onMenu(id, text);
+    },
+    unmenu(data) {
+      // The unregister handle: the id a script wants gone. It is the same call
+      // WA's `Menu.remove()` makes, carried as one message.
+      const id = uiId(data.id);
+      if (!id) return;
+      if (onUnmenu) onUnmenu(id);
+    },
     npc(data) {
       const x = Number(data.x);
       const y = Number(data.y);
@@ -648,6 +768,21 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     offers: () => offers.map((one) => ({ ...one })),
     rooms: () => roomsAsked.map((one) => ({ ...one })),
     holds: () => holdsAsked.map((one) => ({ ...one })),
+    picked: () => picksHeld.map((one) => ({ ...one })),
+    // One click on one box button or one row, posted into the frame so the map's
+    // own function is what runs. The message is the pair as the page recorded it,
+    // and a frame that has gone answers false instead of costing a delivery.
+    pick(id: string, button: string) {
+      const at = uiId(id);
+      const which = typeof button === 'string' ? uiId(button) : '';
+      if (!at) return false;
+      picksHeld.push({ id: at, button: which });
+      if (picksHeld.length > PLAYER_MOVES_KEPT) picksHeld.shift();
+      const win = frame.contentWindow;
+      if (!win) return false;
+      win.postMessage({ k: 'pick', id: at, b: which }, '*');
+      return true;
+    },
     // A place this page's own walker is at, handed to the frame so a script's
     // `getPosition` is this guest and never a number off a wire. The message goes
     // out only when the rounded place changed: a still guest costs one string
@@ -754,6 +889,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       offers.length = 0;
       roomsAsked.length = 0;
       holdsAsked.length = 0;
+      picksHeld.length = 0;
       lastPos = '';
       lastTags = '';
       phase = 'idle';

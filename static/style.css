@@ -1068,6 +1068,36 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   text-align: center;
 }
 .world-hold[hidden] { display: none; }
+/* The message boxes a map asks for (WA.ui.openPopup). The container is an empty
+   div until a script opens a box, so a map that never calls one costs the page
+   no space and no paint. A box is a panel over the bottom-left of the map, above
+   the note, and it carries text this page built and buttons it made: a map's
+   message is a message and never a document. It is not modal: the map keeps
+   walking behind it, because a popup WorkAdventure draws does not take the
+   guest's keys away and this one must not either. */
+.world-box { position: absolute; left: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; max-width: min(320px, calc(100% - 16px)); z-index: 3; }
+.world-box[hidden], .world-box:empty { display: none; }
+.ui-box { margin: 0; padding: 6px 8px; border: 2px solid; border-color: #fff var(--edge) var(--edge) #fff; background: var(--panel); color: var(--ink); font-size: var(--fs-smaller); box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35); }
+.ui-box-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-box-link { display: block; margin-top: 4px; color: inherit; font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-box-link:hover, .ui-box-link:focus-visible { text-decoration: underline; }
+.ui-box-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ui-box-button { min-height: 20px; padding: 0 7px; font: inherit; font-size: var(--fs-smaller); border: 1px solid var(--edge); background: var(--panel); color: var(--ink); cursor: pointer; }
+.ui-box-button:hover, .ui-box-button:focus-visible { border-color: var(--ink); }
+.ui-box-primary { border-color: var(--ink); font-weight: 600; }
+.ui-box-success { border-color: #2a6b2a; }
+.ui-box-warning { border-color: #8a6a00; }
+.ui-box-error { border-color: #8a2a2a; }
+.ui-box-disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 760px), (max-aspect-ratio: 5/4) {
+  /* On a narrow box the strip takes the bottom, so the boxes sit above it and
+     clear of the hold's line. */
+  .world-box { bottom: auto; top: 8px; left: 8px; right: 8px; max-width: none; }
+}
+/* A row a map registered (WA.ui.registerMenuCommand) is an item of this page's
+   own menu, so it needs nothing of its own here; its slot is hidden by the
+   markup and shown the moment the first row arrives. */
+
 @media (max-width: 760px), (max-aspect-ratio: 5/4) {
   /* On a narrow box the strip takes the top, so the hold moves under it and the
      link goes bottom left, clear of the note's own row. */

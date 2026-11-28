@@ -26,6 +26,7 @@ import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from './navapi.js';
+import { uiBindHost, uiReset, uiSink } from './uiapi.js';
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
@@ -172,6 +173,53 @@ function paintNav(link: { url: string; host: string } | null) {
   button.title = link ? link.url : '';
 }
 
+// uiHost is the one object `uiapi.ts` draws through: the two containers the
+// boxes and the rows live in, and the two clicks that go back into the frame. It
+// is built lazily and rebuilt on every bind, because the containers are in the
+// document from the start and a page that never binds a map's script never hands
+// this module anything.
+//
+// A map that registers nothing leaves both containers empty: the row slot stays
+// hidden and the box container draws nothing, so the menu bar and the map look
+// exactly as they did before this member existed. That is the "no visible change"
+// half of the issue, and it is why the slot ships hidden in the markup.
+function paintUi() {
+  const box = $('world-box');
+  const list = $('menu-map-list');
+  const slot = $('menu-map-slot');
+  if (box) box.hidden = !box.children.length;
+  if (slot && list) slot.hidden = !list.children.length;
+}
+
+// bindUi hands `uiapi.ts` the containers and the two click paths. A click on a
+// box's button or on a row posts one message into the frame and nothing else:
+// the map's own function runs there, which is the whole reason a row is safe to
+// put in this page's menu bar.
+function bindUi() {
+  const box = $('world-box');
+  const list = $('menu-map-list');
+  if (!box || !list) return;
+  uiBindHost({
+    boxes: box,
+    rows: list,
+    pick: (boxId, buttonId) => {
+      if (host) host.pick(boxId, buttonId);
+    },
+    menu: (rowId) => {
+      if (host) host.pick(rowId, '');
+      // A row's click closes the panel it was in, so the guest is back on the
+      // map: a menu that stayed open would be the one thing a script could put
+      // between a guest and the room.
+      const panel = $('menu-map');
+      const btn = $('menu-map-btn');
+      if (panel) panel.hidden = true;
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    },
+    changed: paintUi,
+  });
+  paintUi();
+}
+
 // paintHold is what the view calls when a hold starts and when it ends, and the
 // world tick calls it again while one is on so the countdown is the page's clock
 // and not a timer: a guest reads the seconds they have left, and the line goes
@@ -265,6 +313,12 @@ export async function worldEnter(room: string, start?: string) {
     // took away. Both are re-bound to this room's nodes before the script starts.
     navBindPaint(paintNav);
     navReset();
+    // The boxes and the rows a map asks for belong to that map too: both go
+    // with the room, and both containers are re-bound to this room's nodes
+    // before the script starts. A map that asks for neither leaves the menu bar
+    // and the map exactly as they were.
+    bindUi();
+    uiReset();
     chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
@@ -316,6 +370,11 @@ export async function worldEnter(room: string, start?: string) {
           // loading has no view and answers null, which holds nothing.
           () => view,
         ),
+        // WA.ui: the boxes and the rows a map asks this page to draw. Both are
+        // drawn by `uiapi.ts` from nodes it builds, both are bounded in the host
+        // before they arrive, and a map that asks for neither costs this page
+        // nothing: no node, no console line and no visible change.
+        ...uiSink(),
       });
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
@@ -403,6 +462,10 @@ export function worldLeave() {
   // could spend the keys.
   navBindPaint(null);
   navReset();
+  // The boxes and the rows go with the map that asked for them: a guest who has
+  // walked out of a room must not be left with a row that calls a script which is
+  // gone, or a box over a map they are no longer standing on.
+  uiReset();
   lastHoldLeft = 0;
   paintHold(0);
   eventBind(null);
