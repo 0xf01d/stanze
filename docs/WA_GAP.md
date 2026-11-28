@@ -56,7 +56,7 @@ ahead; on the map-authoring surface it is behind.
 | `WA.nav.*`, `WA.controls.*` (disable controls, camera lock) | **missing** | |
 | `WA.event` broadcast between guests | done | `events.ts`, `static/script-host.js` `WA.event`; `evt` frame in `WORLD_CONTRACT` §1 |
 | iframe areas: a URL opened on a zone | **missing** | see 2.4 |
-| NPCs driven by a script | **missing** | |
+| NPCs driven by a script | done, read-only | `WA.room.addNpc(id, name, x, y)` names a figure at a place; the page draws it (avatar id `npc:<id>`), clamped to the map, capped at 8, name cleaned like a chat line, and never on a square a guest holds (`npcs.ts`, `WORLD_CONTRACT` §2). A figure is fixed: there is no `moveNpc` and no walk path yet |
 | Inline map editor (place objects, define areas, live) | **missing** | WA authors without Tiled have no path here |
 
 Cost note: a script host is not one feature. It is an isolated frame, a message

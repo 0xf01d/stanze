@@ -39,7 +39,11 @@ const HOST_PAGE = '/script-host.html';
 // file a map names and can be wrong, so every field is clamped here and the rest
 // of the page never sees an unbounded string.
 const SAY_MAX = 500;
-const NPC_MAX = 8;
+// NPC_MAX is how many figures a script may put on the map. The ceiling lives
+// here because this file is where a script's request is bounded, and
+// `client/src/npcs.ts` imports it rather than keeping a second copy that could
+// drift.
+export const NPC_MAX = 8;
 const NAME_MAX = 24;
 // One event is bounded here harder than a line of chat, because it crosses to
 // every other guest: a name of 32 characters out of a slug alphabet, and a
@@ -216,20 +220,28 @@ export function startScript(
       return;
     }
     if (kind === 'npc') {
-      if (npcs.length >= NPC_MAX) return;
       const x = Number(data.x);
       const y = Number(data.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       const id = String(data.id || 'npc-' + npcs.length)
         .toLowerCase()
         .replace(/[^a-z0-9-]+/g, '-')
+        // The dashes at either end are dropped, so two spellings of one name are
+        // one id on both sides of the channel and the map draws one figure.
+        .replace(/^-+|-+$/g, '')
         .slice(0, NAME_MAX);
       if (!id) return;
       const name = String(data.name || id)
         .replace(/[\p{C}]/gu, '')
         .trim()
         .slice(0, NAME_MAX);
-      npcs.push({ id, name: name || id, x: Math.round(x), y: Math.round(y) });
+      // A second request under an id this page already holds is the figure
+      // moving or being renamed, not a new figure: a script that steers one on a
+      // timer must not spend the cap on the same name. The cap counts figures.
+      const at = npcs.findIndex((one) => one.id === id);
+      const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
+      if (at >= 0) npcs[at] = spot;
+      else if (npcs.length < NPC_MAX) npcs.push(spot);
     }
   };
   window.addEventListener('message', onMessage);
