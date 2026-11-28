@@ -2911,21 +2911,16 @@
   async function lookPublish(track) {
     if (!state.outStream) return;
     if (state.freeze && track !== state.freezeTrack) return;
-    const senders = Array.from(state.peers.values()).filter((peer) => {
+    const swapped = Array.from(state.peers.values()).filter((peer) => {
       const tr = peer.tx && peer.tx.video;
-      return tr && !peer.waiting && tr.sender.track !== track;
+      return tr && tr.sender.track !== track;
     });
-    if (senders.length) state.lookSwaps++;
+    if (swapped.length) state.lookSwaps++;
     for (const old of state.outStream.getVideoTracks()) {
       if (old !== track) state.outStream.removeTrack(old);
     }
     if (track && !state.outStream.getVideoTracks().includes(track)) state.outStream.addTrack(track);
-    await Promise.all(
-      senders.map(async (peer) => {
-        await peer.tx.video.sender.replaceTrack(track).catch(() => {
-        });
-      })
-    );
+    for (const peer of state.peers.values()) attach(peer, "video", track);
     paintSelfCam(true);
   }
   async function freezeShot() {
@@ -3064,11 +3059,7 @@
     if (state.outStream) {
       for (const old of state.outStream.getVideoTracks()) state.outStream.removeTrack(old);
       if (track) state.outStream.addTrack(track);
-      for (const peer of state.peers.values()) {
-        const tr = peer.tx && peer.tx.video;
-        if (tr && !peer.waiting) tr.sender.replaceTrack(track || null).catch(() => {
-        });
-      }
+      for (const peer of state.peers.values()) attach(peer, "video", track || null);
     }
     paintSelfCam(!!track && state.cam);
   }
@@ -6407,7 +6398,7 @@
       const wake = () => done(null);
       const onOpen = () => done(dc);
       const onClose = () => done(null);
-      const attach = (channel) => {
+      const attach2 = (channel) => {
         dc = channel;
         if (!dc) return done(null);
         if (dc.readyState === "open") return done(dc);
@@ -6416,10 +6407,10 @@
         dc.addEventListener("close", onClose);
       };
       st.wake = wake;
-      if (peer.dc) attach(peer.dc);
+      if (peer.dc) attach2(peer.dc);
       else if (peer.dcPromise) {
         peer.dcPromise.then((channel) => {
-          if (st.wake === wake) attach(channel);
+          if (st.wake === wake) attach2(channel);
         });
       }
       timer = setTimeout(wake, FILE_OPEN_WAIT);
@@ -11240,7 +11231,7 @@
     presenceDebug("route " + shortPeer(peerId) + " " + (on ? "on" : "off") + where(peer));
     if (!peer) return;
     applyGain(peer);
-    sendGate(peer, on);
+    for (const kind of ["video", "screen"]) attach(peer, kind, on ? void 0 : null);
     paintPeerVideo(peer);
     paintPeerScreen(peer);
     stageLayoutSoon();
@@ -11329,12 +11320,8 @@
   }
 
   // src/screen.ts
-  async function replaceScreenTrack(track) {
-    for (const peer of state.peers.values()) {
-      const tr = peer.tx && peer.tx.screen;
-      if (tr && !peer.waiting) await tr.sender.replaceTrack(track || null).catch(() => {
-      });
-    }
+  function replaceScreenTrack(track) {
+    for (const peer of state.peers.values()) attach(peer, "screen", track || null);
   }
   var shareEnded = null;
   function releaseShareEnded(video) {
@@ -11366,7 +11353,7 @@
       releaseShareEnded(video);
       shareEnded = () => stopShare();
       video.addEventListener("ended", shareEnded, { once: true });
-      await replaceScreenTrack(video);
+      replaceScreenTrack(video);
       const tile = makeTile(state.name, state.name, true, true);
       tile.dataset.state = "connected";
       tile.querySelector(".state").textContent = "your screen";
@@ -11400,7 +11387,7 @@
     }
     state.screen = null;
     sendState();
-    await replaceScreenTrack(null);
+    replaceScreenTrack(null);
     if (state.screenTile) {
       state.screenTile.remove();
       state.screenTile = null;
@@ -11758,6 +11745,26 @@
     }
     return true;
   }
+  function liveTrack(kind) {
+    if (kind === "screen") return state.screen && state.screen.getVideoTracks()[0] || null;
+    return state.outStream && state.outStream.getTracks().find((t) => t.kind === kind) || null;
+  }
+  function attach(peer, kind, track = liveTrack(kind)) {
+    if (!peer || !peer.tx) return;
+    const tr = peer.tx[kind];
+    if (!tr || !tr.sender) return;
+    if (kind !== "audio" && !track) {
+      if (!tr.sender.track) return;
+    }
+    if (track && (peer.sealed === false || peer.waiting)) return;
+    if (track && (!peer.pass || !peer.pass.done)) return;
+    if (track && kind !== "audio" && !isRouted(peer.id)) return;
+    if (track && isAttached(peer, kind, track)) return;
+    if (!track && !tr.sender.track) return;
+    tr.sender.replaceTrack(track).catch(() => {
+    });
+    if (track && kind === "video") capVideoSender(tr.sender);
+  }
   function preparePeer(peer) {
     if (peer.tx) return;
     if (!peer.pass || !peer.pass.done) {
@@ -11780,56 +11787,13 @@
         peer.sealed = false;
         continue;
       }
-      const track = kind === "screen" ? state.screen && state.screen.getVideoTracks()[0] : state.outStream && state.outStream.getTracks().find((t) => t.kind === kind);
-      if (!track) continue;
-      if (peer.waiting) continue;
-      if (media === "video" && !isRouted(peer.id)) continue;
-      if (isAttached(peer, kind, track)) continue;
-      tr.sender.replaceTrack(track).catch(() => {
-      });
-      if (kind === "video") capVideoSender(tr.sender);
-    }
-  }
-  function attachTrack(peer, track) {
-    if (peer.sealed === false || peer.waiting) return;
-    if (!peer.pass || !peer.pass.done) return;
-    const tr = peer.tx && peer.tx[track.kind];
-    if (!tr || isAttached(peer, track.kind, track)) return;
-    tr.sender.replaceTrack(track).catch(() => {
-    });
-    if (track.kind === "video") capVideoSender(tr.sender);
-  }
-  function attachScreen(peer) {
-    if (peer.sealed === false || peer.waiting) return;
-    if (!peer.pass || !peer.pass.done) return;
-    const tr = peer.tx && peer.tx.screen;
-    const track = state.screen && state.screen.getVideoTracks()[0];
-    if (tr && track && !isAttached(peer, "screen", track))
-      tr.sender.replaceTrack(track).catch(() => {
-      });
-  }
-  function sendGate(peer, on) {
-    if (!peer || !peer.tx) return;
-    for (const kind of ["video", "screen"]) {
-      const tr = peer.tx[kind];
-      if (!tr || !tr.sender) continue;
-      if (on) {
-        const track = kind === "screen" ? state.screen && state.screen.getVideoTracks()[0] : state.outStream && state.outStream.getTracks().find((t) => t.kind === "video");
-        if (!track || isAttached(peer, kind, track)) continue;
-        tr.sender.replaceTrack(track).catch(() => {
-        });
-        if (kind === "video") capVideoSender(tr.sender);
-      } else {
-        if (!tr.sender.track) continue;
-        tr.sender.replaceTrack(null).catch(() => {
-        });
-      }
+      attach(peer, kind);
     }
   }
   function publishTrack(track) {
     if (!track) return;
     for (const peer of state.peers.values()) {
-      if (peer.pc) attachTrack(peer, track);
+      if (peer.pc) attach(peer, track.kind, track);
     }
   }
   function isAttached(peer, kind, track) {
@@ -12839,8 +12803,7 @@
       if (!state.waitingRoom) admitAllHeld();
       if (state.outStream) {
         for (const peer2 of state.peers.values()) {
-          for (const track of state.outStream.getTracks()) attachTrack(peer2, track);
-          attachScreen(peer2);
+          for (const kind of ["audio", "video", "screen"]) attach(peer2, kind);
         }
       }
       sendState();
@@ -12854,8 +12817,7 @@
     if (peer.fp) state.insideFps.add(peer.fp);
     asrAnnounce(peer);
     if (peer.pc && state.outStream) {
-      for (const track of state.outStream.getTracks()) attachTrack(peer, track);
-      attachScreen(peer);
+      for (const kind of ["audio", "video", "screen"]) attach(peer, kind);
     }
     paintWaiting();
   }
