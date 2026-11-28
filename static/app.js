@@ -5142,14 +5142,16 @@
         return;
       }
       if (kind === "npc") {
-        if (npcs.length >= NPC_MAX) return;
         const x = Number(data.x);
         const y = Number(data.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, NAME_MAX);
+        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_MAX);
         if (!id) return;
         const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NAME_MAX);
-        npcs.push({ id, name: name || id, x: Math.round(x), y: Math.round(y) });
+        const at = npcs.findIndex((one) => one.id === id);
+        const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
+        if (at >= 0) npcs[at] = spot;
+        else if (npcs.length < NPC_MAX) npcs.push(spot);
       }
     };
     window.addEventListener("message", onMessage);
@@ -5202,6 +5204,50 @@
         phase = "idle";
       }
     };
+  }
+
+  // src/npcs.ts
+  var NPC_KEY = "npc:";
+  var NPC_ID_MAX = 24;
+  var NPC_NAME_MAX = 24;
+  function npcCell(x, y) {
+    return Math.round(Number(x) || 0) + "," + Math.round(Number(y) || 0);
+  }
+  function npcSlug(raw) {
+    return String(raw ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NPC_ID_MAX);
+  }
+  function npcName(raw, id) {
+    if (typeof raw !== "string") return id;
+    const clean = raw.replace(/[\p{C}]/gu, "").trim().slice(0, NPC_NAME_MAX).trim();
+    return clean || id;
+  }
+  function npcSpots(asked, map, held) {
+    const out = [];
+    if (!Array.isArray(asked)) return out;
+    const width = Number(map && map.width);
+    const height = Number(map && map.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return out;
+    const ids = /* @__PURE__ */ new Set();
+    const cells = /* @__PURE__ */ new Set();
+    for (const one of asked) {
+      if (out.length >= NPC_MAX) break;
+      if (!one || typeof one !== "object") continue;
+      const record = one;
+      const id = npcSlug(record.id);
+      if (!id || ids.has(id)) continue;
+      if (typeof record.x !== "number" || typeof record.y !== "number") continue;
+      const x = record.x;
+      const y = record.y;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const px = Math.round(Math.max(0, Math.min(width, x)));
+      const py = Math.round(Math.max(0, Math.min(height, y)));
+      const cell = npcCell(px, py);
+      if (cells.has(cell) || held && held.has(cell)) continue;
+      ids.add(id);
+      cells.add(cell);
+      out.push({ key: NPC_KEY + id, id, name: npcName(record.name, id), x: px, y: py });
+    }
+    return out;
   }
 
   // src/events.ts
@@ -5301,6 +5347,9 @@
     zones: [],
     doors: 0,
     lastDoor: "",
+    // npcs is how many figures a map's script asked for are on the map this tick,
+    // after the bounds. A map with no script reports 0.
+    npcs: 0,
     lastSentAt: 0
     // the clock of the last frame out, for a test of the stop edge
   };
@@ -5358,6 +5407,7 @@
       });
       worldStats.loaded++;
       worldStats.frames = 0;
+      worldStats.npcs = 0;
       if (host) host.close();
       host = startScript("", () => {
       });
@@ -5426,6 +5476,7 @@
     chatOnHeard(null);
     posReset();
     sheets = [];
+    worldStats.npcs = 0;
     paintPresence();
     const box = document.getElementById("world-view");
     if (box) box.hidden = true;
@@ -5593,6 +5644,7 @@
       }
     }
     if (changed) view.paintNear(near);
+    syncNpcs(points);
     const cams = /* @__PURE__ */ new Map();
     for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
     view.marks(cams);
@@ -5648,12 +5700,51 @@
     }
     for (const id of [...avatars.keys()]) {
       if (id === "self") continue;
+      if (id.startsWith(NPC_KEY)) continue;
       if (!state.peers.has(id) || !points.has(id)) {
         avatars.delete(id);
         posForget(id);
       }
     }
     view.mark();
+  }
+  function syncNpcs(points) {
+    if (!view || !walker || !sheets.length) return;
+    const held = /* @__PURE__ */ new Set();
+    held.add(npcCell(walker.x, walker.y));
+    for (const at of points.values()) held.add(npcCell(at.x, at.y));
+    const spots = npcSpots(
+      host ? host.npcs() : [],
+      { width: view.world.widthPx, height: view.world.heightPx },
+      held
+    );
+    const avatars = view.avatars;
+    const keep = /* @__PURE__ */ new Set();
+    for (const spot of spots) {
+      keep.add(spot.key);
+      const one = avatars.get(spot.key);
+      if (!one) {
+        avatars.set(spot.key, {
+          id: spot.key,
+          name: spot.name,
+          x: spot.x,
+          y: spot.y,
+          dir: 0,
+          moving: false,
+          sheet: sheetFor(spot.key, sheets, false)
+        });
+        continue;
+      }
+      if (one.x !== spot.x || one.y !== spot.y || one.name !== spot.name) {
+        one.x = spot.x;
+        one.y = spot.y;
+        one.name = spot.name;
+      }
+    }
+    for (const id of [...avatars.keys()]) {
+      if (id.startsWith(NPC_KEY) && !keep.has(id)) avatars.delete(id);
+    }
+    worldStats.npcs = keep.size;
   }
   function worldDrop(peerId) {
     if (view) view.avatars.delete(peerId);
@@ -5775,6 +5866,19 @@
         npcs: host ? host.npcs() : [],
         events: host ? host.events() : []
       }),
+      // figures is what the map actually draws for the script's npc requests: the
+      // avatar key, the place after the clamp, and the name after the clean. It is
+      // the observable for a browser test that wants the drawn figure and not the
+      // request, and it answers an empty list for a map with no script.
+      figures: () => {
+        const out = [];
+        if (!view) return out;
+        for (const one of view.avatars.values()) {
+          if (!String(one.id).startsWith(NPC_KEY)) continue;
+          out.push({ key: one.id, name: one.name, x: Math.round(one.x), y: Math.round(one.y) });
+        }
+        return out.sort((a, b) => a.key < b.key ? -1 : 1);
+      },
       // start is the zone this room lands a guest on, if the map names one.
       start: () => view ? view.world.zones.filter((one) => one.start).map((one) => one.id) : [],
       near: () => view ? [...near] : [],

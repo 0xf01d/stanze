@@ -431,7 +431,7 @@ not name is dropped:
 | `ready` | none | the script ran its whole body; held chat lines are handed over |
 | `failed` | none | the script did not load or threw; the map keeps walking |
 | `say` | `text` | draws one line in the room log as `map script`, never as a guest; `text` is sliced to 500 and the last 50 are kept |
-| `npc` | `id`, `name`, `x`, `y` | asks the map for one avatar; the first 8 only, `id` normalised to `[a-z0-9-]{1,24}`, coordinates rounded |
+| `npc` | `id`, `name`, `x`, `y` | asks the map for one figure; see "Figures a script asks for" below |
 
 **Messages the page sends** — one kind, and it is the room's chat:
 
@@ -459,6 +459,64 @@ not name is dropped:
   for a map that has a script and cleared on `worldLeave`. A map with no script
   sets no sink, so a room that never uses this costs one null check per heard
   line and behaves exactly as before.
+
+#### Figures a script asks for: `WA.room.addNpc`
+
+`WA.room.addNpc(id, name, x, y)` asks for a **figure** on the map: a named
+character at a place, driven by the script and by nothing else. The script asks
+and the map decides. Nothing a script sends is trusted with a place or a name.
+
+The request is recorded by the host (`client/src/scripthost.ts`) and turned into
+a drawn avatar by `client/src/npcs.ts`, and the bounds are applied in both places
+because both read a script's data:
+
+- **Count.** At most **8** figures (`NPC_MAX`, in both files). A request under an
+  id the page already holds is the same figure *moved or renamed*, not a ninth:
+  a script that steers one on a timer does not spend the cap on one name.
+- **Id.** Lowercased, everything outside `[a-z0-9-]` collapsed to one dash, the
+  dashes at either end dropped, cut to **24**. An id that comes out empty is
+  dropped, and so is a second figure that slugs to an id already held.
+- **Place.** `x` and `y` must be finite numbers or the figure is dropped — a
+  script that writes `NaN` named no place, and a guess would put a figure
+  somewhere the author never asked for. A real place is **rounded and clamped to
+  the map's pixel size**, so no script can draw a figure off the edge or in the
+  void past it. Two figures on one square are one figure: the first wins.
+- **Guests win every square.** A figure that lands on the cell (`npcCell`, the
+  rounded place) of the own guest or of any remote is **not drawn**. A script can
+  not stand a figure inside a person, and this is decided on each world tick
+  against the same exact places the proximity rule is judged on, so a guest that
+  walks onto a figure's square takes it and the figure comes back when they leave.
+- **Name.** Script-supplied text, cleaned the way a chat line is: control
+  characters out, trimmed, cut to **24**, and the id when nothing readable is
+  left. A name that is not a string is ignored, never coerced.
+- **Key.** Every figure is drawn under an avatar id of `npc:` + its id. Guest ids
+  are twelve hex characters and the own avatar is `self`, so the two namespaces
+  cannot meet: no guest's frame overwrites a figure, a figure never takes a
+  guest's name tag, and **a figure is never in the conversation** — it is not a
+  peer, has no sealed pair, and the proximity rule never sees it.
+- **Lifetime.** A figure is a fixed place and does not walk (`dir` 0, never
+  `moving`). It is drawn from the map's own script on every page in the room, so
+  two guests see the same figures. It lives as long as the map: `worldLeave`
+  closes the host, and the next map's `worldEnter` starts from an empty list.
+  A map with no script sets no host and draws no figures, at a cost of one empty
+  list per tick.
+
+The shape the view draws is `Avatar`, unchanged: `{ id: 'npc:<slug>', name, x, y,
+dir: 0, moving: false, sheet }`. That is why `client/src/world.ts` needed no
+change to its paint: a figure **is** an avatar with a fixed place. The test
+observable is `world.hook().figures()` — the drawn list after the bounds — and
+`world.stats().npcs`, its count.
+
+One known visual consequence, and it is `world.ts`'s to fix, not this section's:
+the avatar paint draws every avatar that is not `local` and not in `view.near`
+in greyscale (`drawAvatar`, "a guest this page is not in a conversation with is
+drawn grey"). A figure is never in `view.near` — it has no audio and is not a
+peer — so it is drawn grey, exactly as a remote guest out of earshot is. The one
+line that finishes this is in `drawAvatar`:
+`const heard = one.local || one.id.startsWith('npc:') || this.near.has(one.id)`.
+It is left out here because that function is another change's region; a figure
+that is grey is drawn, placed, named and bounded, which is the behaviour this
+section settles.
 
 ---
 

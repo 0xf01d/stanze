@@ -832,6 +832,74 @@ const YELLOW = [224, 200, 48];
       ).catch(() => null);
     }
     check('a line is cut to 500 before the script sees it', cut === 'a long line arrived as 500', { cut });
+
+    // ---- the figures the script asked for are drawn, bounded, and not in the
+    // conversation
+    // The fixture asks for three figures: two where the author put them and one
+    // at a place past the far corner with a control character in its name. What
+    // the page draws is what `figures()` reports: the request names a place and
+    // the map decides it, so this is the whole of the second half.
+    const drawn = await until(
+      scripted.page,
+      () => {
+        const w = window.e2eApp.world;
+        const figs = w.figures();
+        return figs.length === 3 ? { figs, stats: w.stats(), map: w.map() } : null;
+      },
+      null,
+      15000,
+      'the map to draw the figures the script asked for',
+    );
+    check('the script figures are drawn on the map', drawn.figs.length === 3, drawn.figs);
+    check('the count the world reports is the count drawn', drawn.stats.npcs === 3, drawn.stats.npcs);
+    const greeter = drawn.figs.find((one) => one.key === 'npc:greeter');
+    // The fixture asks for `greeter` twice: the second request moves it, so the
+    // figure is drawn where the latest request put it and there is still one.
+    check('a figure asked for twice is one figure, at the last place', greeter && greeter.x === 64 && greeter.y === 64, greeter);
+    check('a figure is not a guest id', drawn.figs.every((one) => one.key.startsWith('npc:')), drawn.figs.map((one) => one.key));
+    // The map is 12 by 8 tiles of 32 px, so the far corner is 384,256: a place
+    // past it is clamped to it and the name loses its control character.
+    const stray = drawn.figs.find((one) => one.key === 'npc:stray');
+    check(
+      'a place past the map is clamped to it',
+      stray && stray.x === drawn.map.widthPx && stray.y === 0,
+      { stray, size: [drawn.map.widthPx, drawn.map.heightPx] },
+    );
+    check('a name loses its control character', stray && stray.name === 'stray', stray);
+    // A figure is not a peer: it is on the map and in nobody's conversation.
+    const figsNear = await scripted.page.evaluate(() =>
+      window.e2eApp.world.near().filter((id) => String(id).startsWith('npc:')),
+    );
+    check('a figure is never in the conversation', figsNear.length === 0, figsNear);
+    // Another guest sees the same figures: the map is the room's, not this
+    // page's, and a figure is drawn from the map's own script on every page.
+    const twinSeen = await until(
+      talker.page,
+      () => {
+        const figs = window.e2eApp.world.figures();
+        return figs.length === 3 ? figs : null;
+      },
+      null,
+      15000,
+      'the second guest to draw the same figures',
+    );
+    check(
+      'the second guest draws the same figures',
+      twinSeen.map((one) => one.key).join(',') === drawn.figs.map((one) => one.key).join(','),
+      { one: twinSeen, two: drawn.figs },
+    );
+    // A figure never stands on a guest. This page is put on the greeter's own
+    // square: the figure goes and the person stays, because a script can not
+    // claim a square somebody is on.
+    const greeterCell = await scripted.page.evaluate(() => {
+      const g = window.e2eApp.world.figures().find((one) => one.key === 'npc:greeter');
+      window.e2eApp.world.goTo(g.x, g.y);
+      window.e2eApp.world.step();
+      return window.e2eApp.world
+        .figures()
+        .some((one) => one.key === 'npc:greeter');
+    });
+    check('a figure is not drawn on the square a guest holds', greeterCell === false, greeterCell);
     check('no page error in the scripted room', scripted.errors.length === 0, scripted.errors.slice(0, 4));
     check('no page error in the talking room', talker.errors.length === 0, talker.errors.slice(0, 4));
     await talker.page.close();
