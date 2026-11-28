@@ -37,7 +37,7 @@ Status words:
 | # | WA behaviour | status | where / why |
 |---|---|---|---|
 | 11 | Tiled JSON map, tileset image per tileset, animated tiles | partial | `world.ts` loader; animation frames of a tile are not read |
-| 12 | Layers in map order, `floorLayer` object layer splits behind and above | partial | `world.ts` `isOverhead`: a layer or group named above/overhead, or `above: true`; the `floorLayer` split is not read |
+| 12 | Layers in map order, `floorLayer` object layer splits behind and above | done | `world.ts` `walkLayers` records the split, `loadWorld` draws every tile layer after it over the guests; `isOverhead` is the fallback for a map that names no `floorLayer` |
 | 13 | Layer `opacity`, `visible`, parallax | partial | `opacity` and `visible` read; `parallaxx/y` not |
 | 14 | Collision from the `collides` tile property | done | `world.ts` loader, class/property both spellings |
 | 15 | Hidden layers still collide | done | `world.ts` loader |

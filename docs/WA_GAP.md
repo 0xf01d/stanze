@@ -125,7 +125,7 @@ all live behind it).
 | WA capability | status | note |
 |---|---|---|
 | Animated tiles | partial | tile animation frames are not read (`world.ts`) |
-| `floorLayer` split of behind/above | partial | `isOverhead` reads names and `above`; WA's layer split is not read |
+| `floorLayer` split of behind/above | done | `world.ts` `walkLayers` counts the split, `loadWorld` draws every tile layer after it over the guests; a map with none keeps the name rule (`tools/map-e2e.js`) |
 | Parallax layers | **missing** | `parallaxx/y` ignored |
 | Ellipse areas as a real ellipse | partial | reads as its bounding box (`polygonRects`) |
 | Jitsi room on an area | **missing** | `world.ts` recognises `jitsiRoom` and falls back to a plain meeting area. stanze *is* the call, so the only missing part is the external-link case |

@@ -91,6 +91,17 @@ export function isOverhead(layer: any): boolean {
   return /above|overhead/i.test(String(layer.name || ''));
 }
 
+// FLOOR_LAYER is WorkAdventure's other spelling of the same split, and the one
+// a map ported from its editor carries: an object layer of that name marks the
+// row of the map where the floor ends. Every tile layer before it is walked on,
+// every tile layer after it is drawn over the guests. A map that names none of
+// them keeps the name rule above.
+const FLOOR_LAYER = /^floorlayer$/i;
+
+function isFloorLayer(layer: any): boolean {
+  return !!layer && layer.type === 'objectgroup' && FLOOR_LAYER.test(String(layer.name || ''));
+}
+
 type TileSet = {
   firstgid: number;
   columns: number;
@@ -157,17 +168,27 @@ function isWallLayer(layer: any): boolean {
   );
 }
 
-function walkLayers(list: any[], tiles: any[], objects: any[]) {
+// walkLayers flattens the layer tree in the order the map wrote it: a group
+// recurses in place, so its layers keep the row they were drawn in. split is
+// the index of the first tile layer that comes after a floorLayer object layer,
+// or -1 when the map names none, which is WorkAdventure's own behind/above line
+// (docs/WA_PORT_NOTES.md §7).
+function walkLayers(list: any[], tiles: any[], objects: any[], at = { split: -1 }): number {
   for (const layer of list || []) {
     if (!layer) continue;
     if (layer.type === 'group' && Array.isArray(layer.layers)) {
-      walkLayers(layer.layers, tiles, objects);
+      walkLayers(layer.layers, tiles, objects, at);
       continue;
     }
     if (layer.type === 'tilelayer' && (Array.isArray(layer.data) || typeof layer.data === 'string'))
       tiles.push(layer);
-    if (layer.type === 'objectgroup' && Array.isArray(layer.objects)) objects.push(layer);
+    if (layer.type === 'objectgroup' && Array.isArray(layer.objects)) {
+      objects.push(layer);
+      // The first floorLayer wins: a second one has no row of its own to name.
+      if (at.split < 0 && isFloorLayer(layer)) at.split = tiles.length;
+    }
   }
+  return at.split;
 }
 
 // layerData is the gid array of one tile layer. Tiled saves a layer as a list
@@ -419,8 +440,12 @@ async function startLayerRect(
 
 // The maps this tree ships are WorkAdventure's own .tmj files, byte for byte,
 // and they keep that suffix: the file on disk is the map, and a room called
-// office opens office.tmj.
-const OWN_MAPS = /^(office|conference)$/;
+// office opens office.tmj. One room per file and no probing: a miss would be a
+// 404 in the console of every join, which a person reads as a broken room.
+// floorlayer, anim, parallax and ellipse are the fixture rooms of
+// tools/map-e2e.js: one small map per map behaviour, so a case can walk the
+// thing it names instead of hunting for it on a room somebody plays in.
+const OWN_MAPS = /^(office|conference|floorlayer)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure
@@ -607,7 +632,7 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
 
   const tiles: any[] = [];
   const objects: any[] = [];
-  walkLayers(Array.isArray(map.layers) ? map.layers : [], tiles, objects);
+  const floorSplit = walkLayers(Array.isArray(map.layers) ? map.layers : [], tiles, objects);
 
   // A Tiled map names its external tilesets relative to its own file, not to
   // the world folder: a map at /world/maps/room.json says tilesets/x.tsj and
@@ -852,7 +877,16 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
   // still painted whole above (a hidden row must not leave a hole in the
   // floor), so this is a second canvas and costs nothing when no layer is
   // named above.
-  const over = tiles.filter((layer) => layer.visible !== false && isOverhead(layer));
+  //
+  // Which layers those are is decided once, here: a map that names a floorLayer
+  // draws every tile layer after it over the guests, in map order, whatever the
+  // names say; a map that names none keeps the name-and-property rule. A walls
+  // layer after the split is drawn over the guests and still collides, which is
+  // what WorkAdventure does for a tall wall, so isWallLayer is untouched.
+  const over = tiles.filter(
+    (layer, i) =>
+      layer.visible !== false && (floorSplit >= 0 ? i >= floorSplit : isOverhead(layer)),
+  );
   let above: Above | null = null;
   if (over.length) {
     const rows = document.createElement('canvas');

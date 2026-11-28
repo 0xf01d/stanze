@@ -3709,6 +3709,10 @@
       return true;
     return /above|overhead/i.test(String(layer.name || ""));
   }
+  var FLOOR_LAYER = /^floorlayer$/i;
+  function isFloorLayer(layer) {
+    return !!layer && layer.type === "objectgroup" && FLOOR_LAYER.test(String(layer.name || ""));
+  }
   function loadImage(src, signal) {
     return new Promise((resolve, reject) => {
       const image = new Image();
@@ -3737,17 +3741,21 @@
   function isWallLayer(layer) {
     return layer && layer.type === "tilelayer" && /wall|collide|block/i.test(String(layer.name || ""));
   }
-  function walkLayers(list, tiles, objects) {
+  function walkLayers(list, tiles, objects, at = { split: -1 }) {
     for (const layer of list || []) {
       if (!layer) continue;
       if (layer.type === "group" && Array.isArray(layer.layers)) {
-        walkLayers(layer.layers, tiles, objects);
+        walkLayers(layer.layers, tiles, objects, at);
         continue;
       }
       if (layer.type === "tilelayer" && (Array.isArray(layer.data) || typeof layer.data === "string"))
         tiles.push(layer);
-      if (layer.type === "objectgroup" && Array.isArray(layer.objects)) objects.push(layer);
+      if (layer.type === "objectgroup" && Array.isArray(layer.objects)) {
+        objects.push(layer);
+        if (at.split < 0 && isFloorLayer(layer)) at.split = tiles.length;
+      }
     }
+    return at.split;
   }
   async function layerData(layer) {
     if (Array.isArray(layer.data)) return layer.data;
@@ -3918,7 +3926,7 @@
     if (!Number.isFinite(minX)) return null;
     return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
   }
-  var OWN_MAPS = /^(office|conference)$/;
+  var OWN_MAPS = /^(office|conference|floorlayer)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
@@ -4031,7 +4039,7 @@
     const th = Math.max(1, Math.floor(Number(map.tileheight)) || TILE);
     const tiles = [];
     const objects = [];
-    walkLayers(Array.isArray(map.layers) ? map.layers : [], tiles, objects);
+    const floorSplit = walkLayers(Array.isArray(map.layers) ? map.layers : [], tiles, objects);
     const roomBase = mapPathUsed.slice(0, mapPathUsed.lastIndexOf("/") + 1);
     const sidecarPath = own.replace(/\.\w+$/, "") + ".zones.json";
     const sidecar = mapPathUsed !== DEFAULT_MAP && !OWN_MAPS.test(room) ? await loadJSON(sidecarPath, signal, true) : null;
@@ -4189,7 +4197,9 @@
       if (layer.visible === false) continue;
       paint(fctx, layer, data);
     }
-    const over = tiles.filter((layer) => layer.visible !== false && isOverhead(layer));
+    const over = tiles.filter(
+      (layer, i) => layer.visible !== false && (floorSplit >= 0 ? i >= floorSplit : isOverhead(layer))
+    );
     let above = null;
     if (over.length) {
       const rows = document.createElement("canvas");

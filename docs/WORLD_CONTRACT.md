@@ -203,6 +203,31 @@ taken by the id.
   does, `startPoint()` uses its centre-of-map fallback and the door test cannot
   run.
 
+### Behind and above: the `floorLayer` split
+
+Depth is `tiles 0..999`, overlay `1_000_000`, UI `1_200_000`, mask `1e7`. The
+overlay row is the band a guest is drawn in: the loader cuts the layers that go
+over a guest into one band per map row, and a guest is drawn between the band of
+the row it stands in and the band below it.
+
+Which layers those are is the map's answer, and there are two spellings of it:
+
+1. **A `floorLayer` object layer splits the map** (`docs/WA_PORT_NOTES.md` §7,
+   `DEPTH_OVERLAY_INDEX`). Every tile layer before it, in map order, is behind the
+   guests; every tile layer after it is over them, whatever its name says. A group
+   is flattened in place, so its layers keep the row the map drew them in. The
+   first `floorLayer` of a map is the split; a second one is just an object layer.
+2. **A map with no `floorLayer` keeps the name rule**: a tile layer or a group
+   whose name says `above` or `overhead`, or a tile layer whose property `above` is
+   `true`, is drawn over the guests. A map that says neither draws every guest on
+   top, exactly as before.
+
+The two never mix: a map that names a `floorLayer` is read by the split alone, so
+a layer called `above` *before* the split is behind the guests. The collision grid
+is independent of the paint split: a `walls` layer after the `floorLayer` is
+painted over the guests *and* stops a body, which is what WorkAdventure does for a
+tall wall.
+
 ---
 
 ## 3. Sprite geometry
