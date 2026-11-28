@@ -92,6 +92,7 @@ import {
   sideWire,
 } from './chat.js';
 import { runLab } from './lab.js';
+import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook, worldToggle } from './roomworld.js';
 import { isRouted } from './presence.js';
@@ -285,6 +286,19 @@ win().e2eApp = {
     store('mask', state.masks.join('+'));
     for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset.mask);
     return lookRestart();
+  },
+  // The water meter in the header, at a rate a test can shorten: the reading
+  // the tick would paint for a stretch of the call, the press, and the rate in
+  // force. A person only ever presses the button.
+  water: waterState,
+  waterReading: (ms: number) => waterReading(ms),
+  waterRate: (mlPerHour: number) => {
+    waterSetRate(mlPerHour);
+    return waterState();
+  },
+  waterDrink: () => {
+    waterDrink();
+    return waterState();
   },
 };
 
@@ -863,6 +877,7 @@ function init() {
   wirePanels();
   wireStage();
   wireCallBar();
+  waterWire();
 
   // The form shows a picker before the first permission: the labels are hidden,
   // so the options are numbered until a request has succeeded once.

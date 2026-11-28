@@ -19,14 +19,14 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 885 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 900 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/state.ts](src/state.ts) | 220 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 77 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/prefs.ts](src/prefs.ts) | 25 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
 | [src/util.ts](src/util.ts) | 107 | Small helpers that touch nothing but their arguments and storage. |
 | [src/buildtag.ts](src/buildtag.ts) | 18 | The build label in the corner, read from `/version.txt`. |
-| [src/dom.ts](src/dom.ts) | 113 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
+| [src/dom.ts](src/dom.ts) | 116 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
 | [src/globals.d.ts](src/globals.d.ts) | 20 | Optional globals the loader sets at run time: the wasm glue, the transcriber, the test hook. |
 
 ## Room, signalling and panels
@@ -51,7 +51,8 @@ module in `src` has no row yet.
 | [src/screen.ts](src/screen.ts) | 105 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 152 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 185 | The page's own sound effects, decoded once and cached. |
-| [src/clock.ts](src/clock.ts) | 36 | The call clock. |
+| [src/clock.ts](src/clock.ts) | 43 | The call clock. |
+| [src/water.ts](src/water.ts) | 124 | The hydration meter beside the clock: the millilitres a call costs, and the drink that starts it again. |
 | [src/badge.ts](src/badge.ts) | 39 | The relay badge, read from the transport stats. |
 
 ## The sealed channel

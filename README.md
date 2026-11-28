@@ -275,6 +275,7 @@ Browser suites in `tools/` (each needs a server and a `playwright-core`):
 | `pq-mesh-e2e.js` | third guest, unsigned peer, unpinned key, stripped identity are refused |
 | `pq-file-e2e.js` | file offers, chunked transfer, cancel, refuse, SHA-256 match |
 | `join-race-e2e.js` | a lost handshake step is retried instead of never completing |
+| `water-e2e.js` | the header meter counts from the join, the drink resets it, and 360 px still fits |
 
 ```sh
 PW=/tmp/pw/node_modules/playwright-core ROOMSBASE=http://127.0.0.1:8095 \

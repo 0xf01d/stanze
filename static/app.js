@@ -3395,12 +3395,12 @@
     step(target2, now) {
       const dt = Math.max(1e-3, Math.min(0.25, (now - this.at) / 1e3));
       this.at = now;
-      const rate2 = 1 / dt;
-      const dx = (target2 - this.hat) * rate2;
-      const aD = 1 / (1 + rate2 / (2 * Math.PI * D_CUTOFF));
+      const rate3 = 1 / dt;
+      const dx = (target2 - this.hat) * rate3;
+      const aD = 1 / (1 + rate3 / (2 * Math.PI * D_CUTOFF));
       this.dhat = aD * dx + (1 - aD) * this.dhat;
       const cutoff = MIN_CUTOFF + BETA * Math.abs(this.dhat);
-      const a = 1 / (1 + rate2 / (2 * Math.PI * cutoff));
+      const a = 1 / (1 + rate3 / (2 * Math.PI * cutoff));
       this.hat = a * target2 + (1 - a) * this.hat;
       return this.hat;
     }
@@ -6510,8 +6510,8 @@
     if (rec.status === "offered") return "waiting for you";
     if (rec.status === "receiving") {
       const pct = rec.size ? Math.round(rec.got / rec.size * 100) : 0;
-      const rate2 = fileRateText(rec.rate);
-      return "receiving " + pct + " percent" + (rate2 ? ", " + rate2 : "");
+      const rate3 = fileRateText(rec.rate);
+      return "receiving " + pct + " percent" + (rate3 ? ", " + rate3 : "");
     }
     if (rec.status === "done") return fileInDone(rec);
     if (rec.status === "refused") return "refused";
@@ -6625,8 +6625,8 @@
         accepted.map((s) => {
           const pct = out.size ? Math.round(Math.min(out.size, s.sent * FILE_CHUNK) / Math.max(1, out.size) * 100) : s.status === "done" ? 100 : 0;
           const sent = Math.min(out.size, s.sent * FILE_CHUNK);
-          const rate2 = s.status === "done" ? fileAverageRate(sent, s.rateAt, performance.now()) : fileRateText(s.rate);
-          return s.peer.name + " " + (s.status === "done" ? "done" : pct + " percent") + (rate2 ? ", " + rate2 : "");
+          const rate3 = s.status === "done" ? fileAverageRate(sent, s.rateAt, performance.now()) : fileRateText(s.rate);
+          return s.peer.name + " " + (s.status === "done" ? "done" : pct + " percent") + (rate3 ? ", " + rate3 : "");
         }).join(", ")
       );
     }
@@ -6667,6 +6667,71 @@
     state.fileCancelled = 0;
   }
 
+  // src/water.ts
+  var WATER_ML_PER_HOUR = 250;
+  var WATER_STEP_ML = 50;
+  var WATER_CAP_ML = 3e3;
+  var WATER_GLASS_ML = 1e3;
+  var HOUR_MS = 36e5;
+  var rate = WATER_ML_PER_HOUR;
+  var drankAt = 0;
+  function waterSince(now) {
+    const from = Math.max(state.callStart || 0, drankAt || 0);
+    return from ? Math.max(0, now - from) : 0;
+  }
+  function waterMl(now = Date.now()) {
+    return waterReading(waterSince(now)).ml;
+  }
+  function waterText(ml = waterMl()) {
+    if (ml > WATER_CAP_ML) return `${litres(WATER_CAP_ML)} l+`;
+    if (ml >= 1e3) return `${litres(ml)} l`;
+    return `${ml} ml`;
+  }
+  function litres(ml) {
+    return (ml / 1e3).toFixed(2).replace(/\.?0+$/, "");
+  }
+  function waterTick(now = Date.now()) {
+    const box = $("call-water");
+    if (!box) return;
+    const ml = waterMl(now);
+    const text = waterText(ml);
+    const num = $("call-water-num");
+    if (num && num.textContent !== text) num.textContent = text;
+    const fill = box.querySelector(".water-fill");
+    if (fill) {
+      const height = `${Math.round(Math.min(1, ml / WATER_GLASS_ML) * 100)}%`;
+      if (fill.style.height !== height) fill.style.height = height;
+    }
+  }
+  function waterReading(ms) {
+    const raw = Math.max(0, ms) / HOUR_MS * rate;
+    const ml = Math.round(raw / WATER_STEP_ML) * WATER_STEP_ML;
+    return { ml, text: waterText(ml), fill: Math.min(1, ml / WATER_GLASS_ML) };
+  }
+  function waterDrink(now = Date.now()) {
+    if (!state.callStart) return;
+    drankAt = now;
+    waterTick(now);
+  }
+  function waterReset() {
+    drankAt = 0;
+    waterTick();
+  }
+  function waterSetRate(mlPerHour) {
+    const next = Number(mlPerHour);
+    if (Number.isFinite(next) && next > 0) rate = next;
+    waterTick();
+  }
+  function waterState() {
+    const ml = waterMl();
+    return { ml, text: waterText(ml), rate, drankAt, capped: ml > WATER_CAP_ML };
+  }
+  function waterWire() {
+    const btn = $("call-water-drink");
+    if (!btn) return;
+    btn.addEventListener("click", () => waterDrink());
+  }
+
   // src/clock.ts
   function clockText(ms) {
     const total = Math.max(0, Math.floor(ms / 1e3));
@@ -6679,9 +6744,12 @@
     stopCallClock();
     state.callStart = Date.now();
     $("call-timer").textContent = clockText(0);
+    waterReset();
     state.callTimer = setInterval(() => {
       if (!state.callStart) return;
-      $("call-timer").textContent = clockText(Date.now() - state.callStart);
+      const now = Date.now();
+      $("call-timer").textContent = clockText(now - state.callStart);
+      waterTick(now);
     }, 1e3);
   }
   function stopCallClock() {
@@ -6690,6 +6758,7 @@
     state.callStart = 0;
     const el2 = $("call-timer");
     if (el2) el2.textContent = "";
+    waterReset();
   }
 
   // src/sfx.ts
@@ -6733,7 +6802,7 @@
       });
     }
   }
-  function playSfx(name, rate2 = 1) {
+  function playSfx(name, rate3 = 1) {
     if (!state.sounds) return;
     if (!state.sfxCtx || !SFX_NAMES.includes(name)) return;
     const ctx = state.sfxCtx;
@@ -6748,7 +6817,7 @@
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = SFX_RATE * Math.max(0, Math.min(1, rate2));
+      gain.gain.value = SFX_RATE * Math.max(0, Math.min(1, rate3));
       src.connect(gain);
       gain.connect(ctx.destination);
       src.onended = () => {
@@ -7519,9 +7588,9 @@
   function omniSync() {
     syncTaps(omni, omniTap, omniUntap);
   }
-  function omniDown(input, rate2) {
-    if (rate2 === 16e3) return new Float32Array(input);
-    const ratio = rate2 / 16e3;
+  function omniDown(input, rate3) {
+    if (rate3 === 16e3) return new Float32Array(input);
+    const ratio = rate3 / 16e3;
     const n = Math.max(0, Math.floor(input.length / ratio));
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -13772,7 +13841,7 @@
     { name: "muted", label: "mic off" },
     { name: "lost", label: "lost" }
   ];
-  var rate = 0.8;
+  var rate2 = 0.8;
   function boardOpen() {
     return !$("sfx-panel").hidden;
   }
@@ -13783,7 +13852,7 @@
   }
   function play(i) {
     if (i < 0 || i >= CUES.length) return;
-    playSfx(CUES[i].name, rate);
+    playSfx(CUES[i].name, rate2);
   }
   function wireBoard() {
     const grid = $("sfx-grid");
@@ -13801,9 +13870,9 @@
     $("sfx-close").addEventListener("click", () => setBoardOpen(false));
     $("sfx-stop").addEventListener("click", () => stopSfx());
     const volume = $("sfx-vol");
-    rate = Number(volume.value) / 100;
+    rate2 = Number(volume.value) / 100;
     volume.addEventListener("input", () => {
-      rate = Number(volume.value) / 100;
+      rate2 = Number(volume.value) / 100;
     });
     document.addEventListener("keydown", (event) => {
       if (!boardOpen()) return;
@@ -14226,6 +14295,19 @@
       store("mask", state.masks.join("+"));
       for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset.mask);
       return lookRestart();
+    },
+    // The water meter in the header, at a rate a test can shorten: the reading
+    // the tick would paint for a stretch of the call, the press, and the rate in
+    // force. A person only ever presses the button.
+    water: waterState,
+    waterReading: (ms) => waterReading(ms),
+    waterRate: (mlPerHour) => {
+      waterSetRate(mlPerHour);
+      return waterState();
+    },
+    waterDrink: () => {
+      waterDrink();
+      return waterState();
     }
   };
   function adoptThisRoot(room) {
@@ -14627,6 +14709,7 @@
     wirePanels();
     wireStage();
     wireCallBar();
+    waterWire();
     refreshDevices();
   }
   init();
