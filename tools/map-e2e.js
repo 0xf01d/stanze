@@ -136,6 +136,30 @@ async function pixel(page, x, y) {
   );
 }
 
+// pixelAt reads one map pixel of a named canvas family out of the window: the
+// camera is passed in because a parallax canvas is copied at its own factor, and
+// the pixel of a map point is not where the factor 1 camera puts it.
+async function pixelAt(page, x, y, sx = 1, sy = 1) {
+  return page.evaluate(
+    ({ x, y, sx, sy }) => {
+      const canvas = document.getElementById('world-canvas');
+      const view = window.e2eApp.world.debug().view;
+      const ox = sx === 1 ? view.camX : Math.round(view.camX * sx);
+      const oy = sy === 1 ? view.camY : Math.round(view.camY * sy);
+      const d = canvas
+        .getContext('2d')
+        .getImageData(
+          Math.round(x * view.scale - ox),
+          Math.round(y * view.scale - oy),
+          1,
+          1,
+        ).data;
+      return [d[0], d[1], d[2], d[3]];
+    },
+    { x, y, sx, sy },
+  );
+}
+
 function near(a, b, slack = 6) {
   if (!a || !b) return false;
   return Math.abs(a[0] - b[0]) <= slack && Math.abs(a[1] - b[1]) <= slack && Math.abs(a[2] - b[2]) <= slack;
@@ -309,17 +333,17 @@ const YELLOW = [224, 200, 48];
     // The office has no animated gid, so its clock is null: the pixel over a
     // floor tile is the same two frames later with nobody walking, which is the
     // behaviour the map had before this feature existed.
-    const still = await join(browser, 'office', 'still');
-    const officeCells = await still.page.evaluate(() => window.e2eApp.world.map().animCells);
+    const stillRoom = await join(browser, 'office', 'still');
+    const officeCells = await stillRoom.page.evaluate(() => window.e2eApp.world.map().animCells);
     check('a map with no animation reports no animated cell', officeCells === 0, { officeCells });
-    await place(still.page, 496, 336);
+    await place(stillRoom.page, 496, 336);
     await sleep(200);
-    const was = await pixel(still.page, 496, 330);
+    const was = await pixel(stillRoom.page, 496, 330);
     await sleep(400);
-    const now = await pixel(still.page, 496, 330);
+    const now = await pixel(stillRoom.page, 496, 330);
     check('a still map does not change under a standing guest', near(was, now, 0), { was, now });
-    check('no page error in the still room', still.errors.length === 0, still.errors.slice(0, 4));
-    await still.page.close();
+    check('no page error in the still room', stillRoom.errors.length === 0, stillRoom.errors.slice(0, 4));
+    await stillRoom.page.close();
 
     // ---- an ellipse area is an ellipse, and the corner of its box is outside it
     // Two guests on the ellipse room: one inside the silent ellipse at its
@@ -389,6 +413,141 @@ const YELLOW = [224, 200, 48];
     );
     await shape.page.close();
     await corner.page.close();
+
+    // ---- a scroll factor moves a layer at its own speed
+    // The parallax room is 40 tiles wide so the camera can pan, and it carries two
+    // marker columns at the *same* map column: a white one at factor 1 and a
+    // yellow one written over it at factor 0.5. With the camera still they are on
+    // the same window column; pan by D and they separate by D - D/2, which is the
+    // only observable a scroll factor has.
+    const para = await join(browser, 'parallax', 'para');
+    const canvases = await para.page.evaluate(() => {
+      const dbg = window.e2eApp.world.debug();
+      return {
+        list: dbg.map.tiles.map((one) => ({ sx: one.sx, sy: one.sy })),
+        widthPx: dbg.map.widthPx,
+        scale: dbg.view.scale,
+      };
+    });
+    check('a map with a scroll factor holds more than one canvas', canvases.list.length === 2, {
+      list: canvases.list,
+    });
+    check(
+      'one canvas is the map itself and one is the slow layer',
+      canvases.list.some((one) => one.sx === 1 && one.sy === 1) &&
+        canvases.list.some((one) => one.sx === 0.5 && one.sy === 0.5),
+      canvases.list,
+    );
+
+    // The window column that holds a marker colour, read from the middle row of
+    // the window: -1 means the layer is not on screen there.
+    const marker = (want) =>
+      para.page.evaluate(
+        (want) => {
+          const c = document.getElementById('world-canvas');
+          const d = c.getContext('2d').getImageData(0, Math.round(c.height / 2), c.width, 1).data;
+          const hits = [];
+          for (let x = 0; x < c.width; x++) {
+            const i = x * 4;
+            if (
+              Math.abs(d[i] - want[0]) <= 6 &&
+              Math.abs(d[i + 1] - want[1]) <= 6 &&
+              Math.abs(d[i + 2] - want[2]) <= 6
+            )
+              hits.push(x);
+          }
+          const view = window.e2eApp.world.debug().view;
+          return {
+            camX: view.camX,
+            first: hits.length ? hits[0] : -1,
+            last: hits.length ? hits[hits.length - 1] : -1,
+            width: c.width,
+          };
+        },
+        want,
+      );
+    const WHITE = [232, 232, 236];
+    const YELLOW = [224, 200, 48];
+    const centre = (pair) => (pair[0] >= 0 ? Math.round((pair[0] + pair[1]) / 2) : -1);
+    // The fixture map's two marker columns: white at map column 8 on the floor,
+    // yellow at map column 12 on the slow layer. Each is on the window column its
+    // own factor puts it at, the factor 1 canvas copying at camX and the factor
+    // 0.5 canvas at camX/2.
+    // A column is 16 px from its tile's left edge, which is the centre of the
+    // 32 px cell the marker fills.
+    const WHITE_X = 8 * 32 + 16;
+    const YELLOW_X = 12 * 32 + 16;
+
+    const goTo = async (x, y) => {
+      const before = await para.page.evaluate(
+        ({ x, y }) => {
+          const world = window.e2eApp.world;
+          world.goTo(x, y);
+          world.step();
+          world.debug().view.mark();
+          return world.stats().frames;
+        },
+        { x, y },
+      );
+      await until(
+        para.page,
+        (before) => window.e2eApp.world.stats().frames > before,
+        before,
+        20000,
+        'a repainted window',
+      );
+    };
+
+    // Still: the camera is 0 at the left edge, so both factors are 0 and the two
+    // markers are on one column, the slow one drawn over the floor one.
+    await goTo(0, canvases.widthPx / 2);
+    const stillWhite = await marker(WHITE);
+    const stillYellow = await marker(YELLOW);
+    const still = { ...stillWhite, white: [stillWhite.first, stillWhite.last], yellow: [stillYellow.first, stillYellow.last] };
+    check('the camera is at the left edge', still.camX === 0, still);
+    check(
+      'both markers are on screen while the camera is still',
+      centre(still.white) >= 0 && centre(still.yellow) >= 0,
+      { white: centre(still.white), yellow: centre(still.yellow) },
+    );
+    const stillWhiteC = centre(still.white);
+    const stillYellowC = centre(still.yellow);
+    check(
+      'the two markers are on their own columns',
+      stillWhiteC > 0 && stillYellowC > stillWhiteC,
+      { white: stillWhiteC, yellow: stillYellowC },
+    );
+
+    // Panned by a known number of pixels: the factor 1 marker is the camera away
+    // from its map place, the factor 0.5 marker half of that.
+    await goTo(450, canvases.widthPx / 2);
+    const pannedWhite = await marker(WHITE);
+    const pannedYellow = await marker(YELLOW);
+    const panned = { ...pannedWhite, white: [pannedWhite.first, pannedWhite.last], yellow: [pannedYellow.first, pannedYellow.last] };
+    const camX = panned.camX;
+    check('the camera panned', camX > 150, { camX });
+    const white = centre(panned.white);
+    const yellow = centre(panned.yellow);
+    check('the factor 1 marker is where the camera puts it', Math.abs(white - (WHITE_X - camX)) <= 2, {
+      white,
+      want: WHITE_X - camX,
+      camX,
+    });
+    check(
+      'the factor 0.5 marker is half the camera from its map place',
+      Math.abs(yellow - (YELLOW_X - camX * 0.5)) <= 2,
+      { yellow, want: YELLOW_X - camX * 0.5, camX },
+    );
+    // The distance between the two markers grew by exactly the half of the pan
+    // the slow layer did not make. A layer drawn at the camera would keep the
+    // distance it had while the camera was still.
+    check(
+      'the distance between the markers grew by half the pan',
+      Math.abs(yellow - white - (stillYellowC - stillWhiteC) - camX * 0.5) <= 3,
+      { white, yellow, grew: yellow - white - (stillYellowC - stillWhiteC), half: camX * 0.5 },
+    );
+    check('no page error in the parallax room', para.errors.length === 0, para.errors.slice(0, 4));
+    await para.page.close();
 
     if (OUT) fs.mkdirSync(OUT, { recursive: true });
   } catch (err) {

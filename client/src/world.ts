@@ -52,11 +52,25 @@ const ANIM_FALLBACK_MS = 100;
 // The four facings, in the order a position frame carries them.
 export const DIR = ['down', 'left', 'right', 'up'];
 
+// One prerendered canvas of the map and the scroll factor it is copied at. A
+// layer with no parallax property lands in the canvas with factor 1, which is
+// every layer of a map that names none.
+export type Paint = {
+  canvas: HTMLCanvasElement;
+  // sx and sy are the screen offset of one map pixel of this canvas, so 1 is the
+  // map's own speed and 0 is a backdrop that never moves.
+  sx: number;
+  sy: number;
+};
+
 export type World = {
   room: string;
   widthPx: number;
   heightPx: number;
-  tiles: HTMLCanvasElement;
+  // tiles is the map in paint order, one canvas per distinct scroll factor: a
+  // layer with no parallaxx/y is factor 1 and shares the first canvas, so a map
+  // that names none is one canvas and costs what it always did.
+  tiles: Paint[];
   collision(x: number, y: number): boolean;
   zones: Zone[];
   zoneAt(x: number, y: number): Zone[];
@@ -80,6 +94,11 @@ export type Above = {
   rows: HTMLCanvasElement;
   band: number;
   heightPx: number;
+  // sx and sy are the scroll factor of the overhead paint itself, which is the
+  // factor of the widest of its layers: a map that puts a factor on an above
+  // layer would otherwise drift it against the floor it stands on.
+  sx: number;
+  sy: number;
   // row is the index of the band that holds a foot line.
   row(x: number, y: number): number;
   // cover is the index of the band that holds the last pixel a guest draws,
@@ -111,6 +130,23 @@ const FLOOR_LAYER = /^floorlayer$/i;
 
 function isFloorLayer(layer: any): boolean {
   return !!layer && layer.type === 'objectgroup' && FLOOR_LAYER.test(String(layer.name || ''));
+}
+
+// scrollOf is the scroll factor of one layer, WorkAdventure's setScrollFactor:
+// parallaxx and parallaxy, a factor per axis, 1 being the map's own speed and 0
+// a backdrop that never moves. A factor that is not a finite number in 0..4 is
+// read as 1, because a typo in a map must not make a layer vanish off the edge
+// of the window with no error.
+function scrollOf(layer: any): { sx: number; sy: number } {
+  const one = (raw: any): number => {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 4) return 1;
+    return n;
+  };
+  return {
+    sx: layer && layer.parallaxx !== undefined ? one(layer.parallaxx) : 1,
+    sy: layer && layer.parallaxy !== undefined ? one(layer.parallaxy) : 1,
+  };
 }
 
 // animTable reads the animation of every tile of a tileset: Tiled writes it as
@@ -567,7 +603,7 @@ async function startLayerRect(
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
 // tools/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
-const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse)$/;
+const OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax)$/;
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure
@@ -915,12 +951,34 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
 
   const px = width * tw;
   const py = height * th;
-  const floor = document.createElement('canvas');
-  floor.width = px;
-  floor.height = py;
-  const fctx = floor.getContext('2d');
-  if (!fctx) throw new Error('no 2d context');
-  fctx.imageSmoothingEnabled = false;
+  // One canvas per distinct scroll factor, the factor 1 canvas first. A map
+  // that names no parallax layer asks for exactly one, so the usual map pays one
+  // canvas and one copy. The canvases are padded to the whole map rather than to
+  // the window: a factor below 1 moves slower than the camera, so a slow layer
+  // runs out of paint at the far edge unless the paint is held at the map's own
+  // size and the copy is clamped to it (the edge rule in WORLD_CONTRACT §2).
+  const paints: {
+    sx: number;
+    sy: number;
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+  }[] = [];
+  const paintFor = (factor: { sx: number; sy: number }) => {
+    let one = paints.find((p) => p.sx === factor.sx && p.sy === factor.sy);
+    if (one) return one;
+    const canvas = document.createElement('canvas');
+    canvas.width = px;
+    canvas.height = py;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.imageSmoothingEnabled = false;
+    one = { sx: factor.sx, sy: factor.sy, canvas, ctx };
+    paints.push(one);
+    return one;
+  };
+  // A canvas is made the first time a layer asks for it, so a map whose backdrop
+  // comes first gets its canvases in that order and the backdrop is drawn under
+  // the floor rather than over it.
 
   // The collision grid is built once: a wall layer collides whole, and a tile
   // on any layer collides when its tileset tile says so.
@@ -955,8 +1013,17 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
   const animates = sets.some((set) => set.anim.size > 0);
   const cells = new Map<string, AnimCell>();
   const animated = new Set<string>();
-  const cellKey = (target: CanvasRenderingContext2D, i: number) =>
-    (target === fctx ? 'floor:' : 'above:') + i;
+  // The key of a cell names its canvas, so a cell of the floor and a cell of the
+  // overhead band are the same coordinates and never the same entry.
+  const canvasName = new Map<CanvasRenderingContext2D, string>();
+  const cellKey = (target: CanvasRenderingContext2D, i: number) => {
+    let name = canvasName.get(target);
+    if (!name) {
+      name = 'c' + canvasName.size;
+      canvasName.set(target, name);
+    }
+    return name + ':' + i;
+  };
 
   const paint = (target: CanvasRenderingContext2D, layer: any, data: number[]) => {
     const opacity = layer.opacity === undefined ? 1 : Number(layer.opacity);
@@ -1031,8 +1098,10 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     // keeps an invisible collision layer.
     if (layer.visible === false) continue;
     // The order of the map is the order of the paint, the walls group
-    // included: a wall stands on the floor it was drawn over.
-    paint(fctx, layer, data);
+    // included: a wall stands on the floor it was drawn over. The layer goes to
+    // the canvas of its own scroll factor, so map order holds inside one factor
+    // and a factor 0.5 backdrop is painted below the floor it sits under.
+    paint(paintFor(scrollOf(layer)).ctx, layer, data);
   }
 
   // The overhead paint, cut once into a band per map row, so the view can put a
@@ -1059,10 +1128,23 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     if (actx) {
       actx.imageSmoothingEnabled = false;
       for (const layer of over) paint(actx, layer, await layerData(layer));
+      // An above layer carries the scroll factor of the widest of its layers:
+      // the band canvas is one canvas by design (a band is a band), so a factor
+      // on one above layer moves the whole overhead paint with it rather than
+      // letting it drift against the floor.
+      let fsx = 1;
+      let fsy = 1;
+      for (const layer of over) {
+        const one = scrollOf(layer);
+        if (one.sx > fsx) fsx = one.sx;
+        if (one.sy > fsy) fsy = one.sy;
+      }
       above = {
         rows,
         band: th,
         heightPx: py,
+        sx: fsx,
+        sy: fsy,
         row(x: number, y: number) {
           if (!Number.isFinite(y)) return 0;
           return Math.max(0, Math.min(height - 1, Math.floor(y / th)));
@@ -1089,7 +1171,11 @@ export async function loadWorld(room: string, signal?: AbortSignal): Promise<Wor
     room,
     widthPx: px,
     heightPx: py,
-    tiles: floor,
+    // The canvases in the order their first layer was painted, which is map
+    // order: a factor 0.5 backdrop written before the floor is drawn under it,
+    // and a map with no parallax hands the view a one-element list exactly as it
+    // always drew.
+    tiles: paints.map((one) => ({ canvas: one.canvas, sx: one.sx, sy: one.sy })),
     collision(x: number, y: number) {
       return bodyBlocked(blocked, width, height, tw, th, x, y);
     },
@@ -1626,24 +1712,38 @@ export class WorldView {
     ctx.imageSmoothingEnabled = this.scale % 1 !== 0;
     ctx.fillStyle = '#1d1d20';
     ctx.fillRect(0, 0, width, height);
-    // Only the window the camera holds is copied out of the floor, so a big
-    // map costs what the window costs and not what the map costs.
+    // Only the window the camera holds is copied out of each canvas, so a big
+    // map costs what the window costs and not what the map costs. A canvas with
+    // a scroll factor below 1 moves slower than the camera, so its own window is
+    // its own: the factor times the camera, clamped to the map it holds. A
+    // factor 1 layer is the camera itself, which is the one copy this used to
+    // make.
     const x0 = Math.max(0, Math.floor(this.camX / this.scale));
     const y0 = Math.max(0, Math.floor(this.camY / this.scale));
     const x1 = Math.min(this.world.widthPx, Math.ceil((this.camX + width) / this.scale) + 1);
     const y1 = Math.min(this.world.heightPx, Math.ceil((this.camY + height) / this.scale) + 1);
     const view = { x0, y0, x1, y1 };
-    if (x1 > x0 && y1 > y0) {
+    for (const one of this.world.tiles) {
+      // sx of 1 is the map, and it is copied at the camera exactly so the edge
+      // test that follows (and the pixel reader of the browser suite) sees the
+      // map where it has always been.
+      const ox = one.sx === 1 ? this.camX : Math.round(this.camX * one.sx);
+      const oy = one.sy === 1 ? this.camY : Math.round(this.camY * one.sy);
+      const bx = Math.max(0, Math.floor(ox / this.scale));
+      const by = Math.max(0, Math.floor(oy / this.scale));
+      const ex = Math.min(this.world.widthPx, Math.ceil((ox + width) / this.scale) + 1);
+      const ey = Math.min(this.world.heightPx, Math.ceil((oy + height) / this.scale) + 1);
+      if (ex <= bx || ey <= by) continue;
       ctx.drawImage(
-        this.world.tiles,
-        x0,
-        y0,
-        x1 - x0,
-        y1 - y0,
-        x0 * this.scale - this.camX,
-        y0 * this.scale - this.camY,
-        (x1 - x0) * this.scale,
-        (y1 - y0) * this.scale,
+        one.canvas,
+        bx,
+        by,
+        ex - bx,
+        ey - by,
+        bx * this.scale - ox,
+        by * this.scale - oy,
+        (ex - bx) * this.scale,
+        (ey - by) * this.scale,
       );
     }
     ctx.setTransform(this.scale, 0, 0, this.scale, -this.camX, -this.camY);
@@ -1667,10 +1767,29 @@ export class WorldView {
     } else {
       const w = this.world.widthPx;
       let band = 0;
+      // A band of an above layer with a scroll factor is copied at that factor,
+      // the same way the floor canvas is: without it the overhead paint would
+      // drift against the floor under it as the camera moves.
+      const ox = above.sx === 1 ? this.camX : Math.round(this.camX * above.sx);
+      const oy = above.sy === 1 ? this.camY : Math.round(this.camY * above.sy);
       const flush = (row: number) => {
         while (band < row) {
           const y = band * above.band;
-          ctx.drawImage(above.rows, 0, y, w, above.band, 0, y, w, above.band);
+          // The transform is already the camera, so a band is moved by the
+          // difference between the camera and the factor's own offset: at
+          // factor 1 the two are one number and the band lands where it always
+          // did.
+          ctx.drawImage(
+            above.rows,
+            0,
+            y,
+            w,
+            above.band,
+            (this.camX - ox) / this.scale,
+            y + (this.camY - oy) / this.scale,
+            w,
+            above.band,
+          );
           band++;
         }
       };

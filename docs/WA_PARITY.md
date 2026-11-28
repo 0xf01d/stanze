@@ -38,7 +38,7 @@ Status words:
 |---|---|---|---|
 | 11 | Tiled JSON map, tileset image per tileset, animated tiles | done | `world.ts` `animTable` and `World.anim`: the frames of `tiles[].animation` are rebuilt per cell on the map's clock, >= 16 ms, fallback 100 |
 | 12 | Layers in map order, `floorLayer` object layer splits behind and above | done | `world.ts` `walkLayers` records the split, `loadWorld` draws every tile layer after it over the guests; `isOverhead` is the fallback for a map that names no `floorLayer` |
-| 13 | Layer `opacity`, `visible`, parallax | partial | `opacity` and `visible` read; `parallaxx/y` not |
+| 13 | Layer `opacity`, `visible`, parallax | done | `opacity` and `visible` read; `scrollOf` reads `parallaxx/y` and `World.tiles` is one canvas per factor |
 | 14 | Collision from the `collides` tile property | done | `world.ts` loader, class/property both spellings |
 | 15 | Hidden layers still collide | done | `world.ts` loader |
 | 16 | Spawn ladder: init, area, layer, tile, start, map start | done | `world.ts` `startRect`/`spawn`: a zone marked start, the spawn point object, the start layer, the .wam start area, then the centre |

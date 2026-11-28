@@ -264,6 +264,33 @@ names an animated tile is repainted on that cycle by `World.anim`.
 - `World.anim.cells` is the count of animating cells, which is the observable the
   browser suite reads.
 
+### Parallax layers
+
+A Tiled layer may carry `parallaxx` and `parallaxy`, WorkAdventure's
+`setScrollFactor` (`docs/WA_PORT_NOTES.md` §7). The factor is per axis, 1 is the
+map's own speed and 0 is a backdrop that never moves.
+
+- The loader paints one canvas per **distinct** `(parallaxx, parallaxy)` pair, in
+  the order the first layer of that factor appears in the map, and it keeps map
+  order inside one factor. A map that names no factor asks for exactly one canvas
+  and pays one canvas, which is what it always did.
+- `World.tiles` is that list: `{canvas, sx, sy}[]`. **This is the type change**; a
+  reader that wants the map reads the element with `sx === 1 && sy === 1`, and
+  every reader in the tree does.
+- A canvas is the size of the whole map, and the view copies the window of each
+  one at `camX * sx`, `camY * sy`, clamped to that canvas's own bounds. A factor
+  below 1 shows less of its paint than the camera holds, which is the edge rule:
+  **the layer stops at its own far edge and the page background (#1d1d20) shows
+  past it**. Nothing repeats and nothing is stretched. WorkAdventure's own
+  behaviour is the same and the alternative (a repeat) makes a tiled sky read as
+  a moiré at this zoom.
+- An overhead layer carries the factor of the **widest** of its layers
+  (`Above.sx`, `Above.sy`): the band canvas is one canvas by design, so a factor
+  on one above layer moves the whole overhead paint with it instead of letting it
+  drift against the floor beneath.
+- A factor that is not a finite number in `0..4` is read as 1: a typo in a map
+  must not make a layer vanish off the edge of the window with no error.
+
 ---
 
 ## 3. Sprite geometry

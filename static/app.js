@@ -3715,6 +3715,17 @@
   function isFloorLayer(layer) {
     return !!layer && layer.type === "objectgroup" && FLOOR_LAYER.test(String(layer.name || ""));
   }
+  function scrollOf(layer) {
+    const one = (raw) => {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0 || n > 4) return 1;
+      return n;
+    };
+    return {
+      sx: layer && layer.parallaxx !== void 0 ? one(layer.parallaxx) : 1,
+      sy: layer && layer.parallaxy !== void 0 ? one(layer.parallaxy) : 1
+    };
+  }
   function animTable(raw) {
     const out = /* @__PURE__ */ new Map();
     const tiles = Array.isArray(raw && raw.tiles) ? raw.tiles : [];
@@ -3971,7 +3982,7 @@
     if (!Number.isFinite(minX)) return null;
     return { x: minX, y: minY, w: Math.max(tw, maxX - minX + tw), h: Math.max(th, maxY - minY + th) };
   }
-  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse)$/;
+  var OWN_MAPS = /^(office|conference|floorlayer|anim|ellipse|parallax)$/;
   function mapPath(room) {
     if (OWN_MAPS.test(room)) return "/world/maps/" + room + ".tmj";
     return "/world/maps/" + room + ".json";
@@ -4177,12 +4188,20 @@
     }
     const px = width * tw;
     const py = height * th;
-    const floor = document.createElement("canvas");
-    floor.width = px;
-    floor.height = py;
-    const fctx = floor.getContext("2d");
-    if (!fctx) throw new Error("no 2d context");
-    fctx.imageSmoothingEnabled = false;
+    const paints = [];
+    const paintFor = (factor) => {
+      let one = paints.find((p) => p.sx === factor.sx && p.sy === factor.sy);
+      if (one) return one;
+      const canvas = document.createElement("canvas");
+      canvas.width = px;
+      canvas.height = py;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.imageSmoothingEnabled = false;
+      one = { sx: factor.sx, sy: factor.sy, canvas, ctx };
+      paints.push(one);
+      return one;
+    };
     const blocked = new Uint8Array(width * height);
     const draw = [];
     const lookup = (gid) => {
@@ -4200,7 +4219,15 @@
     const animates = sets.some((set) => set.anim.size > 0);
     const cells = /* @__PURE__ */ new Map();
     const animated = /* @__PURE__ */ new Set();
-    const cellKey = (target, i) => (target === fctx ? "floor:" : "above:") + i;
+    const canvasName = /* @__PURE__ */ new Map();
+    const cellKey = (target, i) => {
+      let name = canvasName.get(target);
+      if (!name) {
+        name = "c" + canvasName.size;
+        canvasName.set(target, name);
+      }
+      return name + ":" + i;
+    };
     const paint = (target, layer, data) => {
       const opacity = layer.opacity === void 0 ? 1 : Number(layer.opacity);
       const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
@@ -4266,7 +4293,7 @@
         if (isWallLayer(layer) || flags.has(gid)) blocked[i] = 1;
       }
       if (layer.visible === false) continue;
-      paint(fctx, layer, data);
+      paint(paintFor(scrollOf(layer)).ctx, layer, data);
     }
     const over = tiles.filter(
       (layer, i) => layer.visible !== false && (floorSplit >= 0 ? i >= floorSplit : isOverhead(layer))
@@ -4280,10 +4307,19 @@
       if (actx) {
         actx.imageSmoothingEnabled = false;
         for (const layer of over) paint(actx, layer, await layerData(layer));
+        let fsx = 1;
+        let fsy = 1;
+        for (const layer of over) {
+          const one = scrollOf(layer);
+          if (one.sx > fsx) fsx = one.sx;
+          if (one.sy > fsy) fsy = one.sy;
+        }
         above = {
           rows,
           band: th,
           heightPx: py,
+          sx: fsx,
+          sy: fsy,
           row(x, y) {
             if (!Number.isFinite(y)) return 0;
             return Math.max(0, Math.min(height - 1, Math.floor(y / th)));
@@ -4309,7 +4345,11 @@
       room,
       widthPx: px,
       heightPx: py,
-      tiles: floor,
+      // The canvases in the order their first layer was painted, which is map
+      // order: a factor 0.5 backdrop written before the floor is drawn under it,
+      // and a map with no parallax hands the view a one-element list exactly as it
+      // always drew.
+      tiles: paints.map((one) => ({ canvas: one.canvas, sx: one.sx, sy: one.sy })),
       collision(x, y) {
         return bodyBlocked(blocked, width, height, tw, th, x, y);
       },
@@ -4728,17 +4768,24 @@
       const x1 = Math.min(this.world.widthPx, Math.ceil((this.camX + width) / this.scale) + 1);
       const y1 = Math.min(this.world.heightPx, Math.ceil((this.camY + height) / this.scale) + 1);
       const view2 = { x0, y0, x1, y1 };
-      if (x1 > x0 && y1 > y0) {
+      for (const one of this.world.tiles) {
+        const ox = one.sx === 1 ? this.camX : Math.round(this.camX * one.sx);
+        const oy = one.sy === 1 ? this.camY : Math.round(this.camY * one.sy);
+        const bx = Math.max(0, Math.floor(ox / this.scale));
+        const by = Math.max(0, Math.floor(oy / this.scale));
+        const ex = Math.min(this.world.widthPx, Math.ceil((ox + width) / this.scale) + 1);
+        const ey = Math.min(this.world.heightPx, Math.ceil((oy + height) / this.scale) + 1);
+        if (ex <= bx || ey <= by) continue;
         ctx.drawImage(
-          this.world.tiles,
-          x0,
-          y0,
-          x1 - x0,
-          y1 - y0,
-          x0 * this.scale - this.camX,
-          y0 * this.scale - this.camY,
-          (x1 - x0) * this.scale,
-          (y1 - y0) * this.scale
+          one.canvas,
+          bx,
+          by,
+          ex - bx,
+          ey - by,
+          bx * this.scale - ox,
+          by * this.scale - oy,
+          (ex - bx) * this.scale,
+          (ey - by) * this.scale
         );
       }
       ctx.setTransform(this.scale, 0, 0, this.scale, -this.camX, -this.camY);
@@ -4752,10 +4799,22 @@
       } else {
         const w = this.world.widthPx;
         let band = 0;
+        const ox = above.sx === 1 ? this.camX : Math.round(this.camX * above.sx);
+        const oy = above.sy === 1 ? this.camY : Math.round(this.camY * above.sy);
         const flush = (row) => {
           while (band < row) {
             const y = band * above.band;
-            ctx.drawImage(above.rows, 0, y, w, above.band, 0, y, w, above.band);
+            ctx.drawImage(
+              above.rows,
+              0,
+              y,
+              w,
+              above.band,
+              (this.camX - ox) / this.scale,
+              y + (this.camY - oy) / this.scale,
+              w,
+              above.band
+            );
             band++;
           }
         };
