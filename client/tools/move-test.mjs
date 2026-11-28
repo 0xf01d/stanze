@@ -1,5 +1,5 @@
-/* The run of the map without a browser: how far one step of the walker goes,
- * and how fast the sheet turns with it.
+/* The input of the map without a browser: what a key means, what a stored
+ * binding means, and how far one step of the walker goes when it runs.
  *
  * `world.ts` imports `prefs.ts`, which reaches for `localStorage`, so the module
  * is bundled with esbuild (already a client dependency) and imported from a data
@@ -22,13 +22,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // so a node run needs one before the module is touched, and the binding is then
 // stored and read back through the same path the browser takes.
 const disk = new Map();
-globalThis.window = {
-  localStorage: {
-    getItem: (key) => (disk.has(key) ? disk.get(key) : null),
-    setItem: (key, value) => disk.set(key, String(value)),
-    removeItem: (key) => disk.delete(key),
-  },
+const shim = {
+  getItem: (key) => (disk.has(key) ? disk.get(key) : null),
+  setItem: (key, value) => disk.set(key, String(value)),
+  removeItem: (key) => disk.delete(key),
 };
+// Both names: `prefs.ts` checks `window.localStorage` and then calls the bare
+// global, and a modern node has a native `localStorage` that throws without a
+// backing file, so the shim has to stand in front of it.
+globalThis.window = { localStorage: shim };
+Object.defineProperty(globalThis, 'localStorage', { value: shim, configurable: true });
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, '..', 'src', 'world.ts');
@@ -53,9 +56,16 @@ const {
   RUN_SPEED,
   RUN_MULTIPLIER,
   RUN_KEY,
+  MOVE_ARROWS,
+  MOVE_DEFAULT,
   Walker,
-  isMoveKey,
+  formatMoveKeys,
+  legalMoveKey,
+  moveAxis,
+  moveKeys,
   normalizeMoveKey,
+  parseMoveKeys,
+  setMoveKeys,
   walkSpeed,
 } = mod;
 
@@ -68,21 +78,79 @@ test('the run is WorkAdventure 2.5x the walk', () => {
   assert.equal(RUN_SPEED, WALK_SPEED * 2.5);
   assert.equal(walkSpeed(false), WALK_SPEED);
   assert.equal(walkSpeed(true), RUN_SPEED);
-  assert.equal(RUN_KEY, 'Shift');
+});
+
+test('the default binding is wasd and the arrows always walk', () => {
+  setMoveKeys(MOVE_DEFAULT);
+  assert.deepEqual(moveKeys(), MOVE_DEFAULT);
+  assert.equal(moveAxis(new Set(['d']), MOVE_DEFAULT).dx, 1);
+  assert.equal(moveAxis(new Set(['s']), MOVE_DEFAULT).dy, 1);
+  assert.equal(moveAxis(new Set(['ArrowUp']), MOVE_DEFAULT).dy, -1);
+  assert.equal(moveAxis(new Set(['q']), MOVE_DEFAULT).dx, 0);
+  // A held arrow is not spent twice, and a key is never both axes.
+  assert.equal(moveAxis(new Set(['a', 'ArrowLeft']), MOVE_DEFAULT).dx, -1);
 });
 
 test('a key is normalised: case and the named keys', () => {
   assert.equal(normalizeMoveKey('W'), 'w');
   assert.equal(normalizeMoveKey('ArrowUp'), 'ArrowUp');
   assert.equal(normalizeMoveKey('Shift'), 'Shift');
+  assert.equal(RUN_KEY, 'Shift');
+  assert.equal(moveAxis(new Set(['D']), MOVE_DEFAULT).dx, 1);
 });
 
-test('the modifiers and the run are the keys the walker reads', () => {
-  assert.ok(isMoveKey('d'));
-  assert.ok(isMoveKey('ArrowLeft'));
-  assert.ok(isMoveKey(RUN_KEY));
-  assert.ok(!isMoveKey('q'));
-  assert.ok(!isMoveKey(''));
+test('only a key that can walk is accepted', () => {
+  for (const good of ['a', 'z', '0', 'ArrowLeft', ' ', '6']) assert.ok(legalMoveKey(good), good);
+  for (const bad of ['', 'Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Enter', 'Escape', 'F5', 'é'])
+    assert.ok(!legalMoveKey(bad), bad);
+});
+
+test('a torn or hostile stored binding falls back per field', () => {
+  // Nothing stored is the default.
+  assert.deepEqual(parseMoveKeys(''), MOVE_DEFAULT);
+  // One good field is kept and the rest is the default.
+  assert.deepEqual(parseMoveKeys('i,,k,'), { up: 'i', left: 'a', down: 'k', right: 'd' });
+  // A modifier and a word are not keys, so each field falls back to its own
+  // letter instead of binding something that can not walk.
+  assert.deepEqual(parseMoveKeys('Shift,<script>,PageUp,Meta'), MOVE_DEFAULT);
+  // A duplicate never binds two directions to one key: it becomes the arrow,
+  // which always walks, so the guest is never stuck.
+  const dup = parseMoveKeys('d,d,s,d');
+  assert.equal(new Set([dup.up, dup.left, dup.down, dup.right]).size, 4);
+  assert.equal(dup.left, MOVE_ARROWS.left);
+  // Uppercase is the same binding as lowercase.
+  assert.deepEqual(parseMoveKeys('I,J,K,L'), { up: 'i', left: 'j', down: 'k', right: 'l' });
+});
+
+test('a stored binding round trips through its own text', () => {
+  const bind = { up: 'i', left: 'j', down: 'k', right: 'l' };
+  assert.equal(formatMoveKeys(bind), 'i,j,k,l');
+  assert.deepEqual(parseMoveKeys(formatMoveKeys(bind)), bind);
+  // A key that is itself a comma can not be stored, so it is not a move key.
+  assert.ok(!legalMoveKey(','));
+});
+
+test('the binding is stored under the rooms. prefix, as one string', () => {
+  disk.clear();
+  setMoveKeys({ up: 'i', left: 'j', down: 'k', right: 'l' });
+  assert.equal(disk.get('rooms.walk'), 'i,j,k,l');
+  // A fresh page reads what the last one stored, through the same prefs call.
+  assert.equal(mod.MOVE_KEY_SLOTS, 'walk');
+});
+
+test('a stored binding is what the walker reads', () => {
+  setMoveKeys({ up: 'i', left: 'j', down: 'k', right: 'l' });
+  const w = walker();
+  w.step(100, new Set(['l']));
+  assert.equal(Math.round(w.x - 100), 20);
+  // The letter the old binding held no longer walks.
+  const still = walker();
+  still.step(100, new Set(['d']));
+  assert.equal(still.x, 100);
+  // The arrow always does.
+  still.step(100, new Set(['ArrowRight']));
+  assert.equal(Math.round(still.x - 100), 20);
+  setMoveKeys(MOVE_DEFAULT);
 });
 
 test('the run modifier multiplies the step, and only while it is held', () => {
@@ -93,12 +161,6 @@ test('the run modifier multiplies the step, and only while it is held', () => {
   const slow = walker();
   slow.step(100, new Set(['d']));
   assert.equal(Math.round(slow.x - 100), 20);
-});
-
-test('a capital is the letter, so a held Shift still walks', () => {
-  const w = walker();
-  w.step(100, new Set(['D', RUN_KEY]));
-  assert.equal(Math.round(w.x - 100), 50);
 });
 
 test('a run diagonal is normalised, so a corner is not 2.5x twice', () => {

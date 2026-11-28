@@ -96,7 +96,18 @@ import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook, worldToggle } from './roomworld.js';
 import { isRouted } from './presence.js';
 
-import { setAvatar } from './world.js';
+import {
+  MOVE_AXES,
+  MOVE_DEFAULT,
+  MOVE_ARROWS,
+  formatMoveKeys,
+  legalMoveKey,
+  moveKeys,
+  moveLabel,
+  normalizeMoveKey,
+  setAvatar,
+  setMoveKeys,
+} from './world.js';
 
 // window.e2eApp is the hook the browser test drives; a person never needs it.
 // It exposes the counters of a sealed call from the one client.
@@ -471,6 +482,101 @@ function wireJoinCard() {
   });
 }
 
+// paintMoveKeys writes the binding in force into the menu and into the label of
+// the map. The rows are the only place a guest reads its keys, so a stale row
+// would be a wrong instruction.
+function paintMoveKeys() {
+  const keys = moveKeys();
+  for (const axis of MOVE_AXES) {
+    const note = document.getElementById('move-' + axis + '-key');
+    if (note) note.textContent = keyWord(keys[axis]);
+  }
+  const canvas = document.getElementById('world-canvas');
+  if (canvas) canvas.setAttribute('aria-label', moveLabel());
+}
+
+// keyWord is how a bound key reads in the menu: an arrow keeps its glyph, a
+// space is named, and anything else is the character itself.
+function keyWord(key: string): string {
+  if (key === ' ') return 'space';
+  const arrow = MOVE_AXES.findIndex((axis) => MOVE_ARROWS[axis] === key);
+  if (arrow >= 0) return ['\u2191', '\u2190', '\u2193', '\u2192'][arrow];
+  return key;
+}
+
+// wireMoveKeys gives the four walk rows of the you menu a rebound key. A click
+// puts one row in capture and the next key pressed becomes the binding, so
+// nothing is stored that the guest did not press; Escape, the same row again,
+// or a key that can not walk leaves the old binding alone. The arrows always
+// walk and Shift always runs, so a guest can never lock itself out of the map.
+function wireMoveKeys() {
+  let waiting: string | null = null;
+
+  const note = (text: string) => {
+    const line = $('move-note');
+    if (line) line.textContent = text;
+  };
+
+  const stop = () => {
+    if (!waiting) return;
+    const row = document.getElementById('move-' + waiting);
+    if (row) row.setAttribute('aria-pressed', 'false');
+    waiting = null;
+    window.removeEventListener('keydown', capture, true);
+  };
+
+  const capture = (event: KeyboardEvent) => {
+    if (!waiting) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      stop();
+      note('left as it was. the arrows always walk, and shift runs.');
+      return;
+    }
+    const key = normalizeMoveKey(event.key);
+    if (!legalMoveKey(key)) {
+      note('that key can not walk. the arrows always do.');
+      return;
+    }
+    const axis = waiting;
+    stop();
+    // A duplicate is resolved by setMoveKeys, not refused: a guest that presses
+    // the same letter twice still walks every direction.
+    setMoveKeys({ ...moveKeys(), [axis]: key });
+    paintMoveKeys();
+    note('kept. the arrows always walk, and shift runs.');
+  };
+
+  for (const axis of MOVE_AXES) {
+    const row = document.getElementById('move-' + axis);
+    if (!row) continue;
+    row.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const again = waiting === axis;
+      stop();
+      if (again) return;
+      waiting = axis;
+      row.setAttribute('aria-pressed', 'true');
+      note('press the key that walks ' + axis + '.');
+      window.addEventListener('keydown', capture, true);
+    });
+  }
+
+  const reset = document.getElementById('move-reset');
+  if (reset) {
+    reset.addEventListener('click', (event) => {
+      event.stopPropagation();
+      stop();
+      setMoveKeys(MOVE_DEFAULT);
+      paintMoveKeys();
+      note('default keys: ' + formatMoveKeys(MOVE_DEFAULT) + '.');
+    });
+  }
+
+  paintMoveKeys();
+}
+
 // wireSwitches the switches under the form that keep their choice.
 function wireSwitches() {
   const noise = $('noise-live');
@@ -750,6 +856,7 @@ function wireStage() {
       worldAvatar();
     });
   }
+  wireMoveKeys();
   document.addEventListener('click', closeMenus);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

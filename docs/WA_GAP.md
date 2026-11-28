@@ -74,7 +74,7 @@ all live behind it).
 | Follow another guest | **missing** | |
 | Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
-| Rebindable keys | **missing** | hardcoded `WASD`/arrows in `world.ts` `KEYS` |
+| Rebindable keys | done | `world.ts` `moveKeys`/`setMoveKeys`, stored under `rooms.walk`; four rows in the you menu, the arrows and `Shift` always kept |
 | Idle / away status shown on the avatar | partial | a status bitfield travels; only the local mic sets a bit (`presence.ts`) |
 
 ### 2.3 Conversation at scale

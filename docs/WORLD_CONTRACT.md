@@ -454,6 +454,15 @@ const AVATAR_SORT_OFFSET = 16;    // depth = y + AVATAR_SORT_OFFSET
   `RUN_SPEED`, not `WALK_SPEED`, or a running guest will be drawn behind where
   its owner says it is.
 
+- **The movement keys are a display preference, never the wire.** The binding is
+  one stored string under `rooms.walk`, `up,left,down,right` in lowercase (the
+  arrows always walk whatever it says, and `Shift` always runs). It is read by
+  the walker of the page that holds it; a receiver's clock, a peer's avatar and
+  every frame are untouched, so two guests with two bindings agree on every
+  position. `parseMoveKeys` stands each field on its own, so a torn or
+  hand-edited value keeps what it can and falls back to the default letter, and
+  a key bound twice moves one direction only rather than two at once.
+
 - A cell is **32x32**, exactly one tile; the avatar is one tile tall. This is the
   opposite of what the current `world.ts` hardcodes (`CHAR_W=32, CHAR_H=48,
   CHAR_ORIGIN_Y=40`), which is the 32x48 shape from researchD and does not exist

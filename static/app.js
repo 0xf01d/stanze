@@ -4553,7 +4553,7 @@
     // run modifier multiplies the speed and the walk clock by the same factor, so
     // the feet keep pace with the ground under them.
     step(dt, keys) {
-      const { dx, dy } = keyAxis(keys);
+      const { dx, dy } = moveAxis(keys);
       this.moving = dx !== 0 || dy !== 0;
       this.running = this.moving && keys.has(RUN_KEY);
       if (!this.moving) {
@@ -4591,7 +4591,35 @@
       return { col: walk[this.frame % walk.length], row };
     }
   };
-  var KEYS = /* @__PURE__ */ new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"]);
+  var MOVE_AXES = ["up", "left", "down", "right"];
+  var MOVE_ARROWS = {
+    up: "ArrowUp",
+    left: "ArrowLeft",
+    down: "ArrowDown",
+    right: "ArrowRight"
+  };
+  var MOVE_DEFAULT = { up: "w", left: "a", down: "s", right: "d" };
+  var MOVE_KEY_SLOTS = "walk";
+  var NAMED_MOVE = /* @__PURE__ */ new Set([...Object.values(MOVE_ARROWS), " ", "Spacebar"]);
+  var RESERVED = /* @__PURE__ */ new Set([
+    "Shift",
+    "Control",
+    "Alt",
+    "Meta",
+    "AltGraph",
+    "CapsLock",
+    "Tab",
+    "Enter",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "Insert",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "Unidentified"
+  ]);
   function normalizeMoveKey(key) {
     const raw = String(key == null ? "" : key);
     if (raw.length === 1) {
@@ -4601,21 +4629,69 @@
     if (raw === "Spacebar") return " ";
     return raw;
   }
-  function keyAxis(held) {
-    const has = (key) => held.has(key) || held.has(key.toUpperCase());
+  function legalMoveKey(key) {
+    const one = normalizeMoveKey(key);
+    if (!one) return false;
+    if (one.length === 1) {
+      const code = one.charCodeAt(0);
+      return code >= 32 && code <= 126 && !RESERVED.has(one);
+    }
+    return NAMED_MOVE.has(one) && one !== "Spacebar";
+  }
+  function parseMoveKeys(text) {
+    const fields = String(text == null ? "" : text).split(",");
+    const out = { ...MOVE_DEFAULT };
+    const taken = /* @__PURE__ */ new Set();
+    MOVE_AXES.forEach((axis, i) => {
+      const want = normalizeMoveKey(fields[i] || "");
+      if (legalMoveKey(want) && !taken.has(want)) {
+        out[axis] = want;
+      } else if (legalMoveKey(want)) {
+        out[axis] = MOVE_ARROWS[axis];
+      }
+      taken.add(out[axis]);
+    });
+    return out;
+  }
+  function formatMoveKeys(keys) {
+    return MOVE_AXES.map((axis) => keys[axis] || MOVE_DEFAULT[axis]).join(",");
+  }
+  var binding = null;
+  function moveKeys() {
+    if (!binding) binding = parseMoveKeys(load(MOVE_KEY_SLOTS));
+    return binding;
+  }
+  function setMoveKeys(keys) {
+    binding = parseMoveKeys(formatMoveKeys(keys));
+    store(MOVE_KEY_SLOTS, formatMoveKeys(binding));
+    return binding;
+  }
+  function moveAxis(held, keys = moveKeys()) {
+    const hit = (key) => !!key && (held.has(key) || key.length === 1 && held.has(key.toUpperCase()));
+    const has = (axis) => hit(MOVE_ARROWS[axis]) || hit(keys[axis]);
     let dx = 0;
     let dy = 0;
-    if (has("ArrowLeft") || has("a")) dx -= 1;
-    if (has("ArrowRight") || has("d")) dx += 1;
-    if (has("ArrowUp") || has("w")) dy -= 1;
-    if (has("ArrowDown") || has("s")) dy += 1;
+    if (has("left")) dx -= 1;
+    if (has("right")) dx += 1;
+    if (has("up")) dy -= 1;
+    if (has("down")) dy += 1;
     return { dx, dy };
   }
   function isMoveKey(key) {
-    return !!key && (KEYS.has(key) || key === RUN_KEY);
+    if (!key) return false;
+    if (key === RUN_KEY) return true;
+    const keys = moveKeys();
+    for (const axis of MOVE_AXES) {
+      if (key === MOVE_ARROWS[axis] || key === keys[axis]) return true;
+    }
+    return false;
   }
   function walkSpeed(running) {
     return running ? RUN_SPEED : WALK_SPEED;
+  }
+  function moveLabel() {
+    const keys = moveKeys();
+    return "the world of this room, walk with the arrow keys or " + MOVE_AXES.map((axis) => keys[axis]).join(" ") + ", hold " + RUN_KEY + " to run";
   }
   var TYPING = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
   function typing(event) {
@@ -4700,10 +4776,7 @@
       this.world = world;
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "img");
-      canvas.setAttribute(
-        "aria-label",
-        "the world of this room, walk with the arrow keys or w a s d, hold " + RUN_KEY + " to run"
-      );
+      canvas.setAttribute("aria-label", moveLabel());
       window.addEventListener("keydown", this.onKeyDown);
       window.addEventListener("keyup", this.onKeyUp);
       window.addEventListener("blur", this.onBlur);
@@ -14393,6 +14466,80 @@
       for (const file of drop.dataTransfer?.files || []) fileOffer(file);
     });
   }
+  function paintMoveKeys() {
+    const keys = moveKeys();
+    for (const axis of MOVE_AXES) {
+      const note = document.getElementById("move-" + axis + "-key");
+      if (note) note.textContent = keyWord(keys[axis]);
+    }
+    const canvas = document.getElementById("world-canvas");
+    if (canvas) canvas.setAttribute("aria-label", moveLabel());
+  }
+  function keyWord(key) {
+    if (key === " ") return "space";
+    const arrow = MOVE_AXES.findIndex((axis) => MOVE_ARROWS[axis] === key);
+    if (arrow >= 0) return ["\u2191", "\u2190", "\u2193", "\u2192"][arrow];
+    return key;
+  }
+  function wireMoveKeys() {
+    let waiting = null;
+    const note = (text) => {
+      const line = $("move-note");
+      if (line) line.textContent = text;
+    };
+    const stop = () => {
+      if (!waiting) return;
+      const row = document.getElementById("move-" + waiting);
+      if (row) row.setAttribute("aria-pressed", "false");
+      waiting = null;
+      window.removeEventListener("keydown", capture, true);
+    };
+    const capture = (event) => {
+      if (!waiting) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        stop();
+        note("left as it was. the arrows always walk, and shift runs.");
+        return;
+      }
+      const key = normalizeMoveKey(event.key);
+      if (!legalMoveKey(key)) {
+        note("that key can not walk. the arrows always do.");
+        return;
+      }
+      const axis = waiting;
+      stop();
+      setMoveKeys({ ...moveKeys(), [axis]: key });
+      paintMoveKeys();
+      note("kept. the arrows always walk, and shift runs.");
+    };
+    for (const axis of MOVE_AXES) {
+      const row = document.getElementById("move-" + axis);
+      if (!row) continue;
+      row.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const again = waiting === axis;
+        stop();
+        if (again) return;
+        waiting = axis;
+        row.setAttribute("aria-pressed", "true");
+        note("press the key that walks " + axis + ".");
+        window.addEventListener("keydown", capture, true);
+      });
+    }
+    const reset = document.getElementById("move-reset");
+    if (reset) {
+      reset.addEventListener("click", (event) => {
+        event.stopPropagation();
+        stop();
+        setMoveKeys(MOVE_DEFAULT);
+        paintMoveKeys();
+        note("default keys: " + formatMoveKeys(MOVE_DEFAULT) + ".");
+      });
+    }
+    paintMoveKeys();
+  }
   function wireSwitches() {
     const noise = $("noise-live");
     noise.addEventListener("change", async () => {
@@ -14598,6 +14745,7 @@
         worldAvatar();
       });
     }
+    wireMoveKeys();
     document.addEventListener("click", closeMenus);
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;

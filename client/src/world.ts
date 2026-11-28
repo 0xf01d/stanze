@@ -1475,7 +1475,7 @@ export class Walker {
   // run modifier multiplies the speed and the walk clock by the same factor, so
   // the feet keep pace with the ground under them.
   step(dt: number, keys: Set<string>) {
-    const { dx, dy } = keyAxis(keys);
+    const { dx, dy } = moveAxis(keys);
     this.moving = dx !== 0 || dy !== 0;
     this.running = this.moving && keys.has(RUN_KEY);
     if (!this.moving) {
@@ -1542,48 +1542,169 @@ export type Avatar = {
   camera?: boolean;
 };
 
-// The movement keys of this run: WorkAdventure walks with the arrows and with
-// w a s d, and a run holds Shift. The binding of the letters is the next commit;
-// this one only adds the speed.
-const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's']);
+// ---------------------------------------------------------------- the keys
+// The four directions a key can hold, in the order the stored binding keeps
+// them, and the arrow that always walks that way: an arrow is never rebound, so
+// a guest whose letters are taken by a map script or a keyboard layout still
+// has a way across the room.
+export type MoveKeys = { up: string; left: string; down: string; right: string };
+
+export const MOVE_AXES = ['up', 'left', 'down', 'right'] as const;
+export const MOVE_ARROWS: MoveKeys = {
+  up: 'ArrowUp',
+  left: 'ArrowLeft',
+  down: 'ArrowDown',
+  right: 'ArrowRight',
+};
+export const MOVE_DEFAULT: MoveKeys = { up: 'w', left: 'a', down: 's', right: 'd' };
+
+// MOVE_KEY_SLOTS names the stored preference: one string, four comma separated
+// keys, under the client's `rooms.` prefix with the rest of the guest's choices.
+export const MOVE_KEY_SLOTS = 'walk';
+
+// A key that can be bound is one character of a printed keyboard, or one of the
+// arrows. A modifier, a function key, a named navigation key and the comma (the
+// field separator) are refused, so a stored binding can always be read back.
+const NAMED_MOVE = new Set([...Object.values(MOVE_ARROWS), ' ', 'Spacebar']);
+const RESERVED = new Set([
+  'Shift',
+  'Control',
+  'Alt',
+  'Meta',
+  'AltGraph',
+  'CapsLock',
+  'Tab',
+  'Enter',
+  'Escape',
+  'Backspace',
+  'Delete',
+  'Insert',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'Unidentified',
+]);
 
 // normalizeMoveKey folds one key event to the form a binding is stored in: a
-// lowercase character, or the name of an arrow. A held Shift turns `d` into `D`
-// in the event, so without this the modifier would stop the walk it quickens.
+// lowercase character, or the name of an arrow. The event's `key` is already
+// layout-aware, so a rebind follows the keyboard the guest has.
 export function normalizeMoveKey(key: string): string {
   const raw = String(key == null ? '' : key);
   if (raw.length === 1) {
     const low = raw.toLowerCase();
+    // A space is a character key, and it types in a field the same way a letter
+    // does; the walker keeps it and `typing` keeps it out of the chat box.
     return low === ',' ? '' : low;
   }
   if (raw === 'Spacebar') return ' ';
   return raw;
 }
 
-// keyAxis turns the keys held now into one step of the walk: -1, 0 or 1 on each
-// axis, and an arrow and its letter are one direction, not two. A letter is
-// compared case blind, because a held Shift turns a letter key into its capital
-// in the browser event and a run must not stop the walk it was meant to quicken.
-function keyAxis(held: Set<string>) {
-  const has = (key: string) => held.has(key) || held.has(key.toUpperCase());
+// legalMoveKey answers whether one normalized key can be a binding.
+export function legalMoveKey(key: string): boolean {
+  const one = normalizeMoveKey(key);
+  if (!one) return false;
+  if (one.length === 1) {
+    const code = one.charCodeAt(0);
+    // A printed key of an ASCII keyboard: a letter, a digit, punctuation, space.
+    // Anything outside that is a dead key or a composed glyph and is not bound.
+    return code >= 32 && code <= 126 && !RESERVED.has(one);
+  }
+  return NAMED_MOVE.has(one) && one !== 'Spacebar';
+}
+
+// parseMoveKeys reads the stored text of a binding: four fields in MOVE_AXES
+// order. Every field stands on its own, so a torn or hand-edited value keeps
+// the fields it can and takes the default letter for the rest. A letter already
+// bound to an earlier direction falls back to that direction's arrow instead of
+// moving two ways at once.
+export function parseMoveKeys(text: string | null | undefined): MoveKeys {
+  const fields = String(text == null ? '' : text).split(',');
+  const out: MoveKeys = { ...MOVE_DEFAULT };
+  const taken = new Set<string>();
+  MOVE_AXES.forEach((axis, i) => {
+    const want = normalizeMoveKey(fields[i] || '');
+    if (legalMoveKey(want) && !taken.has(want)) {
+      out[axis] = want;
+    } else if (legalMoveKey(want)) {
+      out[axis] = MOVE_ARROWS[axis];
+    }
+    taken.add(out[axis]);
+  });
+  return out;
+}
+
+// formatMoveKeys is the inverse: the text that stores a binding.
+export function formatMoveKeys(keys: MoveKeys): string {
+  return MOVE_AXES.map((axis) => keys[axis] || MOVE_DEFAULT[axis]).join(',');
+}
+
+// moveKeys is the binding in force for this page. It is read once and kept, so
+// a step costs no storage lookup; setMoveKeys replaces it, and the menu is the
+// only caller.
+let binding: MoveKeys | null = null;
+
+export function moveKeys(): MoveKeys {
+  if (!binding) binding = parseMoveKeys(load(MOVE_KEY_SLOTS));
+  return binding;
+}
+
+export function setMoveKeys(keys: MoveKeys): MoveKeys {
+  binding = parseMoveKeys(formatMoveKeys(keys));
+  store(MOVE_KEY_SLOTS, formatMoveKeys(binding));
+  return binding;
+}
+
+// moveAxis turns the keys held now into one step of the walk: -1, 0 or 1 on
+// each axis. The arrow and the bound letter of a direction are the same
+// direction, so holding both is one step and not two. The held set is compared
+// case blind, because a held Shift turns a letter key into its capital in the
+// browser event and a run must not stop the walk it was meant to quicken.
+export function moveAxis(held: Set<string>, keys: MoveKeys = moveKeys()) {
+  const hit = (key: string) =>
+    !!key && (held.has(key) || (key.length === 1 && held.has(key.toUpperCase())));
+  const has = (axis: keyof MoveKeys) => hit(MOVE_ARROWS[axis]) || hit(keys[axis]);
   let dx = 0;
   let dy = 0;
-  if (has('ArrowLeft') || has('a')) dx -= 1;
-  if (has('ArrowRight') || has('d')) dx += 1;
-  if (has('ArrowUp') || has('w')) dy -= 1;
-  if (has('ArrowDown') || has('s')) dy += 1;
+  if (has('left')) dx -= 1;
+  if (has('right')) dx += 1;
+  if (has('up')) dy -= 1;
+  if (has('down')) dy += 1;
   return { dx, dy };
 }
 
-// isMoveKey answers whether a key held now is one the walker reads.
+// isMoveKey answers whether a key held now is one the walker reads: a bound
+// letter, an arrow, or the run modifier. A key that is not one is never held,
+// so a keystroke the page does not use can not fill the held set.
 export function isMoveKey(key: string): boolean {
-  return !!key && (KEYS.has(key) || key === RUN_KEY);
+  if (!key) return false;
+  if (key === RUN_KEY) return true;
+  const keys = moveKeys();
+  for (const axis of MOVE_AXES) {
+    if (key === MOVE_ARROWS[axis] || key === keys[axis]) return true;
+  }
+  return false;
 }
 
 // walkSpeed is the speed of one step: the walk, or the run while the modifier
 // is held. Nothing else in the tree picks a speed.
 export function walkSpeed(running: boolean): number {
   return running ? RUN_SPEED : WALK_SPEED;
+}
+
+// moveLabel is the words a screen reader gets for the map: the letters in force
+// and the modifier that runs. It is rebuilt when a binding changes, so the label
+// never names a key the walker no longer reads.
+export function moveLabel(): string {
+  const keys = moveKeys();
+  return (
+    'the world of this room, walk with the arrow keys or ' +
+    MOVE_AXES.map((axis) => keys[axis]).join(' ') +
+    ', hold ' +
+    RUN_KEY +
+    ' to run'
+  );
 }
 
 // A field with focus keeps its own keys: typing in the chat must never walk the
@@ -1685,10 +1806,7 @@ export class WorldView {
     this.world = world;
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute(
-      'aria-label',
-      'the world of this room, walk with the arrow keys or w a s d, hold ' + RUN_KEY + ' to run',
-    );
+    canvas.setAttribute('aria-label', moveLabel());
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
