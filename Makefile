@@ -1,26 +1,48 @@
-# Build and run. `make` is optional; build.sh does the same thing without it.
+# Thin wrapper. Every target that builds something calls ./build.sh, which is
+# the one copy of the build sequence: nothing here knows how a bundle, a wasm
+# module or the archive is made.
+#
+# `make` is optional. `go build .` needs neither make nor this file, and neither
+# does `./build.sh`.
 
 GO ?= go
 BIN ?= bin
-NODE ?= /data/workspace/node/bin
+# node's directory, for the targets that put it on the PATH for a tool.
+NODEBIN ?= $(patsubst %/node,%,$(shell command -v node 2>/dev/null))
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build client wasm selftest run test typecheck lint deps format readme readme-check smoke tabmute sealed wam gate world maps door check clean
+.PHONY: all build artifacts binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check drift smoke tabmute sealed wam gate world maps door check clean
 
 all: build selftest
 
-build: client wasm
-	CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags "-s -w" -o $(BIN)/stanze .
+# From the committed artifacts: Go only, nothing downloaded, no tracked file
+# touched. This is `go build .` plus the self test binary.
+build:
+	./build.sh binaries
 
-# One bundle from the TypeScript tree. The page loads static/app.js.
+# Regenerate the artifacts from source after a change to client/, cmd/pqwasm or
+# tools/fewasm. Needs Node and a wasi-sdk clang; commit the result.
+artifacts:
+	./build.sh artifacts
+
+# The same, one stage at a time.
+stages: client wasm fe pack
+
+binaries:
+	./build.sh binaries
+
 client:
-	$(NODE)/node client/build.mjs
+	./build.sh client
 
-# The key agreement half of the client, Go built to WebAssembly. The page
-# loads static/pq.wasm. It is a build artifact and is not in git.
 wasm:
-	CGO_ENABLED=0 GOOS=js GOARCH=wasm $(GO) build -trimpath -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
+	./build.sh wasm
+
+fe:
+	./build.sh fe
+
+pack:
+	./build.sh pack
 
 selftest:
 	CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags "-s -w" -o $(BIN)/selftest ./cmd/selftest
@@ -35,73 +57,81 @@ test: selftest
 
 # Type check the client source.
 typecheck:
-	PATH=$(NODE):$$PATH client/node_modules/.bin/tsc -p client/tsconfig.json
+	PATH=$(NODEBIN):$$PATH client/node_modules/.bin/tsc -p client/tsconfig.json
 
 lint:
-	PATH=$(NODE):$$PATH client/node_modules/.bin/eslint client
+	PATH=$(NODEBIN):$$PATH client/node_modules/.bin/eslint client
+
+# The committed artifacts against their source: the check CI runs on every
+# push, and the one that makes committed artifacts trustworthy.
+drift:
+	tools/drift.sh
 
 # Refresh the line counts in client/README.md; a module that is missing from
 # the table is named and the target fails.
 readme:
-	PATH=$(NODE):$$PATH $(NODE)/node client/tools/overview.mjs --write
+	PATH=$(NODEBIN):$$PATH node client/tools/overview.mjs --write
 
 # Fail if a count is stale or a module has no row yet. Runs in `check`.
 readme-check:
-	PATH=$(NODE):$$PATH $(NODE)/node client/tools/overview.mjs --check
+	PATH=$(NODEBIN):$$PATH node client/tools/overview.mjs --check
 
 # Report dev dependencies that are behind the registry. Versions in
 # client/package.json are exact and take the update from this output.
 deps:
-	PATH=$(NODE):$$PATH npm --prefix client outdated || true
+	PATH=$(NODEBIN):$$PATH npm --prefix client outdated || true
 
 format:
-	PATH=$(NODE):$$PATH client/node_modules/.bin/prettier --write "client/src/**/*.ts" client/build.mjs client/eslint.config.mjs
+	PATH=$(NODEBIN):$$PATH client/node_modules/.bin/prettier --write "client/src/**/*.ts" client/build.mjs client/eslint.config.mjs
 
 # One real browser, one real join. Fails on the first uncaught exception.
 smoke:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) $(NODE)/node tools/smoke.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) node tools/smoke.js
 
 # Two browsers in one room, and the microphone on a hidden tab: the gain, the
 # button, the peer's view and the return, which the smoke of one page can not see.
 tabmute:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) $(NODE)/node tools/tabmute-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) node tools/tabmute-e2e.js
 
 # Two browsers in a sealed room: handshake, media frames, sealed chat, audit.
 sealed:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) $(NODE)/node tools/pq-browser-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/pq-browser-e2e.js
 
 # One browser, a room saved as a .wam world: the tmj it names is drawn.
 wam:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) $(NODE)/node tools/wam-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/wam-e2e.js
 
 # Two browsers, one room, the passphrase changed mid call.
 gate:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) $(NODE)/node tools/gate-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/gate-e2e.js
 
 # Two browsers on one map: the world contract, case by case.
 world:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) WORLD_ROOM=$(WORLD_ROOM) $(NODE)/node tools/world-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) WORLD_ROOM=$(WORLD_ROOM) node tools/world-e2e.js
 
 # The map behaviours a ported WorkAdventure map relies on, one fixture room to a
 # case: the floorLayer split, animated tiles, a scroll factor, an ellipse area.
 maps:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) $(NODE)/node tools/map-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/map-e2e.js
 
 # A door carries a guest to another room and lands them on its start area.
 door:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODE):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) $(NODE)/node tools/door-e2e.js
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/door-e2e.js
 
-# What a normal check runs: the types, the lint, the readme table, then the
-# browser.
-check: typecheck lint readme-check smoke
+# What a normal check runs: the artifacts against their source, the types, the
+# lint, the readme table, then the browser. Drift first: if the committed
+# artifacts are wrong, nothing below them proves anything.
+check: drift typecheck lint readme-check smoke
 
+# bin/ only. The artifacts are tracked, so deleting them is not a clean, it is
+# a checkout away from being able to build.
 clean:
-	rm -rf $(BIN) packed/static.tgz
+	rm -rf $(BIN)

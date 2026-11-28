@@ -1,16 +1,20 @@
-packed/
 bin/
 shots/
 client/node_modules/
 
-# built from client/src by `make client` or build.sh
-static/app.js
-
-# built from cmd/pqwasm by `make wasm` or build.sh
-static/pq.wasm
-
-# built from tools/fewasm by `make fe` or build.sh
-static/fe.wasm
-
 # scratch dir of tools/fewasm/build.sh
 tools/fewasm/out/
+
+# static/app.js, static/pq.wasm, static/fe.wasm, static/fe.q8 and
+# packed/static.tgz are build artifacts and they are tracked, not ignored: they
+# are what makes `go build .` work on a fresh clone with nothing but Go
+# installed.
+#
+# A local toolchain the build may find beside the tree is not part of it.
+tools/go
+tools/wasi-sdk
+tools/gopath
+tools/gocache
+
+# The artifacts are checked for drift by tools/drift.sh, so a committed one
+# that disagrees with its source fails CI instead of shipping.
