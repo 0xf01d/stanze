@@ -1764,6 +1764,15 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   white-space: nowrap;
 }
 .plist-row .row-you { flex: none; color: var(--soft); }
+/* The word on the row of a guest standing on a speaker zone, in the same amber
+   as the tile's mark. The row keeps its own lamps; this adds the one word. */
+.plist-row.podium .row-name { font-weight: bold; }
+.plist-row.podium .row-name::after {
+  content: "podium";
+  margin-left: 5px;
+  color: var(--amber);
+  font-weight: normal;
+}
 /* The part of the room a guest stands on, on its row: a word and never a place.
    A guest that walked through a door into another map of the same room is still
    in the conversation and can not be drawn — (900, 700) on one map is a wall on
@@ -2646,6 +2655,46 @@ body.self-waiting .admit { display: none; }
 .hq-row { display: flex; align-items: center; gap: 6px; min-height: 22px; }
 .hq-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hq-lower { flex: none; min-height: 22px; padding: 0 6px; font-size: var(--fs-tiny); }
+
+/* The podium line in the raised-hands panel: who is heard across the room, named
+   from the speaker zone they are standing on. It sits above the queue in the same
+   sunken field as the head, so a stage with no hands up is still a named stage and
+   the queue below it is not moved by the word. */
+.hq-podium {
+  flex: none;
+  padding: 1px 6px;
+  font-size: var(--fs-tiny);
+  color: var(--ink);
+  background: #ffe9a8;
+  border-bottom: 1px solid var(--edge);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hq-row.hq-podium-row .hq-name { font-weight: bold; }
+.hq-row.hq-podium-row .hq-name::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  vertical-align: 0.05em;
+  background: #b06a00;
+  border: 1px solid var(--edge);
+}
+
+/* A guest on a speaker zone is heard by the room. The mark is a ring on the tile
+   and the same word on the rail row, and it is derived from the map's zone: no
+   page sets it, and a guest that steps off the stage loses it on the tick that
+   re-judged the pair. The amber is the one the palette already uses for a mark
+   that is neither a warning nor a talk. */
+.tile.podium { --ring-spot: inset 0 0 0 3px #b06a00; }
+.tile.podium .name { background: #ffe9a8; }
+.tile.podium .name::after {
+  content: "podium";
+  margin-left: 5px;
+  color: var(--amber);
+}
 
 /* A raised hand in the list of names: one small word, the way the deafened
    mark sits there. */

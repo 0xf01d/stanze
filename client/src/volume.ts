@@ -51,6 +51,13 @@ export function volGain(pos) {
 // slider arithmetic of this module and `isRouted`, which the presence owns — and
 // this module already imports the presence, so the rule can live below both.
 //
+// The direction of a pair does not reach this function and must not. A pair this
+// page opened to hear a speaker on a podium is a routed pair like any other: it
+// carries the slider the *listener* set, and the speaker's place on a stage says
+// nothing about how loud the speaker arrives. A rule that read the direction here
+// would be a gain chosen by somebody else's place on the map, which is the one
+// thing routing is kept separate from.
+//
 // Nothing else may spell it. Two answers to one question drift, and the one that
 // drifts leaves a guest audible while out of earshot.
 export function remoteGain(peer) {

@@ -23,6 +23,7 @@ import {
   WorldView,
 } from './world.js';
 import { Guest, Point, Proximity } from './proximity.js';
+import { onPodium } from './megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
 import { Follow, FOLLOW_GAP_PX } from './follow.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
@@ -65,9 +66,11 @@ import { layoutStage, ownTile, paintRowPart, paintStatusFor, rowOf } from './til
 import { updateCount } from './host.js';
 import { statusMark, statusOf } from './status.js';
 import {
+  hearsOnly,
   isRouted,
   paintPresence,
   proxNote,
+  setPodium,
   setRouted,
   stageLayoutSoon,
   statusHook,
@@ -1113,7 +1116,15 @@ function step() {
   const changed = next.length !== near.length || next.some((id, i) => id !== near[i]);
   near = next;
   worldStats.near = next.length;
-  route(peers, next);
+  route(peers, next, (id: string) => (proximity ? proximity.reason(id) : ''));
+  // The stage, named and marked, from the same places the judge just used: a
+  // guest `megaphone.ts` `onPodium` answers true for is the podium, and the panel
+  // and its tile say so. It is the display half of the megaphone and decides
+  // nothing — the route above already opened the pair one way, and this only
+  // writes the word beside the name.
+  const stage: string[] = [];
+  for (const [id, guest] of guests) if (onPodium(guest)) stage.push(id);
+  setPodium(stage);
   // The proximity decision as one log line, at most every 1.5 s: the own
   // place, every remote place, the area the own guest stands in, and the pairs
   // the rule routed. A guest reading "hearing: nobody" here sees the distance.
@@ -1189,13 +1200,25 @@ function paintStatusMarks(peers: any[]) {
 // route turns the strands on and off and keeps the presence line true. A pair
 // whose media is routed is a pair the line names. The whole batch asks for one
 // stage layout, on the next frame, and not one per pair.
-export function route(peers: any[], nearIds: string[] = peers.map((one) => one.id)) {
+//
+// A pair the judge called `speaker` is opened as a *listening* pair: this page is
+// the audience for that guest and gives nothing back across the room. Every other
+// pair keeps the two-way route it always had. That is the whole of the difference
+// between a talk and a conversation, and it is read from the one answer `judge`
+// gave rather than worked out a second time here.
+export function route(
+  peers: any[],
+  nearIds: string[] = peers.map((one) => one.id),
+  reason: (id: string) => string = () => '',
+) {
   // With no list every peer is in the conversation: a room with no map has no
   // walker to judge a distance with.
   const on = new Set(nearIds);
   for (const peer of peers) {
     const wanted = on.has(peer.id);
-    if (isRouted(peer.id) !== wanted) setRouted(peer.id, wanted);
+    const dir = wanted && reason(peer.id) === 'speaker' ? 'hear' : 'both';
+    if (isRouted(peer.id) !== wanted || (wanted && hearsOnly(peer.id) !== (dir === 'hear')))
+      setRouted(peer.id, wanted, dir);
   }
   paintPresence();
   stageLayoutSoon();
