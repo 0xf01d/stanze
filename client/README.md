@@ -22,7 +22,7 @@ module in `src` has no row yet.
 | [src/boot.ts](src/boot.ts) | 885 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/state.ts](src/state.ts) | 220 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 77 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
-| [src/prefs.ts](src/prefs.ts) | 25 | What the browser keeps between loads, under a `rooms.` prefix. |
+| [src/prefs.ts](src/prefs.ts) | 53 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
 | [src/util.ts](src/util.ts) | 107 | Small helpers that touch nothing but their arguments and storage. |
 | [src/buildtag.ts](src/buildtag.ts) | 18 | The build label in the corner, read from `/version.txt`. |
@@ -33,7 +33,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/room.ts](src/room.ts) | 354 | Create, join, wait, leave, and the lobby that drives them. |
+| [src/room.ts](src/room.ts) | 357 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/signaling.ts](src/signaling.ts) | 207 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 375 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 852 | The room gate: the passphrase, the member list and the sealed claims. |
@@ -81,7 +81,8 @@ module in `src` has no row yet.
 | [src/events.ts](src/events.ts) | 146 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 | [src/roomworld.ts](src/roomworld.ts) | 784 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/presence.ts](src/presence.ts) | 205 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
-| [src/chat.ts](src/chat.ts) | 486 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
+| [src/chat.ts](src/chat.ts) | 632 | The room log, its links, and the whisper: a private side conversation over the sealed pair channel. |
+| [src/chatstore.ts](src/chatstore.ts) | 159 | The rules of this browser's own copy of a room log: one key per room, a cap on the lines and on every field, and what a restore refuses. |
 | [src/board.ts](src/board.ts) | 82 | The cue board: eight one shot notification cues, a volume and a stop. |
 | [src/stats.ts](src/stats.ts) | 1043 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/asr.ts](src/asr.ts) | 1289 | Local transcription, one language and many. |
