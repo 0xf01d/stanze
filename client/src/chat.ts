@@ -135,6 +135,37 @@ export function addChatLine(name, text, ts) {
   chatEmpty(log);
 }
 
+// ------------------------------------------------------------------- the script feed
+// A map's script listens to the room through WA.chat.onChatMessage, and what it
+// hears is the sealed chat of the room and nothing else. The feed is written in
+// the one function a line from another guest goes through, `chatHeard`, so the
+// page's own lines, the debug notes and the map's own lines are never handed
+// back: a script that answers every line it hears can not answer itself into a
+// loop, and one guest's typing is not read by a script on its own page.
+let heardSink: ((name: string, text: string) => void) | null = null;
+
+// chatOnHeard sets where a heard line goes, or clears it with null. One slot on
+// purpose: the room log is one box and the map of a room is one script, so a
+// second listener would be a second answer to the same line.
+export function chatOnHeard(fn: ((name: string, text: string) => void) | null) {
+  heardSink = fn;
+}
+
+// chatHeard draws one line another guest said and hands it to the map's script.
+// The bounds a script is held to are the host's, not this file's: the room log
+// draws the line the room always drew, and the frame gets the same text cut to
+// the size the bridge and the host both name.
+export function chatHeard(name, text, ts) {
+  addChatLine(name, text, ts);
+  const sink = heardSink;
+  if (!sink) return;
+  try {
+    sink(typeof name === 'string' ? name : '', typeof text === 'string' ? text : '');
+  } catch {
+    /* a broken script must not stop the room log from drawing the line */
+  }
+}
+
 // clearHooks are what a call ending takes with it besides the room log. A side
 // conversation is part of the call and not of the page, so it goes here rather
 // than in a second place that has to remember the same edges.
