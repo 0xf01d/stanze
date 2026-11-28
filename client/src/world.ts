@@ -28,6 +28,15 @@ const WALK_ORDER = [0, 1, 2, 1];
 const CHAR_FPS = 10;
 export const CHAR_MOVE_MS = 1000 / CHAR_FPS;
 export const WALK_SPEED = 200;
+// The run is WorkAdventure's ratio and nothing else (docs/WA_PORT_NOTES.md §0
+// row 4): a held modifier multiplies the walk, one number, so a guest that runs
+// is exactly 2.5 times the guest that walks and the frame rate follows it.
+export const RUN_MULTIPLIER = 2.5;
+export const RUN_SPEED = WALK_SPEED * RUN_MULTIPLIER;
+export const RUN_KEY = 'Shift';
+// MAX_STEP is the longest a single collision probe may travel: half a tile, so
+// a wall of one tile can never be jumped over by a fast frame.
+const MAX_STEP = 16;
 // An avatar's depth is its foot, and two avatars are told apart by it.
 export const AVATAR_SORT_OFFSET = 0;
 // The halo under a guest is an ellipse this wide and this tall, and its rim is
@@ -1446,6 +1455,10 @@ export class Walker {
   y: number;
   dir = 0;
   moving = false;
+  // running is true while the modifier and a direction are held. The walk clock
+  // is scaled by the speed, so the sheet frames of a run follow without it; it
+  // is kept for the tests and for anything that wants to say "running".
+  running = false;
   private frame = 0;
   private clock = 0;
   private world: World;
@@ -1458,15 +1471,13 @@ export class Walker {
 
   // step advances the avatar by one frame of time with the keys held now. A
   // diagonal is normalised, so a corner is not walked twice as fast, and each
-  // axis is tried alone, so a wall on one side still lets the other slide.
+  // axis is tried alone, so a wall on one side still lets the other slide. The
+  // run modifier multiplies the speed and the walk clock by the same factor, so
+  // the feet keep pace with the ground under them.
   step(dt: number, keys: Set<string>) {
-    let dx = 0;
-    let dy = 0;
-    if (keys.has('ArrowLeft') || keys.has('a')) dx -= 1;
-    if (keys.has('ArrowRight') || keys.has('d')) dx += 1;
-    if (keys.has('ArrowUp') || keys.has('w')) dy -= 1;
-    if (keys.has('ArrowDown') || keys.has('s')) dy += 1;
+    const { dx, dy } = keyAxis(keys);
     this.moving = dx !== 0 || dy !== 0;
+    this.running = this.moving && keys.has(RUN_KEY);
     if (!this.moving) {
       this.clock = 0;
       this.frame = 0;
@@ -1477,13 +1488,25 @@ export class Walker {
     if (dx !== 0 && dy === 0) this.dir = dx < 0 ? 1 : 2;
     else if (dy !== 0 && dx === 0) this.dir = dy < 0 ? 3 : 0;
     const ms = Math.min(Math.max(dt, 0), 100);
+    const speed = walkSpeed(this.running);
     const len = Math.hypot(dx, dy) || 1;
-    const moveX = (dx / len) * WALK_SPEED * (ms / 1000);
-    const moveY = (dy / len) * WALK_SPEED * (ms / 1000);
-    if (moveX && !this.world.collision(this.x + moveX, this.y)) this.x += moveX;
-    if (moveY && !this.world.collision(this.x, this.y + moveY)) this.y += moveY;
-    this.clock += ms;
-    if (this.clock >= CHAR_MOVE_MS) {
+    const moveX = (dx / len) * speed * (ms / 1000);
+    const moveY = (dy / len) * speed * (ms / 1000);
+    // A running frame covers up to 60 px, which is most of two tiles, and one
+    // collision probe at the far end of it would walk through a one tile wall.
+    // The step is therefore cut into pieces no longer than half a tile, and each
+    // piece is tried alone on each axis, so a corner still slides.
+    const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
+    for (let i = 0; i < pieces; i++) {
+      const stepX = moveX / pieces;
+      const stepY = moveY / pieces;
+      if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
+      if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
+    }
+    this.clock += ms * (speed / WALK_SPEED);
+    // A run fills the walk clock 2.5 times as fast, so one frame of the screen
+    // can be two frames of the sheet. The loop is bounded by the clamped dt.
+    while (this.clock >= CHAR_MOVE_MS) {
       this.clock -= CHAR_MOVE_MS;
       this.frame++;
     }
@@ -1519,9 +1542,52 @@ export type Avatar = {
   camera?: boolean;
 };
 
-// KEYS is every key that moves the avatar. A field with focus keeps its own
-// keys: typing in the chat must never walk the avatar into a wall.
+// The movement keys of this run: WorkAdventure walks with the arrows and with
+// w a s d, and a run holds Shift. The binding of the letters is the next commit;
+// this one only adds the speed.
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's']);
+
+// normalizeMoveKey folds one key event to the form a binding is stored in: a
+// lowercase character, or the name of an arrow. A held Shift turns `d` into `D`
+// in the event, so without this the modifier would stop the walk it quickens.
+export function normalizeMoveKey(key: string): string {
+  const raw = String(key == null ? '' : key);
+  if (raw.length === 1) {
+    const low = raw.toLowerCase();
+    return low === ',' ? '' : low;
+  }
+  if (raw === 'Spacebar') return ' ';
+  return raw;
+}
+
+// keyAxis turns the keys held now into one step of the walk: -1, 0 or 1 on each
+// axis, and an arrow and its letter are one direction, not two. A letter is
+// compared case blind, because a held Shift turns a letter key into its capital
+// in the browser event and a run must not stop the walk it was meant to quicken.
+function keyAxis(held: Set<string>) {
+  const has = (key: string) => held.has(key) || held.has(key.toUpperCase());
+  let dx = 0;
+  let dy = 0;
+  if (has('ArrowLeft') || has('a')) dx -= 1;
+  if (has('ArrowRight') || has('d')) dx += 1;
+  if (has('ArrowUp') || has('w')) dy -= 1;
+  if (has('ArrowDown') || has('s')) dy += 1;
+  return { dx, dy };
+}
+
+// isMoveKey answers whether a key held now is one the walker reads.
+export function isMoveKey(key: string): boolean {
+  return !!key && (KEYS.has(key) || key === RUN_KEY);
+}
+
+// walkSpeed is the speed of one step: the walk, or the run while the modifier
+// is held. Nothing else in the tree picks a speed.
+export function walkSpeed(running: boolean): number {
+  return running ? RUN_SPEED : WALK_SPEED;
+}
+
+// A field with focus keeps its own keys: typing in the chat must never walk the
+// avatar into a wall.
 const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
 function typing(event: KeyboardEvent): boolean {
@@ -1602,6 +1668,14 @@ export class WorldView {
   private observer: ResizeObserver | null = null;
   private onKeyDown = (event: KeyboardEvent) => this.key(event, true);
   private onKeyUp = (event: KeyboardEvent) => this.key(event, false);
+  // A tab that loses the focus while Shift is down never sees the keyup, and a
+  // stuck modifier is a guest that runs to the next wall. The walk keys are
+  // dropped with it, for the same reason.
+  private onBlur = () => {
+    if (!this.held.size) return;
+    this.held.clear();
+    this.dirty = true;
+  };
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.canvas = canvas;
@@ -1613,10 +1687,11 @@ export class WorldView {
     canvas.setAttribute('role', 'img');
     canvas.setAttribute(
       'aria-label',
-      'the world of this room, walk with the arrow keys or w a s d',
+      'the world of this room, walk with the arrow keys or w a s d, hold ' + RUN_KEY + ' to run',
     );
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
     this.pad = makePad(canvas, (key, down) => this.touch(key, down));
     if (typeof ResizeObserver === 'function') {
       const observe = new ResizeObserver(() => {
@@ -1629,9 +1704,10 @@ export class WorldView {
   }
 
   // touch is one arrow button of the pad: it holds the same key a finger on a
-  // keyboard would, so the walker needs no second path.
+  // keyboard would, so the walker needs no second path. The pad walks only; a
+  // run on a touch screen would need a second thumb, so it is not offered.
   private touch(key: string, down: boolean) {
-    if (!KEYS.has(key)) return;
+    if (!isMoveKey(key)) return;
     if (down) {
       if (document.visibilityState === 'visible') this.held.add(key);
     } else {
@@ -1650,6 +1726,7 @@ export class WorldView {
     this.raf = 0;
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
     // A view is rebuilt on every join: a connected observer keeps the old canvas.
     if (this.observer) this.observer.disconnect();
     this.observer = null;
@@ -1660,15 +1737,19 @@ export class WorldView {
   }
 
   private key(event: KeyboardEvent, down: boolean) {
-    if (!KEYS.has(event.key) || typing(event)) return;
+    // A key is normalised before it is compared: a run holds Shift, and a held
+    // Shift turns `d` into `D` in the event. The stored binding is lowercase, so
+    // the shift of a run would otherwise stop the walk it was meant to quicken.
+    const key = normalizeMoveKey(event.key);
+    if (!isMoveKey(key) || typing(event)) return;
     // Only the page the visitor is looking at walks: two tabs of one room
     // must not walk together.
     if (down && document.visibilityState !== 'visible') return;
     if (down) {
-      this.held.add(event.key);
+      this.held.add(key);
       event.preventDefault();
     } else {
-      this.held.delete(event.key);
+      this.held.delete(key);
     }
     this.dirty = true;
   }
@@ -1866,10 +1947,18 @@ export class WorldView {
     const sheet = one.sheet;
     const name = DIR[one.dir] || DIR[0];
     const walk = sheet.walk[name] && sheet.walk[name].length ? sheet.walk[name] : WALK_ORDER;
-    const col = one.moving
-      ? walk[Math.floor(performance.now() / CHAR_MOVE_MS) % walk.length]
-      : (sheet.idle[name] ?? IDLE_FRAME);
-    const row = SHEET_ROW[one.dir] ?? 0;
+    // This page's avatar draws from its walker, which counts its own frames: a
+    // run advances them 2.5 times as fast, so the feet keep pace with the ground.
+    // A guest draws from the clock, because its frames arrive and its walk does
+    // not exist on this page.
+    const mine = one.local ? (one as Avatar & { walker?: Walker }).walker : undefined;
+    const at = mine ? mine.cell(sheet) : null;
+    const col = at
+      ? at.col
+      : one.moving
+        ? walk[Math.floor(performance.now() / CHAR_MOVE_MS) % walk.length]
+        : (sheet.idle[name] ?? IDLE_FRAME);
+    const row = at ? at.row : (SHEET_ROW[one.dir] ?? 0);
     const dx = Math.round(one.x - CHAR_W / 2);
     const dy = Math.round(one.y - CHAR_ORIGIN_Y);
     // A guest this page is not in a conversation with is drawn grey: the media

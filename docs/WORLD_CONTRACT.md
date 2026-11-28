@@ -441,6 +441,19 @@ const AVATAR_SORT_OFFSET = 16;    // depth = y + AVATAR_SORT_OFFSET
   where its owner says it is and snaps back on each frame. Pick one number, put it
   here, and import it on both sides.
 
+- **The run is a multiplier on that one number, not a second speed.** `RUN_SPEED
+  = WALK_SPEED * 2.5` (the WA ratio, `WA_PORT_NOTES.md` §0 row 4) and the
+  modifier is `Shift`. The walker advances the sheet clock by the same factor it
+  advances the ground, so a run does not slide its feet, and it cuts a long step
+  into pieces of at most half a tile, so a fast frame can not jump a one tile
+  wall. The speed input is the keyboard and never the wire: no position frame
+  says whether a guest runs. **The receiver keeps no pixel-per-tick constant** —
+  the 1 euro filter of `positions.ts` raises its cutoff with the measured speed,
+  so a running guest is followed more closely and is not mis-interpolated. If a
+  frame rate or a "px per tick" guess is ever added to a receiver, it must use
+  `RUN_SPEED`, not `WALK_SPEED`, or a running guest will be drawn behind where
+  its owner says it is.
+
 - A cell is **32x32**, exactly one tile; the avatar is one tile tall. This is the
   opposite of what the current `world.ts` hardcodes (`CHAR_W=32, CHAR_H=48,
   CHAR_ORIGIN_Y=40`), which is the 32x48 shape from researchD and does not exist

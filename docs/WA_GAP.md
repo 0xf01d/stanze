@@ -68,7 +68,7 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Run with a modifier key, 2.5x | **missing** | `world.ts` has `WALK_SPEED` and one speed. WA's run is 2.5x (`PORT_NOTES` §0 row 4) |
+| Run with a modifier key, 2.5x | done | `world.ts` `RUN_SPEED = WALK_SPEED * 2.5`, held `Shift`; the walk clock follows so the feet do not slide (`node client/tools/move-test.mjs`) |
 | Click or tap to walk there, along a path | **missing** | no click-to-move, no A* |
 | Path following: 8 directions, no corner cutting, tile costs | **missing** | blocks click-to-walk and follow |
 | Follow another guest | **missing** | |

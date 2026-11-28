@@ -3690,6 +3690,10 @@
   var CHAR_FPS = 10;
   var CHAR_MOVE_MS = 1e3 / CHAR_FPS;
   var WALK_SPEED = 200;
+  var RUN_MULTIPLIER = 2.5;
+  var RUN_SPEED = WALK_SPEED * RUN_MULTIPLIER;
+  var RUN_KEY = "Shift";
+  var MAX_STEP = 16;
   var AVATAR_SORT_OFFSET = 0;
   var HALO_RX = 10;
   var HALO_RY = 4;
@@ -4531,6 +4535,10 @@
     y;
     dir = 0;
     moving = false;
+    // running is true while the modifier and a direction are held. The walk clock
+    // is scaled by the speed, so the sheet frames of a run follow without it; it
+    // is kept for the tests and for anything that wants to say "running".
+    running = false;
     frame = 0;
     clock = 0;
     world;
@@ -4541,15 +4549,13 @@
     }
     // step advances the avatar by one frame of time with the keys held now. A
     // diagonal is normalised, so a corner is not walked twice as fast, and each
-    // axis is tried alone, so a wall on one side still lets the other slide.
+    // axis is tried alone, so a wall on one side still lets the other slide. The
+    // run modifier multiplies the speed and the walk clock by the same factor, so
+    // the feet keep pace with the ground under them.
     step(dt, keys) {
-      let dx = 0;
-      let dy = 0;
-      if (keys.has("ArrowLeft") || keys.has("a")) dx -= 1;
-      if (keys.has("ArrowRight") || keys.has("d")) dx += 1;
-      if (keys.has("ArrowUp") || keys.has("w")) dy -= 1;
-      if (keys.has("ArrowDown") || keys.has("s")) dy += 1;
+      const { dx, dy } = keyAxis(keys);
       this.moving = dx !== 0 || dy !== 0;
+      this.running = this.moving && keys.has(RUN_KEY);
       if (!this.moving) {
         this.clock = 0;
         this.frame = 0;
@@ -4558,13 +4564,19 @@
       if (dx !== 0 && dy === 0) this.dir = dx < 0 ? 1 : 2;
       else if (dy !== 0 && dx === 0) this.dir = dy < 0 ? 3 : 0;
       const ms = Math.min(Math.max(dt, 0), 100);
+      const speed = walkSpeed(this.running);
       const len = Math.hypot(dx, dy) || 1;
-      const moveX = dx / len * WALK_SPEED * (ms / 1e3);
-      const moveY = dy / len * WALK_SPEED * (ms / 1e3);
-      if (moveX && !this.world.collision(this.x + moveX, this.y)) this.x += moveX;
-      if (moveY && !this.world.collision(this.x, this.y + moveY)) this.y += moveY;
-      this.clock += ms;
-      if (this.clock >= CHAR_MOVE_MS) {
+      const moveX = dx / len * speed * (ms / 1e3);
+      const moveY = dy / len * speed * (ms / 1e3);
+      const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
+      for (let i = 0; i < pieces; i++) {
+        const stepX = moveX / pieces;
+        const stepY = moveY / pieces;
+        if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
+        if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
+      }
+      this.clock += ms * (speed / WALK_SPEED);
+      while (this.clock >= CHAR_MOVE_MS) {
         this.clock -= CHAR_MOVE_MS;
         this.frame++;
       }
@@ -4580,6 +4592,31 @@
     }
   };
   var KEYS = /* @__PURE__ */ new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"]);
+  function normalizeMoveKey(key) {
+    const raw = String(key == null ? "" : key);
+    if (raw.length === 1) {
+      const low = raw.toLowerCase();
+      return low === "," ? "" : low;
+    }
+    if (raw === "Spacebar") return " ";
+    return raw;
+  }
+  function keyAxis(held) {
+    const has = (key) => held.has(key) || held.has(key.toUpperCase());
+    let dx = 0;
+    let dy = 0;
+    if (has("ArrowLeft") || has("a")) dx -= 1;
+    if (has("ArrowRight") || has("d")) dx += 1;
+    if (has("ArrowUp") || has("w")) dy -= 1;
+    if (has("ArrowDown") || has("s")) dy += 1;
+    return { dx, dy };
+  }
+  function isMoveKey(key) {
+    return !!key && (KEYS.has(key) || key === RUN_KEY);
+  }
+  function walkSpeed(running) {
+    return running ? RUN_SPEED : WALK_SPEED;
+  }
   var TYPING = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
   function typing(event) {
     const target2 = event.target;
@@ -4647,6 +4684,14 @@
     observer = null;
     onKeyDown = (event) => this.key(event, true);
     onKeyUp = (event) => this.key(event, false);
+    // A tab that loses the focus while Shift is down never sees the keyup, and a
+    // stuck modifier is a guest that runs to the next wall. The walk keys are
+    // dropped with it, for the same reason.
+    onBlur = () => {
+      if (!this.held.size) return;
+      this.held.clear();
+      this.dirty = true;
+    };
     constructor(canvas, world) {
       this.canvas = canvas;
       const ctx = canvas.getContext("2d", { alpha: false });
@@ -4657,10 +4702,11 @@
       canvas.setAttribute("role", "img");
       canvas.setAttribute(
         "aria-label",
-        "the world of this room, walk with the arrow keys or w a s d"
+        "the world of this room, walk with the arrow keys or w a s d, hold " + RUN_KEY + " to run"
       );
       window.addEventListener("keydown", this.onKeyDown);
       window.addEventListener("keyup", this.onKeyUp);
+      window.addEventListener("blur", this.onBlur);
       this.pad = makePad(canvas, (key, down) => this.touch(key, down));
       if (typeof ResizeObserver === "function") {
         const observe = new ResizeObserver(() => {
@@ -4672,9 +4718,10 @@
       this.raf = requestAnimationFrame((t) => this.tick(t));
     }
     // touch is one arrow button of the pad: it holds the same key a finger on a
-    // keyboard would, so the walker needs no second path.
+    // keyboard would, so the walker needs no second path. The pad walks only; a
+    // run on a touch screen would need a second thumb, so it is not offered.
     touch(key, down) {
-      if (!KEYS.has(key)) return;
+      if (!isMoveKey(key)) return;
       if (down) {
         if (document.visibilityState === "visible") this.held.add(key);
       } else {
@@ -4691,6 +4738,7 @@
       this.raf = 0;
       window.removeEventListener("keydown", this.onKeyDown);
       window.removeEventListener("keyup", this.onKeyUp);
+      window.removeEventListener("blur", this.onBlur);
       if (this.observer) this.observer.disconnect();
       this.observer = null;
       if (this.pad && this.pad.parentNode) this.pad.parentNode.removeChild(this.pad);
@@ -4699,13 +4747,14 @@
       this.held.clear();
     }
     key(event, down) {
-      if (!KEYS.has(event.key) || typing(event)) return;
+      const key = normalizeMoveKey(event.key);
+      if (!isMoveKey(key) || typing(event)) return;
       if (down && document.visibilityState !== "visible") return;
       if (down) {
-        this.held.add(event.key);
+        this.held.add(key);
         event.preventDefault();
       } else {
-        this.held.delete(event.key);
+        this.held.delete(key);
       }
       this.dirty = true;
     }
@@ -4852,8 +4901,10 @@
       const sheet = one.sheet;
       const name = DIR[one.dir] || DIR[0];
       const walk = sheet.walk[name] && sheet.walk[name].length ? sheet.walk[name] : WALK_ORDER;
-      const col = one.moving ? walk[Math.floor(performance.now() / CHAR_MOVE_MS) % walk.length] : sheet.idle[name] ?? IDLE_FRAME;
-      const row = SHEET_ROW[one.dir] ?? 0;
+      const mine = one.local ? one.walker : void 0;
+      const at = mine ? mine.cell(sheet) : null;
+      const col = at ? at.col : one.moving ? walk[Math.floor(performance.now() / CHAR_MOVE_MS) % walk.length] : sheet.idle[name] ?? IDLE_FRAME;
+      const row = at ? at.row : SHEET_ROW[one.dir] ?? 0;
       const dx = Math.round(one.x - CHAR_W / 2);
       const dy = Math.round(one.y - CHAR_ORIGIN_Y);
       const heard = one.local || this.near.has(one.id);
