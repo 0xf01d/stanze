@@ -42,33 +42,19 @@
 
 import { state } from './state.js';
 import { sealedSend } from './gate.js';
-
-// The alphabet a key is drawn from. The same expression is in
-// static/script-host.js and in client/src/scripthost.ts: a key a script can
-// write is a key that crosses, and one that does not match is dropped at every
-// hop rather than cleaned up half way.
-const KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/;
-
-// KEYS_MAX is how many keys one page holds, in either half. Past it a new key is
-// refused and an existing one still takes writes, so a busy map degrades into a
-// full table and never into an unbounded one.
-const KEYS_MAX = 64;
-
-// A value is one scalar. TEXT_MAX is well under the event payload cap: a
-// variable is a value and not a document.
-const TEXT_MAX = 256;
-const NUM_MAX = 1e9;
-
-// COUNT_MAX is the counter ceiling, the same number the claim and the gate use.
-// A counter at the ceiling is a key nobody may write again.
-const COUNT_MAX = 1e9;
-
-// WRITES_PER_SEC is how many shared writes one page forwards; FRAMES_PER_SEC is
-// how many state frames it reads or answers in a second. The answer is the
-// larger because a seed is one frame per key and a joiner may be handed a full
-// table, while the write is the one a script loop can drive.
-const WRITES_PER_SEC = 10;
-const FRAMES_PER_SEC = 200;
+// Every bound of this table is the scripting channel's, so it is declared once in
+// `bounds.ts`: the key alphabet, the value's size and ceiling, the key count, the
+// counter ceiling and the two rates. The frame matches them in its own file and
+// can not import this one.
+import {
+  COUNT_MAX,
+  FRAMES_PER_SEC,
+  KEYS_MAX,
+  STATE_KEY,
+  STATE_NUM_MAX,
+  STATE_TEXT_MAX,
+  WRITES_PER_SEC,
+} from './bounds.js';
 
 // A variable is one of these three and nothing else. undefined is not a value: a
 // key that was never written reads as undefined at the script.
@@ -110,17 +96,17 @@ function allow(start: number, count: number, limit: number, now: number) {
 // stKey answers a key this tree accepts, or an empty string. A key is never
 // trimmed or case-folded: two scripts that spell one differently never meet.
 export function stKey(name: unknown): string {
-  return typeof name === 'string' && KEY_RE.test(name) ? name : '';
+  return typeof name === 'string' && STATE_KEY.test(name) ? name : '';
 }
 
 // stValue answers a bounded scalar, or undefined for anything this tree will not
 // carry: an object, an array, a function, NaN, an infinity, an over-long string.
 export function stValue(raw: unknown): StateValue | undefined {
   if (typeof raw === 'number') {
-    return Number.isFinite(raw) && Math.abs(raw) <= NUM_MAX ? raw : undefined;
+    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
   }
   if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'string') return raw.length <= TEXT_MAX ? raw : undefined;
+  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
   return undefined;
 }
 

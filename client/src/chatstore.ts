@@ -14,20 +14,25 @@
 */
 
 import { ROOM_RE } from './config.js';
+import { CHAT_MAX, CHAT_NAME_MAX, CHAT_ROOMS_MAX, CHAT_TEXT_MAX } from './bounds.js';
 
-// The most lines one room keeps on disk, which is also the most the room log
-// holds (chat.ts CHAT_MAX). A reload restores at most this many.
-export const CHAT_STORE_MAX = 200;
+// The most lines one room keeps on disk is the most the room log holds
+// (bounds.ts CHAT_MAX): a store that kept more than the box shows would restore
+// lines a guest never saw. One name here because this is the store's side of it.
+export const CHAT_STORE_MAX = CHAT_MAX;
 // One field, capped: a name as the sealed handshake caps it (sealed.ts
 // cleanSealedName) and a line as the input field and the `side` frame cap it.
-export const CHAT_NAME_MAX = 32;
-export const CHAT_TEXT_MAX = 500;
+// Both are the scripting channel's sizes too, so they are declared in bounds.ts
+// and re-exported here for the callers that already read them from this module.
+export { CHAT_NAME_MAX, CHAT_TEXT_MAX };
 // The version of the stored shape, so a later build refuses an older document
 // instead of guessing at what it meant.
 export const CHAT_STORE_V = 1;
 // How many rooms' logs one browser keeps. A guest who visits a hundred rooms is
 // not owed a hundred logs: over the cap the least recently written room goes.
-export const CHAT_ROOMS_MAX = 4;
+// Declared in bounds.ts; re-exported here because this module is what a sweep
+// reads it from.
+export { CHAT_ROOMS_MAX };
 
 // The most a document of full lines could weigh. A value longer than this is not
 // the document this build wrote, so it is refused before it is parsed.

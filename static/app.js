@@ -3622,11 +3622,13 @@
   var ZONE_KINDS = ["meeting", "silent"];
   var DEFAULT_PROXIMITY = 96;
   var ZONE_ID = /^[a-z0-9-]{1,32}$/;
+  var ZONE_ID_MAX = 32;
+  var ZONE_NAME_MAX = 64;
   function zoneCleanId(raw) {
-    return String(raw || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
+    return String(raw || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, ZONE_ID_MAX);
   }
   function zoneCleanName(raw) {
-    return String(raw || "").replace(/[^\p{L}\p{N}\p{P}\p{Zs}]+/gu, " ").trim().slice(0, 64);
+    return String(raw || "").replace(/[^\p{L}\p{N}\p{P}\p{Zs}]+/gu, " ").trim().slice(0, ZONE_NAME_MAX);
   }
   function rectOf(raw) {
     if (!raw) return null;
@@ -5204,23 +5206,32 @@
     return others > 0;
   }
 
-  // src/scripthost.ts
-  var HOST_PAGE = "/script-host.html";
-  var SAY_MAX = 500;
-  var NPC_MAX = 8;
-  var NAME_MAX = 24;
-  var EVENT_MAX = 1024;
-  var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
-  var EVENTS_KEPT = 50;
+  // src/bounds.ts
+  var CHAT_MAX = 200;
   var CHAT_NAME_MAX = 32;
   var CHAT_TEXT_MAX = 500;
   var CHAT_QUEUE_MAX = 20;
+  var CHAT_ROOMS_MAX = 4;
+  var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
+  var EVENT_DATA_MAX = 1024;
+  var EVENTS_PER_SEC = 20;
+  var EVENTS_KEPT = 50;
+  var SAYS_KEPT = 50;
+  var ZONES_KEPT = 20;
+  var NPC_MAX = 8;
+  var NPC_ID_MAX = 24;
+  var NPC_NAME_MAX = 24;
   var STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
   var STATE_TEXT_MAX = 256;
   var STATE_NUM_MAX = 1e9;
+  var KEYS_MAX = 64;
   var STATE_LIST_MAX = 64;
-  var ZONE_NAME_MAX = 64;
-  var ZONES_KEPT = 20;
+  var COUNT_MAX = 1e9;
+  var WRITES_PER_SEC = 10;
+  var FRAMES_PER_SEC = 200;
+
+  // src/scripthost.ts
+  var HOST_PAGE = "/script-host.html";
   function inert(reason) {
     return {
       url: "",
@@ -5243,7 +5254,7 @@
   }
   function eventText(data) {
     if (typeof data === "string") {
-      if (!data.length || data.length > EVENT_MAX) return "";
+      if (!data.length || data.length > EVENT_DATA_MAX) return "";
       try {
         JSON.parse(data);
       } catch {
@@ -5256,13 +5267,13 @@
     try {
       text = JSON.stringify(data, (_key, value) => {
         size += typeof value === "string" ? value.length : 1;
-        if (size > EVENT_MAX) throw new Error("over the cap");
+        if (size > EVENT_DATA_MAX) throw new Error("over the cap");
         return value;
       });
     } catch {
       return "";
     }
-    return typeof text === "string" && text.length <= EVENT_MAX ? text : "";
+    return typeof text === "string" && text.length <= EVENT_DATA_MAX ? text : "";
   }
   function stateValue(raw) {
     if (typeof raw === "number") {
@@ -5324,10 +5335,10 @@
         return;
       }
       if (kind === "say") {
-        const text = typeof data.text === "string" ? data.text.slice(0, SAY_MAX).trim() : "";
+        const text = typeof data.text === "string" ? data.text.slice(0, CHAT_TEXT_MAX).trim() : "";
         if (!text) return;
         said.push(text);
-        if (said.length > 50) said.shift();
+        if (said.length > SAYS_KEPT) said.shift();
         if (onSay) onSay(text);
         return;
       }
@@ -5359,9 +5370,9 @@
         const x = Number(data.x);
         const y = Number(data.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_MAX);
+        const id = String(data.id || "npc-" + npcs.length).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NPC_ID_MAX);
         if (!id) return;
-        const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NAME_MAX);
+        const name = String(data.name || id).replace(/[\p{C}]/gu, "").trim().slice(0, NPC_NAME_MAX);
         const at = npcs.findIndex((one) => one.id === id);
         const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
         if (at >= 0) npcs[at] = spot;
@@ -5446,8 +5457,8 @@
       zone(side2, id, name) {
         const dir = side2 === "leave" ? "leave" : side2 === "enter" ? "enter" : "";
         if (!dir || typeof id !== "string") return false;
-        const zoneId = id.slice(0, 32);
-        if (!/^[a-z0-9-]{1,32}$/.test(zoneId)) return false;
+        const zoneId = id.slice(0, ZONE_ID_MAX);
+        if (!ZONE_ID.test(zoneId)) return false;
         const clean = typeof name === "string" ? name.replace(/\p{C}/gu, "").slice(0, ZONE_NAME_MAX).trim() : "";
         const shown = clean || zoneId;
         const msg = { k: "zone", side: dir, id: zoneId, name: shown };
@@ -5488,8 +5499,6 @@
 
   // src/npcs.ts
   var NPC_KEY = "npc:";
-  var NPC_ID_MAX = 24;
-  var NPC_NAME_MAX = 24;
   function npcCell(x, y) {
     return Math.round(Number(x) || 0) + "," + Math.round(Number(y) || 0);
   }
@@ -5531,9 +5540,6 @@
   }
 
   // src/events.ts
-  var EVENT_NAME2 = /^[a-z0-9._-]{1,32}$/i;
-  var EVENT_DATA_MAX = 1024;
-  var EVENTS_PER_SEC = 20;
   var eventStats = { sent: 0, recv: 0, refused: 0 };
   var target = null;
   var outStart = 0;
@@ -5549,7 +5555,7 @@
     target = host2;
   }
   function eventName(name) {
-    return typeof name === "string" && EVENT_NAME2.test(name) ? name : "";
+    return typeof name === "string" && EVENT_NAME.test(name) ? name : "";
   }
   function eventWire(name, payload) {
     const n = eventName(name);
@@ -5598,13 +5604,6 @@
   }
 
   // src/mapstate.ts
-  var KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/;
-  var KEYS_MAX = 64;
-  var TEXT_MAX = 256;
-  var NUM_MAX = 1e9;
-  var COUNT_MAX = 1e9;
-  var WRITES_PER_SEC = 10;
-  var FRAMES_PER_SEC = 200;
   var mapStateStats = { sent: 0, recv: 0, refused: 0 };
   var target2 = null;
   var shared = /* @__PURE__ */ new Map();
@@ -5619,14 +5618,14 @@
     return { start, count: next, ok: next <= limit };
   }
   function stKey(name) {
-    return typeof name === "string" && KEY_RE.test(name) ? name : "";
+    return typeof name === "string" && STATE_KEY.test(name) ? name : "";
   }
   function stValue(raw) {
     if (typeof raw === "number") {
-      return Number.isFinite(raw) && Math.abs(raw) <= NUM_MAX ? raw : void 0;
+      return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : void 0;
     }
     if (typeof raw === "boolean") return raw;
-    if (typeof raw === "string") return raw.length <= TEXT_MAX ? raw : void 0;
+    if (typeof raw === "string") return raw.length <= STATE_TEXT_MAX ? raw : void 0;
     return void 0;
   }
   function stBind(host2) {
@@ -10711,7 +10710,7 @@
   function sealedOnGate(peer, obj) {
     if (!isAdmin(peer.id)) return;
     const n = Number(obj.n);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
     if (typeof obj.v !== "string" || obj.v.length > 256) return;
     if (n < state.gate.n) return;
     if (n === state.gate.n && (state.gate.v === obj.v || String(peer.id) >= String(state.self)))
@@ -11617,12 +11616,9 @@
   }
 
   // src/chatstore.ts
-  var CHAT_STORE_MAX = 200;
-  var CHAT_NAME_MAX2 = 32;
-  var CHAT_TEXT_MAX2 = 500;
+  var CHAT_STORE_MAX = CHAT_MAX;
   var CHAT_STORE_V = 1;
-  var CHAT_ROOMS_MAX = 4;
-  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX2 + CHAT_NAME_MAX2 + 64) + 512;
+  var CHAT_STORE_BYTES = CHAT_STORE_MAX * (CHAT_TEXT_MAX + CHAT_NAME_MAX + 64) + 512;
   function chatClean(text) {
     let out = "";
     for (const ch of text) {
@@ -11646,9 +11642,9 @@
     if (!Number.isSafeInteger(one.ts)) return null;
     const ts = one.ts;
     if (ts <= 0 || ts > now + 864e5) return null;
-    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX2);
+    const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX);
     if (!text) return null;
-    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX2), x: text, ts };
+    return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX), x: text, ts };
   }
   function chatStoreAppend(list, entry, now) {
     const kept = [];
@@ -11704,7 +11700,6 @@
   }
 
   // src/chat.ts
-  var CHAT_MAX = 200;
   function chatTime(ts = null) {
     const d = ts ? new Date(ts) : /* @__PURE__ */ new Date();
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -12030,7 +12025,7 @@
       return;
     }
     if (obj.o === "say") {
-      const text = String(obj.x || "").slice(0, 500);
+      const text = String(obj.x || "").slice(0, CHAT_TEXT_MAX);
       if (!text) return;
       state.sideRecv++;
       sideSay(sideName(peer.id), text, Number(obj.ts) || Date.now());
@@ -14326,7 +14321,7 @@
   function sealedOnClaim(peer, obj) {
     if (!peer.proven || !peer.pub || !peer.pub.id) return;
     const n = Number(obj.n);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
     if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return;
     if (obj.admins.some((id) => typeof id !== "string" || !/^[0-9a-f]{12}$/.test(id))) return;
     if (typeof obj.sig !== "string" || !obj.sig) return;
@@ -14375,7 +14370,7 @@
   function sealedOnWait(peer, obj) {
     if (!isAdmin(peer.id)) return;
     const n = Number(obj.n);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
     const on = !!obj.on;
     if (n < state.wait.n) return;
     if (n === state.wait.n && (on === state.wait.on || String(peer.id) >= String(state.self))) return;

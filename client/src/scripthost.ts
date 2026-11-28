@@ -43,55 +43,34 @@ const HOST_PAGE = '/script-host.html';
 
 // A script may ask for a handful of things; nothing else is acted on. The list
 // is closed on purpose: a message a script invents is dropped, never guessed at.
-// The bounds a script's message is held to before it is read. A script is a
-// file a map names and can be wrong, so every field is clamped here and the rest
-// of the page never sees an unbounded string.
-const SAY_MAX = 500;
-// NPC_MAX is how many figures a script may put on the map. The ceiling lives
-// here because this file is where a script's request is bounded, and
-// `client/src/npcs.ts` imports it rather than keeping a second copy that could
-// drift.
-export const NPC_MAX = 8;
-const NAME_MAX = 24;
-// One event is bounded here harder than a line of chat, because it crosses to
-// every other guest: a name of 32 characters out of a slug alphabet, and a
-// payload whose serialised form is at most a kilobyte. A frame keeps its last
-// few of them, so a test can read what arrived without this page accumulating
-// what a script chose to broadcast.
-const EVENT_MAX = 1024;
-const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
-const EVENTS_KEPT = 50;
-// A chat line handed to a script is bounded before it goes near the frame,
-// exactly as a line coming the other way is: the page's sizes are the frame's
-// sizes, so a script can not be fed a string the room log would not draw.
-const CHAT_NAME_MAX = 32;
-const CHAT_TEXT_MAX = 500;
-// CHAT_QUEUE_MAX is how many lines a script that has not answered yet may miss
-// and still get. A frame that never answers keeps the tail of the conversation
-// and nothing else, so a broken script cannot grow this page's memory. The same
-// queue carries a zone boundary that arrives while the script is loading, so the
-// cap is the cap on both kinds of news held before `ready`.
-const CHAT_QUEUE_MAX = 20;
-// A variable is bounded harder than a line of chat and closer to an event: it is
-// small, it crosses to another guest, and a peer writes it as well as this
-// page's script. The key alphabet is the same one events.ts and mapstate.ts
-// match, and the value is one scalar of at most 256 characters: a script that
-// wants to move a document wants a file, not a variable.
-const STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
-const STATE_TEXT_MAX = 256;
-const STATE_NUM_MAX = 1e9;
-// STATE_LIST_MAX is how many values one `state` message hands the frame at
-// once: the seed of a table, and the cap that keeps a busy room from building
-// one enormous message.
-const STATE_LIST_MAX = 64;
+// The bounds a script's message is held to before it is read live in `bounds.ts`
+// with the rest of the page's: a script is a file a map names and can be wrong,
+// so every field is clamped there and the rest of the page never sees an
+// unbounded string. The frame's own copies are in static/script-host.js and are
+// the one duplication left: an opaque origin can not import this module.
+import {
+  CHAT_NAME_MAX,
+  CHAT_QUEUE_MAX,
+  CHAT_TEXT_MAX,
+  EVENTS_KEPT,
+  EVENT_DATA_MAX,
+  EVENT_NAME,
+  NPC_ID_MAX,
+  NPC_MAX,
+  NPC_NAME_MAX,
+  SAYS_KEPT,
+  STATE_KEY,
+  STATE_LIST_MAX,
+  STATE_NUM_MAX,
+  STATE_TEXT_MAX,
+  ZONES_KEPT,
+} from './bounds.js';
+// A zone's id alphabet and display name size are the loader's own: an id a map
+// is allowed to write must not be dropped after the trip into a frame, and the
+// frame is held to the same two values in its own file. Imported, never copied.
+import { ZONE_ID, ZONE_ID_MAX, ZONE_NAME_MAX } from './zones.js';
 
-// The bounds on a zone boundary handed to the script. They are the loader's own
-// (`zones.ts` IDs and display names), so a field that is legal in a map is never
-// dropped after the trip and a field that is not never reaches the frame.
-const ZONE_NAME_MAX = 64;
-// ZONES_KEPT is how many boundaries this page remembers handing over, so a test
-// can read what the script was told without the page accumulating a walk.
-const ZONES_KEPT = 20;
+export { NPC_MAX };
 
 // One message held for a frame that has not said hello yet.
 type Held = { k: string; name?: string; text?: string; side?: string; id?: string };
@@ -174,7 +153,7 @@ function inert(reason: string): ScriptHost {
 // a script that passes a deep or huge object costs the cap and no more.
 function eventText(data: unknown): string {
   if (typeof data === 'string') {
-    if (!data.length || data.length > EVENT_MAX) return '';
+    if (!data.length || data.length > EVENT_DATA_MAX) return '';
     try {
       JSON.parse(data);
     } catch {
@@ -187,13 +166,13 @@ function eventText(data: unknown): string {
   try {
     text = JSON.stringify(data, (_key, value) => {
       size += typeof value === 'string' ? value.length : 1;
-      if (size > EVENT_MAX) throw new Error('over the cap');
+      if (size > EVENT_DATA_MAX) throw new Error('over the cap');
       return value;
     });
   } catch {
     return '';
   }
-  return typeof text === 'string' && text.length <= EVENT_MAX ? text : '';
+  return typeof text === 'string' && text.length <= EVENT_DATA_MAX ? text : '';
 }
 
 // stateValue answers a value that may cross this channel, or undefined for one
@@ -302,11 +281,11 @@ export function startScript(
       return;
     }
     if (kind === 'say') {
-      const text = typeof data.text === 'string' ? data.text.slice(0, SAY_MAX).trim() : '';
+      const text = typeof data.text === 'string' ? data.text.slice(0, CHAT_TEXT_MAX).trim() : '';
       if (!text) return;
       said.push(text);
       // A script that keeps talking is bounded: the oldest line goes.
-      if (said.length > 50) said.shift();
+      if (said.length > SAYS_KEPT) said.shift();
       if (onSay) onSay(text);
       return;
     }
@@ -353,12 +332,12 @@ export function startScript(
         // The dashes at either end are dropped, so two spellings of one name are
         // one id on both sides of the channel and the map draws one figure.
         .replace(/^-+|-+$/g, '')
-        .slice(0, NAME_MAX);
+        .slice(0, NPC_ID_MAX);
       if (!id) return;
       const name = String(data.name || id)
         .replace(/[\p{C}]/gu, '')
         .trim()
-        .slice(0, NAME_MAX);
+        .slice(0, NPC_NAME_MAX);
       // A second request under an id this page already holds is the figure
       // moving or being renamed, not a new figure: a script that steers one on a
       // timer must not spend the cap on the same name. The cap counts figures.
@@ -459,8 +438,8 @@ export function startScript(
     zone(side: string, id: string, name: string) {
       const dir = side === 'leave' ? 'leave' : side === 'enter' ? 'enter' : '';
       if (!dir || typeof id !== 'string') return false;
-      const zoneId = id.slice(0, 32);
-      if (!/^[a-z0-9-]{1,32}$/.test(zoneId)) return false;
+      const zoneId = id.slice(0, ZONE_ID_MAX);
+      if (!ZONE_ID.test(zoneId)) return false;
       const clean =
         typeof name === 'string' ? name.replace(/\p{C}/gu, '').slice(0, ZONE_NAME_MAX).trim() : '';
       const shown = clean || zoneId;
