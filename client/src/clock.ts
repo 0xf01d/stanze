@@ -4,6 +4,7 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
+import { waterReset, waterTick } from './water.js';
 
 // ---------------------------------------------------------------- call clock
 // clockText renders a duration as h:mm:ss.
@@ -15,14 +16,19 @@ function clockText(ms) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-// startCallClock counts from the moment the call UI appears.
+// startCallClock counts from the moment the call UI appears, and the water
+// meter counts with it: the two sit in the same corner of the header and a
+// guest reads them together.
 export function startCallClock() {
   stopCallClock();
   state.callStart = Date.now();
   $('call-timer').textContent = clockText(0);
+  waterReset();
   state.callTimer = setInterval(() => {
     if (!state.callStart) return;
-    $('call-timer').textContent = clockText(Date.now() - state.callStart);
+    const now = Date.now();
+    $('call-timer').textContent = clockText(now - state.callStart);
+    waterTick(now);
   }, 1000);
 }
 
@@ -33,4 +39,5 @@ export function stopCallClock() {
   state.callStart = 0;
   const el = $('call-timer');
   if (el) el.textContent = '';
+  waterReset();
 }
