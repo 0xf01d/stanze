@@ -1737,6 +1737,18 @@ export class WorldView {
   // started, so a move is measured from the press and not accumulated frame by
   // frame.
   private panFrom: { id: number; x: number; y: number; panX: number; panY: number } | null = null;
+  // walker keys can be held by a map for a while (WA.controls
+  // disablePlayerControls, `navapi.ts`). The hold is a clock this view reads on
+  // every frame it draws and on every key it is handed, never a timer: a tab that
+  // is hidden pays nothing, and a key pressed while a hold is on is dropped
+  // rather than queued, so the guest is not walked the moment it lapses. The
+  // deadline is the page's and the page enforces it: this is the one place the
+  // keys are spent, so it is the one place a hold has to be asked.
+  private holdUntil = 0;
+  // onHold is what the page binds to draw the banner and to hear that a hold
+  // ended, so the countdown is painted from the same clock the keys are read
+  // from. It takes the milliseconds left, and 0 for "walking again".
+  onHold: ((leftMs: number) => void) | null = null;
   private onPointerDown = (event: PointerEvent) => this.startPan(event);
   private onPointerMove = (event: PointerEvent) => this.movePan(event);
   private onPointerUp = (event: PointerEvent) => this.endPan(event);
@@ -1787,11 +1799,56 @@ export class WorldView {
     this.raf = requestAnimationFrame((t) => this.tick(t));
   }
 
+  // holdKeys takes the walk keys away for `ms` and answers how long it took them,
+  // 0 when a hold is already on. It clears the keys held now, so a guest walking
+  // when the hold lands stops where they stand rather than at the next release,
+  // and it refuses to extend a live hold: a script that calls this in a loop gets
+  // a pause and never a leash.
+  holdKeys(ms: number, now: number = Date.now()): number {
+    if (this.holdUntil > now) return 0;
+    this.held.clear();
+    this.dirty = true;
+    this.holdUntil = now + (Number.isFinite(ms) && ms > 0 ? ms : 0);
+    this.onHold?.(this.holdLeft(now));
+    return this.holdUntil - now;
+  }
+
+  // releaseKeys ends a hold early. It is a courtesy to a map that called restore
+  // and not the thing a hold depends on: `heldKeys` ends one at its deadline even
+  // when nobody calls this.
+  releaseKeys(now: number = Date.now()): boolean {
+    if (this.holdUntil <= now) return false;
+    this.holdUntil = 0;
+    this.dirty = true;
+    this.onHold?.(0);
+    return true;
+  }
+
+  // holdLeft is how many milliseconds of hold are left, on this page's clock. It
+  // is arithmetic and not a counter, so a hidden tab, a throttled frame and a
+  // clock that jumped all agree with the deadline rather than with a timer that
+  // had to fire.
+  holdLeft(now: number = Date.now()): number {
+    const left = this.holdUntil - now;
+    return left > 0 ? left : 0;
+  }
+
+  // heldKeys answers whether the walk keys are off right now. `touch` and `key`
+  // ask it before they add a key and `tick` asks it to end a hold that has run
+  // out, so the one clock is read in the one place the keys are decided.
+  heldKeys(now: number = Date.now()): boolean {
+    return this.holdUntil > now;
+  }
+
   // touch is one arrow button of the pad: it holds the same key a finger on a
   // keyboard would, so the walker needs no second path. The pad walks only; a
   // run on a touch screen would need a second thumb, so it is not offered.
   private touch(key: string, down: boolean) {
     if (!isMoveKey(key)) return;
+    // A hold is a pause on the walk and not on the pad: the button that holds a
+    // key is dropped with the keyboard's, so a guest can not walk with a thumb
+    // through a hold that stopped their fingers.
+    if (down && this.heldKeys()) return;
     if (down) {
       if (document.visibilityState === 'visible') this.held.add(key);
       // A pad press is a walk: the same snap back the keyboard gets.
@@ -1947,6 +2004,15 @@ export class WorldView {
     // Only the page the visitor is looking at walks: two tabs of one room
     // must not walk together.
     if (down && document.visibilityState !== 'visible') return;
+    // A map may hold the walk keys for a while (`WA.controls`
+    // disablePlayerControls). A key pressed during the hold is dropped, not
+    // queued, so the guest does not start walking the instant it lapses, and the
+    // preventDefault still runs: the arrow keys must not scroll the page either
+    // while the map is talking.
+    if (down && this.heldKeys()) {
+      event.preventDefault();
+      return;
+    }
     if (down) {
       this.held.add(key);
       // A walk key is a walk: the map comes back under the avatar.
@@ -1994,6 +2060,16 @@ export class WorldView {
     // and costs one property read.
     if (document.visibilityState === 'visible' && this.world.anim && this.world.anim.tick(time))
       this.dirty = true;
+    // A hold on the walk keys is ended here, on the frame the page draws, from
+    // the clock the hold was set with. This is the whole self-restoring half of
+    // WA.controls: a script that asked once and threw on the next line has
+    // already had its effect, and the keys come back anyway because the page
+    // asks this clock and not the script that set it.
+    if (this.holdUntil && this.holdUntil <= Date.now()) {
+      this.holdUntil = 0;
+      this.dirty = true;
+      this.onHold?.(0);
+    }
     const local = this.local as (Avatar & { walker?: Walker }) | undefined;
     if (local && local.walker && document.visibilityState === 'visible') {
       const walker = local.walker;

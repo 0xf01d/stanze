@@ -26,6 +26,7 @@ import { Guest, Point, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
+import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from './navapi.js';
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
@@ -86,6 +87,10 @@ const DOOR_COOL_MS = 3000;
 let lastPosAt = 0;
 // lastJudgeAt is the world tick, which never slows down: only the send does.
 let lastJudgeAt = 0;
+// lastHoldLeft is the milliseconds of a walk-key hold the page last painted, so a
+// tick of a hold that has not moved a whole second costs one comparison and a
+// repaint happens on the second and on the end and on nothing else.
+let lastHoldLeft = 0;
 let lastPosX = 0;
 let lastPosY = 0;
 let lastPosDir = 0;
@@ -137,6 +142,52 @@ function worldPainted() {
   document.dispatchEvent(new CustomEvent('worldview'));
 }
 
+// paintNav is the one place a map's offer and a map's hold reach the document:
+// the link as a button carrying its host, and a hold as a line counting down.
+// Both are written with textContent and neither is ever innerHTML, so a host a
+// map named can not be markup. A map that offers nothing hides the button, and a
+// hold that has ended hides the line, so the map of a room that uses neither of
+// these members looks exactly as it did before.
+//
+// The button is wired once, here, to `openArmed`: the tab of a map's link opens
+// on the guest's click and on nothing else, which is the promise
+// `navapi.ts` `armTab` makes and can not keep by itself.
+let navWired = false;
+function paintNav(link: { url: string; host: string } | null) {
+  const button = $('world-link') as HTMLButtonElement | null;
+  const host = $('world-link-host');
+  if (!button || !host) return;
+  if (!navWired) {
+    navWired = true;
+    button.addEventListener('click', () => {
+      // The one click handler of the one link this page can open. `openArmed`
+      // takes no url, so the button can not be made to point anywhere but where
+      // `armTab` armed it.
+      openArmed();
+      button.hidden = true;
+    });
+  }
+  button.hidden = !link;
+  host.textContent = link ? link.host : '';
+  button.title = link ? link.url : '';
+}
+
+// paintHold is what the view calls when a hold starts and when it ends, and the
+// world tick calls it again while one is on so the countdown is the page's clock
+// and not a timer: a guest reads the seconds they have left, and the line goes
+// away by itself when the keys come back.
+function paintHold(leftMs: number) {
+  const line = $('world-hold');
+  if (!line) return;
+  if (leftMs <= 0) {
+    line.hidden = true;
+    line.textContent = '';
+    return;
+  }
+  line.hidden = false;
+  line.textContent = 'the map is holding your walk keys for ' + Math.ceil(leftMs / 1000) + 's';
+}
+
 // worldNode is the one node that holds the canvas and its status line.
 function worldNode(): { box: HTMLElement; canvas: HTMLCanvasElement; note: HTMLElement } {
   const box = document.getElementById('world-view') as HTMLElement;
@@ -169,6 +220,9 @@ export async function worldEnter(room: string, start?: string) {
     if (pick) pick.value = String(rollAvatar());
     if (view) view.destroy();
     view = new WorldView(canvas, world);
+    // A hold the map takes is painted from the view's own clock, so the line the
+    // guest reads and the keys the guest presses can not disagree.
+    view.onHold = paintHold;
     walker = new Walker(world, world.startPoint(start));
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);
@@ -195,6 +249,12 @@ export async function worldEnter(room: string, start?: string) {
     if (host) host.close();
     host = startScript('');
     playerReset();
+    // The link a map offered and the hold it took belong to the map it offered
+    // them on: a guest who has walked into another room must not find a button
+    // for the last one, and must not be walking with keys a map they have left
+    // took away. Both are re-bound to this room's nodes before the script starts.
+    navBindPaint(paintNav);
+    navReset();
     chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
@@ -227,6 +287,25 @@ export async function worldEnter(room: string, start?: string) {
         // is a goal and never an assignment, so a script can not put a guest
         // through a wall.
         move: playerSink(() => (walker ? { walker, world: view ? view.world : null } : null)).move,
+        // WA.nav and WA.controls: the two ways a map points a guest somewhere and
+        // the one control it may take. `tab` arms a link this page paints and
+        // opens nothing; `room` is the door's own move, with the passphrase of
+        // the room being left, and `enter` reads `state.room` at the moment the
+        // click is answered so a script can not name the room it is in as the one
+        // it leaves. `hold` and `release` are the view's clock, because the view
+        // is where a held key is spent.
+        ...navSink(
+          (id) => {
+            if (!leaveRoom) return;
+            const st = state as unknown as Record<string, unknown>;
+            const pass = st.pass;
+            leaveRoom(id, typeof pass === 'string' ? pass : '');
+          },
+          // The hold's clock is the view's: it is the one place a held key is
+          // spent, so it is the one place a hold can be believed. A map still
+          // loading has no view and answers null, which holds nothing.
+          () => view,
+        ),
       });
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
@@ -307,6 +386,15 @@ export function worldLeave() {
   if (host) host.close();
   host = null;
   playerReset();
+  // A hold and an offer belong to the map that took them: the keys come back and
+  // the button goes away with the room, so a guest who walks out of a map is not
+  // walking out of it with their keyboard still held. `view` is already gone by
+  // now, so the deadline is dropped rather than read: there is nothing left that
+  // could spend the keys.
+  navBindPaint(null);
+  navReset();
+  lastHoldLeft = 0;
+  paintHold(0);
   eventBind(null);
   chatOnHeard(null);
   // The variables go with the room: a second room's script is a different map
@@ -578,6 +666,16 @@ function step() {
   }
   // The zone test runs once per tick and only reports a change, so a guest
   // standing still costs nothing and a boundary says enter once.
+  // A hold the map took is counted down from the view's clock, once per tick,
+  // so the line a guest reads is the time they actually have left and not the
+  // number the script asked for. A room with no hold pays one comparison.
+  if (view) {
+    const left = view.holdLeft();
+    if (left !== lastHoldLeft) {
+      lastHoldLeft = left;
+      paintHold(left);
+    }
+  }
   const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
   zonesToScript(walked.enter, walked.leave);
@@ -997,6 +1095,19 @@ export function worldHook() {
       const zone = view.world.zones.find((one) => one.id === id) || null;
       return openDoor(zone) ? 'fired' : 'no door named ' + id;
     },
+    // nav is what a map's WA.nav and WA.controls have done in this room: the
+    // links it offered and the rooms it asked for, as the host recorded them, the
+    // link armed on the page now, and how long a walk-key hold has left. It is the
+    // observable a browser test reads, and it answers zeros for a map with no
+    // script.
+    nav: () => ({
+      offers: host ? host.offers() : [],
+      rooms: host ? host.rooms() : [],
+      holds: host ? host.holds() : [],
+      armed: armedNow(),
+      holdLeft: view ? view.holdLeft() : 0,
+      stats: { ...navStats },
+    }),
     // doors is every door zone of this map with the room it names.
     doors: () =>
       view

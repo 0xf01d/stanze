@@ -70,12 +70,30 @@ const ZONE_HANDLERS = 8;
 // page walk to a place outside the map or at a speed that is a slide: the page
 // clamps again, and this copy is what a script sees refused before it is sent at
 // all. mapstate_bounds_test.go proves the numbers agree.
+
+// The bounds WA.nav and WA.controls are held to inside this frame, the same ones
+// the page applies (`client/src/bounds.ts`). A link is two schemes and a length;
+// a room id is the client's own alphabet; a hold is a band. All three are matched
+// and never repaired, so a script that asks for a `javascript:` link or an hour's
+// hold sees its own call refused here, before the page is asked at all. The two
+// copies are held to each other by nav_bounds_test.go.
 const PLAYER_POS_MAX = 65535;
 const PLAYER_SPEED_MIN = 1;
 const PLAYER_SPEED_MAX = 500;
 const PLAYER_HANDLERS = 8;
 const PLAYER_TAGS_MAX = 4;
 const PLAYER_TAG_MAX = 16;
+
+// The bounds WA.nav and WA.controls are held to inside this frame. The page's own
+// declarations are in `client/src/bounds.ts` and `client/src/config.ts`, and
+// nav_bounds_test.go compares the two: a link scheme that one end accepts and the
+// other refuses is a call that vanishes between them.
+const NAV_URL_MAX = 2048;
+const NAV_SCHEMES = /^https?:\/\//i;
+const NAV_ROOM = /^[a-z0-9._-]{1,64}$/;
+const CONTROLS_HOLD_MS_MIN = 1000;
+const CONTROLS_HOLD_MS_MAX = 30000;
+const CONTROLS_HOLD_MS_DEFAULT = 10000;
 
 // The chat listeners this frame holds, in registration order, and the event
 // listeners by name. Two tables because a line and an event are two kinds of
@@ -378,6 +396,55 @@ function moveTo(x, y, speed) {
   });
 }
 
+// navUrl is this frame's copy of the page's rule (`client/src/bounds.ts` navUrl),
+// and it exists for the reason the zone alphabet does: an opaque origin can not
+// import the page's module. It answers the canonical form of a link, or an empty
+// string for one this tree will not open, and it refuses by match and never by
+// repair. A link a script offers is refused here, so a script's own bad call
+// reads as its own bad call rather than as a page that opened nothing.
+const navUrl = (raw) => {
+  if (typeof raw !== 'string') return '';
+  if (!raw.length || raw.length > NAV_URL_MAX) return '';
+  // A raw space or control character is either a mistake or an attempt to have
+  // the parser see a different string from the one this function read. It is
+  // read one code unit at a time, the same way the page reads it.
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return '';
+  }
+  if (!NAV_SCHEMES.test(raw)) return '';
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+  if (!url.hostname) return '';
+  // A credential in a URL is how a link hides its real destination.
+  if (url.username || url.password) return '';
+  return url.href;
+};
+
+// noop is a member this tree does not implement because the UI it names does not
+// exist here: there is nothing to disable, so the call that disables it is the
+// empty function. It is not a refusal and it does not warn, because a map that
+// disables a map editor no guest can open loses nothing by being told yes.
+const noop = () => {};
+
+// refusedControl is a member this tree refuses on principle: the devices, the
+// screen share and the proximity rule. A camera, a microphone or a screen share
+// is a state the guest owns and may flip at any moment, so a page that
+// "restores" one on a timer either fights the guest's own toggle or turns a
+// microphone back on that someone deliberately muted. A hold that does not
+// restore itself is a script that can silence a guest for the rest of the call,
+// which is the shape this tree refuses everywhere. The call answers nothing and
+// says why in this frame's own console, so an author sees a reason rather than a
+// TypeError that reads as a broken bridge.
+const refusedControl = (name) => () => {
+  console.warn('stanze: WA.controls.' + name + ' is refused; this tree does not let a map take the devices or the talk rule from a guest. See NAV_CONTROLS.md.');
+};
+
 // onPositionChange registers a listener for this guest's place. The cap is this
 // frame's, so a script that registers in a loop can not grow it.
 function onPositionChange(fn) {
@@ -554,6 +621,91 @@ const WA = {
         playerHandlers.push(fn);
       },
     },
+  },
+  // WA.nav: the two ways a map points a guest somewhere. Neither is a fetch and
+  // neither leaves this origin on its own.
+  //
+  // `openTab` offers a link; it does not open one. The page arms it and paints a
+  // button, and the tab appears on the click the guest makes, so a map can not
+  // pop a window and can not learn that a guest arrived without that guest
+  // choosing to go. A scheme outside http and https is refused here, before the
+  // page is asked: `javascript:` would run code in the page that opened it,
+  // `data:` would carry a document of this script's own making, and `file:` and
+  // `blob:` name things only the opener can resolve.
+  //
+  // `goToRoom` names a room id and nothing else. WorkAdventure's own call takes a
+  // path, a global address or a relative map URL; this tree's rooms are ids
+  // matched against the client's alphabet, and a value that is not one is refused
+  // rather than cleaned into one, because a repaired id takes a guest to a room
+  // the author did not name.
+  nav: {
+    openTab: (url) => {
+      const one = navUrl(url);
+      if (!one) return;
+      send({ k: 'tab', url: one });
+    },
+    goToRoom: (room) => {
+      if (typeof room !== 'string' || !NAV_ROOM.test(room)) return;
+      send({ k: 'room', id: room });
+    },
+    // The members this tree refuses, published as no-ops that say so in the
+    // script's own console. A ported map that calls one keeps running, and the
+    // author gets a line naming the reason instead of a TypeError that reads as
+    // a broken bridge. The iframe members are refused per the decision recorded
+    // in NAV_CONTROLS.md: a third-party frame needs `frame-src` widened past
+    // 'self' and makes every guest's browser fetch a URL the operator does not
+    // control on entering a room.
+    openCoWebSite: () => {
+      console.warn('stanze: WA.nav.openCoWebSite is refused; there is no third-party frame in this tree. Use WA.nav.openTab for a link a guest may follow.');
+    },
+    closeCoWebSite: () => {},
+    getCoWebSites: () => Promise.resolve([]),
+  },
+  // WA.controls: the one control this tree implements, and why it is only one.
+  //
+  // A hold takes this guest's walk keys away for a while. It is a "read this
+  // first" pause and not a leash: the page caps the length, caps how many holds a
+  // map may take in a call, refuses a hold inside a live one, and ends it from its
+  // own clock whether or not the script ever calls restore. A script can not
+  // silence a guest, turn a camera back on, or hold the page.
+  //
+  // The device, screen share and proximity members are published as no-ops with a
+  // reason because they are refused: a camera or a microphone is a state the guest
+  // owns and may flip at any moment, so a page that "restores" one on a timer
+  // either fights the guest or turns on a microphone someone deliberately muted.
+  // The members for a UI this tree does not have (map editor, invite button, room
+  // list, wheel zoom, right click) are no-ops for the same reason: there is
+  // nothing to disable, and a silent no-op is a lie only if it claims to work.
+  controls: {
+    disablePlayerControls: (ms) => {
+      const raw = Number(ms);
+      const hold =
+        Number.isFinite(raw) && raw > 0
+          ? Math.min(Math.max(raw, CONTROLS_HOLD_MS_MIN), CONTROLS_HOLD_MS_MAX)
+          : CONTROLS_HOLD_MS_DEFAULT;
+      send({ k: 'hold', ms: hold });
+    },
+    restorePlayerControls: () => send({ k: 'pri' }),
+    disableWebcam: refusedControl('disableWebcam'),
+    restoreWebcam: refusedControl('restoreWebcam'),
+    disableMicrophone: refusedControl('disableMicrophone'),
+    restoreMicrophone: refusedControl('restoreMicrophone'),
+    turnOffWebcam: refusedControl('turnOffWebcam'),
+    turnOffMicrophone: refusedControl('turnOffMicrophone'),
+    disablePlayerProximityMeeting: refusedControl('disablePlayerProximityMeeting'),
+    restorePlayerProximityMeeting: refusedControl('restorePlayerProximityMeeting'),
+    disableScreenSharing: refusedControl('disableScreenSharing'),
+    restoreScreenSharing: refusedControl('restoreScreenSharing'),
+    disableMapEditor: noop,
+    restoreMapEditor: noop,
+    disableInviteButton: noop,
+    restoreInviteButton: noop,
+    disableRoomList: noop,
+    restoreRoomList: noop,
+    disableWheelZoom: noop,
+    restoreWheelZoom: noop,
+    disableRightClick: noop,
+    restoreRightClick: noop,
   },
 };
 globalThis.WA = WA;

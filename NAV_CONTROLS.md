@@ -1,0 +1,112 @@
+# WA.nav and WA.controls: what stands, what this build refuses (#10)
+
+Written before any feature code, per the issue's order: the inventory first,
+then only the subset that can be defended. Line numbers are against `244f16c`.
+
+The bridge is a closed set: `static/script-host.js:407` builds `WA` from the
+members named under it and hands it to the script at `:559`. A member that is
+not there is a `TypeError` in the frame's own console, so "absent" below means
+"a map ported from WorkAdventure throws at the call". The page's end of the
+same channel is the one closed table `ScriptSink` in `client/src/scripthost.ts:251`
+and the one `HANDLERS` table at `:341`.
+
+## WA.nav
+
+| member | verdict | where it stands today |
+|---|---|---|
+| `WA.nav.openTab(url)` | **absent** | no `nav` key under `static/script-host.js:407`; no page-side module. The nearest thing a map has is a zone's `exitUrl`, which moves the guest to another *room*, never out of this origin (`client/src/roomworld.ts:448` `roomOfExit`, `:492` `door`) |
+| `WA.nav.goToRoom(room)` | **absent as a script call; the mechanism exists** | `client/src/roomworld.ts:492` `door()` already leaves this room and joins the one a zone names, and `client/src/room.ts:200` `leaveFor` carries the passphrase across. What is missing is a way for a script to name a room instead of a zone doing it |
+| `WA.nav.openCoWebSite` / `closeCoWebSite` / `getCoWebSites` | **absent, and refused** | there is no co-website and there will be none: the policy names one frame and it is this origin's (`main.go:658` `frame-src 'self'`), and the only frame the page makes is the script bridge itself (`client/src/scripthost.ts:308`) |
+| `WA.nav.goToPage`, `goToLogin` | **absent, out of scope** | `goToPage` unloads this page for a URL a map chose; `goToLogin` needs an identity provider, which #39 declined. Neither is in this issue's scope and neither is taken |
+
+## WA.controls
+
+| member | verdict | where it stands today |
+|---|---|---|
+| `disablePlayerControls` / `restorePlayerControls` | **absent; the substrate is there** | the walk keys are one set on the view (`client/src/world.ts:1724` `held`), fed by the keyboard at `:1941` and the touch pad at `:1793`, and spent by `Walker.step` at `:2000`. Nothing reads a "movement is off" flag, because there is none |
+| `disableWebcam` / `disableMicrophone` / `turnOffWebcam` / `turnOffMicrophone` | **absent** | the guest's own toggles: `client/src/boot.ts:946` and `:951` wire the two buttons, and `client/src/media.ts:106` `ask()` is what actually opens a device |
+| `disablePlayerProximityMeeting` / `restore` | **absent** | the talk rule is one function, `client/src/proximity.ts:49` `judge()` |
+| `disableScreenSharing` / `restore` | **absent** | `client/src/screen.ts:33` `startShare()`, wired at `client/src/boot.ts:941` |
+| `disableMapEditor` / `restore` | **not applicable** | this tree has no map editor to disable |
+| `disableInviteButton` / `restore` | **not applicable** | there is no invite button; the room link is copied from `client/src/boot.ts:978` |
+| `disableRoomList` / `restore` | **not applicable** | there is no room list; a room is joined by its link |
+| `disableWheelZoom` / `disableRightClick` / `restore` | **not applicable** | there is no wheel zoom, and no right-click-to-move: the only pointer gesture on the map is a left drag to look around (`client/src/world.ts:1809` `startPan`) |
+| `WA.camera.*` (camera lock) | **absent, and refused** | the camera is the follow camera plus a drag, and a walk key is what puts it back (`client/src/world.ts:1877` `panTo`, `:1890` `panBack`, `:2038` the camera of the frame) |
+
+## What this build does with each
+
+The five tests a control has to pass are the issue's: (a) time-bounded,
+(b) self-restoring, (c) capped, (d) unable to take away leaving the room or
+closing the page, (e) visibly indicated.
+
+**TAKE, with a cap: `disablePlayerControls` / `restorePlayerControls`.** It is
+the one control whose whole state is this page's: the walk keys. It is bounded
+by a deadline the page owns and enforces from its own frame loop, so it restores
+itself even if the script that asked has thrown; a second hold inside the rest
+window is refused, so a script can not hold movement off for the whole call; the
+leave button, the tab and the page's own frame are untouched, so (d) holds; and
+the held state is a banner over the map that counts the seconds down, so (e)
+holds. Nobody else can be made to move differently by it: it is this guest's own
+keys.
+
+**REFUSE: the device and speech controls** (`disableWebcam`,
+`disableMicrophone`, `turnOffWebcam`, `turnOffMicrophone`, `disableScreenSharing`,
+`disablePlayerProximityMeeting` and their restores). **(b) fails and that is
+fatal.** A camera, a microphone and a screen share are states the guest owns and
+can flip themselves at any moment; a page that "restores" one on a timer is
+either fighting the guest's own toggle or turning a microphone back on that
+someone deliberately muted, and neither is a restore. A hold that is not
+self-restoring is a script that can silence a guest for the rest of the call,
+which is the shape this tree refuses everywhere else. Proximity meeting is the
+sharpest case: it is the product, and a guest cannot tell a script holding their
+voice from a broken room. A map that wants a quiet area already has the
+author's word for it — a `silent` zone kind, or a meeting zone
+(`client/src/zones.ts:24` `ZONE_KINDS`), decided when the map is authored rather
+than by a script at run time.
+
+**REFUSE: `WA.camera.*`.** A lock is a camera the guest can not take back, and
+the tree already promises the opposite in one line: a walk key is a walk and the
+the map comes back under the avatar (#20, `client/src/world.ts:1952`). A script that
+pinned the camera could point it away from the guest's own avatar — the guest
+would lose the one thing that says where they are — and WorkAdventure's camera
+API defines no visible indication to make that honest. It also collides head on
+with the drag, which is the camera decision this tree already shipped.
+
+**NOT APPLICABLE**: the six members that name a UI this tree does not have (map
+editor, invite button, room list, wheel zoom, right-click move). Nothing to
+disable, nothing to lie about.
+
+## The iframe, refused in writing
+
+`WA.nav.openCoWebSite` and every area that frames a third-party page are
+**refused**, per #145 ("DECLINE the iframe, TAKE the link"). The reasons are the
+policy and the beacon: a frame of someone else's page needs `frame-src` widened
+past `'self'` (`main.go:658`, and `csp_test.go:22` pins it), and it makes every
+guest's browser fetch a URL the operator does not control on entering a room —
+a report of who is in the room and when, which is exactly the metadata the relay
+is built not to keep. What a map author actually wanted from it (a link on a
+zone) is served by `WA.nav.openTab` below, which costs no policy change and no
+silent fetch.
+
+## What is left to build
+
+1. `WA.nav.openTab(url)`: an allowlist of `http`/`https` and nothing else
+   (`javascript:`, `data:`, `file:`, `blob:`, a relative path and a URL carrying
+   credentials are all refused, never repaired), `window.open(url, '_blank',
+   'noopener,noreferrer')`, and the tab opens **only on a click the guest
+   makes**. A script's request arms a visible invitation; it never opens a tab
+   by itself and never on load, so a map can not pop a window, or report that a
+   guest arrived, without that guest choosing it.
+2. `WA.nav.goToRoom(room)`: the room id is matched against `config.ts` `ROOM_RE`
+   and never repaired, and it goes through the same leave-and-join a door uses.
+3. `WA.controls.disablePlayerControls` / `restorePlayerControls`, capped, with
+   the banner above.
+
+Every one of the three is a new message kind, so each is bounded at both ends:
+`client/src/bounds.ts` on the page side and the frame's own copy in
+`static/script-host.js` (the copy is load-bearing: an opaque origin can not
+import a module), with a Go test holding the two copies to one value.
+
+`WA.nav.closeCoWebSite`, `getCoWebSites`, `goToPage` and `goToLogin` stay absent
+and are not part of this work: the first three need the co-website this build
+refuses, and the last needs the identity provider #39 refused.

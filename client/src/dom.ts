@@ -81,6 +81,9 @@ export interface Elements {
   'move-right-key': HTMLElement;
   'move-note': HTMLElement;
   'world-canvas': HTMLCanvasElement;
+  'world-link': HTMLButtonElement;
+  'world-link-host': HTMLElement;
+  'world-hold': HTMLElement;
   'menu-effects-btn': HTMLButtonElement;
   'menu-effects': HTMLElement;
   'noise-live': HTMLInputElement;
