@@ -122,6 +122,9 @@ manifest is `deploy/deployment.json`.
   the real menu and prompt: the admin holds the new value with the next counter,
   the peer learns it sealed, the menu names the state without the value, and the
   pair that was open still carries chat.
+- `client/tools/prepare-gate-test.mjs` — the client's own modules in node: the
+  media path of a pair that has not proved the room passphrase stays unbuilt
+  from every caller, and the prepare it held runs at the proof.
 
 Measured on the live deployment: video plays at both peers, audio RMS is about
 0.38, roughly 240 frames per direction are sealed and opened in the short run,
