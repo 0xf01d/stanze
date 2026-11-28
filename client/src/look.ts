@@ -10,11 +10,14 @@ import { load, store } from './prefs.js';
 import { attach, paintSelfCam } from './devices.js';
 import { scriptURL } from './trust.js';
 import { drawFawkes } from './fawkes.js';
+import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } from './backdrop.js';
 
 // ---------------------------------------------------------------- camera look
 // lookOn is true when a drawn step is wanted. The camera itself is not touched.
+// A background is a drawn step like a look, and it is the one that needs the
+// pipeline in order to reach any sender at all: see backdrop.ts.
 export function lookOn() {
-  return (state.look && state.look !== 'none') || state.masks.length > 0;
+  return (state.look && state.look !== 'none') || state.masks.length > 0 || backdropOn();
 }
 
 // maskSet reads a stored or a remote mask choice into the drawn list, in MASKS
@@ -228,16 +231,24 @@ function lookClock(p) {
   return clock;
 }
 
-// lookDraw paints one frame: the colour step, then the mask on the face patch.
-// The camera goes in unmirrored, which is what the peers get and what the
-// landmarks are measured on.
+// lookDraw paints one frame: the background, then the colour step, then the mask
+// on the face patch. The camera goes in unmirrored, which is what the peers get
+// and what the landmarks are measured on.
+//
+// The background is the first step and it owns the base of the frame: it draws
+// the sharp picture itself with the colour step on it, over a blurred or filled
+// copy, cut by the person mask. Without a background the plain picture is drawn
+// here as it always was, so a room that never chose one pays nothing for it.
 function lookDraw(p) {
   if (state.lookParked) return;
   if (p.video.readyState < 2 || !p.video.videoWidth) return;
   const filter = LOOKS[state.look] || 'none';
-  if (filter !== 'none') p.ctx.filter = filter;
-  p.ctx.drawImage(p.video, 0, 0, p.canvas.width, p.canvas.height);
-  if (filter !== 'none') p.ctx.filter = 'none';
+  const based = backdropDraw(p, filter);
+  if (!based) {
+    if (filter !== 'none') p.ctx.filter = filter;
+    p.ctx.drawImage(p.video, 0, 0, p.canvas.width, p.canvas.height);
+    if (filter !== 'none') p.ctx.filter = 'none';
+  }
   if (!state.masks.length || !p.sctx) {
     armPublish(p);
     return;
@@ -2157,6 +2168,7 @@ export async function lookPark(hidden) {
   const p = state.lookPipe;
   if (!p || !state.camTrack || state.lookParked === hidden) return;
   state.lookParked = hidden;
+  backdropNote();
   if (hidden) {
     if (p.clock) {
       p.clock.terminate();
@@ -2195,6 +2207,7 @@ export function lookStop(restore = true) {
     if (p.clock) p.clock.terminate();
     detachMedia(p.video);
     if (p.video.parentNode) p.video.parentNode.removeChild(p.video);
+    backdropDrop(p);
     stopTracks(p.stream);
   }
   if (!restore) return;
@@ -2267,6 +2280,18 @@ export function lookInit() {
   const saved = load('look');
   state.look = Object.prototype.hasOwnProperty.call(LOOKS, saved) ? saved : 'none';
   state.masks = maskSet(load('mask'));
+  backdropSet(load('backdrop'));
+  const pick = $('backdrop-pick');
+  if (pick) {
+    pick.value = state.backdrop;
+    pick.addEventListener('change', () => {
+      backdropSet(pick.value);
+      store('backdrop', state.backdrop);
+      // The pipeline starts for a background the same way it starts for a look,
+      // and a background that goes off leaves the grace to end it.
+      lookRestart();
+    });
+  }
   const lookPick = $('look-filter');
   if (lookPick) {
     lookPick.value = state.look;

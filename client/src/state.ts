@@ -86,6 +86,8 @@ export const state = {
   voiceTiles: true, // a guest without a camera also gets a tile in the large area
   look: 'none', // the look of the own camera, drawn in this tab
   masks: [], // masks drawn on the face, any number at once
+  backdrop: 'none', // the room behind this guest: none, blur or flat
+  backdropState: 'off', // why the choice is or is not drawn: off, loading, ready, no model
   lookPipe: null, // the canvas pipeline while a look or a mask is on
   lookOut: null, // the canvas video track that peers receive
   lookSrc: null, // the camera track the running pipeline was built from
@@ -176,7 +178,8 @@ export const state = {
 /**
  * @typedef {{
  *   lobby: HTMLElement, 'join-form': HTMLFormElement, name: HTMLInputElement,
- *   room: HTMLInputElement, 'newid-btn': HTMLButtonElement, pass: HTMLInputElement,
+ *   room: HTMLInputElement, 'newid-btn': HTMLButtonElement, 'room-mode': HTMLSelectElement,
+ *   pass: HTMLInputElement,
  *   path: HTMLSelectElement, noise: HTMLInputElement, 'enter-btn': HTMLButtonElement,
  *   'sealed-note': HTMLElement,
  *   'lobby-error': HTMLElement, stage: HTMLElement, 'copy-btn': HTMLButtonElement, grid: HTMLElement,

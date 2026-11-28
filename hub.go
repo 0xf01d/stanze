@@ -60,6 +60,55 @@ func validRoomName(id string) bool {
 	return true
 }
 
+// roomModeWorld and roomModeCall are the two modes a room can have, and every
+// room has exactly one. A world room draws a walkable map and pairs by
+// proximity; a call room draws a grid of tiles and pairs with everyone. The
+// mode is a property of the room and not of the visitor: it is written once, by
+// the join that makes the room, and every later join is told what it is.
+//
+// It is not content. It is one word from a two-word allowlist, chosen by the
+// guest who made the room, and the relay learns nothing from it that the map
+// files under /world/ do not already publish.
+const (
+	roomModeWorld   = "world"
+	roomModeCall    = "call"
+	roomModeDefault = roomModeWorld
+)
+
+// validRoomMode reports whether a value off the wire names a mode. The
+// allowlist is matched and never repaired: "World", " world", "grid", "map"
+// and a number are all not a mode, and the join that carried one is refused
+// with the same `unavailable` every other bad join gets. Repairing it would let
+// a client that spells a mode wrong land in a room of the other kind and call
+// that the room's answer.
+func validRoomMode(m string) bool {
+	return m == roomModeWorld || m == roomModeCall
+}
+
+// modeOrDefault is the mode a room is made with: the word the making join
+// asked for, or the default when it asked for nothing. It never repairs a
+// value: validRoomMode has already refused anything that is neither word by the
+// time a room is made with this.
+func modeOrDefault(asked string) string {
+	if asked == "" {
+		return roomModeDefault
+	}
+	return asked
+}
+
+// modeOf reads a room's mode under the hub lock. The mode never changes, so a
+// caller could read the field, but the room pointer is nil for a peer that is in
+// no room and one lock here keeps that check in one place.
+func (h *Hub) modeOf(room *Room) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if room == nil {
+		return ""
+	}
+	return room.mode
+}
+
+// newPeerID mints an id for a peer.
 func newPeerID() (string, error) {
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {
@@ -91,6 +140,12 @@ func (r *Room) freePeerID() (string, error) {
 type Room struct {
 	id    string
 	peers map[string]*Peer
+	// mode is what this room is, for as long as it lives: a world (the default,
+	// a walkable map) or a call (a grid, no map). It is written once by the join
+	// that made the room and never changed, so two guests of one room always
+	// agree about which app they are looking at. A later join that asks for the
+	// other mode is told the room's mode, not given a second one.
+	mode string
 	// owner is the client address that made this room, so the share it spent
 	// goes back when the room dies. It is bookkeeping, never a log field.
 	owner string
@@ -155,10 +210,28 @@ func (h *Hub) join(roomID string, p *Peer) (*Room, error) {
 // joinFrom is join with the client address the room is made on behalf of. An
 // empty owner spends no share, so a caller that has no address to give still
 // joins: a tool, a benchmark, and the hub's own tests do. The socket handler
-// always has one.
+// always has one. No mode is asked for, so a room made here is a world, which
+// is the default.
 func (h *Hub) joinFrom(roomID string, p *Peer, owner string) (*Room, error) {
+	return h.joinMode(roomID, p, owner, "")
+}
+
+// joinMode is the join that carries a mode, and it is the only one the socket
+// handler calls. An empty mode is the default; a mode that is not one of the two
+// words is refused with the same `unavailable` a malformed id gets, because a
+// repaired mode would be this server choosing for the room.
+//
+// The mode is read only where the room is made. A join that arrives at a room
+// already in the map is seated whatever its mode field said: the room's mode was
+// decided once, by whoever made it, and a second guest cannot change it by
+// asking. What that guest is told is the room's own mode, off the `joined`
+// frame, so two people in one room never see two different apps.
+func (h *Hub) joinMode(roomID string, p *Peer, owner, mode string) (*Room, error) {
 	roomID = strings.ToLower(strings.TrimSpace(roomID))
 	if !validRoomName(roomID) {
+		return nil, errRoomUnavailable
+	}
+	if mode != "" && !validRoomMode(mode) {
 		return nil, errRoomUnavailable
 	}
 
@@ -183,6 +256,7 @@ func (h *Hub) joinFrom(roomID string, p *Peer, owner string) (*Room, error) {
 		room = &Room{
 			id:       roomID,
 			peers:    make(map[string]*Peer),
+			mode:     modeOrDefault(mode),
 			owner:    owner,
 			lastSeen: now,
 			started:  now,

@@ -289,6 +289,7 @@ fs.writeFileSync(
     `export * as positions from ${JSON.stringify(srcFile('positions.ts'))};`,
     `export * as tiles from ${JSON.stringify(srcFile('tiles.ts'))};`,
     `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
+    `export * as backdrop from ${JSON.stringify(srcFile('backdrop.ts'))};`,
     `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
     `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
     `export * as events from ${JSON.stringify(srcFile('events.ts'))};`,

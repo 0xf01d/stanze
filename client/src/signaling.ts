@@ -15,6 +15,7 @@ import { asrProbe, omniProbe } from './asr.js';
 import { auditWire } from './audit.js';
 import { resealOnLeave, startAuthSeed } from './gate.js';
 import { isWorld, route } from './roomworld.js';
+import { adoptRoomMode, roomModeWanted } from './roommode.js';
 
 // Every failure the server can name has a line, so no code is silence.
 const ERROR_LINES: Record<string, string> = {
@@ -78,7 +79,13 @@ export function connectWS() {
     // The join carries no name and no passphrase: the server announces every
     // peer as its placeholder, and the real name travels sealed once the keys
     // exist. A wrong passphrase fails the sealed exchange, never a server check.
-    send({ t: 'join', room: state.room });
+    //
+    // It does carry the room's kind. A room this page is making gets the
+    // lobby's pick, which the server reads and writes into the room record; a
+    // room it is joining gets the mode it already holds, which the server
+    // ignores for a room that exists and answers with the room's own either
+    // way. So a reconnect asks for no new kind and cannot flip a room.
+    send({ t: 'join', room: state.room, mode: roomModeWanted() });
   };
 
   ws.onmessage = (event) => {
@@ -145,6 +152,11 @@ export function handle(msg) {
     case 'joined': {
       state.self = msg.self;
       state.ice = msg.ice || [];
+      // The room says what it is before anything is drawn: a world loads its map
+      // and a call room never asks for one. This is the room's answer and the
+      // only thing that sets the mode, so the reconnect path lands in the same
+      // app the first join did.
+      adoptRoomMode(msg.mode);
       send({ t: 'ice' });
       // Only the reconnect notice ends here. A device or sealing notice that
       // the join itself wrote stays up until the guest has read it.

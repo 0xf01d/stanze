@@ -9,6 +9,7 @@ export interface Elements {
   name: HTMLInputElement;
   room: HTMLInputElement;
   'newid-btn': HTMLButtonElement;
+  'room-mode': HTMLSelectElement;
   pass: HTMLInputElement;
   path: HTMLSelectElement;
   noise: HTMLInputElement;
@@ -111,6 +112,8 @@ export interface Elements {
   'asr-lang': HTMLSelectElement;
   'asr-note': HTMLElement;
   'look-filter': HTMLSelectElement;
+  'backdrop-pick': HTMLSelectElement;
+  'backdrop-note': HTMLElement;
   freeze: HTMLInputElement;
   'stats-bytes': HTMLInputElement;
   'mute-hidden': HTMLInputElement;

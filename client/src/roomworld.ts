@@ -9,7 +9,6 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
-import { load, store } from './prefs.js';
 import {
   Above,
   Avatar,
@@ -32,6 +31,7 @@ import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
 import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
+import { roomIsCall, roomModeSettled } from './roommode.js';
 import {
   posAt,
   posFrame,
@@ -129,11 +129,11 @@ export function worldAvatar() {
   view.mark();
 }
 
-// isWorld answers whether the world view is the one in front of the visitor.
-// The world is the default: no stored value means on, and a stored off is what
-// the visitor asked for last time.
+// isWorld answers whether the world view is the one this room has. The mode is
+// the room's, not the visitor's: a call room is never a world whatever this
+// browser asked for last time, and there is no stored value left to consult.
 export function isWorld(): boolean {
-  return load('world') !== '0';
+  return !roomIsCall();
 }
 
 // worldPainted tells the page that the view in front has changed, so the
@@ -199,10 +199,20 @@ function worldNode(): { box: HTMLElement; canvas: HTMLCanvasElement; note: HTMLE
 // loadRoom loads the map of the room this page is in and starts the view. A
 // missing map is a word on the status line and the call grid, never a failed
 // join: a room of a call is still a room.
+//
+// The map of a room that says it is a call is never fetched: the wait is on the
+// room's own answer, which arrives on the `joined` frame a moment after the
+// socket opens. A page that has not heard yet waits rather than guessing, so a
+// call room does not flash a map on its way to the grid.
 export async function worldEnter(room: string, start?: string) {
   const gen = ++generation;
+  await roomModeSettled();
+  // The leave that happened while the wait was on has already bumped the
+  // generation, and a map of the room being left must not land in the next one.
+  if (gen !== generation || state.leaving) return;
   if (!isWorld()) {
     worldSet(false);
+    route([...state.peers.values()]);
     return;
   }
   const { box, canvas, note } = worldNode();
@@ -332,8 +342,8 @@ export async function worldEnter(room: string, start?: string) {
     lastPosY = walker.y;
     lastPosDir = walker.dir;
     lastPosMoving = false;
-    // A map that arrived after the visitor asked for the grid again never
-    // takes the frame back: the stored choice is read once more.
+    // The map is the room's kind, and the room has already said so: a world
+    // takes the frame here and a call room never reached this branch.
     const on = isWorld();
     if (on) {
       worldSet(true);
@@ -426,16 +436,10 @@ export function worldSet(on: boolean) {
   worldPainted();
 }
 
-// worldToggle puts the other view in front. It paints what the switch does, even
-// when the map of the room is still loading underneath it.
-export function worldToggle() {
-  const on = !isWorld();
-  store('world', on ? 1 : 0);
-  worldSet(on);
-  // A map that was never loaded is loaded now; it takes the frame only if the
-  // choice is still the world when it arrives.
-  if (on && !view) worldEnter(state.room).catch(() => {});
-}
+// worldToggle is gone. A room is one kind or the other, decided when it was made
+// and carried by its record, so there is no second view to toggle into: the map
+// of a world and the grid of a call are the room's, not a preference of the
+// visitor. boot.ts paints the switch disabled, with the room's kind on it.
 
 // ---------------------------------------------------------------- the loop
 // JUDGE_DELAY is the world tick: five a second, the rate the zone test, the
@@ -1172,10 +1176,16 @@ export function worldHook() {
       via: (document.getElementById('presence-via') || {}).textContent || '',
       routed: (view ? [...near] : []).filter((id) => isRouted(id)),
     }),
+    // set is the test hook's paint and nothing more. A room's kind is its own,
+    // so this cannot turn a call room into a map: it honours `on` only when the
+    // room is a world, and it stores nothing. It is here because a browser test
+    // may want to repaint the view it is already in.
     set: (on: boolean) => {
-      store('world', on ? 1 : 0);
-      worldSet(on);
+      worldSet(on && isWorld());
     },
+    // mode is the kind of room this page is in, as the room decided it. It is
+    // what a browser test reads to prove two guests agree.
+    mode: () => (isWorld() ? 'world' : 'call'),
   };
 }
 
