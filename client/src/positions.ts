@@ -190,13 +190,28 @@ export function posAt(id: string, now: number, smooth: boolean): Point {
   return { x: sample.fx.step(sample.x, now), y: sample.fy.step(sample.y, now) };
 }
 
+// pointsOut is the one map remotePoints hands out. It is refilled on every call
+// and the same object comes back, so the call that runs on every animation frame
+// allocates nothing: ten remotes at 60 Hz was six hundred objects a second for a
+// list that is read and dropped in the same loop. A caller may read it only
+// until its next call, which every one of the three callers already does.
+const pointsOut = new Map<string, Point>();
+
 // remotePoints is the exact place of every remote frame, unfiltered: it is what
 // the pair rule is judged on, so two pages can never disagree because one of
-// them drew a step late.
-export function remotePoints(): Map<string, Point> {
-  const out = new Map<string, Point>();
-  for (const [id, sample] of remotes) out.set(id, { x: sample.x, y: sample.y });
-  return out;
+// them drew a step late. The map is shared and mutated in place; it is typed
+// read only so no caller can grow it or keep a value across a call.
+export function remotePoints(): ReadonlyMap<string, Point> {
+  for (const id of pointsOut.keys()) if (!remotes.has(id)) pointsOut.delete(id);
+  for (const [id, sample] of remotes) {
+    const at = pointsOut.get(id);
+    if (!at) pointsOut.set(id, { x: sample.x, y: sample.y });
+    else if (at.x !== sample.x || at.y !== sample.y) {
+      at.x = sample.x;
+      at.y = sample.y;
+    }
+  }
+  return pointsOut;
 }
 
 export function remoteDir(id: string): number {

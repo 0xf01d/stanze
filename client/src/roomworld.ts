@@ -12,6 +12,7 @@ import { state } from './state.js';
 import { load, store } from './prefs.js';
 import {
   Above,
+  Avatar,
   avatarIndex,
   CharSheet,
   loadSheets,
@@ -21,7 +22,7 @@ import {
   Walker,
   WorldView,
 } from './world.js';
-import { Guest, Proximity } from './proximity.js';
+import { Guest, Point, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
@@ -522,12 +523,24 @@ function zonesToScript(enter: Zone[], leave: Zone[]) {
 // clock says so, judge the pairs, and route the media.
 function step() {
   if (!view || !walker || !proximity) return;
+  // The own avatar is drawn from the walker, which the view's own tick copies
+  // too; here it is copied for the pair rule, and a tick that finds it already
+  // in step marks nothing. The comparison is what keeps this tick from asking
+  // for a frame every fifth of a second on a guest that stands still.
   const local = view.local as any;
   if (local && walker) {
-    local.x = walker.x;
-    local.y = walker.y;
-    local.dir = walker.dir;
-    local.moving = walker.moving;
+    if (
+      local.x !== walker.x ||
+      local.y !== walker.y ||
+      local.dir !== walker.dir ||
+      local.moving !== walker.moving
+    ) {
+      local.x = walker.x;
+      local.y = walker.y;
+      local.dir = walker.dir;
+      local.moving = walker.moving;
+      view.mark();
+    }
   }
   // The zone test runs once per tick and only reports a change, so a guest
   // standing still costs nothing and a boundary says enter once.
@@ -589,8 +602,11 @@ function step() {
   if (changed) view.paintNear(near);
   // The figures the map's script asked for are placed on the same tick and
   // against the same exact guest places the pair rule just judged, so a figure
-  // can never appear on a square somebody is standing on.
-  syncNpcs(points);
+  // can never appear on a square somebody is standing on. A figure that was
+  // added, moved, renamed or swept is the only thing this tick draws by hand:
+  // the camera mark and the conversation set each mark themselves, and the
+  // availability words are tiles and rows, not pixels of the map.
+  if (syncNpcs(points)) view.mark();
   // The remotes are already where this tick judged them: syncPeers runs on the
   // animation frame, so the picture and the rule never disagree for longer than
   // one frame.
@@ -598,7 +614,6 @@ function step() {
   for (const peer of peers) cams.set(peer.id, peer.camOn !== false);
   view.marks(cams);
   paintStatusMarks(peers);
-  view.mark();
 }
 
 // paintStatusMarks writes the availability marks of every tile and row: this
@@ -633,8 +648,11 @@ export function route(peers: any[], nearIds: string[] = peers.map((one) => one.i
   stageLayoutSoon();
 }
 
-// worldOnPos is the one entry the files channel calls for a position frame. It
-// keeps the avatar list in step with the frames that arrive.
+// worldOnPos is the one entry the files channel calls for a position frame. The
+// avatar list is kept in step by `syncPeers` on the animation frame, which
+// compares before it marks; all this adds is the availability word, which is a
+// tile and a row and not a pixel of the map. A still guest's once-a-second
+// heartbeat therefore paints no map at all.
 export function worldOnPos(peer: any) {
   // The availability a guest declared travels in this frame, so this is where it
   // is painted — before the view is checked, because a room with no map still
@@ -642,60 +660,110 @@ export function worldOnPos(peer: any) {
   paintStatusFor(peer && peer.tile, peer ? peer.id : '');
   if (!view || !peer) return;
   worldStats.recv++;
-  view.mark();
 }
 
 // syncPeers adds, moves and removes the remote avatars from the peer map and
-// the frames that arrived. It runs on the tick, so a guest that leaves takes
-// its avatar with it.
+// the frames that arrived. It runs on every animation frame — a slide is
+// measured in frames, so a 5 Hz move would read as a hop — and it asks for a
+// frame only when something it draws actually changed: half a second of two
+// guests standing still used to be thirty repaints of the whole map.
 function syncPeers() {
   if (!view) return;
-  const avatars = view.avatars;
-  const now = performance.now();
   const points = remotePoints();
-  for (const [id, peer] of state.peers) {
+  if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points)) view.mark();
+}
+
+// syncAvatars is the bookkeeping of one peer frame: it adds, moves, renames and
+// removes the remote avatars, and answers whether it changed one of them. It
+// touches no canvas, so it is the whole decision of `syncPeers` driven without a
+// browser (client/tools/dirty-test.mjs), and the list of fields below is
+// therefore the list of things a repaint is owed.
+//
+// What is compared is everything `draw` reads off an avatar: the place, the
+// facing, whether it walks, the sheet, the name and the id (the tie break of
+// the foot sort). The place is the place that is *drawn*, the interpolated one,
+// because a peer mid slide is a new pixel on every frame even when the frames
+// that put it there had not changed. `near` is not compared: it is the smooth
+// switch, and the conversation itself is drawn from `view.near`, which
+// `paintNear` marks on its own.
+//
+// What is deliberately not here: the availability word and the idle mark are
+// painted on the tiles and the rows, not on the map, by `paintStatusFor`, which
+// remembers the last word per tile and repaints nothing when it did not change;
+// volume, mute and the raised hand are rows and tiles of the stage as well.
+// None of them is a pixel of the canvas, so none of them may cost a repaint of
+// the map.
+export function syncAvatars(
+  avatars: Map<string, Avatar>,
+  peers: Map<string, any>,
+  nearIds: string[],
+  sheetList: CharSheet[],
+  now: number,
+  points: ReadonlyMap<string, Point>,
+): boolean {
+  let dirty = false;
+  for (const [id, peer] of peers) {
     const at = points.get(id);
-    let one = avatars.get(id);
+    const one = avatars.get(id);
     if (!at) {
-      if (one) avatars.delete(id);
+      if (one) {
+        avatars.delete(id);
+        dirty = true;
+      }
       continue;
     }
     // A guest in the conversation is drawn mid step; one that is not is drawn
     // where its last frame put it, so a grey avatar never slides.
-    const draw = posAt(id, now, near.includes(id));
+    const draw = posAt(id, now, nearIds.includes(id));
     // The sender's character; the id hash is the pre-frame fallback.
-    const sheet = sheetFor(id, sheets, false, remoteSheet(id));
+    const sheet = sheetFor(id, sheetList, false, remoteSheet(id));
+    const dir = remoteDir(id);
+    const moving = remoteMoving(id);
     if (!one) {
-      one = {
-        id,
-        name: peerName(peer),
-        x: draw.x,
-        y: draw.y,
-        dir: remoteDir(id),
-        moving: remoteMoving(id),
-        sheet,
-      };
-      avatars.set(id, one);
-    } else {
+      avatars.set(id, { id, name: peerName(peer), x: draw.x, y: draw.y, dir, moving, sheet });
+      dirty = true;
+      continue;
+    }
+    // The drawn label is `one.name` trimmed, or the short id when it is empty:
+    // a name that is set, cleared or trimmed to nothing is a new tag.
+    const name = peerName(peer);
+    if (one.x !== draw.x || one.y !== draw.y) {
       one.x = draw.x;
       one.y = draw.y;
-      one.dir = remoteDir(id);
-      one.moving = remoteMoving(id);
+      dirty = true;
+    }
+    if (one.dir !== dir) {
+      one.dir = dir;
+      dirty = true;
+    }
+    if (one.moving !== moving) {
+      one.moving = moving;
+      dirty = true;
+    }
+    if (one.sheet !== sheet) {
       one.sheet = sheet;
-      one.name = peer.name || one.name;
+      dirty = true;
+    }
+    if (one.name !== name) {
+      one.name = name;
+      dirty = true;
     }
   }
-  for (const id of [...avatars.keys()]) {
+  // The sweep walks the map itself: deleting a key while a Map is iterated is
+  // defined and the entry is not revisited, so the every-frame call copies
+  // nothing to look for a removal that is usually not there.
+  for (const id of avatars.keys()) {
     if (id === 'self') continue;
     // A figure a map's script asked for is not a peer and has no frames: it is
     // kept by syncNpcs and never swept with the remotes.
     if (id.startsWith(NPC_KEY)) continue;
-    if (!state.peers.has(id) || !points.has(id)) {
+    if (!peers.has(id) || !points.has(id)) {
       avatars.delete(id);
       posForget(id);
+      dirty = true;
     }
   }
-  view.mark();
+  return dirty;
 }
 
 // syncNpcs draws the figures the map's script asked for. The script only asks:
@@ -703,9 +771,10 @@ function syncPeers() {
 // are decided here, from the map's own size and the squares the guests hold.
 // A figure is an avatar with a fixed place — no walker, no frames, never in the
 // conversation — so the view draws it with the code it already has and a map
-// with no figures costs one empty list per tick.
-function syncNpcs(points: Map<string, { x: number; y: number }>) {
-  if (!view || !walker || !sheets.length) return;
+// with no figures costs one empty list per tick. It answers whether it touched
+// the avatar list, so a tick with no figures and no change asks for no frame.
+function syncNpcs(points: ReadonlyMap<string, Point>): boolean {
+  if (!view || !walker || !sheets.length) return false;
   const held = new Set<string>();
   held.add(npcCell(walker.x, walker.y));
   for (const at of points.values()) held.add(npcCell(at.x, at.y));
@@ -716,6 +785,7 @@ function syncNpcs(points: Map<string, { x: number; y: number }>) {
   );
   const avatars = view.avatars;
   const keep = new Set<string>();
+  let dirty = false;
   for (const spot of spots) {
     keep.add(spot.key);
     const one = avatars.get(spot.key);
@@ -729,6 +799,7 @@ function syncNpcs(points: Map<string, { x: number; y: number }>) {
         moving: false,
         sheet: sheetFor(spot.key, sheets, false),
       } as any);
+      dirty = true;
       continue;
     }
     // A figure does not walk, so a change of place is a change of the script's
@@ -737,17 +808,27 @@ function syncNpcs(points: Map<string, { x: number; y: number }>) {
       one.x = spot.x;
       one.y = spot.y;
       one.name = spot.name;
+      dirty = true;
     }
   }
   for (const id of [...avatars.keys()]) {
-    if (id.startsWith(NPC_KEY) && !keep.has(id)) avatars.delete(id);
+    if (id.startsWith(NPC_KEY) && !keep.has(id)) {
+      avatars.delete(id);
+      dirty = true;
+    }
   }
   worldStats.npcs = keep.size;
+  return dirty;
 }
 
-// worldDrop is the peer removal the mesh already does, seen by the world.
+// worldDrop is the peer removal the mesh already does, seen by the world. The
+// avatar is taken out here, before `syncPeers` could sweep it, so the frame it
+// leaves behind is asked for here: a sweep that finds nothing to sweep is a
+// removal this tick cannot see.
 export function worldDrop(peerId: string) {
-  if (view) view.avatars.delete(peerId);
+  if (view) {
+    if (view.avatars.delete(peerId)) view.mark();
+  }
   posForget(peerId);
 }
 
