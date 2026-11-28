@@ -997,6 +997,10 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .grid:has(.world-rail:not([hidden]) .tile.playing:not([data-local])) {
   --rail-w: var(--rail-w-loud);
 }
+/* The column the page panel of a zone takes while it is open. It is a variable
+   because the note and the hold sit over the map and have to stop where the
+   panel starts, the way they already stop where the picture strip starts. */
+.grid { --page-w: clamp(220px, 38%, 460px); }
 .world-view {
   position: relative;
   flex: 1 1 auto;
@@ -1014,8 +1018,31 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
    the bottom edge, so the note floats above it. It never covers a picture and a
    picture never covers it. */
 .world-view:has(.world-rail:not([hidden])) .world-note { right: calc(var(--rail-w) + 14px); }
+/* The page panel is a column of the map box, so the note and the hold stop
+   before it on the same rule the strip gets: a status line never covers the
+   page a guest walked in to read. */
+.world-view:has(.world-page:not([hidden])) .world-note { right: calc(var(--page-w) + 14px); }
+.world-view:has(.world-page:not([hidden])) .world-link,
+.world-view:has(.world-page:not([hidden])) .world-hold { max-width: calc(100% - var(--page-w) - 24px); }
 @media (max-width: 760px), (max-aspect-ratio: 5/4) {
   .world-view:has(.world-rail:not([hidden])) .world-note { right: 8px; bottom: auto; top: 8px; }
+  .world-view:has(.world-page:not([hidden])) { flex-direction: column; }
+  /* A narrow box puts the panel under the map and hands it the bottom third: a
+     side by side split would leave the map a sliver. The note moves up to the
+     map's top edge for the same reason it does over the strip. */
+  .world-view:has(.world-page:not([hidden])) .world-page {
+    flex: 0 1 34%;
+    width: auto;
+    max-width: none;
+    border-color: var(--edge) var(--edge) var(--panel-hi) var(--panel-hi);
+  }
+  .world-view:has(.world-page:not([hidden])) .world-note {
+    right: 8px;
+    bottom: auto;
+    top: 8px;
+  }
+  .world-view:has(.world-page:not([hidden])) .world-link,
+  .world-view:has(.world-page:not([hidden])) .world-hold { max-width: calc(100% - 16px); }
 }
 /* The one link a map may offer (WA.nav.openTab). It sits over the map's top edge,
    away from the note at the bottom and from the strip on the right, and it names
@@ -1102,6 +1129,89 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   /* On a narrow box the strip takes the top, so the hold moves under it and the
      link goes bottom left, clear of the note's own row. */
   .world-hold { top: auto; bottom: 8px; }
+}
+/* The web page a zone names (openWebsite on an area): a panel beside the map and
+   not over it, so a guest standing in the zone still sees the room and can walk
+   out of it. It is a sibling of the canvas inside `#world-view`, which is
+   already `position: relative`, and it holds its own column while it is open;
+   with no page in it the node is hidden and takes no width at all, so a map
+   that names no page draws exactly the map it drew before. */
+.world-page {
+  flex: 0 1 var(--page-w);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  background: var(--panel);
+  border: 2px solid;
+  border-color: var(--panel-hi) var(--edge) var(--edge) var(--panel-hi);
+  z-index: 3;
+}
+.world-page[hidden] { display: none; }
+.world-page-head {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--edge);
+}
+/* One tab per open page, only drawn when a guest stands in two zones that name
+   a page: a single page needs no chooser. */
+.world-page-tabs { flex: 1 1 auto; display: flex; gap: 3px; min-width: 0; overflow: auto; }
+.world-page-tabs[hidden] { display: none; }
+.world-page-tab {
+  flex: 0 0 auto;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-smaller);
+  cursor: pointer;
+}
+.world-page-tab[aria-selected='true'] { border-color: var(--ink); background: var(--panel-hi); }
+.world-page-close {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.world-page-body { flex: 1 1 auto; display: flex; min-height: 0; }
+/* A page behind the one in front is mounted and hidden: a frame that left the
+   document and came back is a document reloaded, so a tab is a paint. */
+.world-page-body > [hidden] { display: none; }
+.world-page-frame { flex: 1 1 auto; border: 0; width: 100%; height: 100%; background: #fff; }
+/* Another origin's page is an offer and never a frame: the host, and a button the
+   guest presses. It reads as a card so nobody mistakes it for the page itself. */
+.world-page-offer {
+  margin: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: var(--fs-smaller);
+}
+.world-page-what { opacity: 0.85; }
+.world-page-host { font-weight: 700; overflow-wrap: anywhere; }
+.world-page-go {
+  padding: 3px 8px;
+  border: 1px solid var(--edge);
+  background: var(--panel-hi);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-smaller);
+  cursor: pointer;
 }
 /* The strip of pictures beside the map: a column on the right edge of the map
    box on a wide screen, a row along the bottom on a narrow one. The map keeps

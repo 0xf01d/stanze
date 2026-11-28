@@ -325,6 +325,18 @@
                empty container draws nothing and costs nothing. -->
           <div id="world-box" class="world-box" aria-live="polite"></div>
 
+          <!-- The web page a zone names (WorkAdventure's openWebsite on an
+               area): a panel beside the map, opened on entering the zone and
+               closed on leaving it. It holds one frame of this origin, or one
+               offer when the URL is another site's, and it is hidden with no
+               page in it. -->
+          <aside id="world-page" class="world-page" aria-label="the page this area names" hidden>
+            <div class="world-page-head">
+              <span id="world-page-tabs" class="world-page-tabs" role="tablist" hidden></span>
+              <button id="world-page-close" class="world-page-close" type="button" aria-label="close the page" title="close">&times;</button>
+            </div>
+            <div id="world-page-body" class="world-page-body"></div>
+          </aside>
           <!-- The pictures of the room beside the map: a narrow strip of
                small tiles on one edge, so a walk never hides a face. Empty and
                collapsed until somebody in the conversation has a picture. -->

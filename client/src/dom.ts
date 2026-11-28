@@ -46,6 +46,10 @@ export interface Elements {
   'side-who': HTMLElement;
   'side-empty': HTMLElement;
   'side-close': HTMLButtonElement;
+  'world-page': HTMLElement;
+  'world-page-tabs': HTMLElement;
+  'world-page-close': HTMLButtonElement;
+  'world-page-body': HTMLElement;
   'mic-btn': HTMLButtonElement;
   'chat-panel': HTMLElement;
   'file-btn': HTMLButtonElement;
