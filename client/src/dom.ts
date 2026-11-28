@@ -63,6 +63,9 @@ export interface Elements {
   'sfx-stop': HTMLButtonElement;
   'leave-btn': HTMLButtonElement;
   'call-timer': HTMLElement;
+  'call-water': HTMLElement;
+  'call-water-num': HTMLElement;
+  'call-water-drink': HTMLButtonElement;
   mirror: HTMLInputElement;
   pip: HTMLInputElement;
   'voice-tiles': HTMLInputElement;

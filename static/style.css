@@ -560,6 +560,62 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   margin-right: 6px;
 }
 
+/* The water meter stands beside the clock, because a guest reads the length of
+   the call and what it costs a body together. The OpenMoji tumbler is the
+   outline and the blue below is the water inside it, rising as the call runs. */
+.water {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  font-weight: normal;
+  font-size: var(--fs-smaller);
+  white-space: nowrap;
+}
+.water-glass {
+  position: relative;
+  flex: none;
+  width: 11px;
+  height: 15px;
+  overflow: hidden;
+}
+/* The water rises from the foot of the glass, and the OpenMoji tumbler is drawn
+   over it as the outline. The drawing is black on a transparent sheet, so it is
+   inverted to read on the navy bar. */
+.water-fill {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 1px;
+  height: 0;
+  background: #8fd8f0;
+  transition: height 300ms linear;
+}
+.water-glyph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: invert(1);
+}
+.water-num {
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+}
+/* The press is small because the header is 26 px tall, and it carries its word
+   in the markup so the button is never a bare box. */
+.water-drink {
+  min-height: 0;
+  padding: 0 4px;
+  font-size: var(--fs-tiny);
+  line-height: 16px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+}
+.water-drink:hover { background: rgba(255, 255, 255, 0.3); }
+
 /* The sealed badge carries the short code right after the link state, so the
  * state of the room is visible without opening the stats. */
 .badge {
@@ -1860,6 +1916,11 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 @media (max-width: 620px), (max-height: 520px) and (hover: none) {
   .stage-main { grid-template-columns: 1fr; }
   .stage > .titlebar .timer { display: none; }
+  /* The meter keeps the clock's place at this width: the length of the call is
+     not what a phone in one hand needs, but the glass still is. It tightens
+     its gaps and its press so it fits the bar beside the count of guests. */
+  .stage > .titlebar .water { margin-right: 4px; gap: 3px; }
+  .stage > .titlebar .water-drink { padding: 0 3px; }
   .stage > .titlebar .tbbuttons { overflow: hidden; }
   /* Six drawings on one line, the performance slider under them. A flex row
      broke after the fifth button whatever the widths were, so the row is a
