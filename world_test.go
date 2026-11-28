@@ -11,7 +11,11 @@ import (
 // The world lives under its own folder, nested by a map or a sheet name, and the
 // page asks for it by that path. Without the route the browser sees a 404 and a
 // room it cannot walk, and the last mile is always the one nobody fetched.
+//
+// The route is built from the embedded archive, so a tree with no artifacts has
+// no handler to route against: it skips rather than failing the Go-only path.
 func TestWorldFolderIsRouted(t *testing.T) {
+	needPack(t)
 	cfg := &Config{MaxPeers: 8, MaxRooms: 4}
 	h, err := buildHandler(cfg, newServer(cfg, newHub(cfg), slog.New(slog.NewTextHandler(io.Discard, nil))))
 	if err != nil {

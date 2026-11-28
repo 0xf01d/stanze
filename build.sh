@@ -3,24 +3,32 @@
 # call this script; nothing else knows how to make a bundle, a wasm module or
 # the packed archive.
 #
-# The four build artifacts are committed, so `go build .` works on a fresh
-# clone with nothing but Go installed. This script has two jobs:
+# The five build artifacts are generated and gitignored: nothing under static/
+# but its source, and nothing under packed/ but the README that lets
+# `//go:embed packed` compile. That is deliberate. git cannot merge a binary, so
+# a committed artifact takes one side of a merge whole, and a branch that
+# changes static/ without regenerating it leaves the committed copy stale the
+# moment it lands. Out of the tree, neither can happen — and the cost is that
+# `go build .` alone is no longer a complete build, which is paid once, in one
+# line, by the binary itself (see the README in packed/).
 #
-#   ./build.sh            build from the committed artifacts: pack, then
-#                         bin/stanze and bin/selftest. Needs Go only, and
-#                         leaves every tracked file untouched.
-#   ./build.sh artifacts  regenerate the artifacts from source, after a change
-#                         to client/, cmd/pqwasm or tools/fewasm. Needs Node
-#                         (and once, an npm install) and a wasi-sdk clang, and
-#                         the result is committed with the change.
+#   ./build.sh            everything: the artifacts from source, then
+#                         bin/stanze and bin/selftest. Needs Node (and an npm
+#                         install), a wasi-sdk clang, and Go. This is `make`.
+#   ./build.sh artifacts  the five artifacts only, from source, after a change
+#                         to client/, cmd/pqwasm or tools/fewasm.
+#   ./build.sh binaries   bin/stanze and bin/selftest from the artifacts that
+#                         are already there. Go only; it does not make them, so
+#                         it refuses rather than packing a missing client.
 #
 # One stage can also be run alone:
 #
-#   ./build.sh client | wasm | fe | pack | binaries
+#   ./build.sh client | wasm | fe | pack
 #
 # A stage never reimplements another: `artifacts` is exactly
-# `client wasm fe pack`, and tools/drift.sh runs `artifacts` and then a diff
-# against git, so the check and the build cannot say different things.
+# `client wasm fe pack`, and `all` is `artifacts binaries`. Nothing reimplements
+# a check either: the filter's own tools/fewasm/build.sh makes the module and
+# tools/fe-check.mjs proves the pair, both called from here.
 #
 # The wasi-sdk the filter is compiled with is pinned in
 # tools/fewasm/wasi-sdk.env — one version, one checksum, beside the build.sh
@@ -33,8 +41,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 
 # --- toolchains -------------------------------------------------------------
-# GO may name a toolchain; a Go beside the tree wins over one on the PATH. A
-# fresh clone needs neither, because nothing below runs for `go build .`.
+# GO may name a toolchain; a Go beside the tree wins over one on the PATH.
 if [ -z "${GO:-}" ]; then
 	if [ -x "$here/../tools/go/bin/go" ]; then
 		GO="$here/../tools/go/bin/go"
@@ -56,8 +63,9 @@ if [ -d "$here/../tools/gopath" ]; then
 	[ -n "${GOCACHE:-}" ] || export GOCACHE="$here/../tools/gocache"
 fi
 
-# find_node sets NODE and succeeds when a node can be found; the artifact
-# stages need one, the default build does not.
+# find_node sets NODE and succeeds when a node can be found. Every stage but
+# `pack` needs one: the bundle is esbuild's and the filter's pair is checked in
+# node before it is packed.
 find_node() {
 	if [ -n "${NODE:-}" ]; then
 		return 0
@@ -106,8 +114,8 @@ stage_fe() {
 			FE_CC="$WASI_SDK_DIR/bin/clang"
 		else
 			# No local sdk: fetch the pin. This is the only step in the whole
-			# build that touches the network, it is skipped when a clang is
-			# already there, and it never runs for `go build .`.
+			# build that touches the network, and it is skipped when a clang is
+			# already there.
 			sdk="${WASI_SDK_DIR:-$here/../tools/wasi-sdk}"
 			echo "no wasm clang for the filter; fetching the pinned wasi-sdk into $sdk" >&2
 			WASI_SDK_DIR="$sdk" "$here/tools/fewasm/wasi-sdk.sh" "$sdk" >&2
@@ -118,9 +126,9 @@ stage_fe() {
 	cp "$here/tools/fewasm/out/fe.wasm" static/fe.wasm
 	cp "$here/tools/fewasm/engine/weights/fe.q8" static/fe.q8
 	# The bake's own record of which tier produced the module goes with it: the
-	# module is committed, so a clone has to be able to say which bake it holds
-	# without having run this stage. tools/fe-check.mjs reads it to prove the
-	# module and the tier in tools/fewasm/tier agree.
+	# page never reads it, but tools/fe-check.mjs does, to prove the module and
+	# the tier in tools/fewasm/tier agree. It is generated like the module it
+	# describes, and gitignored with it.
 	cp "$here/tools/fewasm/out/fe.tier" static/fe.tier
 	# The builder leaves the debug and name sections in; the page never reads
 	# them and they double the module.
@@ -138,11 +146,10 @@ stage_fe() {
 }
 
 # packed/static.tgz: the client as one deterministic gzip compressed tar that
-# the server embeds. Only Go is needed, which is why this stage is also the
-# whole of the default build.
+# the server embeds.
 stage_pack() {
-	if [ ! -s "$here/static/app.js" ]; then
-		echo "static/app.js is missing; run ./build.sh artifacts" >&2
+	if [ ! -s "$here/static/app.js" ] || [ ! -s "$here/static/fe.wasm" ] || [ ! -s "$here/static/pq.wasm" ]; then
+		echo "the client artifacts are missing; run ./build.sh artifacts" >&2
 		exit 1
 	fi
 	"$GO" run -trimpath -buildvcs=false ./cmd/pack
@@ -150,7 +157,18 @@ stage_pack() {
 
 # bin/stanze and bin/selftest. The commit stamp is compiled in with -X, so the
 # binary says which commit it was built from and no file in the tree has to.
+#
+# The artifacts are generated and gitignored, so this stage checks for them
+# rather than making them: a `binaries` run against a checkout that never ran
+# `artifacts` would link the placeholder README in and produce a binary whose
+# every start prints one line. Failing here names the command at the point the
+# mistake was made. `go build .` on its own still succeeds on purpose — that is
+# the promise, and the binary is the thing that explains itself.
 stage_binaries() {
+	if [ ! -s "$here/packed/static.tgz" ]; then
+		echo "no client artifacts in this tree; run ./build.sh artifacts first" >&2
+		exit 1
+	fi
 	id=$(commit_id)
 	mkdir -p bin
 	"$GO" build -trimpath -buildvcs=false -ldflags "-s -w -X main.commitID=$id" -o bin/stanze .
@@ -174,10 +192,11 @@ pack) stage_pack ;;
 binaries) stage_binaries ;;
 artifacts) stage_artifacts ;;
 all)
-	# The committed artifacts are current — tools/drift.sh is what guarantees
-	# that — so the default path is the archive and the binaries: Go only, no
-	# download, no toolchain but the one that is already here.
-	stage_pack
+	# Artifacts first, always, from source: an artifact is not in git, so a
+	# build that skipped this stage would be compiling whatever the last run in
+	# this checkout left behind. Regenerating costs a wasm compile and a
+	# bundle, and it is the only way `./build.sh` cannot ship a stale page.
+	stage_artifacts
 	stage_binaries
 	;;
 *)

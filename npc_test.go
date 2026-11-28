@@ -43,7 +43,10 @@ func TestScriptBridgePublishesAddNpc(t *testing.T) {
 // The bundled page carries the figures: the namespace they are drawn under and
 // the ceiling on them. A missing one means static/app.js was not regenerated
 // after client/src changed, which is the fault the last bundle shipped with.
+// static/app.js is generated and gitignored, so a tree without it skips: the
+// check is worth having after ./build.sh artifacts and worth nothing before it.
 func TestBundleCarriesNpcFigures(t *testing.T) {
+	needArtifact(t, "static/app.js")
 	bundle := mustRead(t, "static/app.js")
 	for _, needle := range []string{"npc:", "npcs", "figures"} {
 		if !strings.Contains(bundle, needle) {

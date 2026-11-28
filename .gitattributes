@@ -1,13 +1,14 @@
-# The build artifacts are tracked, so a diff of one is a pointer and not the
-# bytes. Without this a client change shows a 500 KB minified bundle in review,
-# and the reader learns nothing from it: the source is the thing to read, and
-# the bundle is checked by tools/drift.sh regenerating it.
+# The build artifacts are generated and gitignored, so git never diffs or merges
+# one, and the `-diff -text -merge` entries that used to be here are gone.
 #
-# -diff: no textual diff. -text: no end-of-line conversion ever, the bytes in
-# the tree are the bytes that ship. -merge: a conflict is resolved by taking a
-# side, never by a three way merge of a binary.
-static/app.js    -diff -text -merge
-static/pq.wasm   -diff -text -merge
-static/fe.wasm   -diff -text -merge
-static/fe.q8     -diff -text -merge
-packed/static.tgz -diff -text -merge
+# -merge was the load bearing one and it never worked: git takes one side of a
+# binary whole, so the attribute documented the corruption rather than
+# preventing it, and with the files untracked there is no merge to resolve.
+# -text guarded against end-of-line conversion on checkout, which cannot happen
+# to a file a checkout never writes. -diff had one use left — a forced add,
+# `git add -f static/app.js` — and even there a real diff of a text bundle is
+# more useful in review than a "Binary files differ" pointer, which git already
+# gives by content for the wasm and the tgz.
+#
+# Left as this note rather than deleted, so the next reader does not have to
+# work out why the attributes are missing and add them back.

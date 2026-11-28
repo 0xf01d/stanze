@@ -1,0 +1,12 @@
+This directory holds no artifacts in git on purpose.
+
+packed/static.tgz is the client archive the server embeds. It is generated from
+static/ by ./build.sh artifacts (or ./build.sh, or make), and .gitignore keeps
+it out of the tree.
+
+This file is here so that `//go:embed packed` always has something to embed: a
+directory embed with no files in it is a compile error, and a compile error is
+the one failure a reader cannot act on. With this file present the build always
+succeeds, and a binary built without the archive says one line:
+
+    stanze: no client artifacts: run ./build.sh artifacts, then build again
