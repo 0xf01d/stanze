@@ -24,6 +24,20 @@ export function load(key) {
   }
 }
 
+// has answers whether this browser ever stored a value under `key`, which is not
+// the same question as what the value is: a stored `0` and a key that was never
+// written both read as falsy through `load`, and a guest who picked the first
+// sheet of a list is a guest who picked. The read is written this way because the
+// avatar roll asks it: a sheet is rolled only for a browser that never chose.
+export function has(key) {
+  if (!window.localStorage) return false;
+  try {
+    return localStorage.getItem('rooms.' + key) !== null;
+  } catch {
+    return false;
+  }
+}
+
 // drop removes one stored value. It is the write that makes a clear a clear: a
 // value that is only forgotten in the page comes back on the next load.
 export function drop(key) {

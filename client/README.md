@@ -23,7 +23,7 @@ module in `src` has no row yet.
 | [src/state.ts](src/state.ts) | 226 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 371 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
-| [src/prefs.ts](src/prefs.ts) | 53 | What the browser keeps between loads, under a `rooms.` prefix. |
+| [src/prefs.ts](src/prefs.ts) | 67 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 37 | Script addresses under Trusted Types: the worker and worklet URLs. |
 | [src/util.ts](src/util.ts) | 127 | Small helpers that touch nothing but their arguments and storage. |
 | [src/buildtag.ts](src/buildtag.ts) | 19 | The build label in the corner, read from `/version.txt`. |
@@ -93,8 +93,8 @@ module in `src` has no row yet.
 | [src/navapi.ts](src/navapi.ts) | 345 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/uiapi.ts](src/uiapi.ts) | 359 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/roomworld.ts](src/roomworld.ts) | 1675 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
-| [src/part.ts](src/part.ts) | 177 | A door between parts of one room: what an exitUrl names, the map a part is, the rule against re-entering the part already stood on, and the one answer to what a guest on another part is drawn as. |
+| [src/roomworld.ts](src/roomworld.ts) | 1690 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/part.ts](src/part.ts) | 192 | A door between parts of one room: what an exitUrl names, the map a part is, the rule against re-entering the part already stood on, and the one answer to what a guest on another part is drawn as. |
 | [src/presence.ts](src/presence.ts) | 292 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/sidepanel.ts](src/sidepanel.ts) | 347 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/status.ts](src/status.ts) | 205 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |

@@ -140,6 +140,21 @@ export function partStep(
   return { move: true, part, why: '' };
 }
 
+// shouldRollAvatar is the one decision about the character a guest is drawn as: the
+// sheet is rolled on the join, and only when this browser has never stored a
+// choice. A door is not a join — a part move reloads the map and keeps the guest,
+// and a move between rooms is one page's second join of a browser that already
+// holds the character it picked — so neither may roll over a choice.
+//
+// `picked` is whether a sheet was ever stored, which is not the same question as
+// which sheet is stored: sheet 0 is a real choice and its absence alike, and a
+// truthiness test on the stored value can not tell them apart. `join` is whether
+// this mount is the first of the call, because a browser whose storage is blocked
+// (a private window) stores nothing and would otherwise roll on every door.
+export function shouldRollAvatar(picked: boolean, join: boolean): boolean {
+  return !!join && !picked;
+}
+
 // posPartOf reads the part field of a position frame as a receiver may trust it:
 // the empty string for a frame that carries none, a map name, and null for a field
 // that is there and is not a map name. The empty string is not "no map": it is a

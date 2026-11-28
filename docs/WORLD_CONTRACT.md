@@ -11,8 +11,8 @@ change, and each says which rule of #127 it extends.
 ## §7.2 A part: a door inside one room
 
 Extends #127 §7 (zones and map geometry) and §10 (loader API and map selection).
-It adds **one exitUrl spelling** and **one field of the position frame**; nothing
-else about a zone, a room or a frame changes.
+It adds **one exitUrl spelling**, **one field of the position frame**, and **one
+rule about the character**; nothing else about a zone, a room or a frame changes.
 
 A **part** is a map file of the room the guest is already in. `office.tmj` and
 `conference.tmj` are two parts of one room and there is nothing to write in either
@@ -148,3 +148,17 @@ So:
   The distance between a place on one map and a place on another is not a distance
   between two people, so it is never used to route audio: a move can not put a
   listener and a speaker together that the map never put together.
+
+### The character: rolled once, on the join
+
+Extends nothing in #127; it records a bug (#161) in the shape this change settles.
+`rollAvatar()` picks a sheet at random **and stores it**, and `worldEnter` used to
+call it on every mount. A part move mounts a map, so a door re-rolled the guest.
+
+- The sheet is rolled **on the join of a call, and only when this browser has never
+  stored one** (`shouldRollAvatar(picked, join)`, and `prefs.has('avatar')` is the
+  presence read, because a stored `0` is a real choice).
+- `avatarIndex()` stays the single source of truth: it is what `posSend` reads on
+  every frame and what `sheetFor` draws, and this change writes nothing else.
+- A door — inside a room or between rooms — never rolls, and a guest who picks a
+  sheet after joining keeps it through any number of doors.

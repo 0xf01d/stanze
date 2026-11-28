@@ -33,7 +33,16 @@ import { pageClose, pageCloseAll, pageOpen, pageWire, pageZoneIds } from './side
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
-import { acrossWord, doorTarget, mapStem, partMapPath, partStep, samePlace } from './part.js';
+import { has } from './prefs.js';
+import {
+  acrossWord,
+  doorTarget,
+  mapStem,
+  partMapPath,
+  partStep,
+  samePlace,
+  shouldRollAvatar,
+} from './part.js';
 import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import { roomIsCall, roomModeSettled } from './roommode.js';
@@ -320,9 +329,15 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // which every guest of this call arrived on and the one a frame with no part
     // field is standing on.
     if (join || !baseOn) baseOn = partOn;
-    // Rolled on the join; the menu overrides it and the select shows it.
+    // The character is rolled on the join of a call, and only for a browser that
+    // has never picked a sheet: a door reloads this map and keeps the guest, so a
+    // door may not roll over the sheet the guest chose, and a second join of the
+    // same call is the same guest holding the same choice. The stored sheet stays
+    // the one source of truth — `avatarIndex` reads it on every frame this page
+    // sends — so this only ever writes what a guest never wrote.
+    if (shouldRollAvatar(has('avatar'), join)) rollAvatar();
     const pick = document.getElementById('avatar-pick') as HTMLSelectElement | null;
-    if (pick) pick.value = String(rollAvatar());
+    if (pick) pick.value = String(avatarIndex());
     if (view) view.destroy();
     view = new WorldView(canvas, world);
     // A hold the map takes is painted from the view's own clock, so the line the

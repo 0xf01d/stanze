@@ -162,7 +162,7 @@ execFileSync(
 const shared = { dir: sharedDir, out: sharedOut };
 const sharedMod = await import('file://' + shared.out);
 const part = sharedMod.part;
-const { roomworld, positions, mapstate } = sharedMod;
+const { roomworld, positions, mapstate, prefs, world } = sharedMod;
 // The state object the page shares, not the module namespace that names it.
 const state = sharedMod.state.state;
 const mapStateStats = mapstate.mapStateStats;
@@ -281,6 +281,37 @@ check(
   'a moved peer is drawn nowhere, not at a stale place',
   part.samePlace('office', part.posPartOf('conference'), BASE) === false,
 );
+
+// ------------------------------------------------------- 4. the character
+// The rule as a function.
+check('a first join with no stored choice rolls', part.shouldRollAvatar(false, true) === true);
+check('a join with a stored choice does not roll', part.shouldRollAvatar(true, true) === false);
+check('a door (not a join) never rolls', part.shouldRollAvatar(false, false) === false);
+check('a door never rolls over a stored choice', part.shouldRollAvatar(true, false) === false);
+
+// The rule against the shipping triple: `prefs.has` is the presence read,
+// `rollAvatar` the one write, `avatarIndex` the one read every frame uses.
+const { avatarIndex, rollAvatar } = world;
+
+localStorage.clear();
+check('a browser that never picked has no stored sheet', prefs.has('avatar') === false);
+check('and reads as the first sheet', avatarIndex() === 0);
+check('so its first join rolls', part.shouldRollAvatar(prefs.has('avatar'), true) === true);
+
+const rolled = rollAvatar();
+check('the roll stores the sheet it picked', prefs.has('avatar') === true && avatarIndex() === rolled, {
+  rolled,
+  read: avatarIndex(),
+});
+check('a stored choice is never rolled over again', part.shouldRollAvatar(prefs.has('avatar'), true) === false);
+check('a door over a stored choice does not roll', part.shouldRollAvatar(prefs.has('avatar'), false) === false);
+
+// A guest who picked sheet 0 by hand is a guest who picked, and the stored 0 is the
+// proof: the read is a presence test, which is the whole point of `has`.
+prefs.store('avatar', '0');
+check('a stored sheet 0 counts as a choice', prefs.has('avatar') === true);
+check('so the join is not rolled over it', part.shouldRollAvatar(prefs.has('avatar'), true) === false);
+check('and the sheet is still 0', avatarIndex() === 0);
 
 // ------------------------------------------------------- 5. the receiver side
 // The part is parsed by the shipping `posOnMessage`, so the field is bounded where
