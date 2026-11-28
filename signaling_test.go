@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // The per address limits hang off clientAddr, so the header order decides who
@@ -85,5 +88,197 @@ func TestEncFrameKeepsThePayloadAndItsEscapes(t *testing.T) {
 		if got["b"] != want {
 			t.Fatalf("payload changed: got %q want %q", got["b"], want)
 		}
+	}
+}
+
+// ---------------------------------------------------------------- R7
+
+// deadlinedServer is a test server whose liveness budgets the test can wait
+// out. It sets the fields before any socket exists and never writes them again,
+// so the read goroutine of every connection reads one value: the production
+// rule at a test's speed, without the 90 seconds.
+func deadlinedServer(t *testing.T, read, join time.Duration) (*server, string) {
+	t.Helper()
+	srv, url := newTestServer(t, &Config{})
+	srv.readTimeout = read
+	srv.joinTimeout = join
+	return srv, url
+}
+
+// dialWS opens one bare socket against a fresh test server, so a test can drive
+// the control frames by hand instead of through wireClient.
+func dialWS(t *testing.T, url string) *websocket.Conn {
+	t.Helper()
+	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// joinBare joins a room on conn without starting a reader goroutine: the test
+// itself is the only reader of this socket, so a later close is observed by one
+// goroutine and not by two racing each other for the same frame.
+func joinBare(t *testing.T, conn *websocket.Conn, room string) {
+	t.Helper()
+	if err := conn.WriteJSON(map[string]any{"t": "join", "room": room}); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("no joined message: %v", err)
+		}
+		var m map[string]any
+		if json.Unmarshal(data, &m) == nil && m["t"] == "joined" {
+			conn.SetReadDeadline(time.Time{})
+			return
+		}
+	}
+}
+
+// closedWithin reports whether conn sees the socket close inside d. It is the
+// only reader of conn, so the error it gets is the server's close and not a
+// second goroutine stealing the frame.
+func closedWithin(conn *websocket.Conn, d time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// A socket that keeps sending frames is alive even if it never answers a ping
+// and never sends a pong. The deadline is pushed by the read itself, so a peer
+// whose pong path is blocked is not cut for that alone.
+func TestFramesKeepAQuietSocketPastTheDeadline(t *testing.T) {
+	const budget = 300 * time.Millisecond
+	_, url := deadlinedServer(t, budget, time.Hour)
+
+	conn := dialWS(t, url)
+	c := newWireClient(t, conn)
+	c.send(map[string]any{"t": "join", "room": "alive-by-frames"})
+	if _, ok := c.next("joined", 3*time.Second); !ok {
+		t.Fatal("no joined message")
+	}
+
+	// Three budgets of one frame every quarter budget, and not a single pong:
+	// the socket has long outlived a deadline only a pong could move.
+	start := time.Now()
+	for time.Since(start) < 3*budget {
+		c.send(map[string]any{"t": "ping"})
+		if _, ok := c.next("pong", budget); !ok {
+			t.Fatalf("a peer that kept sending was cut after %v, inside a %v deadline", time.Since(start), budget)
+		}
+		time.Sleep(budget / 4)
+	}
+}
+
+// A socket that stops sending entirely is cut at the deadline: traffic is what
+// buys a slot, and silence costs it. The measurement starts at the last frame,
+// so the deadline that fires is the one that frame re-armed and not the join's.
+func TestSilentSocketIsClosedAtTheDeadline(t *testing.T) {
+	const budget = 400 * time.Millisecond
+	_, url := deadlinedServer(t, budget, time.Hour)
+
+	conn := dialWS(t, url)
+	joinBare(t, conn, "goes-quiet")
+
+	// Two budgets of traffic, so the join deadline has long passed and only a
+	// re-arm on the read can hold the socket open this far.
+	for i := 0; i < 8; i++ {
+		if err := conn.WriteJSON(map[string]any{"t": "ping"}); err != nil {
+			t.Fatalf("the socket was cut %v into %v of traffic: %v", time.Duration(i)*budget/4, 2*budget, err)
+		}
+		time.Sleep(budget / 4)
+	}
+
+	start := time.Now()
+	if !closedWithin(conn, 4*budget) {
+		t.Fatalf("a silent socket was still open %v into a %v deadline", time.Since(start), budget)
+	}
+	if elapsed := time.Since(start); elapsed < budget/2 {
+		t.Fatalf("the silent socket closed %v after the last frame, well inside the %v deadline", elapsed, budget)
+	}
+}
+
+// A socket that sends only pings is credited. The default ping handler answers
+// the pong but touches no deadline, so this is the SetPingHandler arm: without
+// it a peer that keeps itself alive with control frames is cut at wsReadTimeout
+// while its traffic is on the wire.
+func TestPingsAloneKeepTheDeadlineMoving(t *testing.T) {
+	const budget = 300 * time.Millisecond
+	_, url := deadlinedServer(t, budget, time.Hour)
+
+	conn := dialWS(t, url)
+	// This end answers nothing and reads nothing: the only traffic from it is
+	// the ping itself, so nothing but the server's ping handler can move the
+	// deadline.
+	joinBare(t, conn, "alive-by-pings")
+
+	start := time.Now()
+	for time.Since(start) < 3*budget {
+		if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)); err != nil {
+			t.Fatalf("a peer that sent only pings was cut after %v, inside a %v deadline: %v", time.Since(start), budget, err)
+		}
+		time.Sleep(budget / 4)
+	}
+}
+
+// A socket that answers the keepalive and sends nothing else is credited too.
+// A pong is consumed inside ReadMessage and never comes back from it, so the
+// read arm cannot see one: only the pong handler can move the deadline for the
+// browser on a live call, whose socket carries no application frame at all.
+func TestPongsAloneKeepTheDeadlineMoving(t *testing.T) {
+	const budget = 300 * time.Millisecond
+	_, url := deadlinedServer(t, budget, time.Hour)
+
+	conn := dialWS(t, url)
+	joinBare(t, conn, "alive-by-pongs")
+
+	start := time.Now()
+	for time.Since(start) < 3*budget {
+		if err := conn.WriteControl(websocket.PongMessage, nil, time.Now().Add(time.Second)); err != nil {
+			t.Fatalf("a peer that sent only pongs was cut after %v, inside a %v deadline: %v", time.Since(start), budget, err)
+		}
+		time.Sleep(budget / 4)
+	}
+}
+
+// The join budget is the whole join. A socket that pings but never knocks must
+// not hold a per-address slot for as long as it likes: the control handlers
+// re-arm only once the socket has a room.
+func TestPingingWithoutJoiningStillLosesItsSlot(t *testing.T) {
+	const joinBudget = 300 * time.Millisecond
+	srv, url := deadlinedServer(t, time.Hour, joinBudget)
+	conn := dialWS(t, url)
+
+	start := time.Now()
+	for time.Since(start) < 2*joinBudget {
+		if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)); err != nil {
+			break
+		}
+		time.Sleep(joinBudget / 8)
+	}
+	if !closedWithin(conn, 3*joinBudget) {
+		t.Fatal("a pinging socket that never joined held its slot past the join budget")
+	}
+	// The slot went back: the server holds no socket for this connection any
+	// more, which is what let the next peer from the address in.
+	time.Sleep(50 * time.Millisecond)
+	if got := srv.sockets.count(""); got != 0 {
+		t.Fatalf("%d sockets are still held after a never-joined peer was cut", got)
 	}
 }

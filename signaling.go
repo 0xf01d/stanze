@@ -15,15 +15,23 @@ import (
 )
 
 const (
-	wsReadTimeout  = 90 * time.Second
 	wsWriteTimeout = 10 * time.Second
-	joinTimeout    = 10 * time.Second
 
 	// encMax is the longest opaque blob the relay carries, as it arrives in the
 	// frame's JSON body (the two quotes included). A frame over it is refused
 	// with an error code instead of being dropped in silence.
 	encMax = 96<<10 + 2
 )
+
+// wsReadTimeout is how long a joined socket may stay silent before it is cut.
+// It moves forward on every frame the peer sends and on every ping or pong it
+// answers, so the deadline measures traffic and not one kind of traffic.
+const wsReadTimeout = 90 * time.Second
+
+// joinTimeout is how long a socket may hold a slot without joining a room. It
+// is the budget of the whole join, so a control frame from a socket that has
+// not joined must not buy it more time.
+const joinTimeout = 10 * time.Second
 
 // Per IP limits. A join window alone leaves a joined socket holding a slot for
 // free, so the sockets themselves are capped per address as well. The numbers
@@ -60,6 +68,15 @@ type server struct {
 
 	joins   *windowLimiter
 	sockets *liveSockets
+
+	// readTimeout and joinTimeout are the liveness budgets of this server. They
+	// are fields rather than package constants so a test can run the real read
+	// loop on a budget it can wait out: the production values are wsReadTimeout
+	// and joinTimeout, and a test that needs 90 seconds to prove a point does
+	// not get written. They are read on the read goroutine of every socket and
+	// never written after newServer, so a test sets them once, before it dials.
+	readTimeout time.Duration
+	joinTimeout time.Duration
 
 	// mint is the relay credential minted only when a pair has proved itself.
 	mint turnMinter
@@ -102,6 +119,9 @@ func newServer(cfg *Config, hub *Hub, log *slog.Logger) *server {
 		log:     log,
 		joins:   newWindowLimiter(time.Minute, 60),
 		sockets: newLiveSockets(liveSocketsPerAddr),
+
+		readTimeout: wsReadTimeout,
+		joinTimeout: joinTimeout,
 		mint: func(tag string) []iceServer {
 			ice, err := iceServersFor(cfg, tag)
 			if err != nil {
@@ -211,7 +231,22 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	s.remember(p)
-	conn.SetReadDeadline(time.Now().Add(joinTimeout))
+	// joined says the socket has a room, so its deadline is the traffic budget
+	// and not the join budget. The handlers below run on the read goroutine, the
+	// same one that sets this, so it needs no lock.
+	joined := false
+	// rearm moves the read deadline forward on a sign of life. Before the join
+	// the deadline is the join budget, fixed at connect and never moved here: a
+	// control frame from a socket that has not joined would otherwise hand it a
+	// fresh wsReadTimeout, and a peer that only pings would hold a socket slot
+	// for as long as it liked without ever knocking.
+	rearm := func() error {
+		if !joined {
+			return nil
+		}
+		return conn.SetReadDeadline(time.Now().Add(s.readTimeout))
+	}
+	conn.SetReadDeadline(time.Now().Add(s.joinTimeout))
 	// Every frame the client sends, and every ping it answers, says the socket
 	// is alive: the deadline is pushed forward each time. A ping is answered
 	// here rather than by the default handler, because the default one does
@@ -225,14 +260,14 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// room where everybody is talking and nobody types is swept as idle.
 	// A peer that holds no room yet, or no longer holds one, touches nothing.
 	conn.SetPingHandler(func(appData string) error {
-		if err := conn.SetReadDeadline(time.Now().Add(wsReadTimeout)); err != nil {
+		if err := rearm(); err != nil {
 			return err
 		}
 		s.hub.touch(s.hub.roomOf(p))
 		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(wsWriteTimeout))
 	})
 	conn.SetPongHandler(func(string) error {
-		if err := conn.SetReadDeadline(time.Now().Add(wsReadTimeout)); err != nil {
+		if err := rearm(); err != nil {
 			return err
 		}
 		s.hub.touch(s.hub.roomOf(p))
@@ -246,7 +281,7 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		// A message that arrived at all proves the socket is alive: a silent
 		// socket that only holds a slot dies at the deadline instead.
-		if err := conn.SetReadDeadline(time.Now().Add(wsReadTimeout)); err != nil {
+		if err := rearm(); err != nil {
 			return
 		}
 		// A kick closes the socket from another goroutine; a frame already
@@ -277,6 +312,9 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 			if !s.handleJoin(p, conn, m) {
 				return
 			}
+			// From here the deadline is the traffic budget. handleJoin armed
+			// it once; every frame and every control answer moves it on.
+			joined = true
 			continue
 		}
 		if sent, ok := s.handleIce(p, conn, m); sent || !ok {
@@ -603,7 +641,7 @@ func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg) bool {
 		other.enqueue(knock)
 	}
 
-	conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	conn.SetReadDeadline(time.Now().Add(s.readTimeout))
 	// No room id and no head count reach the log: the line says that something
 	// joined, and nothing about which room or how large it is.
 	s.log.Debug("peer joined")
