@@ -41,6 +41,14 @@
  walker through the map's collision, never written. Both are bounded here and
  again by the page, and both directions are signed so a script can not hand a
  guest a place to be trusted with.
+
+ A script may also point a guest somewhere: `WA.nav.openTab` offers one link, and
+ `WA.nav.goToRoom` asks to leave for another room. Neither is a fetch — a link is
+ a string this file checks the scheme of and the page opens only on a click the
+ guest makes, and a room is an id matched against the client's own alphabet and
+ handed to the door the map already uses. `WA.controls` is one member: a hold on
+ this guest's walk keys, which the page caps and ends on its own clock. The
+ members this tree refuses, and why, are in NAV_CONTROLS.md.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -72,6 +80,10 @@ import {
   PLAYER_POS_MAX,
   PLAYER_SPEED_MAX,
   PLAYER_SPEED_MIN,
+  CONTROLS_HOLD_MS_DEFAULT,
+  CONTROLS_HOLD_MS_MAX,
+  CONTROLS_HOLD_MS_MIN,
+  navUrl,
   PLAYER_TAGS_MAX,
   PLAYER_TAG_MAX,
   SAYS_KEPT,
@@ -85,6 +97,11 @@ import {
 // is allowed to write must not be dropped after the trip into a frame, and the
 // frame is held to the same two values in its own file. Imported, never copied.
 import { ZONE_ID, ZONE_ID_MAX, ZONE_NAME_MAX } from './zones.js';
+// A room id's alphabet is the page's own (`config.ts` ROOM_RE), imported rather
+// than copied: a `goToRoom` id that the loader would refuse is a room this page
+// must not walk to either, and the frame's own copy is held to it by a Go test
+// for the same reason the zone alphabet is.
+import { ROOM_RE } from './config.js';
 
 export { NPC_MAX };
 
@@ -113,6 +130,19 @@ export type ScriptHost = {
   // after the page's bounds: the observable a test reads to prove a move was
   // accepted, refused or clamped, and capped so a loop cannot grow it.
   moves(): { x: number; y: number; speed: number }[];
+  // offers is every link a script asked the guest to follow, oldest first, after
+  // this file's scheme check: the observable a test reads to prove a `data:` or a
+  // `javascript:` link was refused before the page ever saw it, and capped so a
+  // loop cannot grow it.
+  offers(): { url: string }[];
+  // rooms is every room a script asked this guest to enter, oldest first, after
+  // this file's check: the observable a test reads to prove a repaired id never
+  // reached the door, and capped the same way.
+  rooms(): { id: string }[];
+  // holds is every walk-key hold a script asked for, oldest first: what it asked
+  // for and what this file passed on, so a test can prove a huge request was
+  // clamped rather than granted, and capped like the rest.
+  holds(): { ms: number }[];
   // events is every event this page has handed to the script, oldest first: the
   // name and the JSON text as the script received them. It is the observable the
   // browser suite reads, and it is capped so a busy room cannot grow it.
@@ -169,6 +199,9 @@ function inert(reason: string): ScriptHost {
     first: () => '',
     npcs: () => [],
     moves: () => [],
+    offers: () => [],
+    rooms: () => [],
+    holds: () => [],
     events: () => [],
     event: () => false,
     state: () => false,
@@ -267,6 +300,23 @@ export type ScriptSink = {
   // through and may still refuse it on the move rate; this is a request and
   // never a place the guest is at.
   move?: (x: number, y: number, speed: number) => void;
+  // tab is a link the script asked the guest to follow, already checked to be an
+  // `http`/`https` URL inside NAV_URL_MAX. The page arms it and paints it and
+  // opens nothing: the tab appears on the guest's click. This is the one member
+  // that carries a destination out of this origin, so it carries a checked one.
+  tab?: (url: string) => boolean;
+  // room is a room the script asked this guest to enter, already matched against
+  // the client's own alphabet. The page hands it to the door, which leaves this
+  // room and joins that one; nothing is repaired into an id.
+  room?: (id: string) => boolean;
+  // hold is a pause on this guest's walk keys, already clamped into the band the
+  // page allows. It answers how many milliseconds were granted, and 0 for a
+  // refusal: the page caps how many holds a map may take, so a script that
+  // re-arms on every lapse still hands the keys back.
+  hold?: (ms: number) => number;
+  // release ends a hold early. It is a courtesy: the page's own deadline ends one
+  // whether a script asks or not.
+  release?: () => boolean;
 };
 
 // One message as far as this file trusts it: an object out of a frame whose
@@ -303,6 +353,12 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   // buffer a script writes into, and a request past PLAYER_MOVES_KEPT is walked
   // and forgotten.
   const moves: { x: number; y: number; speed: number }[] = [];
+  // The links, rooms and holds a script asked for, as this file bounded them: one
+  // record per kind, capped the same way the moves are, because a script is a
+  // loop away from growing any of them without bound.
+  const offers: { url: string }[] = [];
+  const roomsAsked: { id: string }[] = [];
+  const holdsAsked: { ms: number }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -325,6 +381,10 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     state: onState,
     playerState: onPlayerState,
     move: onMove,
+    tab: onTab,
+    room: onRoom,
+    hold: onHold,
+    release: onRelease,
   } = sink;
 
   // The last place and tag list the tick handed the frame, so a still guest
@@ -420,6 +480,51 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       moves.push(spot);
       if (moves.length > PLAYER_MOVES_KEPT) moves.shift();
       if (onMove) onMove(spot.x, spot.y, spot.speed);
+    },
+    tab(data) {
+      // A link the script asked this guest to follow. The scheme is matched here
+      // and never repaired, so a `javascript:`, a `data:`, a `file:` or a
+      // `blob:` URL is dropped inside this file and the page never sees it. The
+      // page checks again (`navapi.ts` navUrl) because this frame's copy is not
+      // the only writer on the channel in a page with a bug, and because the
+      // page is the end that opens a window.
+      const url = navUrl(data.url);
+      if (!url) return;
+      offers.push({ url });
+      if (offers.length > PLAYER_MOVES_KEPT) offers.shift();
+      if (onTab) onTab(url);
+    },
+    room(data) {
+      // A room the script asked this guest to enter. The id is matched against
+      // the client's alphabet and a value that is not one is dropped, never
+      // cleaned into one: a repaired id would take a guest to a room the author
+      // did not name. The page matches it again, because the door is its call.
+      const id = typeof data.id === 'string' ? data.id : '';
+      if (!ROOM_RE.test(id)) return;
+      roomsAsked.push({ id });
+      if (roomsAsked.length > PLAYER_MOVES_KEPT) roomsAsked.shift();
+      if (onRoom) onRoom(id);
+    },
+    hold(data) {
+      // A pause on this guest's walk keys. It is clamped here into the band the
+      // page allows, so a script asking for an hour gets the ceiling and a
+      // script asking for nothing gets the default; the page clamps again and is
+      // the end that counts how many holds a map has taken.
+      const raw = Number(data.ms);
+      const ms =
+        Number.isFinite(raw) && raw > 0
+          ? Math.min(Math.max(raw, CONTROLS_HOLD_MS_MIN), CONTROLS_HOLD_MS_MAX)
+          : CONTROLS_HOLD_MS_DEFAULT;
+      holdsAsked.push({ ms });
+      if (holdsAsked.length > PLAYER_MOVES_KEPT) holdsAsked.shift();
+      if (onHold) onHold(ms);
+    },
+    pri() {
+      // `WA.controls.restorePlayerControls`, which carries no field: the message
+      // is the whole of it. It ends a hold early and does not extend one, because
+      // the page refuses a hold inside a live hold, so this is a courtesy to a map
+      // that calls restore and never the thing a hold depends on.
+      if (onRelease) onRelease();
     },
     npc(data) {
       const x = Number(data.x);
@@ -540,6 +645,9 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     },
     zones: () => zonesSent.map((one) => ({ ...one })),
     moves: () => moves.map((one) => ({ ...one })),
+    offers: () => offers.map((one) => ({ ...one })),
+    rooms: () => roomsAsked.map((one) => ({ ...one })),
+    holds: () => holdsAsked.map((one) => ({ ...one })),
     // A place this page's own walker is at, handed to the frame so a script's
     // `getPosition` is this guest and never a number off a wire. The message goes
     // out only when the rounded place changed: a still guest costs one string
@@ -643,6 +751,9 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       pending.length = 0;
       pendingState.length = 0;
       moves.length = 0;
+      offers.length = 0;
+      roomsAsked.length = 0;
+      holdsAsked.length = 0;
       lastPos = '';
       lastTags = '';
       phase = 'idle';

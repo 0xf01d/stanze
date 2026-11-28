@@ -1017,6 +1017,62 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 @media (max-width: 760px), (max-aspect-ratio: 5/4) {
   .world-view:has(.world-rail:not([hidden])) .world-note { right: 8px; bottom: auto; top: 8px; }
 }
+/* The one link a map may offer (WA.nav.openTab). It sits over the map's top edge,
+   away from the note at the bottom and from the strip on the right, and it names
+   the host it goes to: the guest reads where the click takes them before the
+   click, which is the whole difference between this and a popup. It is painted
+   with textContent and never innerHTML, so a host a map named can not be markup.
+   `pointer-events` is left on: this button is the one thing over the map that
+   wants a press, and `panStarts` already excludes a `button`. */
+.world-link {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  max-width: calc(100% - 16px);
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-smaller);
+  text-align: left;
+  cursor: pointer;
+}
+.world-link[hidden] { display: none; }
+.world-link:hover, .world-link:focus-visible { border-color: var(--ink); }
+.world-link-what { text-decoration: underline; white-space: nowrap; }
+/* The host may be long: it is cut with an ellipsis rather than wrapping the
+   button across the map, and the title attribute carries the whole of it. */
+.world-link-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
+/* A hold on the walk keys (WA.controls disablePlayerControls). It is a status
+   line and not a dialog: it never covers the map's middle, it can not be
+   dismissed because the guest has nothing to dismiss — the hold ends on the
+   page's own clock — and it says how long is left so a guest is never left
+   wondering whether their keyboard broke. */
+.world-hold {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: var(--fs-smaller);
+  text-align: center;
+}
+.world-hold[hidden] { display: none; }
+@media (max-width: 760px), (max-aspect-ratio: 5/4) {
+  /* On a narrow box the strip takes the top, so the hold moves under it and the
+     link goes bottom left, clear of the note's own row. */
+  .world-hold { top: auto; bottom: 8px; }
+}
 /* The strip of pictures beside the map: a column on the right edge of the map
    box on a wide screen, a row along the bottom on a narrow one. The map keeps
    the rest, so it only loses the width (or the height) the strip needs, and a

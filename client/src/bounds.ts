@@ -203,3 +203,97 @@ export const FRAMES_PER_SEC = 200;
 // ZONE_ID_MAX and ZONE_NAME_MAX), because a zone id names a hash fragment of the
 // room before it names a script handler. `scripthost.ts` imports them from there
 // rather than writing a third copy, which is what it used to do.
+
+// --------------------------------------------------- WA.nav and WA.controls
+// The bounds of the two members that point a guest somewhere: a link a map
+// offers, a room it asks to enter, and a hold it puts on the walk keys. Every
+// one is a field off a frame, so every one is bounded here and again in the
+// frame's own copy in static/script-host.js, which `nav_bounds_test.go` holds to
+// these values.
+
+// NAV_URL_MAX is how long a link a script offers may be. It is the length of a
+// URL, not of a document: a map that wants to show a page offers one link to it.
+export const NAV_URL_MAX = 2048;
+
+// The two schemes a link may use, and no others. `javascript:` runs code in the
+// page that opened it, `data:` carries a document of the script's own making,
+// `file:` reads the guest's disk and `blob:` names an object only the maker can
+// resolve: all four are refused by match and never repaired, and a relative path
+// is refused with them because it names nothing a guest could be shown.
+export const NAV_SCHEMES = /^https?:\/\//i;
+
+// navUrl is the one rule a link crosses this tree by, and it lives here for the
+// same reason `npcSlug` does: two modules apply it to the same message. The host
+// checks a `tab` off a frame before the page sees it, and the page checks the
+// same string again before it opens a window, so a link that is legal on one side
+// must not be dropped on the other and neither may be looser than it looks.
+//
+// It answers the canonical form of the URL, or an empty string for anything this
+// tree will not open. Every refusal is a match and never a repair: a value that
+// is not a string, a string over NAV_URL_MAX, a string carrying whitespace or a
+// control character (the URL parser strips those, so what it would keep is not
+// what was checked), a scheme outside http and https, a URL with no host, and a
+// URL carrying a credential (which is how a link hides its real destination).
+export function navUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  if (!raw.length || raw.length > NAV_URL_MAX) return '';
+  // A space or a control character is read one code unit at a time rather than
+  // by a regexp, because a URL never needs either raw: both belong
+  // percent-encoded, and a raw one is either a mistake or an attempt to have the
+  // parser see a different string from the one this function read.
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return '';
+  }
+  if (!NAV_SCHEMES.test(raw)) return '';
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '';
+  }
+  // The regexp is case-insensitive, so a scheme can survive it in another case;
+  // this is the parse's own answer, and it must name one of the two protocols.
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+  if (!url.hostname) return '';
+  if (url.username || url.password) return '';
+  // href is the canonical form, so the string a page opens is the string that
+  // was checked and not a second reading of it.
+  return url.href;
+}
+
+// How many offers a page arms in a second. A script that asks in a loop must not
+// strobe the one button the guest is meant to read; the newest offer replaces
+// the one before it, so the cap costs an honest map nothing.
+export const NAV_TABS_PER_SEC = 4;
+
+// How many room moves one page starts in a second. A room move leaves the map
+// and closes the frame that asked, so this is a guard against a bug and not
+// against a map: one a second is more than an honest script can use.
+export const NAV_ROOMS_PER_SEC = 1;
+
+// CONTROLS_HOLD_MS_MAX is the longest a map may hold this guest's walk keys. It
+// is a map's "read this first" pause, not a leash: thirty seconds is long enough
+// to read a card and short enough that a guest who walks away and comes back
+// finds their keys. The page enforces the deadline itself, from its own tick, so
+// the hold ends even if the script that asked it has thrown.
+export const CONTROLS_HOLD_MS_MAX = 30_000;
+
+// The band a hold's length is clamped into, and the length a map gets when it
+// asks for none. WorkAdventure's call takes no argument at all, so a ported map
+// lands on the default: a pause long enough to read a welcome card, short enough
+// that the guest is walking again before they wonder what broke.
+export const CONTROLS_HOLD_MS_MIN = 1_000;
+export const CONTROLS_HOLD_MS_DEFAULT = 10_000;
+
+// How long an armed link stays worth opening. A button a guest finds an hour
+// later is a link a map armed for a room they may have left, so an offer is
+// spent rather than followed: five minutes is one visit to one room's card.
+export const NAV_OFFER_MS = 300_000;
+
+// How many holds one map may take in a call, and how many it may start in a
+// second. The total is the cap that matters: a script that re-arms the hold the
+// moment it lapses would have a guest who can never walk, and twenty holds is
+// more than any welcome card needs.
+export const CONTROLS_HOLDS_MAX = 20;
+export const CONTROLS_HOLDS_PER_SEC = 1;
