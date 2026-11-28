@@ -19,16 +19,25 @@ copy builds for wasm32 only.
 
 ## Build
 
-    CC=/path/to/clang ./build.sh              # medium, writes build/fe.wasm
+    ./build.sh                               # the tier in ./tier, into build/
+    CC=/path/to/clang ./build.sh             # medium, writes build/fe.wasm
     TIER=small CC=/path/to/clang ./build.sh out   # the tier the page runs
     TIER=base  CC=/path/to/clang ./build.sh out   # smallest tier
 
-The build needs `clang` with the wasm32 target and `wasi-libc` (tested with
-wasi-sdk). The result is a reactor module: no `_start`, and the host makes the
-two frame buffers with `malloc` and calls `fe_run(in, out)`. The engine keeps
-its streaming state in globals, so one module instance is one stream.
+The tier the tree ships is the one line in `tier`, and that is the only place
+it is written: `tools/fe-check.mjs` reads the frame size from the worklet it
+serves, so a build argument and a check cannot disagree about which bake this
+is.
 
-The shipped `static/fe.wasm` is the small tier with `wasi-sdk` clang and `-O3`:
+The build needs `clang` with the wasm32 target and `wasi-libc`. The version the
+module is compiled with is pinned in `wasi-sdk.env` — the URL and the sha256,
+read by `wasi-sdk.sh` and by the image — so a bump is one edit in one file. The
+result is a reactor module: no `_start`, and the host makes the two frame
+buffers with `malloc` and calls `fe_run(in, out)`. The engine keeps its
+streaming state in globals, so one module instance is one stream.
+
+The shipped `static/fe.wasm` is the small tier with the pinned `wasi-sdk` clang
+and `-O3`. It is committed, so the hashes are the ones in the tree:
 
     eecdb111e4296d5a444d3a7916bc9cf7139dc7d67e9fbd4d1266bb9542c222ce  fe.wasm
     a2cdf08d4ce9e0a63d4e52cd1fddd29b64d2fd5728798135c379d7abcb97c57b  fe.q8

@@ -1,0 +1,13 @@
+# The build artifacts are tracked, so a diff of one is a pointer and not the
+# bytes. Without this a client change shows a 500 KB minified bundle in review,
+# and the reader learns nothing from it: the source is the thing to read, and
+# the bundle is checked by tools/drift.sh regenerating it.
+#
+# -diff: no textual diff. -text: no end-of-line conversion ever, the bytes in
+# the tree are the bytes that ship. -merge: a conflict is resolved by taking a
+# side, never by a three way merge of a binary.
+static/app.js    -diff -text -merge
+static/pq.wasm   -diff -text -merge
+static/fe.wasm   -diff -text -merge
+static/fe.q8     -diff -text -merge
+packed/static.tgz -diff -text -merge

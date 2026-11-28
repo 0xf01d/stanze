@@ -250,6 +250,11 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 			serve(strings.TrimPrefix(r.URL.Path, "/"))(w, r)
 		})
 	}
+	// The commit the page reports, from the binary itself and not from a file
+	// in the archive: the archive is a pure function of static/ so the drift
+	// check can compare it byte for byte, and a commit id inside it would make
+	// every commit look like drift.
+	mux.HandleFunc("/version.txt", commitHandler(commitID))
 	// The done list is a plain file on disk, so an update is a file write and
 	// needs no new binary. The roadmap that used to sit beside it is a pinned
 	// issue on the tracker instead, linked from the page.
@@ -495,6 +500,37 @@ func loadFolder(dir, name string, out map[string][]byte) error {
 	})
 }
 
+// commitID is the commit the binary was built from, or "" when the build did
+// not say. build.sh and the image pass it as -X; a bare `go build` leaves it
+// empty, and the page keeps its label hidden.
+var commitID string
+
+// commitHandler serves /version.txt: the commit the page reports, one line, so
+// a deploy can be checked at a glance. It comes from the binary rather than
+// from a file packed into the client, because packed/static.tgz is committed
+// and a commit id inside it would differ from the tree on every commit.
+func commitHandler(id string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Disposition", "inline")
+		body := id
+		if body == "" {
+			body = "unknown"
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)+1))
+		if r.Method == http.MethodHead {
+			return
+		}
+		io.WriteString(w, body+"\n")
+	}
+}
+
 // folderNames is every static subdirectory the client may load a file from:
 // the landmarker, the drawing a mask wears, the sound cues and the world. The
 // short code drawings are the fifth, read by a glob of their own.
@@ -509,8 +545,6 @@ func assetNames() []string {
 		// with sandbox="allow-scripts", so the script it loads has an opaque
 		// origin and the page it speaks to reads only messages it checked.
 		"script-host.html", "script-host.js",
-		// The commit the page was built from, written by build.sh or the image.
-		"version.txt",
 		// The house typeface: Arial metrics, shipped with the page so every
 		// browser puts the same letters on the same pixels.
 		"lsans.woff2", "lsans-bold.woff2",

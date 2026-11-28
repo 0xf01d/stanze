@@ -2,10 +2,24 @@
 // server embeds. The tar is written with no timestamps, no owner names and a
 // sorted order, so the same files always give the same bytes and two builds of
 // one commit match.
+//
+// The archive is committed, so it is also a thing git stores once per change.
+// One gzip stream over the whole tar gives a diff no common prefix at all: the
+// deflate window sits a few bytes into the first file, so a one line change in
+// app.js rewrites all ten megabytes and the repository grows by that much per
+// client commit. One gzip member per file fixes that: each member holds one
+// file's header and data blocks, and gzip concatenates members, so the reader
+// still sees a single ordinary tar. A member's bytes depend only on that file,
+// so a changed file disturbs its own member and the ones after it in the
+// sorted order, and git stores the rest as a delta of a few kilobytes.
+//
+// Nothing else about the format changes: same sorted names, same mode, same no
+// timestamps, same key.
 package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +32,13 @@ import (
 	"regexp"
 	"sort"
 )
+
+// notClient is the one file under static/ that is not a client file: the
+// module's own record of the bake that produced it. It is committed beside the
+// module so a clone can say which bake it holds, and tools/fe-check.mjs reads
+// it; the page never asks for it, so it is kept out of the archive and out of
+// the bundle key.
+var notClient = map[string]bool{"fe.tier": true}
 
 func main() {
 	src := flag.String("src", "static", "directory of client files")
@@ -36,7 +57,11 @@ func main() {
 		if err != nil {
 			return err
 		}
-		names = append(names, filepath.ToSlash(rel))
+		rel = filepath.ToSlash(rel)
+		if notClient[rel] {
+			return nil
+		}
+		names = append(names, rel)
 		return nil
 	})
 	if err != nil {
@@ -52,10 +77,10 @@ func main() {
 		p := filepath.Join(*src, filepath.FromSlash(must))
 		st, err := os.Stat(p)
 		if err != nil {
-			fail(fmt.Errorf("%s is missing: build the filter first (build.sh or tools/fewasm/build.sh)", p))
+			fail(fmt.Errorf("%s is missing: build the filter first (./build.sh)", p))
 		}
 		if st.Size() == 0 {
-			fail(fmt.Errorf("%s is empty: build the filter first (build.sh or tools/fewasm/build.sh)", p))
+			fail(fmt.Errorf("%s is empty: build the filter first (./build.sh)", p))
 		}
 	}
 
@@ -67,19 +92,16 @@ func main() {
 		fail(err)
 	}
 	defer f.Close()
+	bw := bufio.NewWriterSize(f, 1<<20)
 
-	zw, err := gzip.NewWriterLevel(f, gzip.BestCompression)
-	if err != nil {
-		fail(err)
-	}
-	tw := tar.NewWriter(zw)
 	// The bundle key is made here, from the bytes that ship: the client files
 	// are hashed and index.html names the hash in its script and style query.
 	// A deploy never needs a key commit, and a browser never keeps a bundle
 	// from a build before it.
 	key := assetKey(*src, names)
 	fmt.Printf("key %s\n", key)
-	for _, name := range names {
+
+	for i, name := range names {
 		data, err := os.ReadFile(filepath.Join(*src, filepath.FromSlash(name)))
 		if err != nil {
 			fail(err)
@@ -87,6 +109,15 @@ func main() {
 		if name == "index.html" {
 			data = keyIndex(data, key)
 		}
+		// One member per file. Flush ends the file's blocks on a tar block
+		// boundary and Close ends the member; the last file writes the
+		// archive end marker instead, so the members concatenate into one
+		// continuous tar stream.
+		zw, err := gzip.NewWriterLevel(bw, gzip.BestCompression)
+		if err != nil {
+			fail(err)
+		}
+		tw := tar.NewWriter(zw)
 		hdr := &tar.Header{
 			Name:     path.Clean(name),
 			Mode:     0o644,
@@ -100,11 +131,18 @@ func main() {
 		if _, err := tw.Write(data); err != nil {
 			fail(err)
 		}
+		if i == len(names)-1 {
+			if err := tw.Close(); err != nil {
+				fail(err)
+			}
+		} else if err := tw.Flush(); err != nil {
+			fail(err)
+		}
+		if err := zw.Close(); err != nil {
+			fail(err)
+		}
 	}
-	if err := tw.Close(); err != nil {
-		fail(err)
-	}
-	if err := zw.Close(); err != nil {
+	if err := bw.Flush(); err != nil {
 		fail(err)
 	}
 	if err := f.Close(); err != nil {
