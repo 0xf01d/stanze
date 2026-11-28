@@ -5034,6 +5034,9 @@
   var EVENT_MAX = 1024;
   var EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
   var EVENTS_KEPT = 50;
+  var CHAT_NAME_MAX = 32;
+  var CHAT_TEXT_MAX = 500;
+  var CHAT_QUEUE_MAX = 20;
   function inert(reason) {
     return {
       url: "",
@@ -5044,6 +5047,8 @@
       npcs: () => [],
       events: () => [],
       event: () => false,
+      chat: () => {
+      },
       close: () => {
       }
     };
@@ -5078,6 +5083,7 @@
     const said = [];
     const npcs = [];
     const events = [];
+    const pending = [];
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("referrerpolicy", "no-referrer");
@@ -5096,6 +5102,10 @@
       const kind = typeof data.k === "string" ? data.k : "";
       if (kind === "ready") {
         phase = "ready";
+        while (pending.length) {
+          const one = pending.shift();
+          if (one && frame.contentWindow) frame.contentWindow.postMessage(one, "*");
+        }
         return;
       }
       if (kind === "say") {
@@ -5154,10 +5164,24 @@
         win2.postMessage({ k: "event", name, data: payload }, "*");
         return true;
       },
+      chat(name, text) {
+        const who = typeof name === "string" ? name.slice(0, CHAT_NAME_MAX).trim() : "";
+        const line = typeof text === "string" ? text.slice(0, CHAT_TEXT_MAX) : "";
+        if (!line.trim()) return;
+        const msg = { k: "chat", name: who, text: line };
+        if (phase !== "ready") {
+          pending.push(msg);
+          if (pending.length > CHAT_QUEUE_MAX) pending.shift();
+          return;
+        }
+        if (!frame.contentWindow) return;
+        frame.contentWindow.postMessage(msg, "*");
+      },
       close() {
         clearTimeout(timer);
         window.removeEventListener("message", onMessage);
         if (frame.parentNode) frame.parentNode.removeChild(frame);
+        pending.length = 0;
         phase = "idle";
       }
     };
@@ -5320,6 +5344,7 @@
       if (host) host.close();
       host = startScript("", () => {
       });
+      chatOnHeard(null);
       if (world.script) {
         host = startScript(
           world.script,
@@ -5333,6 +5358,9 @@
         );
         const hold = document.getElementById("world-view");
         if (hold && host.frame) hold.appendChild(host.frame);
+        chatOnHeard((name, text) => {
+          if (host) host.chat(name, text);
+        });
       }
       eventBind(host.frame ? host : null);
       lastPosAt = 0;
@@ -5378,6 +5406,7 @@
     if (host) host.close();
     host = null;
     eventBind(null);
+    chatOnHeard(null);
     posReset();
     sheets = [];
     paintPresence();
@@ -9910,7 +9939,7 @@
     } else if (obj.k === "chat") {
       state.chatRecv++;
       playSfx("msg");
-      addChatLine(peerName(peer), String(obj.x || ""), Date.now());
+      chatHeard(peerName(peer), String(obj.x || ""), Date.now());
     } else if (obj.k === "asr") {
       if (!peer.waiting) asrOnMessage(peer, obj);
     } else if (obj.k === "state") {
@@ -10942,6 +10971,19 @@
     if (!log) return;
     addLine(log, name, text, ts);
     chatEmpty(log);
+  }
+  var heardSink = null;
+  function chatOnHeard(fn) {
+    heardSink = fn;
+  }
+  function chatHeard(name, text, ts) {
+    addChatLine(name, text, ts);
+    const sink = heardSink;
+    if (!sink) return;
+    try {
+      sink(typeof name === "string" ? name : "", typeof text === "string" ? text : "");
+    } catch {
+    }
   }
   var clearHooks = [];
   function chatOnClear(fn) {

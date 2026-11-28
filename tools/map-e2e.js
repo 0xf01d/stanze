@@ -728,7 +728,113 @@ const YELLOW = [224, 200, 48];
       return frame ? frame.getAttribute('sandbox') : null;
     });
     check('the script frame is sandboxed to scripts alone', sandbox === 'allow-scripts', { sandbox });
+
+    // ---- a line another guest says reaches the script, and never one of its own
+    // The script of the room answers every line it hears, so the room log of the
+    // scripted page is the whole of what crossed into the frame: an answer under
+    // the map's name means the line arrived, and the absence of a second answer
+    // after this page's own guest speaks means the feed is other guests only.
+    const talker = await join(browser, 'scripted', 'talker');
+    await pairIds(talker);
+    await pairIds(scripted);
+    const heardLine = 'hello from the second guest';
+    // A pair is established after the join and its keys land after that, so the
+    // line is repeated until the script answers it rather than sent once into a
+    // room that may not be sealed yet.
+    const say = async (page, line) => {
+      await page.fill('#chat-text', line);
+      await page.press('#chat-text', 'Enter');
+    };
+    let answered = null;
+    for (let i = 0; i < 20 && !answered; i++) {
+      await say(talker.page, heardLine);
+      answered = await until(
+        scripted.page,
+        (want) => {
+          const said = window.e2eApp.world.script().said;
+          const hit = (said || []).filter((one) => one.startsWith('heard ') && one.includes(want));
+          return hit.length ? { said, hit } : null;
+        },
+        heardLine,
+        2000,
+        'the script to answer a guest',
+      ).catch(() => null);
+    }
+    check('a line another guest says reaches the script', !!answered, answered);
+    // The name the script was handed is the guest's own, and the text is the
+    // line as the room log draws it.
+    check(
+      'the script is handed the line and its author',
+      !!answered && answered.hit[0].endsWith(heardLine) && answered.hit[0].includes(':'),
+      answered && answered.hit,
+    );
+    // The answer is a line of the room, drawn as the map's script and not as the
+    // guest that caused it.
+    const drawnBack = await until(
+      scripted.page,
+      (want) => {
+        const rows = [...document.querySelectorAll('#chat-log li')];
+        return rows.length && rows.some((li) => li.textContent.includes(want)) ? rows.length : null;
+      },
+      'heard',
+      15000,
+      'the answer in the room log',
+    ).catch(() => null);
+    check('the answer is drawn in the room log', !!drawnBack, { rows: drawnBack });
+
+    // This page's own guest is not part of the feed: a line it types is drawn on
+    // its own page and never handed to the map's script, so a script that answers
+    // every line it hears can not answer this page into a loop. The count is
+    // read once the answers to the other guest have stopped arriving, so a line
+    // still in flight cannot be mistaken for a reaction to the own one.
+    let beforeOwn = -1;
+    for (let i = 0; i < 40; i++) {
+      const now = await scripted.page.evaluate(() => window.e2eApp.world.script().said.length);
+      if (now === beforeOwn) break;
+      beforeOwn = now;
+      await sleep(250);
+    }
+    const ownLine = 'a line of my own';
+    await say(scripted.page, ownLine);
+    await until(
+      scripted.page,
+      (want) => [...document.querySelectorAll('#chat-log li')].some((li) => li.textContent.includes(want)),
+      ownLine,
+      15000,
+      'the own line in the room log',
+    );
+    await sleep(1500);
+    const afterOwn = await scripted.page.evaluate(() => window.e2eApp.world.script().said);
+    check(
+      'the script never hears the line of this page own guest',
+      afterOwn.length === beforeOwn && !afterOwn.some((one) => one.includes(ownLine)),
+      { before: beforeOwn, after: afterOwn },
+    );
+
+    // A line is bounded before it reaches the frame. The room log draws what was
+    // said, and a script is handed the same text cut to 500: the fixture answers
+    // a long line with its length, so the cut is the number that comes back. The
+    // value is set past the input's own maxlength on purpose, because the bound
+    // this case is about is the frame's and not the form's.
+    let cut = null;
+    for (let i = 0; i < 20 && !cut; i++) {
+      await talker.page.evaluate((line) => {
+        const input = document.getElementById('chat-text');
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        set.call(input, line);
+        input.form.requestSubmit();
+      }, 'x'.repeat(900));
+      cut = await until(
+        scripted.page,
+        () => (window.e2eApp.world.script().said || []).find((one) => one.startsWith('a long line arrived as ')) || null,
+        2000,
+        'the cut of a long line',
+      ).catch(() => null);
+    }
+    check('a line is cut to 500 before the script sees it', cut === 'a long line arrived as 500', { cut });
     check('no page error in the scripted room', scripted.errors.length === 0, scripted.errors.slice(0, 4));
+    check('no page error in the talking room', talker.errors.length === 0, talker.errors.slice(0, 4));
+    await talker.page.close();
     await scripted.page.close();
 
     // A map that names no script runs nothing and says nothing.

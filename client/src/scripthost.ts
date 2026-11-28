@@ -11,6 +11,13 @@
 
  A map with no script keeps a null host, and the page runs nothing.
 
+ The channel runs both ways. A script talks to the room with `say` and `npc` and
+ broadcasts with `emit`; the room hands it the lines other guests say with
+ `chat` and the events they broadcast with `event`. A script never hears the
+ lines of its own page, because the feed is written where another guest's line
+ lands in the room log and nowhere else: a script that answers every line it
+ hears can not answer itself into a loop.
+
  A map script may also broadcast a named event, which WorkAdventure hands to
  every other guest running the same map. That crosses between guests, so both
  the name and the payload are bounded here before they leave this file and
@@ -42,6 +49,15 @@ const NAME_MAX = 24;
 const EVENT_MAX = 1024;
 const EVENT_NAME = /^[a-z0-9._-]{1,32}$/i;
 const EVENTS_KEPT = 50;
+// A chat line handed to a script is bounded before it goes near the frame,
+// exactly as a line coming the other way is: the page's sizes are the frame's
+// sizes, so a script can not be fed a string the room log would not draw.
+const CHAT_NAME_MAX = 32;
+const CHAT_TEXT_MAX = 500;
+// CHAT_QUEUE_MAX is how many lines a script that has not answered yet may miss
+// and still get. A frame that never answers keeps the tail of the conversation
+// and nothing else, so a broken script cannot grow this page's memory.
+const CHAT_QUEUE_MAX = 20;
 
 export type ScriptHost = {
   // url is the script the map named, or an empty string for a map that named
@@ -68,6 +84,11 @@ export type ScriptHost = {
   // event posts one event into the frame, so the handler the script registered
   // runs. It answers false when there is no frame to deliver to.
   event(name: string, data: string): boolean;
+  // chat hands the script one line another guest said. It is called by the room
+  // log and never by the script, so the feed can not be turned into an echo. A
+  // line that arrives before the frame says ready waits in a short queue and
+  // goes out when it does; a frame that never answers keeps the tail and no more.
+  chat(name: string, text: string): void;
   // close takes the frame out of the page and stops listening.
   close(): void;
 };
@@ -84,6 +105,7 @@ function inert(reason: string): ScriptHost {
     npcs: () => [],
     events: () => [],
     event: () => false,
+    chat: () => {},
     close: () => {},
   };
 }
@@ -133,6 +155,11 @@ export function startScript(
   const said: string[] = [];
   const npcs: { id: string; name: string; x: number; y: number }[] = [];
   const events: { name: string; data: string }[] = [];
+  // The conversation as the frame has not taken it yet. A line that arrives
+  // while the frame is still loading is held here for the moment it says hello;
+  // past CHAT_QUEUE_MAX the oldest goes, because the frame that is not reading
+  // is not a reason to keep a room's whole history on this page.
+  const pending: { k: string; name: string; text: string }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -159,6 +186,12 @@ export function startScript(
     const kind = typeof data.k === 'string' ? data.k : '';
     if (kind === 'ready') {
       phase = 'ready';
+      // The script has run its whole body, so its handlers exist: the lines that
+      // arrived while it was loading are handed over now, oldest first.
+      while (pending.length) {
+        const one = pending.shift();
+        if (one && frame.contentWindow) frame.contentWindow.postMessage(one, '*');
+      }
       return;
     }
     if (kind === 'say') {
@@ -236,10 +269,26 @@ export function startScript(
       win.postMessage({ k: 'event', name, data: payload }, '*');
       return true;
     },
+    chat(name: string, text: string) {
+      const who = typeof name === 'string' ? name.slice(0, CHAT_NAME_MAX).trim() : '';
+      const line = typeof text === 'string' ? text.slice(0, CHAT_TEXT_MAX) : '';
+      if (!line.trim()) return;
+      const msg = { k: 'chat', name: who, text: line };
+      // A frame that has said hello holds the handlers; one that has not is
+      // still loading, and the line waits with the others it missed.
+      if (phase !== 'ready') {
+        pending.push(msg);
+        if (pending.length > CHAT_QUEUE_MAX) pending.shift();
+        return;
+      }
+      if (!frame.contentWindow) return;
+      frame.contentWindow.postMessage(msg, '*');
+    },
     close() {
       clearTimeout(timer);
       window.removeEventListener('message', onMessage);
       if (frame.parentNode) frame.parentNode.removeChild(frame);
+      pending.length = 0;
       phase = 'idle';
     },
   };

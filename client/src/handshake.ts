@@ -9,7 +9,7 @@ import { paintVolume, storedVolume } from './volume.js';
 import { disableMic, preparePeer } from './devices.js';
 import { sealedSendState, setHand } from './audio.js';
 import { connectPeer, ensurePeer, onCandidate, onDescription } from './peers.js';
-import { addChatLine, sideOnFrame } from './chat.js';
+import { chatHeard, sideOnFrame } from './chat.js';
 import { leave } from './room.js';
 import { playSfx } from './sfx.js';
 import { fileDropPeer, fileOnMessage } from './files.js';
@@ -832,7 +832,10 @@ function sealedDispatchApp(peer, obj) {
     state.chatRecv++;
     // The one cue the room had no sound for: a line from another guest.
     playSfx('msg');
-    addChatLine(peerName(peer), String(obj.x || ''), Date.now());
+    // A line from another guest: drawn in the room log and handed to the map's
+    // script. This is the only place a heard line is written, so a script hears
+    // other guests and never itself.
+    chatHeard(peerName(peer), String(obj.x || ''), Date.now());
   } else if (obj.k === 'asr') {
     if (!peer.waiting) asrOnMessage(peer, obj);
   } else if (obj.k === 'state') {

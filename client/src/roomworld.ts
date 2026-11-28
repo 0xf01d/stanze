@@ -25,7 +25,7 @@ import { Guest, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { eventBind, eventSend, eventStats } from './events.js';
-import { addChatLine } from './chat.js';
+import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import {
   posAt,
@@ -175,6 +175,7 @@ export async function worldEnter(room: string, start?: string) {
     // script, never as a guest.
     if (host) host.close();
     host = startScript('', () => {});
+    chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
     // nothing here serves, so the file is checked before a frame is made for it.
@@ -192,6 +193,13 @@ export async function worldEnter(room: string, start?: string) {
       );
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
+      // The lines other guests say are the script's chat feed. The sink is set
+      // only where a script exists, and it reads `host` at the moment a line
+      // arrives, so a room that has moved on feeds the script of the room it is
+      // in and never the one before it.
+      chatOnHeard((name, text) => {
+        if (host) host.chat(name, text);
+      });
     }
     // Only a map with a frame hears events; a null binding is a room where an
     // incoming event costs one check and no delivery.
@@ -251,10 +259,12 @@ export function worldLeave() {
   near = [];
   // The script of the old room goes with the map: a second room's script is a
   // different file and must not inherit the first one's frame. The event
-  // binding goes with it, so an event that arrives for the old map finds nobody.
+  // binding and the chat feed go with it, so an event or a line that arrives
+  // for the old map finds nobody.
   if (host) host.close();
   host = null;
   eventBind(null);
+  chatOnHeard(null);
   posReset();
   sheets = [];
   paintPresence();
