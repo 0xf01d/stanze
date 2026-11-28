@@ -291,6 +291,74 @@ map's own speed and 0 is a backdrop that never moves.
 - A factor that is not a finite number in `0..4` is read as 1: a typo in a map
   must not make a layer vanish off the edge of the window with no error.
 
+### A map's script: the `script` property and the WA bridge
+
+A WorkAdventure map carries its behaviour in a `script` map property: the path of
+a JS module, resolved against the map's own folder the way its tilesets are. The
+loader refuses anything that is not one — a scheme, a query, a fragment, a
+backslash, a path that leaves `/world/`, a segment of `..`, and any file that is
+not `.mjs` or `.js` — and a refused or missing script is an inert map, never a
+failed join. WorkAdventure's own maps name their TypeScript source (`src/main.ts`)
+because the editor compiles it upstream; this tree serves plain JS and has no
+compiler in the loop, so a `.ts` path is a map with no script rather than a 404
+on every join. `World.script` is the resolved path, an empty string for a map
+that named none or named one this tree will not run.
+
+The script runs in an iframe sandboxed to `allow-scripts` alone, so its origin is
+opaque: it can not read this page's DOM, storage, room id or sealed pair, and it
+speaks to the room only through one `postMessage` channel whose every message the
+page checks. The bridge is two real files under `/` — `script-host.html`, the
+document, and `script-host.js`, the module that publishes `WA` and loads the
+script named in the query — because the page's policy refuses a srcdoc and a
+`blob:` frame.
+
+**What the frame gets** (`static/script-host.js`). A member that is not here is a
+`TypeError` in the frame's own console and never in the page's.
+
+```ts
+WA.chat.sendChatMessage(text: string, options?: unknown): void
+WA.chat.onChatMessage(fn: (text: string, event: { name: string }) => void): void
+WA.room.addNpc(id: string, name: string, x: number, y: number): void
+```
+
+**Messages the frame sends** — every one is checked and bounded by the host
+(`client/src/scripthost.ts`) before the page acts on it, and a kind the host does
+not name is dropped:
+
+| `k` | fields | what the page does |
+|---|---|---|
+| `ready` | none | the script ran its whole body; held chat lines are handed over |
+| `failed` | none | the script did not load or threw; the map keeps walking |
+| `say` | `text` | draws one line in the room log as `map script`, never as a guest; `text` is sliced to 500 and the last 50 are kept |
+| `npc` | `id`, `name`, `x`, `y` | asks the map for one avatar; the first 8 only, `id` normalised to `[a-z0-9-]{1,24}`, coordinates rounded |
+
+**Messages the page sends** — one kind, and it is the room's chat:
+
+| `k` | fields | where it comes from |
+|---|---|---|
+| `chat` | `name`, `text` | `chatHeard` in `client/src/chat.ts`, the one function a sealed `chat` frame from **another guest** goes through |
+
+- `name` is cut to **32** characters and `text` to **500** before the message is
+  built, and a line that is not a string, or is empty after the cut, is dropped:
+  the sizes the room log uses are the sizes the frame gets, so a script can not
+  be fed a string the log would not draw.
+- **A script hears other guests and never itself.** The feed is written only
+  where a line from another guest lands, so the page's own typing, the map's own
+  `say` lines, the `debug` notes and the whisper log are all outside it. A script
+  that answers every line it hears therefore can not answer itself, and the echo
+  that would hang a room is not reachable.
+- A line that arrives before the frame says `ready` is held, oldest first, up to
+  **20**; past that the oldest goes. A frame that never answers keeps the tail of
+  the conversation and nothing else, so a broken script can not grow the page's
+  memory.
+- The option bag of `onChatMessage` is accepted and ignored, and every line
+  arrives regardless of scope. This tree has one log to say a line in; a scope it
+  does not implement is not a reason for a map's script to throw.
+- The hookup is `chatOnHeard` in `client/src/chat.ts`, set by `worldEnter` only
+  for a map that has a script and cleared on `worldLeave`. A map with no script
+  sets no sink, so a room that never uses this costs one null check per heard
+  line and behaves exactly as before.
+
 ---
 
 ## 3. Sprite geometry

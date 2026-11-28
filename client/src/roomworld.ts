@@ -24,7 +24,7 @@ import {
 import { Guest, Proximity } from './proximity.js';
 import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
-import { addChatLine } from './chat.js';
+import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import {
   posAt,
@@ -174,6 +174,7 @@ export async function worldEnter(room: string, start?: string) {
     // script, never as a guest.
     if (host) host.close();
     host = startScript('', () => {});
+    chatOnHeard(null);
     // A map that names a script the tree does not hold stays an inert map: the
     // shipped office map is WorkAdventure's own and names src/main.ts, which
     // nothing here serves, so the file is checked before a frame is made for it.
@@ -182,6 +183,13 @@ export async function worldEnter(room: string, start?: string) {
       host = startScript(world.script, (text) => addChatLine('map script', text, Date.now()));
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
+      // The lines other guests say are the script's chat feed. The sink is set
+      // only where a script exists, and it reads `host` at the moment a line
+      // arrives, so a room that has moved on feeds the script of the room it is
+      // in and never the one before it.
+      chatOnHeard((name, text) => {
+        if (host) host.chat(name, text);
+      });
     }
     lastPosAt = 0;
     lastJudgeAt = 0;
@@ -240,6 +248,7 @@ export function worldLeave() {
   // different file and must not inherit the first one's frame.
   if (host) host.close();
   host = null;
+  chatOnHeard(null);
   posReset();
   sheets = [];
   paintPresence();

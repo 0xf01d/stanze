@@ -10,6 +10,12 @@
  closed shape this file checks before it acts on it.
 
  A map with no script keeps a null host, and the page runs nothing.
+
+ The channel runs both ways. A script talks to the room with `say` and `npc`;
+ the room hands it the lines other guests say with `chat`. A script never hears
+ the lines of its own page, because the feed is written where another guest's
+ line lands in the room log and nowhere else: a script that answers every line
+ it hears can not answer itself into a loop.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
@@ -28,6 +34,15 @@ const HOST_PAGE = '/script-host.html';
 const SAY_MAX = 500;
 const NPC_MAX = 8;
 const NAME_MAX = 24;
+// A chat line handed to a script is bounded before it goes near the frame,
+// exactly as a line coming the other way is: the page's sizes are the frame's
+// sizes, so a script can not be fed a string the room log would not draw.
+const CHAT_NAME_MAX = 32;
+const CHAT_TEXT_MAX = 500;
+// CHAT_QUEUE_MAX is how many lines a script that has not answered yet may miss
+// and still get. A frame that never answers keeps the tail of the conversation
+// and nothing else, so a broken script cannot grow this page's memory.
+const CHAT_QUEUE_MAX = 20;
 
 export type ScriptHost = {
   // url is the script the map named, or an empty string for a map that named
@@ -47,6 +62,11 @@ export type ScriptHost = {
   // npcs is the avatars a script asked to be drawn, as it named them. The map
   // draws them; this file only carries the request.
   npcs(): { id: string; name: string; x: number; y: number }[];
+  // chat hands the script one line another guest said. It is called by the room
+  // log and never by the script, so the feed can not be turned into an echo. A
+  // line that arrives before the frame says ready waits in a short queue and
+  // goes out when it does; a frame that never answers keeps the tail and no more.
+  chat(name: string, text: string): void;
   // close takes the frame out of the page and stops listening.
   close(): void;
 };
@@ -61,6 +81,7 @@ function inert(reason: string): ScriptHost {
     says: () => [],
     first: () => '',
     npcs: () => [],
+    chat: () => {},
     close: () => {},
   };
 }
@@ -75,6 +96,11 @@ export function startScript(url: string, onSay?: (text: string) => void): Script
   let phase = 'loading';
   const said: string[] = [];
   const npcs: { id: string; name: string; x: number; y: number }[] = [];
+  // The conversation as the frame has not taken it yet. A line that arrives
+  // while the frame is still loading is held here for the moment it says hello;
+  // past CHAT_QUEUE_MAX the oldest goes, because the frame that is not reading
+  // is not a reason to keep a room's whole history on this page.
+  const pending: { name: string; text: string }[] = [];
   // The frame is the script's whole world. allow-scripts alone keeps it on an
   // opaque origin: no same-origin access to this page, no storage, no forms.
   const frame = document.createElement('iframe');
@@ -101,6 +127,12 @@ export function startScript(url: string, onSay?: (text: string) => void): Script
     const kind = typeof data.k === 'string' ? data.k : '';
     if (kind === 'ready') {
       phase = 'ready';
+      // The script has run its whole body, so its handlers exist: the lines that
+      // arrived while it was loading are handed over now, oldest first.
+      while (pending.length) {
+        const one = pending.shift();
+        if (one && frame.contentWindow) frame.contentWindow.postMessage(one, '*');
+      }
       return;
     }
     if (kind === 'say') {
@@ -149,10 +181,26 @@ export function startScript(url: string, onSay?: (text: string) => void): Script
     says: () => said.slice(),
     first: () => said[0] || '',
     npcs: () => npcs.map((one) => ({ ...one })),
+    chat(name: string, text: string) {
+      const who = typeof name === 'string' ? name.slice(0, CHAT_NAME_MAX).trim() : '';
+      const line = typeof text === 'string' ? text.slice(0, CHAT_TEXT_MAX) : '';
+      if (!line.trim()) return;
+      const msg = { k: 'chat', name: who, text: line };
+      // A frame that has said hello holds the handlers; one that has not is
+      // still loading, and the line waits with the others it missed.
+      if (phase !== 'ready') {
+        pending.push(msg);
+        if (pending.length > CHAT_QUEUE_MAX) pending.shift();
+        return;
+      }
+      if (!frame.contentWindow) return;
+      frame.contentWindow.postMessage(msg, '*');
+    },
     close() {
       clearTimeout(timer);
       window.removeEventListener('message', onMessage);
       if (frame.parentNode) frame.parentNode.removeChild(frame);
+      pending.length = 0;
       phase = 'idle';
     },
   };

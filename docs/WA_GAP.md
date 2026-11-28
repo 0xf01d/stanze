@@ -48,7 +48,7 @@ ahead; on the map-authoring surface it is behind.
 | WA capability | status | note |
 |---|---|---|
 | `script` property on the map, a JS file run in the page | **missing** | the single biggest gap. WA maps carry behaviour in a script: NPCs, FTUE popups, custom UI, item pickups. A WA map with a script loads here and is silently inert |
-| `WA.chat.sendChatMessage`, `WA.chat.onChatMessage` | **missing** | needs the script host first |
+| `WA.chat.sendChatMessage`, `WA.chat.onChatMessage` | done | `static/script-host.js` publishes both on the bridge; a line the script says is drawn in the room log as `map script`, and a sealed line from **another guest** is handed to every registered handler, cut to 500 with the name to 32. A script never hears its own page, so answering every line can not echo. The option bag is accepted and ignored: this tree has one log and no bubble scope (`docs/WORLD_CONTRACT.md` §2) |
 | `WA.player.*` (position, moveTo, setProperty, tags) | **missing** | |
 | `WA.room.*` (load, setTiles, onEnterZone/onLeaveZone) | **missing** | zone enter/leave *is* in `zones.ts` `ZoneWatch`; the script hook is what is absent |
 | `WA.state` variables, shared and per-player | **missing** | a script cannot share state between guests |
