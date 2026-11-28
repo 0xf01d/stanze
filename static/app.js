@@ -260,7 +260,9 @@
     warmed: false,
     // the module is loaded and the room key derived
     passTries: 0,
-    // passphrase guesses this page paid for in this call
+    // passphrase guesses this browser has spent in this room, kept across loads
+    passRecorded: 0,
+    // the tries this page has already stored, so a write is skipped when nothing rose
     passRefusals: 0,
     // pairs closed for exceeding that budget
     passLast: 0,
@@ -9261,6 +9263,7 @@
           }
         }
         await banLoad();
+        await passBudgetLoad(room);
         startSealedWorker();
         const made = JSON.parse(pqModule().gen());
         state.identity = { xpub: made.xpub, ek: made.ek, xsk: b64d(made.xsk), dk: b64d(made.dk) };
@@ -9347,7 +9350,6 @@
     state.w = "";
     state.warmed = false;
     state.root = "";
-    state.passTries = 0;
     state.passRefusals = 0;
     state.passLast = 0;
     state.seqGaps = 0;
@@ -9796,12 +9798,61 @@
   var PASS_TRIES = 3;
   var PASS_PAGE_TRIES = 24;
   var PASS_SPEND_MS = 3e3;
+  function passBudgetRecord(rec) {
+    const tries = Number(rec && rec.tries);
+    const at = Number(rec && rec.at);
+    if (!Number.isSafeInteger(tries) || tries < 0 || tries > PASS_PAGE_TRIES) return null;
+    if (!Number.isFinite(at) || at < 0) return null;
+    return { tries, at };
+  }
+  async function passBudgetLoad(room) {
+    state.passTries = 0;
+    state.passRecorded = 0;
+    if (!room) return 0;
+    let rec;
+    try {
+      rec = await budgetStoreGet(room);
+    } catch {
+      return 0;
+    }
+    if (!rec) return 0;
+    const held = passBudgetRecord(rec);
+    if (!held) {
+      budgetStoreDelete(room).catch(() => {
+      });
+      return 0;
+    }
+    state.passTries = held.tries;
+    state.passRecorded = held.tries;
+    return held.tries;
+  }
+  function passBudgetSave() {
+    const room = state.room;
+    if (!room || state.passTries <= state.passRecorded) return;
+    const tries = Math.min(state.passTries, PASS_PAGE_TRIES);
+    state.passRecorded = tries;
+    budgetStorePut(room, { tries, at: Date.now() }).catch(() => {
+    });
+  }
+  function passBudgetClear() {
+    state.passTries = 0;
+    state.passRecorded = 0;
+    if (state.room) budgetStoreDelete(state.room).catch(() => {
+    });
+  }
   function sealedPassBudget(peer) {
     peer.passTries = (peer.passTries || 0) + 1;
     state.passTries += 1;
-    if (!peer.pub && !peer.pass) return true;
-    if (peer.passTries <= PASS_TRIES && state.passTries <= PASS_PAGE_TRIES) return true;
+    if (!peer.pub && !peer.pass) {
+      passBudgetSave();
+      return true;
+    }
+    if (peer.passTries <= PASS_TRIES && state.passTries <= PASS_PAGE_TRIES) {
+      passBudgetSave();
+      return true;
+    }
     state.passRefusals += 1;
+    passBudgetSave();
     sealedRefuse(peer, "made too many passphrase attempts");
     return false;
   }
@@ -9882,6 +9933,7 @@
     sealedPassDone(peer);
   }
   function sealedPassDone(peer) {
+    passBudgetClear();
     sealedAnnounceName(peer);
     sealedSendState(peer);
     if (!peer.waiting) sealedSend(peer, { k: "gateq" });
@@ -10149,9 +10201,9 @@
         reject(new Error("no indexeddb"));
         return;
       }
-      const req = indexedDB.open(ID_DB, 3);
+      const req = indexedDB.open(ID_DB, 4);
       req.onupgradeneeded = () => {
-        for (const name of ["id", "pins", "revoked", "roots", "bans"]) {
+        for (const name of ["id", "pins", "revoked", "roots", "bans", "budget"]) {
           if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
         }
       };
@@ -10217,6 +10269,15 @@
   }
   function banStoreDelete(key) {
     return idbDelete("bans", key);
+  }
+  function budgetStoreGet(room) {
+    return idbGet("budget", room);
+  }
+  function budgetStorePut(room, rec) {
+    return idbPut("budget", room, rec);
+  }
+  function budgetStoreDelete(room) {
+    return idbDelete("budget", room);
   }
   function fingerprint(pub) {
     const out = pqCall((json) => pqModule().idfp(json), { id: pub });
@@ -14176,6 +14237,12 @@
       return peer ? renamePin(peer, label) : "no peer";
     },
     storageAudit,
+    // The passphrase attempt budget of this room, and the number of pairs the
+    // budget closed. It is what a browser test reads to see that a reload resumed
+    // the budget instead of resetting it; the counter itself never leaves the
+    // page otherwise.
+    passBudget: () => ({ tries: state.passTries, refusals: state.passRefusals }),
+    passBudgetLoad: (id) => passBudgetLoad(id),
     pinCount: () => ({ verified: verifiedPeers(), total: state.peers.size }),
     pinState: (peerId) => {
       const peer = state.peers.get(peerId);

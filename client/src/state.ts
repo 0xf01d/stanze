@@ -128,7 +128,8 @@ export const state = {
   root: '', // the identity fingerprint that roots this room, '' while it is unknown
   authTimer: null, // the one timer that seeds step 0 on the page that made the room
   warmed: false, // the module is loaded and the room key derived
-  passTries: 0, // passphrase guesses this page paid for in this call
+  passTries: 0, // passphrase guesses this browser has spent in this room, kept across loads
+  passRecorded: 0, // the tries this page has already stored, so a write is skipped when nothing rose
   passRefusals: 0, // pairs closed for exceeding that budget
   passLast: 0, // when this page last started an exchange, for the pacing
   seqGaps: 0, // sealed frames that arrived with a gap in their counter
