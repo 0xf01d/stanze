@@ -122,6 +122,7 @@ export interface Elements {
   'look-filter': HTMLSelectElement;
   'backdrop-pick': HTMLSelectElement;
   'backdrop-note': HTMLElement;
+  'mask-note': HTMLElement;
   freeze: HTMLInputElement;
   'stats-bytes': HTMLInputElement;
   'mute-hidden': HTMLInputElement;

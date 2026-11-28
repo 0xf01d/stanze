@@ -8,7 +8,7 @@ import { CUST_DEFAULTS, state } from './state.js';
 import { clamp, detachMedia, say, stopQuietly, stopTracks } from './util.js';
 import { load, store } from './prefs.js';
 import { attach, paintSelfCam } from './devices.js';
-import { scriptURL } from './trust.js';
+import { scriptURL, withScriptSink } from './trust.js';
 import { drawFawkes } from './fawkes.js';
 import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } from './backdrop.js';
 
@@ -91,7 +91,9 @@ const HAIRLINE = [127, 162, 21, 54, 103, 67, 109, 10, 338, 297, 332, 284, 251, 3
 
 // meshOpenTask is the one landmarker of the page; it outlives a pipeline, so a
 // mask or camera switch does not load the wasm again. A failure is remembered
-// as null and the skin patch stays in charge.
+// as null, and it is said out loud: `meshState` carries the word and the masks
+// line in the effects menu carries the sentence, so a guest can tell a mask on
+// a tracked face from one on a colour box.
 /** @type {Promise<any> | null} */
 
 let meshOpenTask = null;
@@ -99,9 +101,17 @@ let meshOpenTask = null;
 // meshOpen loads the landmarker in the background and never throws into a call:
 // a browser without wasm or memory gives null, and the colour test places the
 // mask.
+//
+// The load runs inside withScriptSink. MediaPipe starts its wasm loader as a
+// <script src=...> of its own, and the page's CSP requires a TrustedScriptURL at
+// that sink; the loader flattens whatever it is given through toString(), so the
+// rule has to be applied where the element is built rather than in the call
+// arguments. Same policy, same origin rule, one sink.
 function meshOpen() {
   if (!meshOpenTask) {
-    meshOpenTask = (async () => {
+    state.meshState = 'loading';
+    meshNote();
+    meshOpenTask = withScriptSink(async () => {
       // The bundle is local, so the specifier stays a constant string.
       // eslint-disable-next-line no-unsanitized/method
       const vision = await import(MESH_DIR + 'vision_bundle.mjs');
@@ -115,9 +125,54 @@ function meshOpen() {
         outputFaceBlendshapes: false,
         outputFacialTransformationMatrixes: false,
       });
-    })().catch(() => null);
+    })
+      .then((fm) => {
+        state.meshState = fm ? 'ready' : 'no model';
+        meshNote();
+        return fm;
+      })
+      .catch((err) => {
+        // The silence that hid this for so long: a landmarker that never opens
+        // is now a word in the state, a line in the menu and a sentence in the
+        // console, instead of a mask that looks tracked and is not.
+        state.meshState = 'no model';
+        console.warn('face landmarker did not open, the mask is placed by a colour test', err);
+        meshNote();
+        return null;
+      });
   }
   return meshOpenTask;
+}
+
+// meshNote is the one line under the masks: what is placing the mask now. It is
+// the same shape as backdropNote: a sentence that says why, and no line at all
+// when there is nothing to say, so a page without a mask pays nothing.
+function meshNote() {
+  const box = document.getElementById('mask-note');
+  if (!box) return;
+  let text = '';
+  if (state.masks.length) {
+    if (state.meshState === 'loading') text = 'finding the face landmarker';
+    else if (state.meshState === 'no model')
+      text = 'the landmarker did not load, so the mask is placed by a colour test';
+    else if (state.meshState === 'ready' && state.maskPlace === 'mesh')
+      text = 'the mask follows the face mesh';
+    else if (state.meshState === 'ready')
+      text = 'the mask is placed by a colour test until a face is found';
+  }
+  if (box.textContent !== text) box.textContent = text;
+  if (box.hidden !== !text) box.hidden = !text;
+}
+
+// meshOpenForTest and meshNoteForTest are the two seams the headless test needs:
+// a load it can call without a pipeline, and the same line readback the menu and
+// the frame path use. Nothing else about either is different.
+export function meshOpenForTest() {
+  return meshOpen();
+}
+
+export function meshNoteForTest() {
+  meshNote();
 }
 
 // lookStart builds the pipeline once: the camera feeds a video element, every
@@ -256,9 +311,18 @@ function lookDraw(p) {
   p.frame++;
   lookMesh(p);
   // The colour test leads only until a mesh anchor exists, and it holds the
-  // place for the whole session when the landmarker never arrives.
+  // place for the whole session when the landmarker never arrives. Whatever it
+  // places is marked as a fallback — `place` on the anchor, and `maskPlace` on
+  // the state — so the drawn mask, the note and a test can all tell a tracked
+  // face from a guessed one. Before the first anchor there is a centred guess,
+  // which is marked the same way.
   if (p.frame % 2 === 1 && !(p.anchor && p.anchor.lm)) lookAnchor(p);
-  const a = p.anchor || { x: 0.5, y: 0.42, w: 0.4, h: 0.42 };
+  const a = p.anchor || { x: 0.5, y: 0.42, w: 0.4, h: 0.42, place: 'guess' };
+  const place = a.lm && a.lm.length ? 'mesh' : a.place === 'box' ? 'box' : 'guess';
+  if (state.maskPlace !== place) {
+    state.maskPlace = place;
+    meshNote();
+  }
   for (const which of state.masks) {
     if (which === 'big') lookWarp(p, a, filter);
     else if (which === 'wide') lookWide(p, a, filter);
@@ -282,6 +346,61 @@ function armPublish(p) {
 // A frame mark older than this many milliseconds is stale: its callback
 // stopped, so every frame is detected again.
 const FRAME_MARK_FRESH_MS = 300;
+
+// MESH_SKIP_MAX is how many ticks in a row may pass without a detection. It is
+// a count of ticks and not of milliseconds because a tick is one camera frame
+// of the clock, so the same rule holds at any camera rate.
+//
+// The bug this bound repairs is the repeat rule. A frame mark is a frame
+// counter, and a counter that never moves is not a promise that the picture did
+// not move: the repeat rule held a detection off until 300 ms of quiet had
+// lapsed, so an engine that reports a frozen count for a live srcObject stream
+// gave about three detections a second, and a mask that steps after the head.
+// Two skips and the third tick measures, whatever the counter says.
+export const MESH_SKIP_MAX = 2;
+
+// MESH_STRIDE_MAX is the stride the governor may reach, and it carries the same
+// bound as the skip rule on purpose: MESH_SKIP_MAX skips between detections is
+// one detection in three ticks, so the two rules can not add up to a longer
+// wait. At a camera at thirty that is about ten detections a second, which is
+// the floor this file promises. The governor's own thresholds are unchanged.
+export const MESH_STRIDE_MAX = MESH_SKIP_MAX + 1;
+
+// meshStrideFor is how many ticks one detection serves, from what the last
+// detection cost against the frame period. The thresholds are the ones the
+// engine already had, and the cap is MESH_STRIDE_MAX: a detection that costs
+// most of a frame period holds most of the clock, and every third tick is the
+// right answer for it. Three was already the governor's cap, so the governor
+// never starved the detector on its own — the repeat rule did, and it is the
+// one that had no bound. The cap is written as MESH_STRIDE_MAX and not as the
+// number three, so a change to MESH_SKIP_MAX can not leave the stride bound
+// behind.
+export function meshStrideFor(cost, period) {
+  if (!(period > 0) || !(cost > 0)) return 1;
+  if (cost > period * 0.9) return MESH_STRIDE_MAX;
+  if (cost > period * 0.55) return Math.min(2, MESH_STRIDE_MAX);
+  return 1;
+}
+
+// meshDue is the whole decision whether this tick runs a detection, in one
+// place, so the frame path and a test read the same rule. q is:
+//
+//   quiet    the frame mark itself is stale, so nothing is held back
+//   skips    ticks passed since the last detection, reset by every detection
+//   fresh    the frame mark is one no tick has seen yet; false is a repeat
+//   stride   meshStrideFor's answer for the last detection
+//
+// A tick with a new frame waits its turn in the stride. A tick that repeats the
+// last mark is skipped as wasted work, because a clock faster than the camera
+// hands out the same picture more than once. Both holds are capped by
+// MESH_SKIP_MAX skips, so a detection lands at least once every
+// MESH_STRIDE_MAX ticks: about ten a second at a camera at thirty, against the
+// three the unbounded repeat rule reached.
+export function meshDue(q) {
+  if (q.quiet) return true;
+  if (q.skips >= MESH_SKIP_MAX) return true;
+  return q.fresh && q.skips >= q.stride - 1;
+}
 
 // The identity of the newest decoded camera frame: the count of frames the
 // element presented, from requestVideoFrameCallback where the browser has it,
@@ -321,20 +440,28 @@ function lookMesh(p) {
   }
   if (!p.mesh || p.meshBusy || !p.meshCtx || document.hidden) return;
   // A clock faster than the camera repeats the frame it has, and a repeat is
-  // skipped. A mark older than FRAME_MARK_FRESH_MS gets a detect anyway: a
-  // browser that holds the frame or reports one identity for all of them must
-  // not leave the mask frozen.
+  // skipped as wasted work. meshDue is the whole rule, and it holds both the
+  // stride and the repeat to MESH_SKIP_MAX ticks, so a frozen frame count or a
+  // slow delegate can not starve the detector.
   const mark = frameMark(p);
   const quiet = !p.meshAt || performance.now() - p.meshAt > FRAME_MARK_FRESH_MS;
-  if (mark !== undefined && mark === p.meshMark && !quiet) return;
+  const fresh = mark !== undefined && mark !== p.meshMark;
+  if (
+    !meshDue({
+      quiet,
+      skips: p.meshSkips || 0,
+      fresh: fresh || mark === undefined,
+      stride: p.meshStride || 1,
+    })
+  ) {
+    p.meshSkips = (p.meshSkips || 0) + 1;
+    // A new mark is remembered at once, so the next tick reads it as a repeat
+    // and the stride counts frames and not ticks.
+    if (mark !== undefined) p.meshMark = mark;
+    return;
+  }
+  p.meshSkips = 0;
   p.meshMark = mark;
-  // A detection that takes most of a frame period is dropped to every second or
-  // third new frame, so the detector cannot eat the clock of the picture. A
-  // quiet mask skips nothing until a detect lands.
-  const period = 1000 / (p.fps || 30);
-  const stride = quiet ? 1 : p.meshStride || 1;
-  p.meshTick = (p.meshTick || 0) + 1;
-  if ((p.meshTick - 1) % stride !== 0) return;
   meshSize(p);
   p.meshBusy = true;
   const t0 = performance.now();
@@ -356,7 +483,7 @@ function lookMesh(p) {
     p.meshBusy = false;
     const cost = performance.now() - t0;
     p.meshCost = p.meshCost ? p.meshCost * 0.75 + cost * 0.25 : cost;
-    p.meshStride = p.meshCost > period * 0.9 ? 3 : p.meshCost > period * 0.55 ? 2 : 1;
+    p.meshStride = meshStrideFor(p.meshCost, 1000 / (p.fps || 30));
   }
 }
 
@@ -616,8 +743,10 @@ function lookAnchor(p) {
   // Too few skin pixels: no face in this frame, so the last place stays.
   if (n < 50) return;
   const next = { x: sx / n / 64, y: sy / n / 48, w: (x1 - x0 + 1) / 64, h: (y1 - y0 + 1) / 48 };
+  // The mark this anchor carries: a colour test, not a mesh. It is what tells
+  // the note, and a test, that the mask under it is a guess.
   if (!p.anchor) {
-    p.anchor = next;
+    p.anchor = { ...next, place: 'box' };
     return;
   }
   const k = 0.25;
@@ -626,6 +755,7 @@ function lookAnchor(p) {
     y: p.anchor.y + (next.y - p.anchor.y) * k,
     w: p.anchor.w + (next.w - p.anchor.w) * k,
     h: p.anchor.h + (next.h - p.anchor.h) * k,
+    place: 'box',
   };
 }
 
@@ -2310,9 +2440,12 @@ export function lookInit() {
       store('mask', state.masks.join('+'));
       // The custom knobs are only in reach while their mask is on.
       paintCustomPanel();
+      // The masks line says what is placing the mask now that the choice moved.
+      meshNote();
       lookRestart();
     });
   }
+  meshNote();
   customInit();
   paintCustomPanel();
 }
