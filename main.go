@@ -7,7 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"embed"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -36,14 +36,6 @@ import (
 //
 //go:embed packed/static.tgz
 var embeddedPack []byte
-
-// The done list ships inside the binary as a fallback, so its link in the page
-// always leads somewhere. A docs directory on disk wins. The queue is not a file
-// any more: the roadmap is a pinned GitHub issue, so it cannot go stale in a
-// checkout and can be linked from where the work is discussed.
-//
-//go:embed DONE.md
-var embeddedDocs embed.FS
 
 func main() {
 	cfg, err := loadConfig(os.Args[1:])
@@ -255,10 +247,6 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 	// check can compare it byte for byte, and a commit id inside it would make
 	// every commit look like drift.
 	mux.HandleFunc("/version.txt", commitHandler(commitID))
-	// The done list is a plain file on disk, so an update is a file write and
-	// needs no new binary. The roadmap that used to sit beside it is a pinned
-	// issue on the tracker instead, linked from the page.
-	mux.HandleFunc("/DONE.md", docHandler(cfg.DocsDir, "DONE.md"))
 	// Optional transcription files, served from disk only when an operator
 	// provides them; otherwise 404.
 	mux.HandleFunc("/vosk/", voskHandler(cfg.VoskDir))
@@ -343,36 +331,6 @@ func binaryHash() string {
 		return ""
 	}
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-// docHandler serves one markdown file, from the docs directory when a copy is
-// there, else from the copy embedded in the binary. The content is served as
-// plain text so every browser shows it inline.
-func docHandler(dir, name string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if dir != "" {
-			// A file on disk is a live edit and wins over the embedded copy.
-			if body, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
-				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				w.Header().Set("Cache-Control", "no-store")
-				w.Write(body)
-				return
-			}
-		}
-		body, err := fs.ReadFile(embeddedDocs, name)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Write(body)
-	}
 }
 
 // loadAssets gives the client files as bytes: from the directory override when
