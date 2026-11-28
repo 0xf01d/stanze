@@ -28,7 +28,15 @@ import {
   shortPeer,
   peerName,
 } from './sealed.js';
-import { fingerprint, paintPin, pinState, updatePinCount } from './identity.js';
+import {
+  budgetStoreDelete,
+  budgetStoreGet,
+  budgetStorePut,
+  fingerprint,
+  paintPin,
+  pinState,
+  updatePinCount,
+} from './identity.js';
 import { banRead } from './bans.js';
 import { scriptURL } from './trust.js';
 import { setTalks } from './presence.js';
@@ -523,15 +531,83 @@ function sealedFlushApp(peer) {
 // The passphrase exchange of one pair costs the module a P-256 run, and every
 // frame a peer sends decides a pass or a fail for this page. Both sides are
 // capped, so a page that answers with fresh points forever gets a few frames
-// here and no more: PASS_TRIES per pair, PASS_PAGE_TRIES for the whole page per
-// call (a peer id is cheap to mint, a page is not), and PASS_SPEND_MS between
-// the exchanges a page starts, so a driver of joins can not run them back to
-// back.
+// here and no more: PASS_TRIES per pair, PASS_PAGE_TRIES for the whole room per
+// browser (a peer id is cheap to mint, a browser is not), and PASS_SPEND_MS
+// between the exchanges a page starts, so a driver of joins can not run them
+// back to back.
+//
+// The page budget is kept across loads. It is written to the one local database
+// beside the pins under the room id, read back at the join, and cleared only by
+// a proof this room accepted. A reload is then a resumed budget and not a fresh
+// one: F5 is the cheapest way to get another 24 guesses, so counting the
+// budget per page load would make the cap a suggestion.
 const PASS_TRIES = 3;
 
 const PASS_PAGE_TRIES = 24;
 
 const PASS_SPEND_MS = 3000;
+
+// passBudgetRecord bounds what is read back, so a torn or foreign record can not
+// raise the budget it describes. A record is one room's spent tries and when it
+// was last written.
+function passBudgetRecord(rec) {
+  const tries = Number(rec && rec.tries);
+  const at = Number(rec && rec.at);
+  if (!Number.isSafeInteger(tries) || tries < 0 || tries > PASS_PAGE_TRIES) return null;
+  if (!Number.isFinite(at) || at < 0) return null;
+  return { tries, at };
+}
+
+// passBudgetLoad reads this room's spent tries into the page. A database that
+// will not open leaves the counter at zero, which is the behaviour before this
+// store existed, and a record that does not parse is dropped rather than read.
+export async function passBudgetLoad(room) {
+  state.passTries = 0;
+  state.passRecorded = 0;
+  if (!room) return 0;
+  let rec;
+  try {
+    rec = await budgetStoreGet(room);
+  } catch {
+    return 0;
+  }
+  if (!rec) return 0;
+  const held = passBudgetRecord(rec);
+  if (!held) {
+    budgetStoreDelete(room).catch(() => {});
+    return 0;
+  }
+  state.passTries = held.tries;
+  state.passRecorded = held.tries;
+  return held.tries;
+}
+
+// passBudgetSave stores the counter this page has reached. It runs after every
+// spent try, so a page that is closed mid-exchange does not get that try back,
+// and it skips the write when nothing rose since the last one. The stored number
+// is the cap itself once the cap is reached: the try that went over is the one
+// that closed the pair, and a record above the cap would be refused by the read
+// and hand the page a fresh budget.
+function passBudgetSave() {
+  const room = state.room;
+  if (!room || state.passTries <= state.passRecorded) return;
+  const tries = Math.min(state.passTries, PASS_PAGE_TRIES);
+  state.passRecorded = tries;
+  // A failed write is not a spent-free try: the counter in the page is what the
+  // exchange is paced on. The next spend writes again, and a browser that keeps
+  // no database keeps no budget, the same as it keeps no identity.
+  budgetStorePut(room, { tries, at: Date.now() }).catch(() => {});
+}
+
+// passBudgetClear drops the record once this room accepted a proof. A proof is
+// the one thing that says the passphrase this page holds is right, so it is the
+// only reset: a load, a leave or a new call keeps what the room already cost.
+function passBudgetClear() {
+  state.passTries = 0;
+  state.passRecorded = 0;
+  // A record that is already gone is not a failure this page can act on.
+  if (state.room) budgetStoreDelete(state.room).catch(() => {});
+}
 
 // sealedPassBudget spends one try of one pair; false means neither this pair
 // nor this page has any left, and the pair is closed.
@@ -540,9 +616,16 @@ function sealedPassBudget(peer) {
   state.passTries += 1;
   // A peer that never sends its bundle pays for the exchange it is answered
   // with; a peer we never saw pays for nothing we did not talk to.
-  if (!peer.pub && !peer.pass) return true;
-  if (peer.passTries <= PASS_TRIES && state.passTries <= PASS_PAGE_TRIES) return true;
+  if (!peer.pub && !peer.pass) {
+    passBudgetSave();
+    return true;
+  }
+  if (peer.passTries <= PASS_TRIES && state.passTries <= PASS_PAGE_TRIES) {
+    passBudgetSave();
+    return true;
+  }
   state.passRefusals += 1;
+  passBudgetSave();
   sealedRefuse(peer, 'made too many passphrase attempts');
   return false;
 }
@@ -650,6 +733,10 @@ function sealedPassMaybe(peer) {
 // the passphrase, so the frames held behind the proof are released and the
 // connection may start.
 function sealedPassDone(peer) {
+  // A proof this room accepted is the one reset of the attempt budget: the
+  // passphrase this browser holds is right, so the tries it cost are not held
+  // against the next join.
+  passBudgetClear();
   sealedAnnounceName(peer);
   sealedSendState(peer);
   // Both ends proved the gate, so either may ask which value is current: a

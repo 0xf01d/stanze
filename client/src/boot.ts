@@ -76,7 +76,7 @@ import {
   storageAudit,
   verifiedPeers,
 } from './identity.js';
-import { paintGate, setGate } from './handshake.js';
+import { paintGate, passBudgetLoad, setGate } from './handshake.js';
 import { pqSelfTest, preloadSealed } from './wasm.js';
 import { asrStats, initAsr } from './asr.js';
 import { initLobbyWindow } from './lobby.js';
@@ -165,6 +165,12 @@ win().e2eApp = {
     return peer ? renamePin(peer, label) : 'no peer';
   },
   storageAudit,
+  // The passphrase attempt budget of this room, and the number of pairs the
+  // budget closed. It is what a browser test reads to see that a reload resumed
+  // the budget instead of resetting it; the counter itself never leaves the
+  // page otherwise.
+  passBudget: () => ({ tries: state.passTries, refusals: state.passRefusals }),
+  passBudgetLoad: (id: string) => passBudgetLoad(id),
   pinCount: () => ({ verified: verifiedPeers(), total: state.peers.size }),
   pinState: (peerId) => {
     const peer = state.peers.get(peerId);
