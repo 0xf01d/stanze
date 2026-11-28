@@ -176,7 +176,8 @@ export const state = {
 /**
  * @typedef {{
  *   lobby: HTMLElement, 'join-form': HTMLFormElement, name: HTMLInputElement,
- *   room: HTMLInputElement, 'newid-btn': HTMLButtonElement, pass: HTMLInputElement,
+ *   room: HTMLInputElement, 'newid-btn': HTMLButtonElement, 'room-mode': HTMLSelectElement,
+ *   pass: HTMLInputElement,
  *   path: HTMLSelectElement, noise: HTMLInputElement, 'enter-btn': HTMLButtonElement,
  *   'sealed-note': HTMLElement,
  *   'lobby-error': HTMLElement, stage: HTMLElement, 'copy-btn': HTMLButtonElement, grid: HTMLElement,

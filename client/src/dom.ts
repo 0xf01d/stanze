@@ -9,6 +9,7 @@ export interface Elements {
   name: HTMLInputElement;
   room: HTMLInputElement;
   'newid-btn': HTMLButtonElement;
+  'room-mode': HTMLSelectElement;
   pass: HTMLInputElement;
   path: HTMLSelectElement;
   noise: HTMLInputElement;

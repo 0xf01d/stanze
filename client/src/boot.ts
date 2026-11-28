@@ -93,7 +93,8 @@ import {
 import { runLab } from './lab.js';
 import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
-import { isWorld, worldAvatar, worldHook, worldToggle } from './roomworld.js';
+import { isWorld, worldAvatar, worldHook } from './roomworld.js';
+import { ROOM_MODE_DEFAULT, legalRoomMode, roomMode } from './roommode.js';
 import { isRouted, setStatus, statusRestore } from './presence.js';
 import { statusWord } from './positions.js';
 
@@ -252,6 +253,10 @@ win().e2eApp = {
   // The world of the room: the drawn map, the avatars, and a walk with the
   // same rule a key press follows.
   world: worldHook(),
+  // The kind of room this page is in, as the room decided it, plus the default
+  // the mode falls back to. A test reads `roomMode()` and checks two guests of
+  // one room agree; it never sets it, because a visitor cannot.
+  roomMode: () => ({ mode: roomMode(), byDefault: ROOM_MODE_DEFAULT }),
   // The drawn camera is reported by the track each camera sender carries, so a
   // test can see the swap a hidden tab makes without reading a picture.
   effects: () => ({
@@ -459,7 +464,14 @@ function wireJoinCard() {
       return;
     }
     box.value = room;
-    enterRoom(room, $('pass').value || '');
+    // The kind is chosen where the room is made, and only there. A room that
+    // already exists keeps the kind it was made with: the field is not even sent
+    // for it, and the `joined` frame says what the room is. A room found in the
+    // field but never joined here is treated as made now, which is what an empty
+    // field that got an id from `new` already is.
+    const pick = $('room-mode');
+    const mode = opened && legalRoomMode(pick.value) ? pick.value : '';
+    enterRoom(room, $('pass').value || '', '', mode);
     // The page that opens a room is its root: a rooted id already says so, and
     // a typed name gets the identity recorded here before anyone joins.
     if (opened && !rootFingerprint(room)) adoptThisRoot(room);
@@ -849,28 +861,30 @@ function wireStage() {
       if (id) setSpotlight(id);
     });
   }
-  // The world and the call grid trade the frame. The stored choice decides
-  // which one a guest lands in, and it is on unless the guest turned it off.
-  // The button is painted once the world has entered, because until then the
-  // view in front is not known; the paint reads the state and never the click.
-  const worldBtn = document.getElementById('world-btn');
+  // The world and the call grid are the room's, not the visitor's: the room was
+  // made as one or the other and the switch only reports which. It stays in the
+  // bar, disabled, with the room's kind on it, so a guest reads the answer where
+  // the choice used to be instead of hunting for a control that half the rooms
+  // do not have. It is painted from the room's mode and never from a click.
+  const worldBtn = document.getElementById('world-btn') as HTMLButtonElement | null;
   const paintWorld = () => {
     if (!worldBtn) return;
     const on = isWorld();
     worldBtn.setAttribute('aria-pressed', String(on));
-    // The word names what the button does, so it is the other view.
-    worldBtn.querySelector('span').textContent = on ? 'call grid' : 'world';
-    worldBtn.setAttribute('aria-label', on ? 'show the call grid' : 'show the world');
-    worldBtn.title = on ? 'show the call grid' : 'show the world';
+    // A disabled control, so the word is the state and not an offer.
+    worldBtn.disabled = true;
+    worldBtn.querySelector('span').textContent = on ? 'world' : 'call grid';
+    const why = on
+      ? 'this room is a world: a walkable map'
+      : 'this room is a call: the grid of tiles';
+    worldBtn.setAttribute('aria-label', why);
+    worldBtn.title = why;
   };
   if (worldBtn) {
-    worldBtn.addEventListener('click', () => {
-      worldToggle();
-      paintWorld();
-    });
     paintWorld();
-    // A map arrives over HTTP while the room joins, so the view the click
-    // asked for is in front a moment later.
+    // The room answers a moment after the join, and `worldSet` paints the view
+    // it just put in front: that event is when the label is written again, so
+    // there is one signal for both the switch and the stage.
     document.addEventListener('worldview', paintWorld);
   }
   // The avatar is a pick, not a custom face: the list of sheets ships with the

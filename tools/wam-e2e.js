@@ -60,9 +60,9 @@ async function until(page, fn, arg, timeout, label) {
     await page.goto(BASE + '/#r=wamtest', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#enter-btn', { state: 'visible' });
     await page.click('#enter-btn');
-    // The world is the front view on a first visit. world-btn goes the other
-    // way (it asks for the call grid), so it is never clicked when the world
-    // is what this test came to see.
+    // The world is the front view of a world room, and it is the room's kind and
+    // not a preference: world-btn is disabled and only reports it, so nothing
+    // here clicks it, and the world is what this test came to see.
 
     const state = await until(
       page,

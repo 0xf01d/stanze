@@ -152,6 +152,15 @@ passphrase typed in the same form is never sent: the page turns it into a SPAKE2
 scalar and the guests prove it to each other inside the sealed channel, so a
 wrong passphrase costs one failed handshake and the server never sees it.
 
+A room is one kind or the other, and the kind is the room's: **world** draws a
+walkable map with proximity audio, **call** draws a grid of tiles and pairs every
+guest with every other. The lobby's `kind` field is read only by the join that
+*makes* a room, which is the only place it can be chosen; every later join is
+told the room's kind on the `joined` frame, so two people in one room always see
+the same app and a reconnect cannot change it. There is no per-visitor switch
+left, and no stored preference: a room made before this feature is a world, which
+is what it already behaved as.
+
 ## Configuration
 
 Every flag has an environment variable of the same name; flags win.
@@ -252,7 +261,7 @@ One JSON object per WebSocket text frame. Client to server:
 
 | Message | Fields |
 | --- | --- |
-| `join` | `room` (the passphrase is never on the wire; a `pass` field from an old client is ignored) |
+| `join` | `room`, `mode` (`world` or `call`, read only when this join makes the room; anything else is refused with `unavailable`. The passphrase is never on the wire; a `pass` field from an old client is ignored) |
 | `enc` | `to` (empty or `*` for the room), `b` (sealed description, candidate, name, chat, file or toggle state) |
 | `state` | – (an old client's clear toggles; accepted and dropped, never echoed) |
 | `mod` | `to`, `action` (`kick`, `mute`, `admin`) or `waitingroom` with `on` |
@@ -263,7 +272,7 @@ Server to client:
 
 | Message | Fields |
 | --- | --- |
-| `joined` | `self`, `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list |
+| `joined` | `self`, `mode` (the room's kind), `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list |
 | `peer-joined`, `peer-left` | `peer`, `from` |
 | `enc` | `from`, `b` (forwarded verbatim) |
 | `admin`, `mod`, `kicked` | as above (the toggles travel sealed, one copy per pair) |
