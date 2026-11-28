@@ -72,7 +72,7 @@ all live behind it).
 | Click or tap to walk there, along a path | **missing** | no click-to-move, no A* |
 | Path following: 8 directions, no corner cutting, tile costs | **missing** | blocks click-to-walk and follow |
 | Follow another guest | **missing** | |
-| Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster |
+| Diagonal movement not normalised | partial | `world.ts` normalises: a diagonal is as fast as a straight line, WA's is faster. **Settled as a decision, not a port**: `WORLD_CONTRACT.md` §3, pinned by `client/tools/walk-speed-test.mjs` |
 | Drag the map to look around | **missing** | camera is fixed to the avatar |
 | Rebindable keys | **missing** | hardcoded `WASD`/arrows in `world.ts` `KEYS` |
 | Idle / away status shown on the avatar | partial | a status bitfield travels; only the local mic sets a bit (`presence.ts`) |
@@ -92,7 +92,7 @@ all live behind it).
 
 | WA capability | status | note |
 |---|---|---|
-| Direct messages / private conversation | **missing** | `chat.ts` is a room log only: `addChatLine`, `chatEmpty`, `clearChat`. WA has DMs and group chat |
+| Direct messages / private conversation | **shipped** | the room log itself is a room log only (`addChatLine`, `chatEmpty`, `clearChat`), but a private conversation is the whisper of §2.3: a sealed `side` frame on the pair channel, one conversation per page, bounded by `SIDE_MAX`, text only and never routed as audio. `docs/WORLD_CONTRACT.md` §1 is the shape, `client/tools/whisper-test.mjs` is the test |
 | Images, videos, arbitrary files inline in chat | partial | `files.ts` sends bytes over a data channel; no inline preview, no paste-image |
 | Chat persistence across a reload | **missing** | the log is in memory |
 | Availability status (busy, away) on the avatar | partial | same bit as 2.2 |

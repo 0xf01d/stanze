@@ -401,6 +401,19 @@ export function sideSend() {
 // carries the owner of the conversation it belongs to, and this page acts only
 // on the conversation it is in, so a member that was removed can not keep
 // talking into a panel that is no longer there.
+//
+// `open` is the one frame that changes who is in a conversation, so it is held
+// to the contract's own wording: the owner sends it, one frame per member. A
+// frame that names a conversation but comes from a guest that is not that
+// owner is dropped here and not applied, because the membership is the whole
+// authority of a whisper. Without that check any guest in the room could send
+// an `open` naming itself a member of somebody else's conversation and from
+// then on be sent every line of it.
+//
+// A page is in one conversation at a time (the panel is one box), so an `open`
+// for a *different* conversation is ignored while one is on. Its members are
+// reached again when this page leaves, which is the same limit the contract
+// names for a guest in two conversations at once.
 export function sideOnFrame(peer, obj) {
   const owner = String(obj.w || '');
   if (!owner) return;
@@ -408,6 +421,13 @@ export function sideOnFrame(peer, obj) {
   if (peer.waiting) return;
   if (state.leaving) return;
   if (obj.o === 'open') {
+    // Only the owner speaks for its own conversation, and only one
+    // conversation is open on a page. A conversation whose members have all
+    // gone is not one any more: it would otherwise wedge the page, because a
+    // guest that drops off the socket never sends its `leave` and nothing else
+    // clears `side`.
+    if (peer.id !== owner) return;
+    if (side && side.owner !== owner && sideOn()) return;
     sideApply(owner, obj.m);
     if (sideOn()) playSfx('msg');
     return;

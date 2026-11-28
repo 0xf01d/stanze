@@ -26,7 +26,7 @@ import { clearStatsPanel, stopStats } from './stats.js';
 import { b64d, b64e, cleanSealedName, pqModule, sealingAvailable } from './sealed.js';
 import { deviceNote, roomRoot, updatePinCount } from './identity.js';
 import { banLoad } from './bans.js';
-import { deriveRoomW, paintGate, wipeIdentity } from './handshake.js';
+import { deriveRoomW, paintGate, passBudgetLoad, wipeIdentity } from './handshake.js';
 import { rootFingerprint, setRoot } from './gate.js';
 import { startSealedWorker } from './frame.js';
 import { ensureReady } from './wasm.js';
@@ -125,6 +125,10 @@ export async function enterRoom(room, pass, start?: string) {
       // and small; a browser that refuses the database leaves the list empty and
       // the call goes on as it did before this file existed.
       await banLoad();
+      // The passphrase tries this browser has already spent in this room are
+      // read before the socket opens too: the budget of a reload continues the
+      // one the previous load ended with instead of starting again at zero.
+      await passBudgetLoad(room);
       startSealedWorker();
       const made = JSON.parse(pqModule().gen());
       // The secret halves stay Uint8Arrays, so leave can zero them.
@@ -235,7 +239,9 @@ export function leave(message) {
   state.w = '';
   state.warmed = false;
   state.root = '';
-  state.passTries = 0;
+  // passTries is not cleared here: the tries are this browser's in this room and
+  // they outlive the call, so a leave and a rejoin of the same room continue the
+  // budget rather than reset it. Only a proof the room accepted resets it.
   state.passRefusals = 0;
   state.passLast = 0;
   state.seqGaps = 0;

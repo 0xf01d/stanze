@@ -90,11 +90,13 @@ function idStore() {
       reject(new Error('no indexeddb'));
       return;
     }
-    const req = indexedDB.open(ID_DB, 3);
+    const req = indexedDB.open(ID_DB, 4);
     req.onupgradeneeded = () => {
-      // Version 3 adds 'bans'. The loop keeps a browser that skipped a version
-      // from opening a handle without the stores this build reads.
-      for (const name of ['id', 'pins', 'revoked', 'roots', 'bans']) {
+      // Version 3 adds 'bans' and version 4 'budget', the passphrase tries this
+      // browser has already spent in a room. The loop keeps a browser that
+      // skipped a version from opening a handle without the stores this build
+      // reads.
+      for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget']) {
         if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
       }
     };
@@ -191,6 +193,22 @@ export function banStorePut(key, rec) {
 
 export function banStoreDelete(key) {
   return idbDelete('bans', key);
+}
+
+// The passphrase attempt budget is written here for the same reason: it lives in
+// the one local database, so a page that can not keep an identity keeps no
+// budget either, and the rules of the budget stay in handshake.ts. The key is
+// the room id, because a room is what a passphrase belongs to.
+export function budgetStoreGet(room) {
+  return idbGet('budget', room);
+}
+
+export function budgetStorePut(room, rec) {
+  return idbPut('budget', room, rec);
+}
+
+export function budgetStoreDelete(room) {
+  return idbDelete('budget', room);
 }
 
 export function fingerprint(pub) {

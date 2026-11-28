@@ -130,6 +130,12 @@ transport:
   ends apply the same bounds (`proximity.ts` `sideClean`, `sideSet`): legal
   12-hex peer id, no self, no repeat, at most **`SIDE_MAX` = 4**, sorted so two
   pages told in a different order hold the same list.
+- An `open` is applied only when the pair that carried it **is** the `w` it
+  names, and only while no other conversation is open on the page: the owner is
+  the only guest that speaks for its own membership, so a member cannot send an
+  `open` that widens a conversation it does not own, and a second owner cannot
+  seize a page that is already in one. `say` and `leave` are checked against the
+  membership and the owner the page already holds, as before.
 - `x` is text, capped at 500 characters on both ends, and goes **only to the
   members** — `toSealed` is never called for a side frame.
 
@@ -137,9 +143,14 @@ transport:
 guest's conversation set and never touches `judge`. `judge` (`proximity.ts:41`)
 is decided by place alone so a page that lies in a frame cannot make itself
 heard; a whisper is decided by consent, which is a different question asked of a
-different set of people. A whisper is therefore text only, and it cannot reach a
-guest the map does not already put you beside — the pair it would need does not
-exist.
+different set of people. A whisper is therefore text only.
+
+A whisper **does** reach a guest out of earshot. Every guest in the room has a
+proved pair with every other guest, whatever `judge` says about the two of them,
+so a direct message does not depend on being beside somebody — that is what
+makes it a direct message, and it is why a whisper can not be used to make
+anybody *heard*. What it can not do is reach a guest that is not in the room:
+a guest held in the waiting room has no keys and gets nothing.
 
 **Lifecycle.** One whisper per page at a time (the panel is one box). The owner
 leaving or closing ends it for everybody; any other member leaving is the list
@@ -440,6 +451,25 @@ const AVATAR_SORT_OFFSET = 16;    // depth = y + AVATAR_SORT_OFFSET
   48 px per tick while the true position advances 32, so the avatar runs ahead of
   where its owner says it is and snaps back on each frame. Pick one number, put it
   here, and import it on both sides.
+
+- **A diagonal is the same speed as a straight line. This is a decision, not a
+  missing port** (issue 19). `Walker.step` divides both axes by
+  `Math.hypot(dx, dy)`, so a second of `d`+`s` covers `WALK_SPEED` px of path,
+  `WALK_SPEED / sqrt(2)` on each axis. WorkAdventure does not normalise: it sets
+  one velocity on each axis and lets them add
+  (`docs/WA_PORT_NOTES.md` §4), so a WA diagonal is `sqrt(2)` — 41% — faster
+  than a WA straight line. `WA_GAP.md` §2.2 therefore lists this row as
+  `partial`, and it is the only row in that table that must stay `partial`: WA's
+  behaviour is a bug by feel, not a feature by contract. What it costs a ported
+  map is the time to cross a room on the diagonal, and no map authored for WA
+  reads the difference in a way a guest can name.
+  Pinned by `client/tools/walk-speed-test.mjs`, which drives the real
+  `Walker.step` out of the built client and fails on the ratio: with the
+  normalisation dropped it reads **282.84 px/s on the diagonal against 200
+  straight**, which is the `sqrt(2)` this paragraph refuses. Matching WA later
+  is one deliberate edit here plus that constant in the test, never a drive-by.
+  `WALK_SPEED` itself is still the number under the bullet above and is not
+  settled by this one.
 
 - A cell is **32x32**, exactly one tile; the avatar is one tile tall. This is the
   opposite of what the current `world.ts` hardcodes (`CHAR_W=32, CHAR_H=48,
