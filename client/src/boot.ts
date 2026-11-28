@@ -61,6 +61,7 @@ import {
   setFreeze,
 } from './look.js';
 import { startShare, stopShare } from './screen.js';
+import { backdropSet } from './backdrop.js';
 import { enterRoom, leave } from './room.js';
 import { fileOffer } from './files.js';
 import { setSounds, startLost, stopLost } from './sfx.js';
@@ -258,6 +259,8 @@ win().e2eApp = {
     look: state.look,
     masks: state.masks.slice(),
     mask: state.masks.join('+') || 'none',
+    backdrop: state.backdrop,
+    backdropState: state.backdropState,
     on: lookOn(),
     drawn: !!lookTrack(),
     parked: !!state.lookParked,
@@ -291,6 +294,13 @@ win().e2eApp = {
     store('look', state.look);
     const pick = $('look-filter');
     if (pick) pick.value = state.look;
+    return lookRestart();
+  },
+  setBackdrop: (name) => {
+    backdropSet(name);
+    store('backdrop', state.backdrop);
+    const pick = $('backdrop-pick');
+    if (pick) pick.value = state.backdrop;
     return lookRestart();
   },
   setLookGrace: async (ms) => {
