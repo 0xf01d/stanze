@@ -1054,11 +1054,20 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
    argument of its own. A map in front keeps the column; the list beside it
    still takes the width it freed. */
 .room-row:has(#stage-main[hidden]):has(#self-pip[hidden]) #grid { display: none; }
-/* The column keeps the width of .side itself, in the call grid and in the
-   world alike: a stretched column is the one thing that made the list beside
-   the map differ from the list beside the pictures. The stage takes the room
-   that the pictures freed, and the column takes none. */
-.room-row:has(#stage-main[hidden]):has(#self-pip[hidden]) .side { flex: 0 0 auto; }
+/* No rule of this state sizes the column, because the base .side rule at the
+   top of the sheet is already the width a column should be: 290 px, and no
+   grow. Nothing else in this state stretches it, so the map in front takes the
+   room the hidden stage freed and the column keeps its 290 px - which is what
+   a basis of 1 1 auto used to take away.
+   A basis of auto must not come back. It sizes a column from its widest child,
+   and the widest child is the presence line, whose words the routing rewrites
+   on every step: the column, the grid and the map canvas then all moved with
+   the text.
+   A fixed basis would also work, but it would have to carry two ids and four
+   classes to outrank this state's own rule, and that outweighs the plain
+   .side of the two queries further down that give a phone a full width
+   column - in the one state where the row is a vertical stack. Leaving the
+   column unsized here keeps those queries in charge. */
 .room-row:has(#stage-main[hidden]):has(#self-pip[hidden]) #grid:has(#world-view:not([hidden])) { display: flex; flex: 1 1 auto; }
 /* The own picture as a small preview in the corner of the stage. The node is
    moved, never copied, so the preview keeps the own stream and its mirror. */
