@@ -726,10 +726,10 @@ export function updatePinCount() {
   const full = total > 0 && known === total && failed.length === 0;
   el.hidden = total === 0;
   el.textContent = total ? `verified ${known}/${total}` : '';
-  el.dataset.verified = full ? 'all' : 'part';
+  el.dataset['verified'] = full ? 'all' : 'part';
   // Green only when every guest present is verified, red otherwise and red
   // while the room is empty, because nothing is verified yet.
-  $('stage').dataset.verified = full ? 'all' : 'part';
+  $('stage').dataset['verified'] = full ? 'all' : 'part';
   if (total === 0) {
     el.removeAttribute('title');
   } else if (failed.length > 0) {

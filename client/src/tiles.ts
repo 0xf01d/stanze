@@ -189,11 +189,11 @@ function lineButton(): HTMLElement[] {
 export function makeTile(id, name, local = false, screen = false) {
   const tile = document.createElement('div');
   tile.className = 'tile';
-  tile.dataset.state = 'new';
-  if (local && !screen) tile.dataset.local = 'yes';
-  if (local && screen) tile.dataset.local = 'screen';
+  tile.dataset['state'] = 'new';
+  if (local && !screen) tile.dataset['local'] = 'yes';
+  if (local && screen) tile.dataset['local'] = 'screen';
   if (screen) {
-    tile.dataset.screen = 'yes';
+    tile.dataset['screen'] = 'yes';
     tile.classList.add('screenshare');
   }
   const plain = local || screen;
@@ -287,10 +287,10 @@ export function makeTile(id, name, local = false, screen = false) {
 function makeRow(id, name, local = false) {
   const row = document.createElement('div');
   row.className = 'plist-row';
-  if (local) row.dataset.local = 'yes';
-  else row.dataset.peer = id;
-  row.dataset.state = 'new';
-  row.dataset.mic = 'on';
+  if (local) row.dataset['local'] = 'yes';
+  else row.dataset['peer'] = id;
+  row.dataset['state'] = 'new';
+  row.dataset['mic'] = 'on';
   row.tabIndex = 0;
   row.setAttribute('role', 'group');
   row.append(
@@ -446,7 +446,7 @@ export function layoutStage() {
   const pip = !!(self && pipBox && state.selfPip);
   if (pipBox) {
     pipBox.hidden = !pip;
-    if (pip) pipBox.dataset.corner = storedSelfCorner();
+    if (pip) pipBox.dataset['corner'] = storedSelfCorner();
   }
   if (self && pip && self.parentElement !== pipBox) pipBox.appendChild(self);
   if (self && !pip && self.parentElement !== main) main.appendChild(self);
@@ -471,7 +471,7 @@ export function layoutStage() {
     }
   }
   const alone = bigs.length === 1 ? 'yes' : 'no';
-  if (main.dataset.alone !== alone) main.dataset.alone = alone;
+  if (main.dataset['alone'] !== alone) main.dataset['alone'] = alone;
   // The world keeps the frame while it is in front, so the grid stays hidden
   // and a grid that hid on its own never takes the width from the list beside
   // it.
@@ -498,7 +498,7 @@ function layoutWorldRail(worldOn: boolean, bigs: HTMLElement[]) {
     for (const tile of bigs) {
       // A screen tile and a camera tile both belong in the strip; a voice tile
       // that only happens to be in the stage does not.
-      if (tile.dataset.screen || tileHasPicture(tile)) want.push(tile);
+      if (tile.dataset['screen'] || tileHasPicture(tile)) want.push(tile);
     }
   }
   const keep = new Set(want);
@@ -509,7 +509,7 @@ function layoutWorldRail(worldOn: boolean, bigs: HTMLElement[]) {
   for (const tile of want) if (tile.parentElement !== rail) rail.appendChild(tile);
   rail.hidden = want.length === 0;
   const count = String(want.length);
-  if (rail.dataset.count !== count) rail.dataset.count = count;
+  if (rail.dataset['count'] !== count) rail.dataset['count'] = count;
 }
 
 // wirePipDrag lets the small preview follow the pointer and snap to the
@@ -590,7 +590,7 @@ export function wirePipDrag() {
     const bottom = rect.top + rect.height / 2 > frame.top + frame.height / 2;
     const corner = `${bottom ? 'b' : 't'}${right ? 'r' : 'l'}`;
     saveSelfCorner(corner);
-    box.dataset.corner = corner;
+    box.dataset['corner'] = corner;
     cornerDropAt = Date.now();
   };
   box.addEventListener('pointerup', end);

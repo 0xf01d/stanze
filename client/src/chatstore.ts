@@ -79,14 +79,14 @@ export function chatStoreKey(room: string): string {
 export function chatStoreLine(entry: unknown, now: number): StoredLine | null {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
   const one = entry as Record<string, unknown>;
-  if (typeof one.n !== 'string' || typeof one.x !== 'string') return null;
-  if (!Number.isSafeInteger(one.ts)) return null;
-  const ts = one.ts as number;
+  if (typeof one['n'] !== 'string' || typeof one['x'] !== 'string') return null;
+  if (!Number.isSafeInteger(one['ts'])) return null;
+  const ts = one['ts'] as number;
   // A clock outside this day either way is not a line this page wrote.
   if (ts <= 0 || ts > now + 86_400_000) return null;
-  const text = chatClean(one.x).slice(0, CHAT_TEXT_MAX);
+  const text = chatClean(one['x']).slice(0, CHAT_TEXT_MAX);
   if (!text) return null;
-  return { n: chatClean(one.n).slice(0, CHAT_NAME_MAX), x: text, ts };
+  return { n: chatClean(one['n']).slice(0, CHAT_NAME_MAX), x: text, ts };
 }
 
 // chatStoreAppend adds one line to a bounded list: the newest CHAT_STORE_MAX are
@@ -120,9 +120,9 @@ export function chatStoreParse(raw: unknown, room: string, now: number): StoredL
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return out;
   const shape = doc as Record<string, unknown>;
-  if (shape.v !== CHAT_STORE_V) return out;
-  if (shape.r !== String(room || '')) return out;
-  const lines = Array.isArray(shape.lines) ? shape.lines.slice(-CHAT_STORE_MAX) : [];
+  if (shape['v'] !== CHAT_STORE_V) return out;
+  if (shape['r'] !== String(room || '')) return out;
+  const lines = Array.isArray(shape['lines']) ? shape['lines'].slice(-CHAT_STORE_MAX) : [];
   for (const entry of lines) {
     const line = chatStoreLine(entry, now);
     if (line) out.push(line);
@@ -159,6 +159,6 @@ export function chatStoreAt(raw: unknown): number {
     return 0;
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 0;
-  const at = (doc as Record<string, unknown>).at;
+  const at = (doc as Record<string, unknown>)['at'];
   return Number.isSafeInteger(at) && (at as number) > 0 ? (at as number) : 0;
 }

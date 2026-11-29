@@ -202,11 +202,11 @@ export function stIn(peer: { id?: string; waiting?: boolean }, obj: unknown) {
   if (!peer || peer.waiting) return;
   const frame = obj && typeof obj === 'object' ? (obj as Record<string, unknown>) : null;
   if (!frame) return;
-  const key = stKey(frame.n);
-  const v = stValue(frame.v);
+  const key = stKey(frame['n']);
+  const v = stValue(frame['v']);
   // The counter is a number and not a string that looks like one: `Number('3')`
   // would let a frame the sender built carelessly order against a real write.
-  const c = frame.c;
+  const c = frame['c'];
   if (
     !key ||
     v === undefined ||

@@ -496,7 +496,7 @@ function statLine(key, value, mark, sub, meter) {
     (sub === 'mono' ? ' mono' : sub === 'metrics' ? ' metrics' : sub ? ' sub' : '') +
     (typeof meter === 'number' ? ' meterline' : '') +
     (mark === true ? ' good' : mark === false ? ' bad' : '');
-  line.dataset.n = String(parts.length);
+  line.dataset['n'] = String(parts.length);
   const k = document.createElement('span');
   k.className = 'sk';
   // A [drawing, word] key shows the drawing and the first words of its title; a
@@ -535,7 +535,7 @@ function statsRow(title, pairs, mark = null, badge = null) {
   if (badge && badge.level) {
     const chip = document.createElement('span');
     chip.className = 'sbadge';
-    chip.dataset.level = badge.level;
+    chip.dataset['level'] = badge.level;
     chip.textContent = badge.text || badge.level;
     head.appendChild(chip);
   }
@@ -574,7 +574,7 @@ function statsSummary(live, guestCount) {
   const level = worstLevel(live.map(linkLevel));
   const box = document.createElement('div');
   box.className = 'ssum';
-  box.dataset.level = level;
+  box.dataset['level'] = level;
   const lamp = document.createElement('span');
   lamp.className = 'slamp';
   const text = document.createElement('div');

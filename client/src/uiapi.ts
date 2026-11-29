@@ -168,12 +168,16 @@ export function uiBox(id: unknown, message: unknown, buttons: unknown, link: unk
     if (list.length >= UI_BUTTONS_MAX) break;
     if (!one || typeof one !== 'object') continue;
     const bag = one as Record<string, unknown>;
-    const label = uiLabel(bag.label);
+    const label = uiLabel(bag['label']);
     if (!label) continue;
     // A button's id is the map's if it named one, and a number in this box if it
     // did not: the frame needs a word to hand back, and a button with no word
     // would be a button that reports nothing.
-    list.push({ id: uiId(bag.id) || 'b' + (list.length + 1), label, cls: uiClass(bag.className) });
+    list.push({
+      id: uiId(bag['id']) || 'b' + (list.length + 1),
+      label,
+      cls: uiClass(bag['className']),
+    });
   }
   // The one link: the allowlist `navapi.ts` uses for `openTab`, so a `javascript:`
   // or a `data:` URL in a message is dropped here and the box still draws its
@@ -182,7 +186,7 @@ export function uiBox(id: unknown, message: unknown, buttons: unknown, link: unk
   const root = document.createElement('div');
   root.className = 'ui-box' + (list.length ? ' ui-box-with-buttons' : '');
   root.setAttribute('role', 'dialog');
-  root.dataset.id = key;
+  root.dataset['id'] = key;
   const body = document.createElement('p');
   body.className = 'ui-box-text';
   body.textContent = text;
@@ -210,7 +214,7 @@ export function uiBox(id: unknown, message: unknown, buttons: unknown, link: unk
       const button = document.createElement('button');
       button.className = 'ui-box-button ui-box-' + one.cls;
       button.type = 'button';
-      button.dataset.id = one.id;
+      button.dataset['id'] = one.id;
       button.textContent = one.label;
       // The one click path of a box: the ids this page was given, never a node's
       // dataset read back as a command.
@@ -293,7 +297,7 @@ export function uiMenu(id: unknown, text: unknown): string {
   const root = document.createElement('button');
   root.className = 'menu-item menu-choice ui-row';
   root.type = 'button';
-  root.dataset.id = key;
+  root.dataset['id'] = key;
   const tick = document.createElement('span');
   tick.className = 'menu-tick';
   tick.setAttribute('aria-hidden', 'true');
