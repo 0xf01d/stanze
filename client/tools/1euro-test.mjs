@@ -73,6 +73,11 @@ export const sendKeyB64 = () => '';
 export const sealBatch = (entries: any[]) => entries.map(() => 'sealed');
 export const sealBatchShared = (entries: any[]) => entries.map(() => 'sealed');
 export const pqModule = () => (globalThis as any).stanzePQ;
+// The pair rule the real module owns, kept identical: the stub answers for the
+// cipher, not for who may be sealed to, and the frame paths in positions.ts ask
+// this of every burst and every arrival (the position channel does not pass the
+// dispatcher's waiting-room guard).
+export const reachable = (peer: any) => !!peer && !!peer.keys && !peer.waiting;
 export function pqCall(fn: any, input: any) {
   try {
     return JSON.parse(fn(JSON.stringify(input)));
