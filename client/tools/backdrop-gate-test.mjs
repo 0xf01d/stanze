@@ -258,4 +258,39 @@ const sent = (peer, kind) => {
 
 void MINE;
 void devices;
+
+// ---- the segmenter opens under the page's own Trusted Types rule
+//
+// A background is drawn by the segmenter, and the segmenter is a MediaPipe task
+// like the face landmarker: it starts its wasm loader as a `<script>` element
+// and assigns it a plain string. A page served with
+// `require-trusted-types-for 'script'` refuses that at the sink, so the load has
+// to run inside `withScriptSink` — the wrapper `look.ts` already uses for the
+// landmarker. Without it the segmenter never opens, `backdropState` sits at
+// "no model" for ever, and the menu blames the build for a call site that
+// forgot the wrapper. Measured in a real Chromium against a real server: the
+// page logged "This document requires 'TrustedScriptURL' assignment. The action
+// has been blocked." and a blur choice stayed "no model".
+{
+  const text = fs.readFileSync(srcOf('backdrop.ts'), 'utf8');
+  // The one load of the segmenter task. It is the block that names the model and
+  // the browser bundle, so it is the block that has to be wrapped.
+  const open = text.slice(text.indexOf('function segOpen()'), text.indexOf('function segModel()'));
+  check('the segmenter imports the sink wrapper', /import\s*\{[^}]*withScriptSink[^}]*\}\s*from\s*'\.\/trust\.js'/.test(text), {
+    imported: /withScriptSink/.test(text),
+  });
+  check(
+    'and runs its load inside it, the way the landmarker does',
+    /segTask\s*=\s*withScriptSink\(/.test(open),
+    { wrapped: /withScriptSink\(/.test(open) },
+  );
+  // The same wrapper in the other file, so a reader can see the two agree.
+  const lookText = fs.readFileSync(srcOf('look.ts'), 'utf8');
+  check(
+    'the landmarker is still wrapped, which is what this copies',
+    /meshOpenTask\s*=\s*withScriptSink\(/.test(lookText),
+    { wrapped: /meshOpenTask\s*=\s*withScriptSink\(/.test(lookText) },
+  );
+}
+
 report();

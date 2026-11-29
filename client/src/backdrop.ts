@@ -21,6 +21,7 @@
 import { MESH_DIR } from './config.js';
 import { state } from './state.js';
 import { clamp } from './util.js';
+import { withScriptSink } from './trust.js';
 
 // ---------------------------------------------------------------- the choice
 // The two shapes this issue asks for, on one compositor: a blurred room, or a
@@ -81,9 +82,19 @@ let segReady = null;
 // segOpen loads the segmenter in the background and never throws into a call. A
 // browser without wasm, too little memory, or a tree without the model file all
 // give null, and the picture is sent as it came in.
+//
+// The load runs inside `withScriptSink`, for the reason `look.ts` `meshOpen`
+// does: MediaPipe builds its wasm loader as a <script> element and assigns it a
+// plain string, and a page served with `require-trusted-types-for 'script'`
+// refuses that at the sink. Without the wrapper the segmenter never opens — the
+// page holds a policy it can not apply — so a background was permanently
+// `no model` and the menu said the segmenter was not in the build, which was
+// true only of this call site. Measured in a real Chromium:
+// "This document requires 'TrustedScriptURL' assignment. The action has been
+// blocked."
 function segOpen() {
   if (!segTask) {
-    segTask = (async () => {
+    segTask = withScriptSink(async () => {
       // The bundle is local, so the specifier stays a constant string.
       // eslint-disable-next-line no-unsanitized/method
       const vision = await import(MESH_DIR + 'vision_bundle.mjs');
@@ -97,7 +108,7 @@ function segOpen() {
         outputCategoryMask: true,
         outputConfidenceMasks: false,
       });
-    })();
+    });
   }
   return segTask;
 }
