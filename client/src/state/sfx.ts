@@ -3,12 +3,12 @@
 */
 
 import { $ } from './dom.js';
+import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
 export const own = {
   sounds: true, // the room's event cues and the lost connection chime
-  lostSource: null, // the loop that plays while the socket is down
   lostGain: null,
   lostWanted: false,
   sfxCtx: null,
@@ -190,7 +190,7 @@ export function startLost() {
   // an outage hears the chime from then on.
   own.lostWanted = true;
   if (!own.sounds) return;
-  if (own.lostSource) return;
+  if (state.lostSource) return;
   const ctx = own.sfxCtx;
   const buffer = sfxCache.get('lost');
   if (!ctx || !buffer) return;
@@ -211,10 +211,10 @@ export function startLost() {
     src.connect(gain);
     gain.connect(ctx.destination);
     src.start();
-    own.lostSource = src;
+    state.lostSource = src;
     own.lostGain = gain;
   } catch {
-    own.lostSource = null;
+    state.lostSource = null;
     own.lostGain = null;
   }
 }
@@ -242,8 +242,8 @@ export function setSounds(on) {
 // stopLost cuts the pad as soon as the client is connected again.
 export function stopLost() {
   own.lostWanted = false;
-  const src = own.lostSource;
-  own.lostSource = null;
+  const src = state.lostSource;
+  state.lostSource = null;
   if (own.lostGain) {
     disconnectQuietly(own.lostGain);
     own.lostGain = null;

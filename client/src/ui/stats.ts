@@ -11,7 +11,6 @@ import { state } from '../state/state.js';
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
 export const own = {
-  statsTimer: null,
   statsBusy: false,
   statHist: [], // one sample a second, for the graph in the stats panel
   statsBytes: false, // the stats panel reads its rates in kibibytes and mebibytes
@@ -39,7 +38,7 @@ export function statsOpen() {
 }
 
 export function startStats() {
-  if (own.statsTimer || !statsOpen()) return;
+  if (state.statsTimer || !statsOpen()) return;
   for (const peer of state.peers.values()) {
     peer.statLast.clear();
     peer.statLoss = undefined;
@@ -47,12 +46,12 @@ export function startStats() {
   own.statHist.length = 0;
   clearStatsPanel();
   updateStats();
-  own.statsTimer = setInterval(() => updateStats(), STATS_MS);
+  state.statsTimer = setInterval(() => updateStats(), STATS_MS);
 }
 
 export function stopStats() {
-  if (own.statsTimer) clearInterval(own.statsTimer);
-  own.statsTimer = null;
+  if (state.statsTimer) clearInterval(state.statsTimer);
+  state.statsTimer = null;
 }
 
 // setStatsOpen shows or hides the panel and the toolbar button together, so the

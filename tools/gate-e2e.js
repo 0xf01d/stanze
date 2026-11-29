@@ -391,7 +391,7 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
       small && { before: small.seqBefore, after: small.seqOut },
     );
 
-    const gaps = await a.page.evaluate(() => window.e2eApp.state.seqGaps);
+    const gaps = await a.page.evaluate(() => window.e2eApp.counters().seqGaps);
     check('no sequence gap was recorded', gaps === 0, gaps);
 
     // ---- M2: a squatted room id gives its squatter no step it signed

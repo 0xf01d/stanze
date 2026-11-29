@@ -5,11 +5,9 @@
 import { $ } from '../state/dom.js';
 import { state } from '../state/state.js';
 
-// The state only this module owns: `state` is the page's, and these
-// are not shared with any other module.
-export const own = {
-  wasmOk: false, // /pq.wasm loaded and the self test passed once
-};
+// `wasmOk` stays on the page state, not in a module-local object: the browser
+// smoke test reads it off the page global (boot.ts assigns `state` to
+// globalThis), and it is the one fact a test outside the bundle has to see.
 import { BUILD_Q, b64d, b64e, pqModule, sealUtf8, win } from '../state/sealed.js';
 import { deviceNote, ensureIdentity } from '../state/identity.js';
 import { padRoundTripOk } from '../state/sealed.js';
@@ -200,7 +198,7 @@ export function pqSelfTest() {
 let wasmLoad = null;
 
 function ensureWasm() {
-  if (own.wasmOk) return Promise.resolve();
+  if (state.wasmOk) return Promise.resolve();
   if (wasmLoad) return wasmLoad;
   wasmLoad = loadScriptOnce('/wasm_exec.js' + BUILD_Q)
     .then(loadWasmModule)
@@ -220,7 +218,7 @@ function ensureWasm() {
       ) {
         throw new Error('crypto self test failed');
       }
-      own.wasmOk = true;
+      state.wasmOk = true;
     })
     .catch((err) => {
       wasmLoad = null;

@@ -84,6 +84,7 @@ fs.writeFileSync(
     `export * as sealed from ${src('state/sealed.ts')};`,
     `export * as clientState from ${src('state/state.ts')};`,
     `export * as curtain from ${src('p2p/curtain.ts')};`,
+    `export * as metrics from ${src('state/metrics.ts')};`,
   ].join('\n'),
   'utf8',
 );
@@ -117,7 +118,7 @@ globalThis.WebSocket = { OPEN: 1 };
 // identity, and the socket it writes to.
 async function page(query, self, sidByte) {
   const world = await import(bundleUrl + '?' + query);
-  const { handshake, sealed, clientState, curtain } = world;
+  const { handshake, sealed, clientState, curtain, metrics } = world;
   const state = clientState.state;
   const j = (s) => JSON.parse(s);
   const call = j(globalThis.stanzePQ.gen());
@@ -127,6 +128,7 @@ async function page(query, self, sidByte) {
     handshake,
     sealed,
     state,
+    metrics,
     self,
     call,
     id,
@@ -280,7 +282,7 @@ check(
 
   // The fallback page receives that hello with no identity for its peer: held.
   FALLBACK.state.notice = '';
-  const failuresBefore = FALLBACK.counters.identityFailures;
+  const failuresBefore = FALLBACK.metrics.counters.identityFailures;
   if (idv) FALLBACK.handshake.sealedHandleOpaque(CURTAIN.self, idv.b);
   if (hello) FALLBACK.handshake.sealedHandleOpaque(CURTAIN.self, hello.b);
   await new Promise((resolve) => setTimeout(resolve, 400));
@@ -296,8 +298,8 @@ check(
   check('no refusal is spoken, so nobody is told', !FALLBACK.state.notice, FALLBACK.state.notice);
   check(
     'no identity failure is counted either',
-    FALLBACK.counters.identityFailures === failuresBefore,
-    FALLBACK.counters.identityFailures,
+    FALLBACK.metrics.counters.identityFailures === failuresBefore,
+    FALLBACK.metrics.counters.identityFailures,
   );
   check('and the pair still has no keys', !!held && !held.keys, { keys: !!(held && held.keys) });
 }

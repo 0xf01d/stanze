@@ -247,6 +247,7 @@ win().e2eApp = {
     fileRefused: counters.fileRefused,
     fileCancelled: counters.fileCancelled,
     replayDrops: counters.replayDrops,
+    seqGaps: counters.seqGaps,
     confirmFailures: counters.confirmFailures,
     identityFailures: counters.identityFailures,
     workerErrors: state.workerErrors,
@@ -559,8 +560,8 @@ function restorePrefs() {
   // A hidden tab mutes the microphone unless the guest said otherwise, and the
   // answer comes back with the other switches. It is read before any listener
   // is wired, so the first tab change already acts on the stored choice.
-  devicesOwn.muteOnHidden = load('mutehidden') !== '0';
-  $('mute-hidden').checked = devicesOwn.muteOnHidden;
+  state.muteOnHidden = load('mutehidden') !== '0';
+  $('mute-hidden').checked = state.muteOnHidden;
   // A guest without a camera holds a tile by default, so the switch hides those
   // tiles. The older key that stored the opposite meaning is dropped.
   state.voiceTiles = load('hidevoicetiles') !== '1';
@@ -822,7 +823,7 @@ function wireSwitches() {
   // switch only writes that; the next tab change acts on it.
   const muteHidden = $('mute-hidden');
   muteHidden.addEventListener('change', () => {
-    devicesOwn.muteOnHidden = muteHidden.checked;
+    state.muteOnHidden = muteHidden.checked;
     store('mutehidden', muteHidden.checked ? 1 : 0);
   });
 }

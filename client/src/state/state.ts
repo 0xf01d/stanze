@@ -76,6 +76,11 @@ export const state = {
   spotlight: '', // peer id or 'self' while one guest holds the large area
 
   // Sealed state for one join: the worker, the identity and the counters die with it.
+  statsTimer: null, // the panel's poll, a handle the browser test reads
+  micAway: false, // the microphone muted because the tab went away
+  muteOnHidden: true, // the switch that decides whether that happens
+  lostSource: null, // the noise played while the socket is down
+  wasmOk: false, // /pq.wasm loaded and the self test passed once
   wasmTest: null, // the result of that self test, for the stats panel
   identity: null, // our per-call key bundle, wiped in leave
   idKey: null, // our long-term Ed25519 identity; a WebCrypto one lives for this page only
