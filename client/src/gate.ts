@@ -21,10 +21,12 @@ import {
   b64e,
   chatAAD,
   cleanSealedName,
+  eligible,
   forEachReachable,
   pairLabel,
   pqCall,
   pqModule,
+  proved,
   reachable,
   sealUtf8,
   sealedSendOpaque,
@@ -187,7 +189,7 @@ function claimFrame() {
 // the proof is held by the far side and replayed at the proof, so a claim that
 // overtakes its pair is delivered late rather than dropped.
 export function announceClaim(peer) {
-  if (!peer || !peer.keys || !peer.pass || !peer.pass.done) return;
+  if (!proved(peer)) return;
   const frame = claimFrame();
   if (frame) sealedSend(peer, frame);
 }
@@ -408,11 +410,13 @@ export function setWaitingRoom(on) {
   }
 }
 
-// askRoot sends the hand-over request over every proved pair: only the page
-// with the room's identity answers it, and it answers with a role claim.
+// askRoot sends the hand-over request over every pair that proved the room: only
+// the page with the room's identity answers it, and it answers with a role claim.
+// The rule is `eligible`: a pair that has not proved the passphrase has nothing
+// to hand over, and a held guest is not in the room the role is about.
 export function askRoot(why) {
   for (const peer of state.peers.values()) {
-    if (peer.pass && peer.pass.done && !peer.waiting) handOver(peer, why);
+    if (eligible(peer)) handOver(peer, why);
   }
 }
 
