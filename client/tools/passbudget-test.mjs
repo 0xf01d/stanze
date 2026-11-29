@@ -39,7 +39,7 @@ globalThis.stanzePQ = {
 class ShimIDB {
   constructor() {
     this.stores = new Map();
-    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget'])
+    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap'])
       this.stores.set(name, new Map());
   }
 
