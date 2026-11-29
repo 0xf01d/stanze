@@ -55,9 +55,8 @@ type PageTab = {
   offer: HTMLElement | null;
 };
 
-// pageStats is what the panel did, in the shape a test reads: the ids of the
-// zones whose page is open, the ones whose URL was refused, and the offers a
-// guest pressed. It is the observable of `client/tools/sidepanel-test.mjs`.
+// pageStats is what the panel did: the pages it opened and closed, the URLs it
+// refused, the offers a guest pressed and the frames it made.
 export const pageStats = {
   opened: 0,
   closed: 0,

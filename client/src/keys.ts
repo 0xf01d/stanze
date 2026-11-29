@@ -176,8 +176,8 @@ export function walkSpeed(running: boolean): number {
 }
 
 // moveLabel is the words a screen reader gets for the map: the letters in force
-// and the modifier that runs. It is rebuilt when a binding changes, so the label
-// never names a key the walker no longer reads.
+// and the modifier that runs. It is rebuilt from the binding in force, so the
+// label never names a key the walker does not read.
 export function moveLabel(): string {
   const keys = moveKeys();
   return (

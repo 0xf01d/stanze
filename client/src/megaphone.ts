@@ -129,9 +129,9 @@ export const SILENT_KIND = 'silent';
 // It is not a distance a person is meant to notice; it is the width of the claim
 // the receiver will believe. The number it replaces was infinity, and infinity is
 // the one value a sender-written place must not be able to buy (issue #188): a
-// place is a number a peer writes, and the megaphone was the one rule that let a
-// number buy the whole room instead of a bubble. One room is the most a claim is
-// worth, and a claim from outside the room this listener stands in is not a stage.
+// place is a number a peer writes, and an unbounded reach is the one thing a
+// number must not buy. One room is the most a claim is worth, and a claim from
+// outside the room this listener stands in is not a stage.
 export const SPEAKER_REACH = 1600;
 
 // A zone of a place, as the pair rule carries it: enough to know which area it

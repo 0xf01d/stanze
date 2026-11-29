@@ -472,12 +472,12 @@ export function partsDrop(buf: Parts) {
 // A legal widest chain is unaffected: claimSlices already cuts at exactly these
 // numbers, so every slice it emits passes.
 export function partsPut(buf: Parts, ci: number, raw: unknown): { chain: Link[] } | null {
-  // `ci` indexes the buffer, so it has to be an index and nothing else. A value
-  // that is not a safe integer used to pass both comparisons below (NaN compares
-  // false to each) and file its slice at a property no array slot ever reads,
-  // while its links and bytes were charged to the run: the assembly could then
-  // never complete, and a peer could spend its whole budget on slices that fill
-  // no slot. The `Number(obj.ci)` at the call site is a conversion, not a check.
+  // `ci` indexes the buffer, so it has to be an index and nothing else: a value
+  // that is not a safe integer passes both comparisons below (NaN compares false
+  // to each) and files its slice at a property no array slot ever reads, while
+  // its links and bytes are charged to the run, so the assembly can never
+  // complete and a peer can spend its whole budget on slices that fill no slot.
+  // The `Number(obj.ci)` at the call site is a conversion, not a check.
   if (!buf || !Number.isSafeInteger(ci) || ci < 0 || ci >= buf.ct) return null;
   if (buf.parts[ci]) return null;
   const links = linksOf(raw);
