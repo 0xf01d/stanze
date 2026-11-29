@@ -43,18 +43,6 @@ import {
   uiText,
 } from './bounds.js';
 
-// uiStats is what this page did with what a map asked for: the boxes it drew,
-// the boxes it took down, the rows it added and the rows it dropped. It is the
-// observable a headless test reads, the way `navStats` is for a link.
-export const uiStats = {
-  boxes: 0,
-  closed: 0,
-  rows: 0,
-  removed: 0,
-  refused: 0,
-  picks: 0,
-};
-
 // One button of a box, as far as this page trusts it: an id, a label and one of
 // the six class words WA names. It never carries code: the callback is the
 // frame's, and a click is a message.
@@ -111,12 +99,6 @@ export function uiReset() {
   boxes = [];
   for (const one of rows) one.root.remove();
   rows = [];
-  uiStats.boxes = 0;
-  uiStats.closed = 0;
-  uiStats.rows = 0;
-  uiStats.removed = 0;
-  uiStats.refused = 0;
-  uiStats.picks = 0;
   if (host.changed) host.changed();
 }
 
@@ -151,18 +133,12 @@ export function uiRows(): { id: string; text: string }[] {
 export function uiBox(id: unknown, message: unknown, buttons: unknown, link: unknown): string {
   const key = uiId(id);
   const text = uiText(message);
-  if (!key || !text) {
-    uiStats.refused++;
-    return '';
-  }
+  if (!key || !text) return '';
   // Re-opening an id this page already holds is the same box saying something
   // new, not a second box: a script that keeps its box updated must not spend
   // the cap on its own id. The old node goes and the new one takes its place.
   if (boxes.some((one) => one.id === key)) uiClose(key);
-  if (boxes.length >= UI_PANELS_MAX) {
-    uiStats.refused++;
-    return '';
-  }
+  if (boxes.length >= UI_PANELS_MAX) return '';
   const list: UiButton[] = [];
   for (const one of Array.isArray(buttons) ? buttons : []) {
     if (list.length >= UI_BUTTONS_MAX) break;
@@ -224,7 +200,6 @@ export function uiBox(id: unknown, message: unknown, buttons: unknown, link: unk
     root.append(bar);
   }
   boxes.push({ id: key, root, text, buttons: list, link: url });
-  uiStats.boxes++;
   if (host.boxes) host.boxes.appendChild(root);
   if (host.changed) host.changed();
   return key;
@@ -246,32 +221,26 @@ function hostOf(url: string): string {
 function pickClick(boxId: string, buttonId: string) {
   const one = boxes.find((b) => b.id === boxId);
   if (!one || !one.buttons.some((b) => b.id === buttonId)) return;
-  uiStats.picks++;
   if (host.pick) host.pick(boxId, buttonId);
 }
 
-// uiClose is `WA.ui.closePopup`: it answers whether there was a box to close.
-export function uiClose(id: unknown): boolean {
+// dropOne takes the one box or row of this list named `id` down, and answers
+// whether there was one. It is the whole of close and remove: both name one
+// entry by an id a map chose and both drop it from the list and the page.
+function dropOne(list: Box[] | Row[], id: unknown): boolean {
   const key = uiId(id);
   if (!key) return false;
-  const at = boxes.findIndex((one) => one.id === key);
+  const at = list.findIndex((one) => one.id === key);
   if (at < 0) return false;
-  const gone = boxes[at];
-  boxes = boxes.slice(0, at).concat(boxes.slice(at + 1));
-  gone.root.remove();
-  uiStats.closed++;
+  list[at].root.remove();
+  list.splice(at, 1);
   if (host.changed) host.changed();
   return true;
 }
 
-// uiCloseAll takes every box down and answers how many went.
-export function uiCloseAll(): number {
-  const n = boxes.length;
-  for (const one of boxes) one.root.remove();
-  boxes = [];
-  uiStats.closed += n;
-  if (host.changed) host.changed();
-  return n;
+// uiClose is `WA.ui.closePopup`: it answers whether there was a box to close.
+export function uiClose(id: unknown): boolean {
+  return dropOne(boxes, id);
 }
 
 // uiMenu is `WA.ui.registerMenuCommand`: one row under a slot this page already
@@ -280,17 +249,11 @@ export function uiCloseAll(): number {
 export function uiMenu(id: unknown, text: unknown): string {
   const key = uiId(id);
   const words = uiLabel(text);
-  if (!key || !words) {
-    uiStats.refused++;
-    return '';
-  }
+  if (!key || !words) return '';
   // A second registration under one id replaces the first rather than stacking,
   // for the same reason a box re-opens in place.
   if (rows.some((one) => one.id === key)) uiRemove(key);
-  if (rows.length >= UI_ROWS_MAX) {
-    uiStats.refused++;
-    return '';
-  }
+  if (rows.length >= UI_ROWS_MAX) return '';
   // The row is the same three nodes a menu row of this page's own is: a tick
   // gutter, the words, and no form control. It carries `menu-choice`, so the
   // panel's own arrow-key walk finds it.
@@ -307,7 +270,6 @@ export function uiMenu(id: unknown, text: unknown): string {
   root.append(tick, wordsNode);
   root.addEventListener('click', () => rowClick(key));
   rows.push({ id: key, root, text: words });
-  uiStats.rows++;
   if (host.rows) host.rows.appendChild(root);
   if (host.changed) host.changed();
   return key;
@@ -317,23 +279,13 @@ export function uiMenu(id: unknown, text: unknown): string {
 // end that holds the map's callback.
 function rowClick(id: string) {
   if (!rows.some((one) => one.id === id)) return;
-  uiStats.picks++;
   if (host.menu) host.menu(id);
 }
 
 // uiRemove is the `remove()` half of the handle WA hands back. It answers
 // whether there was a row to remove.
 export function uiRemove(id: unknown): boolean {
-  const key = uiId(id);
-  if (!key) return false;
-  const at = rows.findIndex((one) => one.id === key);
-  if (at < 0) return false;
-  const gone = rows[at];
-  rows = rows.slice(0, at).concat(rows.slice(at + 1));
-  gone.root.remove();
-  uiStats.removed++;
-  if (host.changed) host.changed();
-  return true;
+  return dropOne(rows, id);
 }
 
 // uiSink is the page's end of `WA.ui` exactly as `startScript` takes it: one
