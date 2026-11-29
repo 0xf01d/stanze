@@ -24,7 +24,7 @@ module in `src` has no row yet.
 | [src/megaphone.ts](src/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 192 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
 | [src/roomapi.ts](src/roomapi.ts) | 216 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
-| [src/state.ts](src/state.ts) | 228 | The client state, one object per page. |
+| [src/state.ts](src/state.ts) | 232 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 504 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 67 | What the browser keeps between loads, under a `rooms.` prefix. |
@@ -38,9 +38,9 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/room.ts](src/room.ts) | 512 | Create, join, wait, leave, and the lobby that drives them. |
+| [src/room.ts](src/room.ts) | 513 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/signaling.ts](src/signaling.ts) | 248 | The websocket frames, both directions. |
+| [src/signaling.ts](src/signaling.ts) | 253 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 385 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 1415 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 442 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
@@ -68,11 +68,11 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1155 | The post-quantum handshake of a pair. |
-| [src/sealed.ts](src/sealed.ts) | 486 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1171 | The post-quantum handshake of a pair. |
+| [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
-| [src/identity.ts](src/identity.ts) | 727 | The pinned identity of a peer and its fingerprint rows. |
+| [src/identity.ts](src/identity.ts) | 757 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
 | [src/bans.ts](src/bans.ts) | 122 | The bans this browser holds, keyed by the fingerprint a peer proved, read before a pair is given keys. |
 | [src/wasm.ts](src/wasm.ts) | 247 | Loading the post-quantum module, and its self test. |
@@ -90,7 +90,7 @@ module in `src` has no row yet.
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 273 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 275 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
-| [src/positions.ts](src/positions.ts) | 547 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
+| [src/positions.ts](src/positions.ts) | 574 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 979 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/playerapi.ts](src/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
 | [src/events.ts](src/events.ts) | 120 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |

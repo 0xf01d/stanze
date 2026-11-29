@@ -28,6 +28,16 @@
  *      is still 'fresh'. The fix must not swallow the real alarm.
  *   4. The peer half: a fingerprint pinned before a reload is `known` after it,
  *      in both shapes, and the reload is not reported as a change.
+ *   5. Issue 222: the sealed shape signs with a seed the page still holds, so a
+ *      signature made *after* ensureIdentity returns is a signature of that key.
+ *      The stub below is honest about it -- it answers with the seed it was
+ *      given -- so a seed that has been emptied answers with 32 zero bytes and
+ *      the check fails on the tree before the fix.
+ *   6. With static/pq.wasm in the tree, the same thing is proved for real: the
+ *      shipped module draws the identity, signs for it, and idverify accepts the
+ *      signature, on a fresh page and again after a reload. That is the
+ *      assertion a stub can never fake. Without the artifact the section says so
+ *      and the rest still runs (the artifacts are generated and gitignored).
  *
  * The two shapes are driven through the real `ensureIdentity`, by giving the
  * module a `crypto.subtle` that answers Ed25519 the way a browser that has it
@@ -47,9 +57,11 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -65,6 +77,43 @@ function check(name, ok, detail) {
   if (!ok) fails++;
   const extra = detail === undefined ? '' : '  [' + JSON.stringify(detail) + ']';
   console.log((ok ? 'PASS  ' : 'FAIL  ') + name + extra);
+}
+
+// b64 is the one encoding every signature in this file is made over: what a
+// caller hands the module is base64 of the exact bytes that were signed.
+const b64 = (text) => Buffer.from(String(text), 'utf8').toString('base64');
+
+// verifyResult is the bridge's whole answer, so a failure prints the reason and
+// not just `false`. It goes through whatever `stanzePQ` is installed at the
+// moment of the call: the honest stub, or the real module in section 6.
+function verifyResult(pub, msg, sig) {
+  try {
+    return JSON.parse(globalThis.stanzePQ.idverify(JSON.stringify({ id: pub, msg, sig })));
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
+// verify is the question a peer asks: does this signature belong to this key?
+function verify(pub, msg, sig) {
+  return verifyResult(pub, msg, sig).ok === true;
+}
+
+// zeroedSignature is the bug in issue 222, spelled out: the signature a sealed
+// page produces once its seed has been filled with zeros. It is a perfectly
+// well-formed 64 byte Ed25519 signature, which is why nothing looked wrong --
+// it simply verifies under the public key of 32 zero bytes and under no other.
+// The check below uses it as the control: the signature the page actually sends
+// must not be this one.
+function zeroedSignature(msg) {
+  try {
+    const out = JSON.parse(
+      globalThis.stanzePQ.idsign(JSON.stringify({ seed: Buffer.alloc(32).toString('base64'), msg })),
+    );
+    return out && out.sig ? out.sig : '';
+  } catch {
+    return '';
+  }
 }
 
 // ------------------------------------------------------------------ the DOM
@@ -245,18 +294,63 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
 // ------------------------------------------------------------- the identity
 //
-// The module calls the wasm bridge for the fingerprint and for seed signing. The
-// bridge is a stub of the three calls it makes, with the real shape of the
-// answers: base64 in, base64 out. The fingerprint is not the real pq fingerprint
-// -- it is a stable function of the public key, which is all a pin compares --
-// and the seed signature is the real Ed25519 path only where the page has no
-// WebCrypto Ed25519 (the sealed shape signs in the module in a real browser too).
+// The module calls the wasm bridge for the fingerprint and for signing. The
+// fingerprint is not the real pq fingerprint -- it is a stable function of the
+// public key, which is all a pin compares.
+//
+// Signing and verifying are NOT stubs. They were, and that is why the whole
+// suite was green on a seed that had already been emptied (issue 222): `idsign`
+// answered a constant and `idverify` answered true, so the seed was never read,
+// and a zeroed one passed every check in every file. Node has Ed25519
+// synchronously and a raw 32 byte key is one fixed DER prefix away from a
+// KeyObject, so the bridge below is the real arithmetic. A signature verifies
+// under the key whose seed made it and under nothing else -- which is exactly
+// what the sealed shape had lost, because 32 zero bytes is itself a valid seed
+// and the page went on producing well-formed signatures of a key nobody had
+// ever published.
 //
 // A `subtle` that refuses Ed25519 is how an older browser is spelled: createIdentity
 // falls back to the module's idgen, which is what the sealed path is.
+const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
+const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
+
+// publicKeyOf turns the 32 raw bytes the module publishes into a KeyObject.
+function publicKeyOf(raw) {
+  const bytes = Buffer.from(raw);
+  if (bytes.length !== 32) return null;
+  return nodeCrypto.createPublicKey({
+    key: Buffer.concat([SPKI_ED25519, bytes]),
+    format: 'der',
+    type: 'spki',
+  });
+}
+
+// privateKeyOf turns a 32 byte seed into the key that seed draws. This is what
+// the module does with `idsign`, byte for byte.
+function privateKeyOf(seed) {
+  const bytes = Buffer.from(seed);
+  if (bytes.length !== 32) return null;
+  return nodeCrypto.createPrivateKey({
+    key: Buffer.concat([PKCS8_ED25519, bytes]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+}
+
 function stubPQ() {
   globalThis.stanzePQ = {
-    idgen: () => JSON.stringify({ seed: 'c2VlZA==', pub: 'cHVi' }),
+    // A fresh key per call, in the module's own encoding: the seed is the last
+    // 32 bytes of the pkcs8 and the public half is the raw 32.
+    idgen: () => {
+      const pair = nodeCrypto.generateKeyPairSync('ed25519');
+      const seed = Buffer.from(pair.privateKey.export({ format: 'der', type: 'pkcs8' })).subarray(
+        PKCS8_ED25519.length,
+      );
+      const pub = Buffer.from(pair.publicKey.export({ format: 'der', type: 'spki' })).subarray(
+        SPKI_ED25519.length,
+      );
+      return JSON.stringify({ seed: seed.toString('base64'), pub: pub.toString('base64') });
+    },
     idfp: (json) => {
       const { id } = JSON.parse(json);
       // Five groups of four base32 letters, from a hash of the key itself, so
@@ -279,8 +373,34 @@ function stubPQ() {
         out.slice(16, 20);
       return JSON.stringify({ fp });
     },
-    idsign: () => JSON.stringify({ sig: 'bW9kdWxlLXNpZw==' }),
-    idverify: () => JSON.stringify({ ok: true }),
+    // The seed in, a signature over the base64-decoded message out. A zeroed
+    // seed is a legitimate seed, so this answers with a signature that verifies
+    // under the public key of 32 zero bytes and under nothing else -- the same
+    // silent nonsense a real browser produced, and now visible to a check.
+    idsign: (json) => {
+      const { seed, msg } = JSON.parse(json);
+      const key = privateKeyOf(Buffer.from(String(seed || ''), 'base64'));
+      if (!key) return JSON.stringify({ error: 'bad seed' });
+      const sig = nodeCrypto.sign(null, Buffer.from(String(msg || ''), 'base64'), key);
+      return JSON.stringify({ sig: sig.toString('base64') });
+    },
+    // The question a peer asks, answered the way the far side asks it.
+    idverify: (json) => {
+      const { id, msg, sig } = JSON.parse(json);
+      const key = publicKeyOf(Buffer.from(String(id || ''), 'base64'));
+      if (!key) return JSON.stringify({ ok: false, error: 'bad id' });
+      try {
+        const ok = nodeCrypto.verify(
+          null,
+          Buffer.from(String(msg || ''), 'base64'),
+          key,
+          Buffer.from(String(sig || ''), 'base64'),
+        );
+        return JSON.stringify({ ok });
+      } catch {
+        return JSON.stringify({ ok: false });
+      }
+    },
   };
 }
 
@@ -313,6 +433,13 @@ stubPQ();
 // ---------------------------------------------------------------- the checks
 
 // ---- 1. the sealed shape reopens across a reload, and is 'kept'
+//
+// Issue 222 lives here. The sealed shape signs with a seed, so the check that
+// matters is not that a string comes back -- it always did -- but that the
+// signature a page sends after ensureIdentity returns verifies under the public
+// key that page published. The stub above verifies the way the real module does
+// (a signature only ever checks out under the seed that made it), so an emptied
+// seed fails this and nothing else had to be faked.
 {
   db.reset();
   setSubtle(subtleWithoutEd25519());
@@ -322,6 +449,13 @@ stubPQ();
   check('a browser without WebCrypto Ed25519 gets the sealed shape', keyA.kind === 'sealed', keyA.kind);
   check('the sealed record was written', db.row('id', 'self').kind === 'sealed', db.row('id', 'self').kind);
   check('the first load reports the identity kept', first.state.device === 'kept', first.state.device);
+  // The fresh page: a signature made now, after ensureIdentity has returned,
+  // must be this key's signature.
+  check(
+    'a fresh sealed identity signs for its own public key',
+    verify(keyA.pub, 'bXNn', await keyA.sign('bXNn')),
+    { pub: keyA.pub },
+  );
 
   // The reload: a fresh module over the same database.
   const second = await page();
@@ -336,10 +470,17 @@ stubPQ();
     after: keyB.fp,
   });
   check("a sealed reload says 'kept', not 'fresh'", second.state.device === 'kept', second.state.device);
+  // The reload is the path that was worse than broken: the key was proved, the
+  // seed was then emptied, and the page said 'kept'. Both halves are checked.
   check(
-    'the reopened key can still sign and prove itself',
-    keyB.kind === 'sealed' && (await keyB.sign('bXNn')) === 'bW9kdWxlLXNpZw==',
-    keyB.kind,
+    'a reloaded sealed identity still signs for its own public key',
+    verify(keyB.pub, 'bXNn', await keyB.sign('bXNn')),
+    { pub: keyB.pub },
+  );
+  check(
+    'and a handshake-shaped signature from the reloaded key verifies too',
+    verify(keyB.pub, b64('pq-e2e v2 transcript'), await keyB.sign(b64('pq-e2e v2 transcript'))),
+    { pub: keyB.pub },
   );
 }
 
@@ -498,6 +639,129 @@ stubPQ();
     pageOnly,
   );
   check('the fresh note keeps the failure', /could not be reopened/.test(fresh), fresh);
+}
+
+// ---- 6. the report is not inverted: a record whose key will not sign is not 'kept'
+//
+// The other half of issue 222. reopenIdentity proved a key and then the page
+// emptied the seed that key signs with, so 'kept' -- the word this UI uses for
+// an attacker's identity coming back -- was printed over an identity no peer
+// could verify. The rule that replaces it: the word is decided by a signature
+// made on the key this call hands back, after the record has been written.
+//
+// The record built here is a real one, sealed by the shipped code, with one
+// field swapped: the public half is another identity's. It decrypts fine, so
+// nothing about the envelope is at fault; the key it rebuilds simply does not
+// sign for the half it was stored under, which is the shape of the bug.
+{
+  db.reset();
+  setSubtle(subtleWithoutEd25519());
+  const made = await page();
+  const madeKey = await made.ensureIdentity();
+  await settle();
+  const genuine = db.row('id', 'self');
+  const otherPub = JSON.parse(globalThis.stanzePQ.idgen()).pub;
+  db.seed('id', 'self', { ...genuine, pub: otherPub });
+
+  const third = await page();
+  const keyC = await third.ensureIdentity();
+  await settle();
+  check(
+    'a record whose secret does not sign for its public half is not reported as kept',
+    third.state.device !== 'kept',
+    third.state.device,
+  );
+  check(
+    'and that load says the stored key was unusable rather than inventing a quiet word',
+    third.state.device === 'fresh',
+    third.state.device,
+  );
+  check(
+    'and the key it hands out really signs, which the word above says it did not inherit',
+    !!keyC && verify(keyC.pub, 'bXNn', await keyC.sign('bXNn')),
+    { pub: keyC && keyC.pub, was: madeKey && madeKey.pub },
+  );
+}
+
+// ---- 7. the same two facts on the real module, when the artifact is here
+//
+// Everything above drives the shipped identity.ts over a stand-in for pq.wasm.
+// That stand-in is honest about seeds, but it is still a stand-in, and issue 222
+// is a failure only the real Ed25519 arithmetic can settle: a signature over 32
+// zero bytes is a well-formed string that verifies under nothing. So, when
+// static/pq.wasm has been built in this tree, the shipped module draws the
+// identity, signs for it, and the shipped idverify is asked whether the
+// signature is the key's -- on a fresh page and again after a reload.
+//
+// The artifact is generated and gitignored, so a checkout that has never run
+// ./build.sh says so and the rest of the file still runs.
+const rootDir = path.resolve(clientDir, '..');
+const wasmPath = path.join(rootDir, 'static/pq.wasm');
+const execPath = path.join(rootDir, 'static/wasm_exec.js');
+if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
+  // wasm_exec.js is a classic script that defines globalThis.Go, so it is run in
+  // this context rather than imported. Go.run parks on the module's own
+  // `select {}` and never resolves, which is why it is not awaited.
+  vm.runInThisContext(fs.readFileSync(execPath, 'utf8'), { filename: 'wasm_exec.js' });
+  const go = new globalThis.Go();
+  const started = await WebAssembly.instantiate(fs.readFileSync(wasmPath), go.importObject);
+  go.run(started.instance);
+  // The module installs its whole bridge once the program is running under the
+  // scheduler, a few turns of the event loop away. It replaces the stand-in the
+  // sections above installed, so the wait is for a call the stand-in does not
+  // have: if it only looked for `idverify` it would find the stub's and go on
+  // testing the stub.
+  for (let i = 0; i < 600 && !(globalThis.stanzePQ && globalThis.stanzePQ.gen); i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  check(
+    'the real pq.wasm started',
+    !!(globalThis.stanzePQ && globalThis.stanzePQ.gen && globalThis.stanzePQ.idsign),
+  );
+
+  db.reset();
+  setSubtle(subtleWithoutEd25519());
+  const first = await page();
+  const keyA = await first.ensureIdentity();
+  await settle();
+  check('the real module draws the sealed identity', keyA.kind === 'sealed', keyA.kind);
+  check('the real fingerprint has the shape the module prints', /^[a-z2-7]{4}(-[a-z2-7]{4}){4}$/.test(keyA.fp), keyA.fp);
+  const freshSig = await keyA.sign(b64('pq-e2e v2 transcript'));
+  check(
+    'a fresh sealed identity signature verifies on the real module',
+    verify(keyA.pub, b64('pq-e2e v2 transcript'), freshSig),
+    { ok: verifyResult(keyA.pub, b64('pq-e2e v2 transcript'), freshSig) },
+  );
+
+  const second = await page();
+  const keyB = await second.ensureIdentity();
+  await settle();
+  check('the real module reopens the same public key', keyB.pub === keyA.pub, {
+    before: keyA.pub,
+    after: keyB.pub,
+  });
+  check('the reload on the real module says kept', second.state.device === 'kept', second.state.device);
+  const backSig = await keyB.sign(b64('pq-e2e v2 transcript'));
+  check(
+    'a reloaded sealed identity signature verifies on the real module',
+    verify(keyB.pub, b64('pq-e2e v2 transcript'), backSig),
+    { ok: verifyResult(keyB.pub, b64('pq-e2e v2 transcript'), backSig) },
+  );
+  check(
+    'and the signature the page sends belongs to the key the page published',
+    // Ed25519 is deterministic, so signing the same bytes twice gives the same
+    // signature: that is not the question. The question is whether the seed the
+    // page signs with is the one that draws the published half. A zeroed seed is
+    // the bug -- it is a well-formed signature of a key nobody has been told
+    // about -- so it is made here on the same module, over the same bytes, and
+    // must not verify under this page's key.
+    !verify(keyB.pub, b64('pq-e2e v2 transcript'), zeroedSignature(b64('pq-e2e v2 transcript'))) &&
+      verify(keyB.pub, b64('pq-e2e v2 transcript'), backSig),
+    { zeroed: zeroedSignature(b64('pq-e2e v2 transcript')).slice(0, 12) + '...', bytes: backSig.length },
+  );
+} else {
+  console.log(
+    'skip: no static/pq.wasm in this tree, so the real-module half did not run; ./build.sh wasm enables it',
+  );
 }
 
 try {

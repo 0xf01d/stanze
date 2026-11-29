@@ -78,7 +78,7 @@ type server struct {
 	readTimeout time.Duration
 	joinTimeout time.Duration
 
-	// mint is the relay credential minted only when a pair has proved itself.
+	// mint is the relay credential, minted for one named pair of a connection.
 	mint turnMinter
 
 	budgetMu sync.Mutex
@@ -449,11 +449,21 @@ func (s *server) tooBig(p *Peer, code string) {
 }
 
 // handleIce answers a relay request. A credential is a portable UDP relay, so
-// it is only minted once a pair of this connection has proved itself: the
-// client sends {"t":"ice","to":<peer>} after that pair finished its handshake.
-// A frame with no target means "after any proven pair", so the first proven
-// frame of the connection mints it. Minting twice for one connection is
-// refused, which keeps one join to one credential.
+// it is minted only for a pair this connection names: the frame is
+// {"t":"ice","to":<peer>}, sent by the page once that pair has proved itself.
+//
+// The handshake is sealed and handleEnc forwards it without decoding it, so
+// "the pair proved itself" is not a fact this server can read; what it can read
+// is the frame. Three checks, all of them this server's own knowledge:
+//
+//   - the name must be a live member of this room, and not the sender, so a
+//     credential is never minted for a pair that cannot exist;
+//   - one connection mints once (p.iceMinted), so one join buys one credential
+//     however many pairs it has;
+//   - a frame that names nobody — an empty `to` or `*` — is refused with
+//     `sealed-only`, the answer an old page gets for every frame this server
+//     stopped speaking. The wildcard ask used to mint a portable relay for a
+//     socket in an empty room that had sent one frame and nothing else (#223).
 //
 // It returns sent=true when the frame was an ice request (and ok=false when the
 // connection must be dropped).
@@ -466,7 +476,11 @@ func (s *server) handleIce(p *Peer, conn *websocket.Conn, m clientMsg) (sent, ok
 		p.writeNow(conn, serverMsg{T: "error", Code: "relay-off"})
 	case p.iceMinted:
 		p.writeNow(conn, serverMsg{T: "error", Code: "relay-exhausted"})
-	case m.To != "" && m.To != "*":
+	case m.To == "" || m.To == "*":
+		// No name, no pair. Only a page from before this rule asks this way,
+		// and the reload that fixes it is what `sealed-only` already says.
+		p.writeNow(conn, serverMsg{T: "error", Code: "sealed-only"})
+	default:
 		// The target must be another member of the same room: a credential is
 		// never minted for a pair that cannot exist.
 		room := s.hub.roomOf(p)
@@ -475,8 +489,6 @@ func (s *server) handleIce(p *Peer, conn *websocket.Conn, m clientMsg) (sent, ok
 		} else {
 			s.mintFor(p, conn)
 		}
-	default:
-		s.mintFor(p, conn)
 	}
 	return true, true
 }
@@ -864,9 +876,8 @@ func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg, addr str
 	existing := s.hub.peersOf(room, p.id)
 
 	// Relay credentials are not part of the join. A credential is a portable
-	// UDP relay, so it is only minted once a pair of this connection has
-	// proved itself and asked for one, and it stays valid for minutes, not
-	// hours.
+	// UDP relay, so it is minted only for a pair the page names, once that
+	// pair is proved, and it stays valid for minutes, not hours.
 
 	// The join names nobody: no roster, no role, no waiting flag. A guest that
 	// holds the room id learns nothing here, and the members learn of it from

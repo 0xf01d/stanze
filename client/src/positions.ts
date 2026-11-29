@@ -11,7 +11,17 @@
 
 import { state } from './state.js';
 import { clamp } from './util.js';
-import { aadOf, b64d, b64e, fileAAD, fileHead, pqCall, pqModule, sealBatch } from './sealed.js';
+import {
+  aadOf,
+  b64d,
+  b64e,
+  fileAAD,
+  fileHead,
+  pqCall,
+  pqModule,
+  reachable,
+  sealBatch,
+} from './sealed.js';
 import { PART_MAX, posPartOf } from './part.js';
 import type { Point } from './proximity.js';
 
@@ -397,6 +407,14 @@ export function shouldSend(now: number, lastAt: number, moving: boolean, edge: b
 // than a gap. The channel is looked up here and not kept, because the pair
 // drops and rebuilds it under a live call.
 //
+// A pair the waiting room has not let in is skipped too, and by `reachable`,
+// which is the rule `sealed.ts` owns and the dispatcher reads: a held guest is
+// routed, and a position frame is room content like a chat line or a file
+// offer. The data channel does not pass the dispatcher's guard, so the rule is
+// asked here rather than spelled a second time; without it a guest held at the
+// door broadcast its walk at thirty a second while its own page believed it was
+// outside.
+//
 // The burst is one crossing, not one per pair. The floor of a seal is the
 // boundary and not the cipher, so forty pairs written one at a time pay forty
 // floors for forty sixteen-byte frames; `sealBatch` hands the module the whole
@@ -407,8 +425,9 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
   const encoder = new TextEncoder();
   const batch: { peer: any; n: number; key: string; aad: Uint8Array; pt: Uint8Array }[] = [];
   for (const peer of peerList) {
-    const dc = peer && peer.dc;
-    if (!dc || dc.readyState !== 'open' || !peer.keys) continue;
+    if (!reachable(peer)) continue;
+    const dc = peer.dc;
+    if (!dc || dc.readyState !== 'open') continue;
     const key = state.self + '|' + peer.id;
     const n = markOf(seqOut, key, peer) || 0;
     const body = { k: 'pos', ...frame, n };
@@ -450,8 +469,16 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
 // posOnMessage opens one position frame of a peer. It answers the frame for the
 // avatar layer, or null for anything that is not a legal one. A hostile page
 // can send anything, so every field is bounded before it is used.
+//
+// The thread the channel arrives on does not pass the dispatcher's waiting-room
+// guard (#189), so the guard is asked here, first and before the frame is even
+// opened: a held peer's place is not room news. `reachable` is the same rule the
+// send side asks, and the same one the dispatcher names in WAITING_OK's inverse,
+// so the door has one spelling on both ends of the channel. Without it a guest
+// the room refused was handed a live map of every admitted guest walking, which
+// is the input the earshot judge reads.
 export function posOnMessage(peer: any, raw: any): PosFrame | null {
-  if (!raw || typeof raw.s !== 'string' || !peer || !peer.keys) return null;
+  if (!raw || typeof raw.s !== 'string' || !reachable(peer)) return null;
   const body = openBody(peer, raw.s);
   if (!body || body.k !== 'pos') return null;
   const n = Number(body.n);

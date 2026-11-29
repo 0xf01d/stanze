@@ -438,8 +438,8 @@ func TestFullQueueDropsForTheReceiver(t *testing.T) {
 
 // ---------------------------------------------------------------- M6
 
-// A relay credential is a portable UDP relay, so it is not part of the join
-// and is minted once, for a pair that exists in the room.
+// A relay credential is a portable UDP relay, so it is not part of the join and
+// is minted once, for a pair the page names and this room holds.
 func TestRelayMintedOnRequestOnlyOnce(t *testing.T) {
 	cfg := &Config{Turn: true, TurnSecret: "s3cret", TurnPublicIP: "203.0.113.7",
 		TurnPort: 3478, TurnMinPort: 49200, TurnMaxPort: 49300, TurnRealm: "stanze",
@@ -455,6 +455,22 @@ func TestRelayMintedOnRequestOnlyOnce(t *testing.T) {
 	if _, ok := joined["ice"]; ok {
 		t.Fatalf("the join still carries relay credentials: %v", joined)
 	}
+
+	// No name, no pair. The wildcard ask is the cheapest frame in the protocol
+	// and it used to buy a portable relay with nothing behind it: a socket in
+	// an empty room that sent this one frame was handed one (#223).
+	a.send(map[string]any{"t": "ice"})
+	if m, ok := a.next("error", 2*time.Second); !ok || m["code"] != "sealed-only" {
+		t.Fatalf("an unnamed ask was answered: %v", m)
+	}
+	a.send(map[string]any{"t": "ice", "to": "*"})
+	if m, ok := a.next("error", 2*time.Second); !ok || m["code"] != "sealed-only" {
+		t.Fatalf("a wildcard ask was answered: %v", m)
+	}
+	if mints != 0 {
+		t.Fatalf("a credential was minted for a frame that named no pair (%d)", mints)
+	}
+
 	b, _ := wireJoin(t, url, "relay-room")
 	a.next("peer-joined", 2*time.Second)
 
@@ -463,15 +479,21 @@ func TestRelayMintedOnRequestOnlyOnce(t *testing.T) {
 	if m, ok := a.next("error", 2*time.Second); !ok || m["code"] != "unavailable" {
 		t.Fatalf("an unknown pair was answered: %v", m)
 	}
+	// Nor does naming itself.
+	a.send(map[string]any{"t": "ice", "to": a.self})
+	if m, ok := a.next("error", 2*time.Second); !ok || m["code"] != "unavailable" {
+		t.Fatalf("a pair with itself was answered: %v", m)
+	}
 	if mints != 0 {
-		t.Fatalf("a credential was minted for an unknown pair (%d)", mints)
+		t.Fatalf("a credential was minted for a pair that cannot exist (%d)", mints)
 	}
 
-	// A real pair gets one.
+	// A pair of this room, named by the frame: the ask the page sends once that
+	// pair has proved itself, and the one answer this server may give.
 	a.send(map[string]any{"t": "ice", "to": b.self})
 	m, ok := a.next("ice", 2*time.Second)
 	if !ok {
-		t.Fatal("a proven pair was refused its relay")
+		t.Fatal("a named pair of this room was refused its relay")
 	}
 	if mints != 1 {
 		t.Fatalf("mints = %d, want 1", mints)
