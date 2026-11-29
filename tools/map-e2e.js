@@ -17,6 +17,7 @@
 
 const fs = require('fs');
 const { chromium } = require(process.env.PW);
+const { expectedStatus } = require('./expected-404');
 
 const BASE = (process.env.ROOMSBASE || 'http://127.0.0.1:8107').replace(/\/+$/, '');
 const OUT = process.env.OUTDIR || '';
@@ -59,7 +60,7 @@ async function join(browser, room, name) {
       errors.push(m.text());
   });
   page.on('response', (res) => {
-    if (res.status() >= 400 && !/\/vosk\/models|\/omni\/models/.test(res.url()))
+    if (res.status() >= 400 && !expectedStatus(res.status(), new URL(res.url()).pathname))
       errors.push(res.status() + ' ' + res.url());
   });
   await page.goto(BASE + '/#r=' + encodeURIComponent(room), { waitUntil: 'domcontentloaded' });

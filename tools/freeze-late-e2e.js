@@ -11,6 +11,7 @@
 
 const fs = require('fs');
 const { chromium } = require(process.env.PW);
+const { expectedStatus } = require('./expected-404');
 
 const BASE = process.env.ROOMSBASE || 'http://127.0.0.1:8095';
 const OUT = process.env.OUTDIR || '/tmp/shots';
@@ -48,8 +49,7 @@ function attach(page, errors) {
   page.on('pageerror', (e) => errors.push('pageerror: ' + String(e)));
   page.on('response', (r) => {
     const path = new URL(r.url()).pathname;
-    if (r.status() >= 400 && path !== '/favicon.ico' && path !== '/vosk/models'
-      && path !== '/omni/models') {
+    if (r.status() >= 400 && path !== '/favicon.ico' && !expectedStatus(r.status(), path)) {
       errors.push('http ' + r.status() + ' ' + r.url());
     }
   });

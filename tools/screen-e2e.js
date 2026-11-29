@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const { chromium } = require(process.env.PW);
+const { expectedStatus } = require('./expected-404');
 
 const BASE = process.env.ROOMSBASE || 'http://127.0.0.1:8096';
 const OUT = process.env.OUTDIR || '/tmp/shots';
@@ -55,7 +56,7 @@ function attach(page, errors) {
     // /vosk/models and /omni/models answer 404 when no model directory is
     // configured, and the page asks for both on every join to decide whether to
     // offer each feature.
-    if (r.status() >= 400 && path !== '/favicon.ico' && path !== '/vosk/models' && path !== '/omni/models') {
+    if (r.status() >= 400 && path !== '/favicon.ico' && !expectedStatus(r.status(), path)) {
       errors.push('http ' + r.status() + ' ' + r.url());
     }
   });

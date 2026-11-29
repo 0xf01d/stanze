@@ -15,6 +15,14 @@
 
 const EXPECTED = ['/vosk/models', '/omni/models'];
 
+// A room's own world file is `/world/worlds/<room>.wam` (#98 §5), and a room
+// with no world is the normal case: the page asks once, the answer is a 404, and
+// the room walks the default office. It is one miss on every join of every room
+// that never named a world, so it is expected here for the same reason the model
+// probes are. The shape is exact — one plain file name under that folder — so a
+// world file that a real room did name, and failed to load, is still a fault.
+const WORLD = /^\/world\/worlds\/[^/]+\.wam$/;
+
 // The zone sidecar is the authored zone list beside a map, and a map may be
 // authored without one: the object layer of the map then carries the zones.
 const ZONES = /\/world\/maps\/[^/]+\.zones\.json$/;
@@ -28,10 +36,19 @@ function expectedMiss(msg) {
   }
   if (!at || !at.url) return false;
   if (EXPECTED.some((path) => at.url.endsWith(path))) return true;
+  if (WORLD.test(at.url.split('?')[0].replace(/^https?:\/\/[^/]+/, ''))) return true;
   if (ZONES.test(at.url.split('?')[0])) return true;
   // No wildcard over /world/maps/: a script or worker error that happens to be
   // located under a map URL is a real fault, and it used to be swallowed.
   return false;
 }
 
-module.exports = { expectedMiss };
+// expectedStatus is the same answer for a response the page already received, so
+// a suite that watches statuses and one that watches the console agree.
+function expectedStatus(status, rawUrl) {
+  if (status !== 404) return false;
+  const path = String(rawUrl).split('?')[0].replace(/^https?:\/\/[^/]+/, '');
+  return EXPECTED.includes(path) || WORLD.test(path);
+}
+
+module.exports = { expectedMiss, expectedStatus };
