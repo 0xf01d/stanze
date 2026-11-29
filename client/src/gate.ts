@@ -561,13 +561,10 @@ function adoptedChain(peer, top, raw) {
   // from this page is walked from the seed by whoever receives it, so a tampered
   // one is refused there.
   //
-  // The bound still holds: the room id anchors a run of at most CHAIN_STEPS
-  // steps, the same cap that already bounds a chain a page will assemble off the
-  // wire (claimchain.claimSlices), so a page never holds more than it would
-  // adopt. An unrooted room has no seed to reach and keeps the tail, which is
-  // the honest answer there: it has no anchor to offer either.
-  const run = linksOf(raw);
-  adoptClaim(proof.claim, run || proof.chain);
+  // Bounded as before: linksOf refuses a run over CHAIN_STEPS links, so anything
+  // longer never reaches here, and the run a page holds grows with the counter it
+  // follows and never outruns that cap.
+  adoptClaim(proof.claim, linksOf(raw) ?? proof.chain);
 }
 
 // startAuthSeed gives a rooted room a first admin before anyone else joins: the
