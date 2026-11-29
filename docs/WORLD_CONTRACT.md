@@ -700,3 +700,91 @@ within(this page, that guest) :=  the two places are no more than SPEAKER_REACH
 | `client/tools/podium-claim-test.mjs` | a real sealed frame and a real zone load driven into the real `Proximity`, the far claim refused, the front of the room heard, both ends bounded by one number, the seats exempt, the direction untouched, and a frame that jumped the map still a legal frame |
 | `client/tools/megaphone-test.mjs` | the bound is a positive integer above the bubble, one pixel past it is out, and the far corner is `far` from both ends |
 | `client/tools/megaphone-callsite-test.mjs` | the grid, re-measured over a room: a `plain-near` place is a talk and every far place is not |
+
+---
+
+## §9.1 The present visitor list: who is in the room now, and nothing more
+
+Extends #127 §2.6 (the admission record) by naming what a host may **see** of it.
+Issue #40 asked for WorkAdventure's visitor list with consent and a privacy policy
+per world; #145 decided the shape: "the *present* visitor list only — who is in
+the room now, which the client already knows and can show to a host. Nothing
+written down, nothing survives the room." **#41 (analytics) is refused in the same
+paragraph**, and it stays refused (see *Weighed and not taken*).
+
+This section adds **no authoring word, no wire field, no server change and no
+stored value**. The list is a projection of state the page already holds, which is
+what makes the promise checkable at all: there is nothing to keep because nothing
+was ever captured.
+
+### The sentence
+
+```
+present(this page) :=  every pair this page holds whose seat is inside,
+                       plus this page itself while its own seat is inside
+```
+
+A guest the record holds outside is a **knock**, not a visitor and not a row. A
+page the room holds is not inside, so it describes nobody — not even itself, which
+is the one case where the answer and the room disagree on purpose.
+
+### Where the membership comes from
+
+| Fact | Owner | Why it is the answer |
+|---|---|---|
+| which guests this page has | `state.peers` (`client/src/peers.ts` `ensurePeer`) | a pair exists for every guest the socket announced |
+| whether that guest is inside | `peer.waiting`, written from the server's frame in `client/src/gate.ts` `applySeat` | the record is the admission; a sealed `in` frame is news, never a permission |
+| whether this page is inside | `state.waiting`, the same record for its own seat | one writer, one meaning |
+| whether this page is a host | `client/src/gate.ts` `holdsDoor()` (the server named it the door) or `client/src/util.ts` `isAdmin(state.self)` (the room's role) | both are answers the page was given; neither is a local guess |
+
+So the panel is **`client/src/host.ts`** `visitorsHere()` (the list) and
+`paintVisitors()` (the drawing), repainted from `updateCount()` and `markAdmins()`.
+The box is in `static/index.html` (`#visitors`, `#visitors-list`, hidden) at the
+head of the side column, styled by `.visitors` in `static/style.css`, and it is
+hidden for every page that is not a host.
+
+### What this deliberately does not add
+
+- **No room property and no map word.** A map that names nothing gets the panel;
+  a map ported from WorkAdventure that used to carry a visitors list gets the same
+  panel and no error. There is nothing to author, so nothing can be authored
+  wrong, and the "a map that does not use it behaves exactly as before" half of
+  #40's acceptance is true by construction rather than by a fallback.
+- **No wire frame and no server change.** `hub.go` `seatRecord` refuses to hand a
+  peer list to a guest and says why ("a frame naming every seat at once would be
+  the roster this relay is built never to hand out"). This panel does not need one:
+  it lists the pairs the page already has, and a guest this page cannot reach is a
+  guest it cannot name. The server stays blind.
+- **No store.** Nothing here reads or writes `prefs.ts` or `indexedDB`. There is
+  no arrival time, no count history, no "seen at" and no list that outlives the
+  room, so a reload starts from nothing and a room that ends leaves nothing.
+- **No consent flow.** The list shows to a host the guests the host is already
+  admitting, seeing and hearing; it is not a new disclosure to the room and it
+  reaches nobody outside it. A consent prompt in front of *that* would be ceremony
+  over a fact the waiting room already states in plain words.
+
+### Weighed and not taken
+
+- **A durable attendance log (#41).** Refused, for the reason #145 gives: analytics
+  is by definition a record of who was where and when, and there is no version of
+  it that is not. It would also be the one thing this relay's design exists to
+  avoid holding.
+- **The roster as a server frame.** Rejected: it is strictly more than the client
+  needs (each page can only reach its own pairs) and it hands every guest the room
+  list, which is the property `seatRecord` protects.
+- **A timestamp or an arrival order in the rows.** Rejected: both are a clock kept
+  about a person, and the panel has no use for either. The order is the pair order
+  the page holds, this page last.
+- **Showing it to every guest.** Rejected as a second copy of a list every guest
+  already has beside the stage; the host is who lacks the answer, because the host
+  is who is deciding who comes in.
+
+### Where it lives, and what pins it
+
+| Where | What |
+|---|---|
+| `client/src/host.ts` | `Visitor`, `visitorsHere()`, `paintVisitors()`, and the one call from `updateCount()`/`markAdmins()` |
+| `client/src/dom.ts` | `visitors` and `visitors-list` in `Elements`, so a missing id is a typo and not a null |
+| `static/index.html` | `#visitors` / `#visitors-list`, hidden, at the head of the side column |
+| `static/style.css` | `.visitors`, `.visitors[hidden]`, `.visitors-row` |
+| `client/tools/visitors-test.mjs` | a host page with three guests: the list names exactly those three and this page, a guest that leaves drops off, a held guest is not present, a held page names nobody, an ordinary guest sees nothing — and a hundred repaints over the same room write no `localStorage` key and open no `indexedDB` |

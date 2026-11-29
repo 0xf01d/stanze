@@ -369,6 +369,16 @@
       </aside>
 
       <div class="side">
+      <!-- Who is in the room now, and nothing else: a list of the guests the
+           page already holds a pair with, drawn from that state on every paint
+           and stored nowhere. It is shown to the page that holds the door or the
+           role, and a guest with neither sees the box hidden. There is no log
+           here and no count over time (#40, narrowly, on #145's decision). -->
+      <aside id="visitors" class="hand-queue visitors" aria-label="who is in the room now" hidden>
+        <div class="hq-head">in the room now</div>
+        <ol id="visitors-list" class="hq-list"></ol>
+      </aside>
+
       <aside id="hand-queue" class="hand-queue" aria-label="raised hands in order" hidden>
         <div class="hq-head">hands up</div>
         <ol id="hand-queue-list" class="hq-list"></ol>
