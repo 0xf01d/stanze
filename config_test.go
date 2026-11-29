@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // No STUN URL and no third-party default: the relay is on out of the box, and
@@ -190,5 +191,113 @@ func TestTurnDisabledNoICE(t *testing.T) {
 	}
 	if len(cfg.StunURLs) != 0 {
 		t.Fatalf("stun urls = %v, want none", cfg.StunURLs)
+	}
+}
+
+// validConfig is the smallest configuration every check below accepts.
+func validConfig() *Config {
+	return &Config{
+		Listen:       ":8095",
+		MaxPeers:     8,
+		MaxRooms:     200,
+		MaxMsgBytes:  256 * 1024,
+		Turn:         true,
+		TurnSecret:   "s",
+		TurnPublicIP: "203.0.113.7",
+		TurnPort:     3478,
+		TurnMinPort:  49200,
+		TurnMaxPort:  49300,
+		TurnTTL:      10 * time.Minute,
+	}
+}
+
+// validate is the whole of what a config may not be, and each rule has one
+// sentence to say. The table pins both: what is refused, the exact words, and —
+// in the two multi-fault rows — that the earlier rule is the one that speaks.
+// That last part is the behaviour a split of this function could silently
+// change, because a reader could reorder the checks and see nothing.
+func TestConfigValidateRefusesWhatItCannotHonour(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*Config)
+		want string // empty means the config is accepted
+	}{
+		{"the valid one", func(*Config) {}, ""},
+		{"no address at all", func(c *Config) { c.Listen = "" },
+			"-listen must not be empty"},
+		{"one peer is not a room", func(c *Config) { c.MaxPeers = 1 },
+			"-max-peers must be at least 2"},
+		{"more peers than a mesh pays for", func(c *Config) { c.MaxPeers = 33 },
+			"-max-peers above 32"},
+		{"no rooms", func(c *Config) { c.MaxRooms = 0 },
+			"-max-rooms must be positive"},
+		{"a frame too small to hold a payload", func(c *Config) { c.MaxMsgBytes = 4095 },
+			"-max-msg-bytes must be between 4096 and 8388608"},
+		{"a frame too large to buffer", func(c *Config) { c.MaxMsgBytes = 8*1024*1024 + 1 },
+			"-max-msg-bytes must be between 4096 and 8388608"},
+		{"a relay range that starts at port zero", func(c *Config) { c.TurnMinPort = 0 },
+			"-turn-min-port must be between 1 and 65535"},
+		{"a relay range past the last port", func(c *Config) { c.TurnMaxPort = 65536 },
+			"-turn-max-port must be between 1 and 65535"},
+		{"an empty relay range", func(c *Config) { c.TurnMaxPort = c.TurnMinPort },
+			"-turn-max-port must be greater than -turn-min-port"},
+		{"a listening port that is not one", func(c *Config) { c.TurnPort = -1 },
+			"-turn-port must be between 0 and 65535"},
+		{"a tcp listening port past the last one", func(c *Config) { c.TurnTCPPort = 65536 },
+			"-turn-tcp-port must be between 0 and 65535"},
+		{"the relay listening inside its own range", func(c *Config) { c.TurnPort = 49250 },
+			"-turn-port 49250 is inside the relay range 49200-49300"},
+		{"the tcp relay listening inside its own range", func(c *Config) { c.TurnTCPPort = 49250 },
+			"-turn-tcp-port 49250 is inside the relay range 49200-49300"},
+		{"a port of zero is the kernel's choice, not a collision", func(c *Config) { c.TurnPort = 0 }, ""},
+		{"no lifetime on a credential", func(c *Config) { c.TurnTTL = 0 },
+			"-turn-ttl must be positive"},
+		{"a credential that outlives the call", func(c *Config) { c.TurnTTL = time.Hour + time.Second },
+			"-turn-ttl above an hour"},
+		// Two faults, and the first rule in the file is the one that answers.
+		{"no address and no room either", func(c *Config) { c.Listen = ""; c.MaxRooms = 0 },
+			"-listen must not be empty"},
+		{"too many peers and a bad relay range", func(c *Config) { c.MaxPeers = 40; c.TurnMinPort = 0 },
+			"-max-peers above 32"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			tc.edit(cfg)
+			err := cfg.validate()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("validate refused a valid config: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("validate accepted the config; want %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %q, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// The range check the listening ports share is only about ports it would hand
+// out. A port of zero asks the kernel for one and is never an allocation, and a
+// port outside the range is already the operator's answer.
+func TestConfigInsideRelayRange(t *testing.T) {
+	cfg := validConfig()
+	for _, tc := range []struct {
+		port int
+		want bool
+	}{
+		{0, false},
+		{49199, false},
+		{49200, true},
+		{49250, true},
+		{49300, true},
+		{49301, false},
+	} {
+		if got := cfg.insideRelayRange(tc.port); got != tc.want {
+			t.Fatalf("insideRelayRange(%d) = %v, want %v", tc.port, got, tc.want)
+		}
 	}
 }
