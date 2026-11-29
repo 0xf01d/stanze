@@ -27,10 +27,11 @@ export const ROOM_MODES = ['world', 'call'] as const;
 export type RoomMode = (typeof ROOM_MODES)[number];
 
 /**
- * The mode of a room nobody has said anything about. The office is the only
- * world this tree ships (issue #96), so a room that predates the mode, a room
- * made by an older client and a page that has not heard from the server yet all
- * mean a world: an existing room keeps behaving exactly as it did.
+ * The mode of a room nobody has said anything about. The office is the world a
+ * room falls back to when it names none (#98 §5), so a room that predates the
+ * mode, a room made by an older client and a page that has not heard from the
+ * server yet all mean a world: an existing room keeps behaving exactly as it
+ * did.
  */
 export const ROOM_MODE_DEFAULT: RoomMode = 'world';
 

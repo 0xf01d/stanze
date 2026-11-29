@@ -866,12 +866,36 @@ async function roomWorldDoc(room: string, signal?: AbortSignal): Promise<any> {
 // that is not there: a broken world is a room with no world, and the caller
 // falls through to the map it would have walked without the file. Nothing here
 // throws, and nothing here reads a console.
-async function worldPick(at: string, doc: any, signal?: AbortSignal): Promise<{ map: any; path: string } | null> {
+async function worldPick(
+  at: string,
+  doc: any,
+  signal?: AbortSignal,
+): Promise<{ map: any; path: string } | null> {
   const path = worldMapUrl(doc && doc.mapUrl, at);
   if (!path) return null;
   const map = await loadJSON(path, signal, true);
   if (!map || typeof map !== 'object' || !Array.isArray(map.layers)) return null;
   return { map, path };
+}
+
+// roomMap is the map a room names without a door, and null for a room that
+// names none: its own world file first, then the map this tree ships for that
+// name. A room with neither walks the default office, which the caller does.
+//
+// A world that is there and leads nowhere is not "no world": it is a file
+// somebody wrote and broke, so it throws and the guest is told (the call grid
+// and the note) rather than dropped on the office as if the file were absent.
+async function roomMap(room: string, own: string, signal?: AbortSignal): Promise<Picked | null> {
+  const worldDoc = await roomWorldDoc(room, signal);
+  if (!worldDoc) {
+    const shipped = OWN_MAPS.test(room) ? await loadJSON(own, signal, true) : null;
+    return shipped && typeof shipped === 'object'
+      ? { map: shipped, wam: null, mapPathUsed: own }
+      : null;
+  }
+  const picked = await worldPick(worldPath(room), worldDoc, signal);
+  if (!picked) throw new Error('the world of ' + room + ' names no map this tree serves');
+  return { map: picked.map, wam: worldDoc, mapPathUsed: picked.path };
 }
 
 // pickMap is the one file a room answers, and nothing else: the part a door
@@ -891,46 +915,22 @@ async function pickMap(
   own: string,
   signal?: AbortSignal,
 ): Promise<Picked> {
-  let map: any = null;
-  // The .wam a room answered, when it answered one: its areas become zones and
-  // its start area may be the spawn.
-  let wam: any = null;
-  let mapPathUsed = own;
+  let picked: Picked | null = null;
   if (partPath) {
     // A door named one map; a part is never a world, so a `.wam` here is
     // nothing this page walks and the guest stays where it stands.
     const doc = await loadJSON(partPath, signal, true);
-    if (doc && !isWam(doc)) map = doc;
-  } else {
-    // The room's own world first: the file a room names is the room's map, and
-    // the map its name would otherwise open is what a room without one walks.
-    const worldDoc = await roomWorldDoc(room, signal);
-    if (worldDoc) {
-      const picked = await worldPick(worldPath(room), worldDoc, signal);
-      // A world that names a map this tree will not fetch, or a map that is not
-      // there, is a broken world and not a room with no world: the guest is
-      // told so (the call grid and the note) rather than dropped on the office
-      // as if the file had never been written.
-      if (!picked) throw new Error('the world of ' + room + ' names no map this tree serves');
-      map = picked.map;
-      wam = worldDoc;
-      mapPathUsed = picked.path;
-    } else if (OWN_MAPS.test(room)) {
-      // One of the maps this tree ships, and no probing beside it: a room with
-      // neither a world nor a shipped map is the default office below.
-      map = await loadJSON(own, signal, true);
-    }
-  }
+    if (doc && !isWam(doc)) picked = { map: doc, wam: null, mapPathUsed: partPath };
+  } else picked = await roomMap(room, own, signal);
   // A room that ships no map walks the default office. A part that is not there
   // does not: a door named that map and the guest stays where it stands, which is
   // `partStep`'s answer and not a silent landing on somebody else's floor.
-  if (!map && !part && own !== DEFAULT_MAP) {
-    mapPathUsed = DEFAULT_MAP;
-    map = await loadJSON(DEFAULT_MAP, signal);
+  if (!picked && !part && own !== DEFAULT_MAP) {
+    picked = { map: await loadJSON(DEFAULT_MAP, signal), wam: null, mapPathUsed: DEFAULT_MAP };
   }
-  if (!map || typeof map !== 'object')
+  if (!picked || !picked.map || typeof picked.map !== 'object')
     throw new Error('no map for ' + room + (part ? ' part ' + part : ''));
-  return { map, wam, mapPathUsed };
+  return picked;
 }
 
 // scriptPropOf is the raw value of a map's `script` property, trimmed, or the
