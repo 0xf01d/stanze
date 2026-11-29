@@ -404,6 +404,36 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
     if (two.map((r) => r[0]).join() === one.map((r) => r[0]).join()) same++;
   }
   check('the second sort never changes the order', same === trials, { same, trials });
+
+  // The case that stability is actually there for: guests crowded onto one foot
+  // line, so their bands are one number and only the foot line and the id
+  // decide. A sort by band alone must leave exactly the order the first sort
+  // settled, or the picture flickers between two frames that should be
+  // identical.
+  const cover = (y) => Math.max(0, Math.min(ROWS - 1, Math.floor((y + HALO_RY) / TILE)));
+  const tied = [
+    ['ccc', 400, 320],
+    ['aaa', 400, 320],
+    ['bbb', 400, 320],
+    // One pixel apart, and the halo puts them in the same band anyway.
+    ['zzz', 500, 320],
+    ['yyy', 500, 319],
+  ];
+  const byFoot = [...tied].sort((a, b) => a[2] - b[2] || (a[0] < b[0] ? -1 : 1));
+  const oldWay = [...byFoot].sort(
+    (a, b) => cover(a[2]) - cover(b[2]) || a[2] - b[2] || (a[0] < b[0] ? -1 : 1),
+  );
+  const newWay = [...byFoot].sort((a, b) => cover(a[2]) - cover(b[2]));
+  const ids = (list) => list.map((r) => r[0]).join();
+  check('the crowded guests are all in one band', new Set(tied.map((r) => cover(r[2]))).size === 1);
+  // yyy is a pixel above the four on foot line 320, so it leads; the four on
+  // 320 keep the id order the foot sort gave them.
+  check('guests on one foot line keep their id order', ids(newWay) === 'yyy,aaa,bbb,ccc,zzz', ids(newWay));
+  check(
+    'and the one sort paints what the two sorts painted',
+    ids(newWay) === ids(oldWay),
+    { old: ids(oldWay), next: ids(newWay) },
+  );
 }
 
 if (fails) {
