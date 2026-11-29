@@ -420,7 +420,13 @@ test('the wide column is gated on a peer picture that is playing', () => {
   const devices = readFileSync(join(root, 'client', 'src', 'devices.ts'), 'utf8');
   assert.match(devices, /classList\.add\('playing'\)/, 'nothing sets .playing any more');
   assert.match(devices, /dropPeerCamera[\s\S]*?classList\.remove\('playing'\)/);
-  assert.match(tilesSrc, /dataset\.local = 'yes'/, 'the own tile no longer marks itself local');
+  assert.match(
+    tilesSrc,
+    // Either access form: an index signature is read by dot or by bracket and
+    // both compile to the same property write.
+    /dataset(?:\.local|\[['"]local['"]\]) = 'yes'/,
+    'the own tile no longer marks itself local',
+  );
 });
 
 // ---------------------------------------------------------------- voice only

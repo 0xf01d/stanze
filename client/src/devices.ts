@@ -417,7 +417,7 @@ export function prepareLocal() {
   // name and the mute flags always have a place.
   const self = makeTile(state.name, state.name, true);
   setLocalTile(self);
-  self.dataset.state = 'connected';
+  self.dataset['state'] = 'connected';
   self.querySelector('.state').textContent = 'you';
   applyFlags(self, state.mic, state.cam, isAdmin(state.self));
   applyMirror();

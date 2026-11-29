@@ -1071,13 +1071,37 @@ export const PAD_KEY = 'p';
 // same frame. The smallest rung is 128 and not 512 because 512 made almost every
 // frame this tree sends indistinguishable by being *identical* — 24 of 26 frame
 // kinds left the page at 1038 bytes — and that uniformity cost three times the
-// bytes on every one of them. 128 keeps 18 of 26 kinds in one class (hand, lower,
-// name, chat to 71 characters, file accept and refuse, a candidate, a talks
-// frame), so the relay still cannot name the kind; what it can now tell apart is
-// a *long* frame (state, a long chat, a 16-id talks frame) from a short one.
-// That is a coarser leak than the unpadded position channel already gives it,
-// five frames a second per pair, and the rung is what a 40-character chat line
-// needs to leave in 354 bytes rather than 1038.
+// bytes on every one of them. 128 is what a 40-character chat line needs to
+// leave in 354 bytes of socket frame rather than 1038, and the commonest frame
+// this page sends is short.
+//
+// It is not free, and the price is written here rather than argued away. On the
+// 512 floor the relay saw one size for every application frame. On 128 it sees
+// two classes, and `pad-record-test.mjs` measures both against this paragraph,
+// so the record cannot drift from the ladder. Over the 27 frame kinds it binds:
+//
+//   20 leave on the 128 rung — a hand raise, a name, a file offer, accept or
+//      cancel, a mute or a kick, a gate or a gate answer, a `st` or an `evt`, an
+//      `asr s:on`, a host-shaped candidate, a four-id talks frame, and a chat
+//      line of up to 71 characters of text;
+//    7 leave above it — a server-reflexive candidate, a state frame, a
+//      sixteen-id talks frame, an `asr` line at 400 characters, a chat line from
+//      72 characters, and a 500-character chat at 2048.
+//
+// So a relay can tell, frame by frame, whether a guest raised a hand or sent a
+// paragraph, and the boundary sits inside ordinary conversation at 71/72
+// characters. That is a real loss and it is accepted deliberately: it buys back
+// two thirds of the bytes on the traffic a room actually sends. What is *not*
+// true — and what an earlier version of this comment said — is that the
+// position channel already gave the relay a coarser leak of the same shape.
+// Position frames are sealed per pair and written onto that pair's WebRTC data
+// channel (`positions.ts` posSend), which is peer to peer: no relay path carries
+// one, so the relay learns nothing from them, and they are no evidence about
+// what the relay can see. The relay is the only size observer on this page whose
+// view the 128 floor widens, and it is widened on purpose.
+//
+// What survives is the property the ladder exists for: no single frame kind can
+// be *named* from its size, because every rung holds several.
 const PAD_BUCKETS = [128, 512, 2048, 8192];
 
 const PAD_LAST = PAD_BUCKETS[PAD_BUCKETS.length - 1];
@@ -1379,7 +1403,7 @@ function sealedIdentityRow(peer) {
   const what = pinState(peer);
   const state = document.createElement('span');
   state.className = 'id-state';
-  state.dataset.pin = what;
+  state.dataset['pin'] = what;
   state.textContent =
     what === 'changed' ? 'changed' : what === 'rollback' ? 'old key back' : 'unverified';
   const which = document.createElement('span');

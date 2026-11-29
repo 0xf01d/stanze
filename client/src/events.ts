@@ -105,7 +105,7 @@ export function eventIn(peer: { id?: string; waiting?: boolean }, obj: unknown) 
   if (!peer || peer.waiting) return;
   const frame = obj && typeof obj === 'object' ? (obj as Record<string, unknown>) : null;
   if (!frame) return;
-  const ev = eventWire(frame.n, frame.d);
+  const ev = eventWire(frame['n'], frame['d']);
   if (!ev) {
     eventStats.refused++;
     return;

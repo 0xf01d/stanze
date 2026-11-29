@@ -162,7 +162,7 @@ export async function startShare() {
     // The screen gets its own tile, so the own camera keeps its picture, its
     // mirror and its badge.
     const tile = makeTile(state.name, state.name, true, true);
-    tile.dataset.state = 'connected';
+    tile.dataset['state'] = 'connected';
     tile.querySelector('.state').textContent = 'your screen';
     tile.classList.add('playing');
     const el = tile.querySelector('video');

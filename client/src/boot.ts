@@ -7,7 +7,7 @@ import { $ } from './dom.js';
 import { paintBuildTag } from './buildtag.js';
 import { state } from './state.js';
 import { clamp, isAdmin, newRoomID, say } from './util.js';
-import { rootFingerprint, setRoot } from './gate.js';
+import { insideOf, rootFingerprint, setRoot } from './gate.js';
 import { adoptRoot, ensureIdentity } from './identity.js';
 import { load, store } from './prefs.js';
 import {
@@ -322,6 +322,15 @@ win().e2eApp = {
   // the mode falls back to. A test reads `roomMode()` and checks two guests of
   // one room agree; it never sets it, because a visitor cannot.
   roomMode: () => ({ mode: roomMode(), byDefault: ROOM_MODE_DEFAULT }),
+  // The link this room hands out, built by the one builder the copy button uses:
+  // the fragment carries the room's own kind, so a test's second page lands in
+  // the app the first one is in instead of the default. It reads the room and
+  // never a pick, so it cannot ask for one kind and sit in another.
+  roomLink: () => roomLink(state.room),
+  // e2eInside is this page's own seat off the server's record, as `applySeat`
+  // left it: true when the room has let this page in. A test that fills the chat
+  // box reads it first, because a guest the waiting room holds has no chat.
+  e2eInside: () => insideOf(state.self),
   // The drawn camera is reported by the track each camera sender carries, so a
   // test can see the swap a hidden tab makes without reading a picture.
   effects: () => ({
@@ -385,7 +394,7 @@ win().e2eApp = {
   setMask: (names) => {
     state.masks = maskSet(names);
     store('mask', state.masks.join('+'));
-    for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset.mask);
+    for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset['mask']);
     return lookRestart();
   },
   // The water meter in the header, at a rate a test can shorten: the reading

@@ -63,6 +63,12 @@ async function until(page, fn, arg, label, timeout = TIMEOUT) {
   throw new Error('timeout waiting for ' + label + ' (last=' + JSON.stringify(last) + ')');
 }
 
+// The seat, the pair state and the second page's link are all read inside the
+// page, and this file keeps no helper for them: page.evaluate serialises only
+// the function it is given, so a closure over a constant or a shim defined here
+// is not in scope in the page. `until` is the one wait, and it evaluates each
+// function whole, per page.
+
 async function join(page, name, room) {
   await page.goto(BASE + '/', { waitUntil: 'load', timeout: TIMEOUT });
   await page.fill('#name', name);
@@ -128,6 +134,23 @@ function newRoomID() {
     pass('the stage shows no error', joined.error === '', joined.error);
 
     // ---- chat
+    //
+    // A page may speak only once the room's record says it is inside. That is
+    // the seat its join frame carried (gate.ts applySeat), and a room whose
+    // waiting room is shut holds a guest out until a member lets it in, so this
+    // waits for the box to open rather than filling one that is disabled for it.
+    // The wait is on the page's own state and not on the clock, and it reads
+    // everything inside the page: a helper or a captured argument is not in
+    // scope in page.evaluate, which serialises only the function.
+    const seat = await until(pageA, () => {
+      if (document.getElementById('chat-text').disabled) return null;
+      return {
+        waiting: window.e2eApp.state.waiting,
+        inside: window.e2eApp.e2eInside ? window.e2eApp.e2eInside() : null,
+      };
+    }, null, 'the seat that opens chat').catch(() => null);
+    pass('the join leaves the page inside the room', !!seat && seat.waiting === false, JSON.stringify(seat));
+    if (!seat) throw new Error('the chat box never opened: the room did not seat this page');
     const line = 'smoke line ' + Date.now();
     await pageA.fill('#chat-text', line);
     await pageA.press('#chat-text', 'Enter');
@@ -168,11 +191,34 @@ function newRoomID() {
     await pageA.click('#stats-btn');
 
     // ---- a second peer in the same room, and one volume change
-    await pageB.goto(BASE + '/#r=' + room, { waitUntil: 'load', timeout: TIMEOUT });
+    //
+    // The link is the tree's own builder rather than a hand-written `#r=`: the
+    // fragment carries the room's kind (`#world/<room>`), and a page that opened
+    // a room of another kind by hand would land in the other app. `roomLink()`
+    // reads the room the page is in and not a pick, so this is the link the copy
+    // button hands out.
+    const link = await pageA.evaluate(() => window.e2eApp.roomLink());
+    await pageB.goto(BASE + '/' + link, { waitUntil: 'load', timeout: TIMEOUT });
     await until(pageB, () => state.wasmOk, null, 'the post-quantum module on B');
     await pageB.fill('#name', 'smoke2');
     await pageB.click('#enter-btn');
-    await until(pageA, () => [...state.peers.values()].some((p) => p.state === 'connected'), null, 'a connected remote peer');
+    // A pair is connected once ICE settles, and a browser may report
+    // 'disconnected' on the way there. What the smoke needs is a pair that
+    // reached the state media can cross, so the wait reports every state it saw
+    // when it never arrives — as a literal, because an outer constant is not in
+    // scope inside page.evaluate.
+    const linked = await until(pageA, () => {
+      const states = [...state.peers.values()].map((p) => p.state || 'none');
+      if (!states.some((one) => one === 'connected')) return null;
+      return { states, count: states.length };
+    }, null, 'a connected remote peer').catch(async () => {
+      const seen = await pageA.evaluate(() => [...state.peers.values()].map((p) => p.state || 'none')).catch(() => []);
+      const said = await pageB.evaluate(() => (document.getElementById('stage-error') || {}).hidden === false
+        ? document.getElementById('stage-error').textContent
+        : null).catch(() => null);
+      throw new Error('timeout waiting for a connected remote peer (states=' + JSON.stringify(seen) + ' b=' + JSON.stringify(said) + ')');
+    });
+    pass('a second page joins and a pair reaches connected', linked.count >= 1, JSON.stringify(linked));
     const vol = await pageA.evaluate(() => {
       const tile = document.querySelector('.tile[data-peer]');
       const range = tile ? tile.querySelector('.vol-range') : null;

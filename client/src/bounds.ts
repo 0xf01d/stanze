@@ -447,9 +447,9 @@ export function roomTiles(raw: unknown, layer: unknown): RoomPaint | null {
       gid = one[2];
     } else if (one && typeof one === 'object') {
       const bag = one as Record<string, unknown>;
-      x = bag.x;
-      y = bag.y;
-      gid = bag.tile === undefined ? bag.gid : bag.tile;
+      x = bag['x'];
+      y = bag['y'];
+      gid = bag['tile'] === undefined ? bag['gid'] : bag['tile'];
     } else {
       return null;
     }

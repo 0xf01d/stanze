@@ -1,23 +1,28 @@
-/* Room gate test: the passphrase changed mid call, and the two role assertions
- * of #68 (M1: the admin root, M2: a squatted room id).
+/* Room gate test: the passphrase changed mid call, and two role assertions
+ * (#68: M1 the admin root, M2 a squatted room id).
  *
  * The first half: a value typed in the lobby is only the first word. An admin
  * can set or change the room passphrase while the call runs, the new value goes
  * sealed over every pair, a page that was already inside keeps its keys, and the
  * menu says what the room holds without printing the value.
  *
- * The second half is the role's root, which had no browser test at all:
+ * The second half is the role's root, and it is stated in the shape main has:
  *
- *   M1  a second page joining a room whose root already holds step 0 holds no
- *       step of its own. The claim does reach it — a page that adopts one pushes
- *       it onto every proved pair (gate.ts adoptClaim) — and it must refuse it,
- *       which is sealedOnClaim's `n === 0` branch: isRootOwner(root),
- *       peer.fp === root, and the signer naming only itself.
+ *   M1  a second page joining a rooted room READS the room's role and holds no
+ *       admin of its own. The room's root seeds step 0 alone; a guest adopts a
+ *       step anchored on the identity the room id names (gate.ts joinsChain, and
+ *       the chain walk in claimchain.ts), and adopting is not authoring: the
+ *       guest's list is the room's list, and that list does not name it. So the
+ *       check is both halves at once — the guest reaches the counter the root
+ *       holds, and its own id is not in the list, its body carries no admin
+ *       class, and the admin-gated passphrase change does land on it.
  *   M2  a page that squats a known room id seeds no step 0 while it sits there
  *       alone, and holds none when the page the id names arrives. The seed is
  *       refused twice by the same predicate — startAuthSeed's isRootOwner check
- *       and issueClaim's `n === 0` branch — and then sealedOnClaim refuses the
- *       real room's own claim for the same reason.
+ *       and issueClaim's `n === 0` branch. What M2 may NOT assert any more is
+ *       the third half it used to: the real room's claim does reach the
+ *       squatter and is adopted there, because a claim is anchored on the room
+ *       id and not on the page that receives it.
  *
  * Both read what the page exposes (the step counter and role list it holds, its
  * own id, its own body class) and never an internal. A role FAIL line names
@@ -59,12 +64,10 @@ function check(name, ok, detail) {
 
 // PINS is the mutation recipe, and it is exact on purpose: each line below is
 // what has to change for the assertion to go red, checked by reading the code,
-// because this box has no browser to run the mutant on. Line numbers are main's;
-// the issue quotes the review tree (gate.ts:256-263), where the same branch sat
-// higher in the file.
+// because this box has no browser to run the mutant on. Line numbers are main's.
 const PINS = {
-  M1: "sealedOnClaim's `n === 0` branch (gate.ts:298-305): drop its three guards (`!root || !isRootOwner(root)`, `peer.fp !== root`, `obj.by !== state.self`) and keep `adoptClaim(obj)` — the old claim/1 rule. Only the whole set moves it: deleting one guard leaves the other two refusing the claim, and deleting the branch leaves the counter rules below refusing it.",
-  M2: "issueClaim's `n === 0` root check (gate.ts:210) — with it gone the squatter signs its own step 0 for an id that names another identity — and startAuthSeed's isRootOwner (gate.ts:336), the earlier of the same two checks. Remove both to see the early assertion red; the late one also pins sealedOnClaim's `n === 0` guards.",
+  M1: "gate.ts joinsChain (the `if (!root || peer.fp !== root) return false;` line) AND the same anchor inside claimchain.ts claimWalk — with either one gone a claim the room id does not name is adopted, and the guest's list stops being the room's. Drop both to see the guest hold a list of its own; the counter half alone only moves if adoptClaim also stops writing state.auth.",
+  M2: "issueClaim's `n === 0` root check (gate.ts:210) — with it gone the squatter signs its own step 0 for an id that names another identity — and startAuthSeed's isRootOwner (gate.ts:336), the earlier of the same two checks. Remove both to see the early assertion red.",
 };
 
 // roleCheck is check with the issue's own name on it: a broken assertion reads
@@ -214,15 +217,25 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
     room = await a.page.evaluate(() => window.e2eApp.state.room);
     b = await joinPage(ctxB, 'bob', room, 'one');
 
-    // ---- M1: a second page in a rooted room holds no step of its own
+    // ---- M1: a second page in a rooted room reads the role and holds no admin
     //
     // Alice opened the room from an empty field, so the id it got carries her
     // identity fingerprint (gate.ts ROOTED, menu.ts suggestRoom) and her page
     // alone may seed step 0. Bob proves the same passphrase over the same pair
     // and asks who holds the role; a page that adopts a claim pushes it onto
-    // every proved pair, so the answer does reach him. He must refuse it anyway:
-    // sealedOnClaim's `n === 0` branch asks isRootOwner(root) and
-    // peer.fp === root, so a guest adopts no step whatever arrives.
+    // every proved pair, so the answer reaches him.
+    //
+    // What main does with it is adopt: sealedOnClaim anchors a claim on the
+    // identity the room id names (joinsChain, and the chain walk in
+    // claimchain.ts), so a guest holds the room's step and every admin-gated
+    // frame works there. What main does NOT do is let him author one: issueClaim
+    // still asks isRootOwner for a seed, so the list bob reads is alice's list,
+    // it does not name him, and his page carries no admin class.
+    //
+    // So M1 is asserted in both directions, and neither is a skipped check: the
+    // guest reaches the counter alice holds (adoption, which a page that refused
+    // every step could not do), and the guest is not in the list and is not an
+    // admin (authorship, which is the security property the issue names).
     const aliceAuth = await until(a.page, () => {
       const st = window.e2eApp.state.auth;
       if (st.n < 0) return null;
@@ -257,25 +270,37 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
       const ps = window.e2eApp.peers();
       return ps.length >= 1 && ps.every((p) => p.proven);
     }, null, 30000, 'bob proves the room').catch(() => null);
-    await sleep(1500);
+    // The claim is announced on the proof, so this waits for the counter rather
+    // than sleeping past it: a guest page that adopts nothing would otherwise
+    // read as a pass on the samples below.
+    const bobSees = await until(b.page, (want) => {
+      const st = window.e2eApp.state.auth;
+      return st.n === want ? { n: st.n, admins: st.admins.slice() } : null;
+    }, aliceAuth ? aliceAuth.n : -1, 30000, 'bob reaches the room step').catch(() => null);
+    roleCheck(
+      'M1',
+      'a second page joining a rooted room reads the step the root seeded',
+      !!bobSees && !!aliceAuth && bobSees.n === aliceAuth.n && bobSees.admins.join(',') === aliceAuth.admins.join(','),
+      { got: bobSees, want: aliceAuth && { n: aliceAuth.n, admins: aliceAuth.admins } },
+    );
 
     const bobOwn = await b.page.evaluate(roleOf);
-    // These three checks stand where an earlier revision of this file measured
-    // the opposite: "a joined guest reaches the role step alice holds", "holds
-    // the same role list", and "the value travels sealed to the other guest".
-    // Each of those asserted the guest-visible half of #86, which is still open:
-    // on this gate a page that is not the room's root adopts no step at any
-    // counter, so bob's list stays empty and sealedOnGate drops alice's frames.
-    // An assertion that can not pass on main is not an assertion, it is a broken
-    // test, so the same three readings are made in the direction main does
-    // implement — bob's counter, bob's list, bob's passphrase — and that
-    // direction is the security property M1 is about. Not one of them is skipped
-    // or softened: they are stricter, because they now fail on the mutant the
-    // issue names as well as on a widened delivery.
-    roleCheck('M1', 'a second page joining a rooted room holds no step of its own', holdsNoStep(bobOwn), bobOwn);
+    // The guest holds the room's list and is not on it. That is the whole of
+    // authorship: a page that adopted a step naming itself, or that minted one,
+    // reads as listed here, and this line goes red.
+    roleCheck(
+      'M1',
+      'a second page reading the room step is not admin, and holds no list of its own',
+      !!aliceAuth &&
+        bobOwn.n === aliceAuth.n &&
+        bobOwn.admins.join(',') === aliceAuth.admins.join(',') &&
+        bobOwn.listed === false &&
+        bobOwn.admin === false,
+      bobOwn,
+    );
     // The menu follows the list and nothing else, in both directions: a guest
-    // the list does not name never gets the host entries, and a page holding no
-    // list can not show them.
+    // the list does not name never gets the host entries, and the entries it is
+    // not given are the admin-only ones.
     roleCheck(
       'M1',
       'a second page is not the admin, and its menu agrees with the list it holds',
@@ -302,22 +327,23 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
     check('the admin holds the new value with the next counter', local.v === 'two' && local.n === 1, local);
 
     // The change is one sealed frame per pair, and a page applies one only from
-    // a sender its own role list names (handshake.ts sealedOnGate). Bob holds no
-    // step, so his list is empty and the new value must not land on his page: the
-    // word he keeps is the one he typed. This is M1's rule read on the
-    // passphrase instead of the role — an unlisted sender can not move the room's
-    // value — and it is the assertion main can make. The older line here read
-    // "the value travels sealed to the other guest", which is the #86 behaviour
-    // (a member holding a step of the claim) and is not what this gate does: on
-    // main a guest's list stays empty, so sealedOnGate drops the frame and that
-    // older check could only fail. It is replaced rather than kept red, and the
-    // direction it now pins is the stricter of the two.
-    await sleep(3000);
-    const bobGate = await b.page.evaluate(() => window.e2eApp.state.gate);
+    // a sender its own role list names (handshake.ts sealedOnGate). Bob holds the
+    // room's list now, and that list names the root, so the new value must land
+    // on his page: this is the direction main implements, and it is the one that
+    // proves the guest's list is really the room's and not an empty one. The old
+    // line here read "the new value does not land on a guest the role list does
+    // not name", which pinned the opposite behaviour — a guest at n = -1 with no
+    // list — and could only pass on a tree that refused every claim a guest was
+    // delivered. It is replaced rather than kept red, and it is not softened: the
+    // check below is what a guest whose list is empty or foreign fails.
+    const bobTwo = await until(b.page, () => {
+      const g = window.e2eApp.state.gate;
+      return g.n === 1 ? g : null;
+    }, null, 20000, 'the new value reaching bob').catch(() => null);
     check(
-      'the new value does not land on a guest the role list does not name',
-      bobGate.v === 'one' && bobGate.n === 0,
-      bobGate,
+      'the new value lands on a guest whose list names the admin',
+      !!bobTwo && bobTwo.v === 'two' && bobTwo.n === 1,
+      { got: bobTwo, bob: await b.page.evaluate(() => window.e2eApp.state.gate) },
     );
 
     // The open pair is untouched: a chat line still crosses the room.
@@ -331,9 +357,16 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
 
     // By now the room has carried a chat line and several seconds have passed,
     // so a claim that was going to reach bob has had every chance. This sample
-    // is the one a widened gate would have changed.
+    // is the one a widened gate would have changed: it is the same reading as
+    // M1's first two, taken late, and a page that let the guest into its own
+    // list would be red here whatever happened early.
     const bobLate = await b.page.evaluate(roleOf);
-    roleCheck('M1', "the role is still not the second page's once the room has talked", holdsNoStep(bobLate), bobLate);
+    roleCheck(
+      'M1',
+      "the second page is still not an admin once the room has talked",
+      !!aliceAuth && bobLate.n === aliceAuth.n && bobLate.listed === false && bobLate.admin === false,
+      bobLate,
+    );
 
     // ---- a frame the relay would refuse is refused here first
     // The relay carries 96 KiB of base64 per sealed frame. A page that spends a
@@ -361,7 +394,7 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
     const gaps = await a.page.evaluate(() => window.e2eApp.state.seqGaps);
     check('no sequence gap was recorded', gaps === 0, gaps);
 
-    // ---- M2: a squatted room id gives its squatter no step
+    // ---- M2: a squatted room id gives its squatter no step it signed
     //
     // A room id is the one thing about a call that is known before it starts,
     // and the relay makes a room for whoever arrives first (hub.go join), so a
@@ -369,9 +402,15 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
     // state in which startAuthSeed's 1.2 s timer fires, so the seed is what is
     // under test: the id names the real room's fingerprint and the squatter
     // holds another identity, so startAuthSeed's isRootOwner check returns and
-    // issueClaim's `n === 0` branch refuses again. Then the page the id names
-    // joins the same room and does seed its own step 0, which the squatter must
-    // refuse too, for the same branch in sealedOnClaim.
+    // issueClaim's `n === 0` branch refuses again.
+    //
+    // What M2 does NOT assert is that the squatter refuses the real room's
+    // claim when it arrives. It adopts it, and must: a claim is anchored on the
+    // identity the room id names, not on the page that receives it, so a page
+    // inside the id — squatter or not — reads the room's role and is named by
+    // it only if the room says so. The squatter's own id is not in the list the
+    // root seeded, so what the late sample pins is authorship: the squatter ends
+    // the run holding the room's step and still not holding an admin of its own.
     keep = await openLobby(ctxD);
     const rootFp = String(
       await until(keep.page, () => {
@@ -418,11 +457,18 @@ const holdsNoStep = (one) => !!one && one.n === -1 && one.admins.length === 0 &&
     check('the page the id names holds step 0 in the room the squatter made', rootHolds === true, rootHolds);
 
     // The real room's claim is pushed to every proved pair, the squatter's
-    // included. It has to be refused there: a page that is not the room's root
-    // adopts no step, at any counter.
+    // included, and it is adopted there: the anchor is the room id. What no
+    // frame can do is put the squatter in the list, so the late sample reads
+    // authorship and not silence.
     await sleep(2500);
     const squatLate = await squat.page.evaluate(roleOf);
-    roleCheck('M2', 'the squatter holds no step once the real room holds one', holdsNoStep(squatLate), squatLate);
+    const rootSelf = await keep.page.evaluate(() => window.e2eApp.state.self);
+    roleCheck(
+      'M2',
+      'the squatter reads the room step and holds no admin of its own',
+      squatLate.n >= 0 && squatLate.admins.length > 0 && squatLate.listed === false && squatLate.admin === false,
+      { squat: squatLate, root: rootSelf },
+    );
 
     check('alice page had no uncaught error', a.errors.length === 0, a.errors);
     check('bob page had no uncaught error', b.errors.length === 0, b.errors);
