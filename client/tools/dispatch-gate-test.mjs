@@ -16,7 +16,7 @@
  */
 'use strict';
 
-import { check, deliver, element, lines, pair, report, state, useState } from './pair-harness.mjs';
+import { check, client, deliver, element, lines, pair, report, state, useState } from './pair-harness.mjs';
 
 useState();
 
@@ -112,6 +112,57 @@ const OTHER = '222222222222';
   check('a proof frame is not held behind the proof', peer.appHeld.length === 0, {
     held: peer.appHeld.map((obj) => obj.k),
   });
+}
+
+// ---- the waiting room is read by both map channels, not by the dispatcher
+//
+// An event and a variable write are the two channels a map script has between
+// guests, and they are held to the same room rule: a guest the room is keeping
+// outside reaches neither. The dispatcher's own guard covers chat and file, so
+// this is driven through it unchanged — the event frame and the `st` frame both
+// arrive here and the peer decides, inside events.ts and mapstate.ts, where the
+// two channels can not drift apart.
+{
+  const { events, mapstate } = client;
+  const heard = [];
+  events.eventBind({
+    event: (n, d) => {
+      heard.push(n + '=' + d);
+      return true;
+    },
+  });
+  mapstate.stBind({ state: () => true, playerState: () => true });
+
+  const held = pair(OTHER);
+  held.pass = { id: 'pass', mine: 'mine', peerOk: false, finished: true, done: true };
+  held.waiting = true;
+  deliver(held.id, 1, { k: 'evt', n: 'probe', d: 'held' });
+  check('an event from a held guest is dropped', heard.length === 0, { heard });
+  deliver(held.id, 2, { k: 'st', n: 'door', v: 'held', c: 1 });
+  check('a variable write from a held guest is still dropped', mapstate.stKeys() === 0, {
+    keys: mapstate.stKeys(),
+  });
+
+  // The same guest, let in: both channels land, which is what proves the drop
+  // above was the waiting room and not a broken frame.
+  held.waiting = false;
+  deliver(held.id, 3, { k: 'evt', n: 'probe', d: 'inside' });
+  check('an event from an admitted guest lands', heard.join(',') === 'probe=inside', { heard });
+  deliver(held.id, 4, { k: 'st', n: 'door', v: 'open', c: 1 });
+  check('a variable write from an admitted guest lands', mapstate.stRead('door') === 'open', {
+    value: mapstate.stRead('door'),
+  });
+
+  // The one-caller question: nothing but the dispatcher calls eventIn, so the
+  // peer is threaded at the one place both channels meet and nowhere else
+  // needs a copy of the rule.
+  check('eventIn takes the peer, as stIn does', events.eventIn.length === 2, {
+    arity: events.eventIn.length,
+  });
+
+  events.eventBind(null);
+  mapstate.stBind(null);
+  mapstate.stReset();
 }
 
 report();
