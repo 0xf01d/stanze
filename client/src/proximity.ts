@@ -9,11 +9,15 @@
 
  The one thing that reaches past the bubble is the megaphone (`megaphone.ts`): a
  guest standing in a speaker zone of the map is heard by every other guest in the
- room, at any distance, and nothing hears it from them in return. It is read here
- and only here, because `judge` is the only decider of who hears whom and a fifth
- input belongs in the one function and not in a fifth copy of it. The order below
- is the whole of the rule: a silent area is read before the speaker zone, on
- either side, so an author's silence beats a podium however the two overlap.
+ room, at any distance, and nothing hears it from them in return. It is read here,
+ in two places and for two questions about the same pair: `judge` asks
+ `hearsSpeaker` ("does this page hear that guest") and `build` asks `speaksTo`
+ ("is this page heard by that one", the stage's own half, which the sender gate in
+ `devices.ts` `attach` needs). Both are one call of `podiumReach` in
+ `megaphone.ts`, so a fifth input belongs in that function and not in a fifth copy
+ of it. The order below is the whole of the rule: a silent area is read before the
+ speaker zone, on either side, so an author's silence beats a podium however the
+ two overlap.
 
  A side conversation (a whisper) is not part of this rule and must not be bent
  into it. `judge` is decided by place alone, so a page that lies in a frame can
@@ -25,7 +29,7 @@
 */
 
 import { legalPeerId } from './config.js';
-import { hearsSpeaker } from './megaphone.js';
+import { hearsSpeaker, speaksTo } from './megaphone.js';
 
 export type Point = { x: number; y: number };
 
@@ -59,11 +63,14 @@ function dist2(a: Point, b: Point): number {
 // word a peer sent about its own state, only the places, so a page that lies in
 // a frame can not make itself heard across the map.
 //
-// A speaker zone is the one area that reaches past distance, and it is asked
-// here — in the one function — and not in a second copy of the rule. It is asked
-// first and it can only route one way (this page hears a guest on the podium),
-// so a room with a talk in it is still a room of neighbours among everybody off
-// the podium. `megaphone.ts` is the rule; this is its single call site.
+// A speaker zone is the one area that reaches past distance. It is asked here,
+// first, through `megaphone.ts`, and `judge` is the one decider of who hears whom
+// for every path in this tree — so a room with a talk in it is still a room of
+// neighbours among everybody off the podium. The rule is not copied anywhere: the
+// same call has a second, named reader in `Proximity.build` below (`speaksTo`,
+// the stage's own half, which the sender gate needs), and both come from the one
+// `podiumReach` in `megaphone.ts`. Changing who the room hears means changing
+// that function, not this arm.
 export function judge(mine: Guest, them: Guest): Pair {
   if (hearsSpeaker(mine, them)) return { on: true, why: 'speaker' };
   for (const a of mine.zones) {
@@ -98,9 +105,10 @@ export class Proximity {
   // was exempt from the sender gate that disagreement was invisible, because the
   // speaker's microphone crossed anyway; now that `attach` asks the earshot of
   // every kind the stage's own half has to be named, or a talk has no track on
-  // the wire to play. It is the same rule asked from the far end — not a second
-  // copy of it — and it is kept out of `near`, so the stage still gains no
-  // listener and still hears nothing back.
+  // the wire to play. That half is `megaphone.ts` `speaksTo(mine, them)` — the
+  // same `podiumReach` call, other field — and not a second copy of the rule. It
+  // is kept out of `near`, so the stage still gains no listener and still hears
+  // nothing back.
   private voice = new Set<string>();
 
   reset() {
@@ -123,9 +131,11 @@ export class Proximity {
       const pair = judge(mine, them);
       this.why.set(id, pair.why);
       if (pair.on) next.add(id);
-      // Asked from the far end, and only for a pair the judge did not already
-      // route: true exactly when this guest is the one on the stage.
-      else if (hearsSpeaker(them, mine)) this.voice.add(id);
+      // The stage's outward half, named: `speaksTo` is `podiumReach(...).heard`,
+      // the other side of the same call `judge` just made. It is asked only for a
+      // pair the judge did not route, which is exactly the pair where this guest
+      // is the podium and the other one is the room.
+      else if (speaksTo(mine, them)) this.voice.add(id);
     }
     this.near = next;
     return [...next];
