@@ -1030,13 +1030,14 @@ function warpWide(p, cx, cy, rx, ry, kx, rollAngle, filter) {
   cc.globalCompositeOperation = 'source-over';
   // The patch goes back along the same angle, so the widened head sits on the
   // face it came from.
-  if (filter && filter !== 'none') p.ctx.filter = filter;
+  const tint = filter && filter !== 'none' ? filter : '';
+  if (tint) p.ctx.filter = tint;
   p.ctx.save();
   p.ctx.translate(cx, cy);
   p.ctx.rotate(rollAngle);
   p.ctx.drawImage(c, 0, 0, iw, ih, -dw / 2, -dh / 2, dw, dh);
   p.ctx.restore();
-  if (filter && filter !== 'none') p.ctx.filter = 'none';
+  if (tint) p.ctx.filter = 'none';
 }
 
 // The small effect shrinks the middle of the face and pads it out: skin from
@@ -1116,9 +1117,10 @@ function lookSmall(p, a, filter) {
   // that fades over the last part of the cheek, so no corner and no straight
   // line shows.
   ovalEdge(cc, iw, ih, 0.84);
-  if (filter && filter !== 'none') p.ctx.filter = filter;
+  const tint = filter && filter !== 'none' ? filter : '';
+  if (tint) p.ctx.filter = tint;
   p.ctx.drawImage(c, 0, 0, iw, ih, pcx - prx, pcy - pry, 2 * prx, 2 * pry);
-  if (filter && filter !== 'none') p.ctx.filter = 'none';
+  if (tint) p.ctx.filter = 'none';
 }
 
 // warpEllipse warps one ellipse of the finished picture, for the potion seller
@@ -1459,9 +1461,10 @@ function warpPatch(p, cx, cy, rx, ry, kx, ky, filter) {
   // The edge fades out, so the enlarged patch sits on the face and not on it
   // as a pasted oval.
   ovalEdge(cc, iw, ih, 0.72);
-  if (filter && filter !== 'none') p.ctx.filter = filter;
+  const tint = filter && filter !== 'none' ? filter : '';
+  if (tint) p.ctx.filter = tint;
   p.ctx.drawImage(c, 0, 0, iw, ih, cx - dw / 2, cy - dh / 2, dw, dh);
-  if (filter && filter !== 'none') p.ctx.filter = 'none';
+  if (tint) p.ctx.filter = 'none';
 }
 
 // drawMask puts one mask on a face. Every mask reads the face geometry, so the
@@ -1493,16 +1496,22 @@ function eyeFrame(e) {
   };
 }
 
+// eyeSides is one eye with the brow above it and the temple beside it, per side:
+// the four points every pair of glasses is built from.
+function eyeSides(g) {
+  return [
+    { e: g.eyeL, brow: g.browL, out: g.templeL },
+    { e: g.eyeR, brow: g.browR, out: g.templeR },
+  ];
+}
+
 // drawGlasses puts a lens on each eye, the bridge between the inner corners and
 // one arm to each temple, so the frame follows a face that leans.
 function drawGlasses(ctx, g) {
   ctx.fillStyle = 'rgba(20, 24, 32, 0.5)';
   ctx.strokeStyle = '#14181f';
   ctx.lineWidth = Math.max(2, g.fw * 0.022);
-  const sides = [
-    { e: g.eyeL, brow: g.browL, out: g.templeL },
-    { e: g.eyeR, brow: g.browR, out: g.templeR },
-  ];
+  const sides = eyeSides(g);
   for (const s of sides) {
     const f = eyeFrame(s.e);
     const ew = f.w || g.fw * 0.16;
@@ -1535,10 +1544,7 @@ function drawGlasses(ctx, g) {
 // along the upper edge, on the eye line across the whole frame.
 function drawShades(ctx, g) {
   const ang = roll(g);
-  const sides = [
-    { e: g.eyeL, brow: g.browL, out: g.templeL },
-    { e: g.eyeR, brow: g.browR, out: g.templeR },
-  ];
+  const sides = eyeSides(g);
   ctx.strokeStyle = '#0d1117';
   ctx.lineWidth = Math.max(1.5, g.fw * 0.016);
   for (const s of sides) {
