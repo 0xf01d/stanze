@@ -9,6 +9,12 @@ import { deviceNote, ensureIdentity } from './identity.js';
 import { padRoundTripOk } from './gate.js';
 import { scriptURL } from './trust.js';
 
+// The wasmOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const wasmOwn = {
+  wasmOk: false, // /pq.wasm loaded and the self test passed once
+};
+
 // ------------------------------------------------------------- wasm loading
 // loadScriptOnce inserts wasm_exec.js once; an existing window.Go skips the fetch.
 function loadScriptOnce(src) {
@@ -194,7 +200,7 @@ export function pqSelfTest() {
 let wasmLoad: Promise<void> | null = null;
 
 function ensureWasm() {
-  if (state.wasmOk) return Promise.resolve();
+  if (wasmOwn.wasmOk) return Promise.resolve();
   if (wasmLoad) return wasmLoad;
   wasmLoad = loadScriptOnce('/wasm_exec.js' + BUILD_Q)
     .then(loadWasmModule)
@@ -214,7 +220,7 @@ function ensureWasm() {
       ) {
         throw new Error('crypto self test failed');
       }
-      state.wasmOk = true;
+      wasmOwn.wasmOk = true;
     })
     .catch((err) => {
       wasmLoad = null;

@@ -7,6 +7,14 @@ import { state } from './state.js';
 import { disconnectQuietly, clamp, say, stopQuietly } from './util.js';
 import { newAudioCtx } from './audio.js';
 
+// The sfxOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const sfxOwn = {
+  lostSource: null as unknown as AudioBufferSourceNode | null, // the loop that plays while the socket is down
+  lostGain: null as unknown as GainNode | null,
+  lostWanted: false,
+};
+
 // ---------------------------------------------------------------- sound effects
 // The one-shot cues from sfx/<name>.<ext>, decoded once into a cache. Two
 // containers ship and no third: Ogg Opus first, WebM Opus next. A browser that
@@ -178,9 +186,9 @@ function stopSfx() {
 export function startLost() {
   // The wish stays, so a guest who switches the sound back on in the middle of
   // an outage hears the chime from then on.
-  state.lostWanted = true;
+  sfxOwn.lostWanted = true;
   if (!state.sounds) return;
-  if (state.lostSource) return;
+  if (sfxOwn.lostSource) return;
   const ctx = state.sfxCtx;
   const buffer = sfxCache.get('lost');
   if (!ctx || !buffer) return;
@@ -201,11 +209,11 @@ export function startLost() {
     src.connect(gain);
     gain.connect(ctx.destination);
     src.start();
-    state.lostSource = src;
-    state.lostGain = gain;
+    sfxOwn.lostSource = src;
+    sfxOwn.lostGain = gain;
   } catch {
-    state.lostSource = null;
-    state.lostGain = null;
+    sfxOwn.lostSource = null;
+    sfxOwn.lostGain = null;
   }
 }
 
@@ -221,22 +229,22 @@ export function setSounds(on) {
       state.sfxSource = null;
     }
     // Cut the pad but keep the wish for it.
-    const wanted = state.lostWanted;
+    const wanted = sfxOwn.lostWanted;
     stopLost();
-    state.lostWanted = wanted;
-  } else if (state.lostWanted) {
+    sfxOwn.lostWanted = wanted;
+  } else if (sfxOwn.lostWanted) {
     startLost();
   }
 }
 
 // stopLost cuts the pad as soon as the client is connected again.
 export function stopLost() {
-  state.lostWanted = false;
-  const src = state.lostSource;
-  state.lostSource = null;
-  if (state.lostGain) {
-    disconnectQuietly(state.lostGain);
-    state.lostGain = null;
+  sfxOwn.lostWanted = false;
+  const src = sfxOwn.lostSource;
+  sfxOwn.lostSource = null;
+  if (sfxOwn.lostGain) {
+    disconnectQuietly(sfxOwn.lostGain);
+    sfxOwn.lostGain = null;
   }
   if (!src) return;
   stopQuietly(src);

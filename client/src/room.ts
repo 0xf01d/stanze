@@ -39,6 +39,12 @@ import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
 import { clearChat, chatRestore } from './chat.js';
 
+// The roomOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const roomOwn = {
+  warmed: false, // the module is loaded and the room key derived
+};
+
 // worldStart is the start area the next join of a room lands on. It comes from
 // the link of a door, never from a stored value, so it cannot outlive the step
 // that set it.
@@ -242,7 +248,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
       paintGate();
       // The module is warm by now, so the pacing of the passphrase exchanges has
       // a real clock to answer: see deriveRoomW and handshake.ts.
-      state.warmed = true;
+      roomOwn.warmed = true;
       // A room with no root in its id may have one recorded by the page that
       // opened it (boot.ts adoptThisRoot). Read it before the socket opens, so
       // the claim rule of step 0 already knows whose room this is.
@@ -382,7 +388,7 @@ export function leave(message) {
   }
   wipeIdentity();
   state.w = '';
-  state.warmed = false;
+  roomOwn.warmed = false;
   state.root = '';
   // passTries is not cleared here: the tries are this browser's in this room and
   // they outlive the call, so a leave and a rejoin of the same room continue the

@@ -6,6 +6,12 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { waterReset, waterTick } from './water.js';
 
+// The clockOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const clockOwn = {
+  callTimer: null as number | null,
+};
+
 // ---------------------------------------------------------------- call clock
 // clockText renders a duration as h:mm:ss.
 function clockText(ms) {
@@ -24,7 +30,7 @@ export function startCallClock() {
   state.callStart = Date.now();
   $('call-timer').textContent = clockText(0);
   waterReset();
-  state.callTimer = setInterval(() => {
+  clockOwn.callTimer = setInterval(() => {
     if (!state.callStart) return;
     const now = Date.now();
     $('call-timer').textContent = clockText(now - state.callStart);
@@ -34,8 +40,8 @@ export function startCallClock() {
 
 // stopCallClock ends the count and clears the field.
 export function stopCallClock() {
-  if (state.callTimer) clearInterval(state.callTimer);
-  state.callTimer = null;
+  if (clockOwn.callTimer) clearInterval(clockOwn.callTimer);
+  clockOwn.callTimer = null;
   state.callStart = 0;
   const el = $('call-timer');
   if (el) el.textContent = '';

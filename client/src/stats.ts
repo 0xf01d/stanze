@@ -16,6 +16,17 @@ import {
 } from './sealed.js';
 import { deviceWord, pinState } from './identity.js';
 
+// The statsOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+// One second of the stats graph.
+type StatsSample = { down: number; rtt: number | null; loss: number | null };
+
+const statsOwn = {
+  statsTimer: null as number | null,
+  statsBusy: false,
+  statHist: [] as StatsSample[], // one sample a second, for the graph in the stats panel
+};
+
 // ---------------------------------------------------------------- telemetry
 // One getStats read a second: byte counters give bitrates, packet counters the
 // loss, inbound streams the jitter, the candidate pair the round trip and path.
@@ -29,20 +40,20 @@ export function statsOpen() {
 }
 
 export function startStats() {
-  if (state.statsTimer || !statsOpen()) return;
+  if (statsOwn.statsTimer || !statsOpen()) return;
   for (const peer of state.peers.values()) {
     peer.statLast.clear();
     peer.statLoss = undefined;
   }
-  state.statHist.length = 0;
+  statsOwn.statHist.length = 0;
   clearStatsPanel();
   updateStats();
-  state.statsTimer = setInterval(() => updateStats(), STATS_MS);
+  statsOwn.statsTimer = setInterval(() => updateStats(), STATS_MS);
 }
 
 export function stopStats() {
-  if (state.statsTimer) clearInterval(state.statsTimer);
-  state.statsTimer = null;
+  if (statsOwn.statsTimer) clearInterval(statsOwn.statsTimer);
+  statsOwn.statsTimer = null;
 }
 
 // setStatsOpen shows or hides the panel and the toolbar button together, so the
@@ -611,12 +622,12 @@ function statsSummary(live, guestCount) {
 // recordStatsHistory appends one sample of the whole call: what came down, the
 // worst round trip and the worst loss of that second.
 function recordStatsHistory(total, live) {
-  state.statHist.push({
+  statsOwn.statHist.push({
     down: total.down.video + total.down.audio,
     rtt: worstOf(live, 'rtt'),
     loss: worstOf(live, 'loss'),
   });
-  if (state.statHist.length > STATS_HISTORY) state.statHist.shift();
+  if (statsOwn.statHist.length > STATS_HISTORY) statsOwn.statHist.shift();
 }
 
 // statsPlot draws one series on one canvas: an optional filled area under a line,
@@ -710,7 +721,7 @@ function rateWords(kbit) {
 function drawStatsGraphs() {
   const box = $('stats-graph-box');
   if (!box) return;
-  const hist = state.statHist;
+  const hist = statsOwn.statHist;
   box.hidden = hist.length < 2;
   if (hist.length < 2) return;
   const series = (key) => hist.map((p) => (typeof p[key] === 'number' ? p[key] : null));
@@ -837,10 +848,10 @@ function writeGuestRow(row, pairs, level) {
 // updateStats draws one round: alarms and verdict, the graphs, one card per guest,
 // the own card and the crypto counters.
 export async function updateStats() {
-  if (!statsOpen() || state.statsBusy) return;
+  if (!statsOpen() || statsOwn.statsBusy) return;
   const body = $('stats-body');
   if (!body) return;
-  state.statsBusy = true;
+  statsOwn.statsBusy = true;
   try {
     const total = { up: { audio: 0, video: 0 }, down: { audio: 0, video: 0 } };
     const live: any[] = [];
@@ -896,7 +907,7 @@ export async function updateStats() {
     body.replaceChildren(...rows, ...sealedCards(), legend);
     drawStatsGraphs();
   } finally {
-    state.statsBusy = false;
+    statsOwn.statsBusy = false;
   }
 }
 

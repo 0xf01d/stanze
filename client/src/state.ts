@@ -37,9 +37,6 @@ type LookPipe = {
   armApply: boolean;
 };
 
-// One second of the stats graph.
-type StatsSample = { down: number; rtt: number | null; loss: number | null };
-
 // The result of the pq self test, read once per page as a gate.
 type WasmTest = {
   sas: unknown;
@@ -100,14 +97,10 @@ export const state = {
   freeze: false, // the outgoing camera picture is locked to one frame
   freezeTrack: null as MediaStreamTrack | null, // the still that carries that frame
   freezeCanvas: null as HTMLCanvasElement | null, // the canvas behind the still, kept so it stays live
-  freezeSource: null as HTMLCanvasElement | null, // a copy of the frozen picture, drawn into the canvas again
-  freezeTimer: null as number | null, // redraws the frozen canvas so late peers get a frame
-  freezeVideo: null as HTMLVideoElement | null, // hidden video on the camera, used when no look draws a frame
   micTrack: null as unknown as MediaStreamTrack | null,
   outStream: null as MediaStream | null, // what is sent to peers
   lookParked: false, // true while a hidden tab sends the raw camera
   // Face effect knobs, each a percent of a face measure, so they hold near and far from the camera.
-  cust: { ...CUST_DEFAULTS },
   audioCtx: null as AudioContext | null | null, // the microphone graph
   mixer: null as unknown as MediaStreamAudioDestinationNode | null,
   micGain: null as unknown as GainNode | null,
@@ -115,30 +108,17 @@ export const state = {
   micAnalyser: null as unknown as AnalyserNode | null, // tap on the microphone input, for the stats level
   meterPeak: 0 as number, // decaying peak, so one tick per second can see a word
   denoise: null as AudioWorkletNode | null,
-  denoiseFeId: 0 as number, // worker lane of the microphone filter when FastEnhancer owns it
   denoiseOn: false,
-  feStats: new Map<number, { frames: number; dropped: number; ms: number }>(),
-  gtStats: new Map<string, { dir: string; frames: number; ms: number; starved: number }>(),
-  gtSeq: 0 as number, // ids of the GTCRN nodes, so their counters can be told apart
   denoiseEngine: 'off', // the filter on the microphone now, 'off' on the raw path
-  noiseWasm: null as Promise<ArrayBuffer> | null, // one fetch of the noise model, shared by every node
-  feWorker: null as Worker | null, // the worker that holds FastEnhancer, shared by every stream
-  feSeq: 0 as number, // lane ids of the streams that attach to that worker
   playCtx: null as AudioContext | null | null, // the remote audio graph, so a peer can go over 100%
   screen: null as MediaStream | null, // display stream while sharing
-  screenSource: null as unknown as MediaStreamAudioSourceNode | null,
   screenTile: null as HTMLDivElement | null, // own screen tile while sharing
   mic: false, // live in this call, and the stored choice
   cam: false,
   deaf: false, // this browser plays no sound and sends no microphone
-  micBeforeDeaf: false, // the microphone state to restore when deaf mode ends
-  micAway: false, // the tab mute is in force, and the return turns it back on
   muteOnHidden: true, // a hidden tab mutes the microphone, unless the guest says no
-  camBeforeDeaf: false, // the camera state to restore when deaf mode ends
   camId: '', // deviceId of the chosen camera, '' = the system device
   micId: '', // the same for the microphone
-  devCams: [] as MediaDeviceInfo[], // last enumerateDevices() video inputs
-  devMics: [] as MediaDeviceInfo[], // last enumerateDevices() audio inputs
   path: 'auto',
   quality: '1280x720@30',
   shareQuality: '1920x1080@30', // the screen has its own quality step
@@ -163,36 +143,24 @@ export const state = {
   maskPlace: 'none', // what placed the mask on the last painted frame: none, box, mesh
   lookPipe: null as unknown as LookPipe | null, // the canvas pipeline while a look or a mask is on
   lookOut: null as MediaStreamTrack | null, // the canvas video track that peers receive
-  lookSrc: null as unknown as MediaStreamTrack | null, // the camera track the running pipeline was built from
   lookGrace: 0 as number, // when the kept look pipeline goes off, 0 = no grace running
   lookGraceMs: 120000, // how long that grace lasts, for a test to shorten
   lookSwaps: 0 as number, // sender track swaps made by lookPublish, for a test
-  lookTimer: null as number | null, // the timer that ends that grace
   noiseWanted: true, // the microphone filter is on
   noiseEngine: 'gtcrn', // the model that filter uses, the incoming side is not touched
   leaving: false,
   entering: false, // a join is loading; a second submit is refused
-  reconnectTimer: null as number | null,
   reconnectDelay: 500,
   fatal: '',
-  statsTimer: null as number | null,
-  statsBusy: false,
   notice: '', // the text on the status line now, so a later step can tell whose it is
-  statHist: [] as StatsSample[], // one sample a second, for the graph in the stats panel
   callStart: 0 as number, // ms at the join, for the header timer
-  callTimer: null as number | null,
   sfxCtx: null as AudioContext | null | null,
   sfxSource: null as unknown as AudioBufferSourceNode | null,
-  lostSource: null as unknown as AudioBufferSourceNode | null, // the loop that plays while the socket is down
-  lostGain: null as unknown as GainNode | null,
-  lostWanted: false,
-  speakTimer: null as number | null, // the green light on each tile while a person talks
-  ownSpoke: null as { last: number } | null,
   spotlight: '', // peer id or 'self' while one guest holds the large area
 
   // Sealed state for one join: the worker, the identity and the counters die with it.
-  wasmOk: false, // /pq.wasm loaded and the self test passed once
   wasmTest: null as unknown as WasmTest | null, // the result of that self test, for the stats panel
+  keyGen: 0 as number, // one rising number for every key agreement on the page
   identity: null as unknown as PageIdentity | null, // our per-call key bundle, wiped in leave
   idKey: null as unknown as IdentityKey | null, // our long-term Ed25519 identity; a WebCrypto one lives for this page only
   device: '', // kept, page (per-page WebCrypto key), fresh (a record would not reopen) or session (nothing kept)
@@ -203,7 +171,6 @@ export const state = {
   auth: { n: -1, admins: [] as string[], by: '', sig: '' }, // the signed role claim this page holds
   root: '', // the identity fingerprint that roots this room, '' while it is unknown
   authTimer: null as number | null, // the one timer that seeds step 0 on the page that made the room
-  warmed: false, // the module is loaded and the room key derived
   passTries: 0 as number, // passphrase guesses this browser has spent in this room, kept across loads
   passRecorded: 0 as number, // the tries this page has already stored, so a write is skipped when nothing rose
   passRefusals: 0 as number, // pairs closed for exceeding that budget
@@ -216,7 +183,6 @@ export const state = {
   identityFailures: 0 as number, // a peer that sent no identity or could not prove one
   worker: null as Worker | null, // /e2e-transform.js, one per sealed call
   keyWait: new Map(), // pair -> {gen, resolve}, waiting for the worker to import keys
-  keyGen: 0 as number, // one rising number for every key agreement on the page
   frames: {} as Record<string, { pair?: string; dir?: string; ok?: number; fail?: number }>, // pair|dir|kind -> last counter message of the worker
   encryptFrames: 0 as number,
   decryptFrames: 0 as number,
@@ -234,7 +200,6 @@ export const state = {
   fileCancelled: 0 as number,
   files: new Map(), // transfer id -> offer this guest sent
   filesIn: new Map(), // peer id and transfer id -> offer this guest received
-  fileLinks: new Set<string>(), // blob urls handed to the guest, revoked on leave
   confirmFailures: 0 as number,
   workerErrors: [] as string[], // a red row in the stats panel
   sealFault: '', // why this browser can not seal media

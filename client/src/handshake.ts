@@ -78,9 +78,7 @@ import {
 // the whole room, so a page that put its Ed25519 key in there published it to
 // every guest and to the relay, which has only to base64-decode the blob it
 // forwards. What the bundle does carry - `x`, `m` - is per-call and public by
-// design.
-//
-// The identity crosses instead under the curtain: X25519 between the two
+// design. The identity crosses instead under the curtain: X25519 between the two
 // per-call halves, which is the one secret a pair can have before the handshake
 // keys exist. The handshake keys themselves cannot serve, because their KDF is
 // salted with a transcript that already names both identities - so both
@@ -695,18 +693,16 @@ function sealedFlushApp(peer) {
 // a proof this room accepted. A reload is then a resumed budget and not a fresh
 // one: F5 is the cheapest way to get another 24 guesses, so counting the
 // budget per page load would make the cap a suggestion.
-const PASS_TRIES = 3;
-
-const PASS_PAGE_TRIES = 24;
-
-const PASS_SPEND_MS = 3000;
+const PASS_TRIES = 3,
+  PASS_PAGE_TRIES = 24,
+  PASS_SPEND_MS = 3000;
 
 // passBudgetRecord bounds what is read back, so a torn or foreign record can not
 // raise the budget it describes. A record is one room's spent tries and when it
 // was last written.
 function passBudgetRecord(rec) {
-  const tries = Number(rec && rec.tries);
-  const at = Number(rec && rec.at);
+  const tries = Number(rec && rec.tries),
+    at = Number(rec && rec.at);
   if (!Number.isSafeInteger(tries) || tries < 0 || tries > PASS_PAGE_TRIES) return null;
   if (!Number.isFinite(at) || at < 0) return null;
   return { tries, at };

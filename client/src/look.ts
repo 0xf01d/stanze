@@ -12,6 +12,17 @@ import { scriptURL, withScriptSink } from './trust.js';
 import { drawFawkes } from './fawkes.js';
 import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } from './backdrop.js';
 
+// The lookOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const lookOwn = {
+  freezeSource: null as HTMLCanvasElement | null, // a copy of the frozen picture, drawn into the canvas again
+  freezeTimer: null as number | null, // redraws the frozen canvas so late peers get a frame
+  freezeVideo: null as HTMLVideoElement | null, // hidden video on the camera, used when no look draws a frame
+  cust: { ...CUST_DEFAULTS },
+  lookSrc: null as unknown as MediaStreamTrack | null, // the camera track the running pipeline was built from
+  lookTimer: null as number | null, // the timer that ends that grace
+};
+
 // ---------------------------------------------------------------- camera look
 // lookOn is true when a drawn step is wanted. The camera itself is not touched.
 // A background is a drawn step like a look, and it is the one that needs the
@@ -249,7 +260,7 @@ async function lookStart() {
     armApply: false,
   };
   state.lookPipe = pipe;
-  state.lookSrc = src;
+  lookOwn.lookSrc = src;
   // A hidden tab can leave the source element paused, and the clock draws from
   // it, so it is asked to play on every move of the tab.
   pipe.wake = () => {
@@ -1222,7 +1233,7 @@ function lookPotion(p, a) {
 
 // custom reads the knobs of the custom effect from the state.
 function custom() {
-  return state.cust;
+  return lookOwn.cust;
 }
 
 // ------------------------------------------------------------ custom effect
@@ -2220,15 +2231,15 @@ async function freezeShot() {
   if (lookOn() && p && p.canvas && p.canvas.width > 1) {
     src = p.canvas;
   } else {
-    if (!state.freezeVideo) {
+    if (!lookOwn.freezeVideo) {
       const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
       v.className = 'offstage';
       document.body.appendChild(v);
-      state.freezeVideo = v;
+      lookOwn.freezeVideo = v;
     }
-    const v = state.freezeVideo;
+    const v = lookOwn.freezeVideo;
     const now = v.srcObject instanceof MediaStream ? v.srcObject.getVideoTracks()[0] : undefined;
     if (now !== state.camTrack && state.camTrack) v.srcObject = new MediaStream([state.camTrack]);
     try {
@@ -2255,7 +2266,7 @@ async function freezeShot() {
   held.height = h;
   const hg = held.getContext('2d');
   if (hg) hg.drawImage(canvas, 0, 0);
-  state.freezeSource = held;
+  lookOwn.freezeSource = held;
   // Zero frames per second: the stream sends a frame only when one is asked
   // for, and the pulse below asks twice a second.
   const stream = canvas.captureStream(0);
@@ -2274,15 +2285,15 @@ async function freezeShot() {
 // it was taken and nobody else. Drawing the same picture again costs nothing
 // and gives every late peer a frame within half a second.
 function freezePulse() {
-  if (state.freezeTimer) clearInterval(state.freezeTimer);
-  state.freezeTimer = setInterval(() => {
-    if (!state.freeze || !state.freezeCanvas || !state.freezeSource) {
-      if (state.freezeTimer !== null) clearInterval(state.freezeTimer);
-      state.freezeTimer = null;
+  if (lookOwn.freezeTimer) clearInterval(lookOwn.freezeTimer);
+  lookOwn.freezeTimer = setInterval(() => {
+    if (!state.freeze || !state.freezeCanvas || !lookOwn.freezeSource) {
+      if (lookOwn.freezeTimer !== null) clearInterval(lookOwn.freezeTimer);
+      lookOwn.freezeTimer = null;
       return;
     }
     const g = state.freezeCanvas.getContext('2d');
-    if (g) g.drawImage(state.freezeSource, 0, 0);
+    if (g) g.drawImage(lookOwn.freezeSource, 0, 0);
     const t = state.freezeTrack as any;
     if (t && t.requestFrame) t.requestFrame();
   }, 500);
@@ -2311,14 +2322,14 @@ export async function setFreeze(on) {
     return true;
   }
   state.freeze = false;
-  if (state.freezeTimer) {
-    clearInterval(state.freezeTimer);
-    state.freezeTimer = null;
+  if (lookOwn.freezeTimer) {
+    clearInterval(lookOwn.freezeTimer);
+    lookOwn.freezeTimer = null;
   }
   const old = state.freezeTrack;
   state.freezeTrack = null;
   state.freezeCanvas = null;
-  state.freezeSource = null;
+  lookOwn.freezeSource = null;
   await lookPublish(lookTrack() || state.camTrack);
   if (old) stopQuietly(old);
   return true;
@@ -2361,11 +2372,11 @@ export function lookStop(restore = true) {
   state.lookPipe = null;
   state.lookOut = null;
   state.lookParked = false;
-  state.lookSrc = null;
+  lookOwn.lookSrc = null;
   state.lookGrace = 0;
-  if (state.lookTimer) {
-    clearTimeout(state.lookTimer);
-    state.lookTimer = null;
+  if (lookOwn.lookTimer) {
+    clearTimeout(lookOwn.lookTimer);
+    lookOwn.lookTimer = null;
   }
   if (p) {
     if (p.wake) document.removeEventListener('visibilitychange', p.wake);
@@ -2388,15 +2399,15 @@ export function lookStop(restore = true) {
 // armLookTearDown re-arms the tear-down timer that ends the grace; it does
 // nothing while an effect is on.
 function armLookTearDown() {
-  if (state.lookTimer) {
-    clearTimeout(state.lookTimer);
-    state.lookTimer = null;
+  if (lookOwn.lookTimer) {
+    clearTimeout(lookOwn.lookTimer);
+    lookOwn.lookTimer = null;
   }
   if (lookOn()) return;
   if (!state.lookGrace) return;
   const left = Math.max(0, state.lookGrace - Date.now());
-  state.lookTimer = setTimeout(() => {
-    state.lookTimer = null;
+  lookOwn.lookTimer = setTimeout(() => {
+    lookOwn.lookTimer = null;
     lookRestart();
   }, left + 250);
 }
@@ -2409,7 +2420,7 @@ function armLookTearDown() {
 // Only a new camera track or the end of the grace does that.
 export async function lookRestart() {
   // The camera changed under a running pipeline: the old one is stale.
-  if (state.lookPipe && state.lookSrc !== state.camTrack) lookStop(false);
+  if (state.lookPipe && lookOwn.lookSrc !== state.camTrack) lookStop(false);
   if (state.lookPipe) {
     if (lookOn()) {
       // An effect is back, so no tear-down is owed. The grace starts again
@@ -2496,9 +2507,9 @@ function customInit() {
   if (raw) {
     try {
       const saved = JSON.parse(raw);
-      for (const key of Object.keys(state.cust)) {
-        if (saved && Object.hasOwn(saved, key) && typeof saved[key] === typeof state.cust[key]) {
-          state.cust[key] = saved[key];
+      for (const key of Object.keys(lookOwn.cust)) {
+        if (saved && Object.hasOwn(saved, key) && typeof saved[key] === typeof lookOwn.cust[key]) {
+          lookOwn.cust[key] = saved[key];
         }
       }
     } catch {
@@ -2510,23 +2521,23 @@ function customInit() {
     if (!el) continue;
     el.addEventListener('input', () => {
       const n = Number(el.value);
-      state.cust[key] = Number.isFinite(n) ? n : 0;
+      lookOwn.cust[key] = Number.isFinite(n) ? n : 0;
       paintCustomValue(key);
-      store('cust', JSON.stringify(state.cust));
+      store('cust', JSON.stringify(lookOwn.cust));
     });
   }
   const swap = $('cx-swap');
   if (swap) {
     swap.addEventListener('change', () => {
-      state.cust.swap = swap.checked;
-      store('cust', JSON.stringify(state.cust));
+      lookOwn.cust.swap = swap.checked;
+      store('cust', JSON.stringify(lookOwn.cust));
     });
   }
   const reset = document.getElementById('cx-reset');
   if (reset) {
     reset.addEventListener('click', () => {
-      state.cust = { ...CUST_DEFAULTS };
-      store('cust', JSON.stringify(state.cust));
+      lookOwn.cust = { ...CUST_DEFAULTS };
+      store('cust', JSON.stringify(lookOwn.cust));
       paintCustomValues();
     });
   }
@@ -2579,7 +2590,7 @@ function customRowsAdd() {
     readout.id = id + '-v';
     range.min = String(lo);
     range.max = String(hi);
-    range.value = String(state.cust[key]);
+    range.value = String(lookOwn.cust[key]);
     range.setAttribute('aria-label', label);
     name.textContent = label;
     row.after(copy);
@@ -2592,8 +2603,8 @@ function paintCustomValue(key) {
     if (name !== key) continue;
     const el = document.getElementById(id) as HTMLInputElement | null;
     const tag = document.getElementById(out);
-    if (el) el.value = String(state.cust[key]);
-    if (tag) tag.textContent = String(state.cust[key]);
+    if (el) el.value = String(lookOwn.cust[key]);
+    if (tag) tag.textContent = String(lookOwn.cust[key]);
   }
 }
 
@@ -2601,7 +2612,7 @@ function paintCustomValue(key) {
 function paintCustomValues() {
   for (const [, key] of CUSTOM_ROWS) paintCustomValue(key);
   const swap = $('cx-swap');
-  if (swap) swap.checked = !!state.cust.swap;
+  if (swap) swap.checked = !!lookOwn.cust.swap;
 }
 
 // paintCustomPanel shows the knobs only while the custom mask is on.

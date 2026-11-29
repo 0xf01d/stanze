@@ -12,6 +12,12 @@ import { resumeAudio, sendState, updateButtons } from './audio.js';
 import { sealingAvailable } from './sealed.js';
 import { attach } from './devices.js';
 
+// The screenOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const screenOwn = {
+  screenSource: null as unknown as MediaStreamAudioSourceNode | null,
+};
+
 // ---------------------------------------------------------------- screen share
 // A room carries one share per guest and any number of guests. Each pair has its
 // own screen transceiver in each direction, so two sharers never write to the
@@ -179,8 +185,8 @@ export async function startShare() {
   }
   const audio = display.getAudioTracks()[0];
   if (audio && state.audioCtx) {
-    state.screenSource = state.audioCtx.createMediaStreamSource(new MediaStream([audio]));
-    if (state.mixer) state.screenSource.connect(state.mixer);
+    screenOwn.screenSource = state.audioCtx.createMediaStreamSource(new MediaStream([audio]));
+    if (state.mixer) screenOwn.screenSource.connect(state.mixer);
     resumeAudio();
   }
   // The page knows it is sharing now, so the ceiling may have just halved: the
@@ -198,9 +204,9 @@ export async function stopShare() {
   const video = state.screen.getVideoTracks()[0];
   releaseShareEnded(video);
   stopTracks(state.screen);
-  if (state.screenSource) {
-    disconnectQuietly(state.screenSource);
-    state.screenSource = null;
+  if (screenOwn.screenSource) {
+    disconnectQuietly(screenOwn.screenSource);
+    screenOwn.screenSource = null;
   }
   state.screen = null;
   sendState();

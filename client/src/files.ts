@@ -13,6 +13,12 @@ import { hearsOnly, isRouted } from './presence.js';
 import { posOnMessage } from './positions.js';
 import { worldOnPos } from './roomworld.js';
 
+// The fileOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const fileOwn = {
+  fileLinks: new Set<string>(), // blob urls handed to the guest, revoked on leave
+};
+
 // ------------------------------------------------------------ chat files
 //
 // An offer is a chat line: name, size and type go as a sealed `app` frame on the
@@ -1127,10 +1133,10 @@ function fileFinishIn(rec, status) {
     rec.kind = proof.kind;
     if (rec.url) {
       URL.revokeObjectURL(rec.url);
-      state.fileLinks.delete(rec.url);
+      fileOwn.fileLinks.delete(rec.url);
     }
     rec.url = URL.createObjectURL(blob);
-    state.fileLinks.add(rec.url);
+    fileOwn.fileLinks.add(rec.url);
     state.fileRecv++;
     if (rec.el) {
       const link = document.createElement('a');
@@ -1150,7 +1156,7 @@ function fileFinishIn(rec, status) {
   fileDiskAbort(rec);
   if (rec.url) {
     URL.revokeObjectURL(rec.url);
-    state.fileLinks.delete(rec.url);
+    fileOwn.fileLinks.delete(rec.url);
     rec.url = '';
   }
   if (rec.el) {
@@ -1235,8 +1241,8 @@ export function fileClearAll() {
     rec.url = '';
   }
   state.filesIn.clear();
-  for (const url of state.fileLinks) URL.revokeObjectURL(url);
-  state.fileLinks.clear();
+  for (const url of fileOwn.fileLinks) URL.revokeObjectURL(url);
+  fileOwn.fileLinks.clear();
   state.fileOffers = 0;
   state.fileRecv = 0;
   state.fileChunksSent = 0;

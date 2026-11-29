@@ -17,6 +17,12 @@ import { applySeat, resetAdmission, resealOnLeave, startAuthSeed } from './gate.
 import { isWorld, route } from './roomworld.js';
 import { adoptRoomMode } from './roommode.js';
 
+// The sigOwn object is this module's own: each field here was read by no
+// other module, so it is a local variable that used to live in the page state.
+const sigOwn = {
+  reconnectTimer: null as number | null,
+};
+
 // Every failure the server can name has a line, so no code is silence.
 const ERROR_LINES: Record<string, string> = {
   'too-big': 'a frame was too large for the relay; that link starts again',
@@ -36,18 +42,18 @@ export function dropPeers() {
 // camera and the microphone stay open across a reconnect, so a short network
 // drop does not need a click from the user.
 function scheduleReconnect() {
-  if (state.leaving || state.fatal || state.reconnectTimer) return;
+  if (state.leaving || state.fatal || sigOwn.reconnectTimer) return;
   const delay = state.reconnectDelay;
   state.reconnectDelay = Math.min(state.reconnectDelay * 2, 10000);
-  state.reconnectTimer = setTimeout(() => {
-    state.reconnectTimer = null;
+  sigOwn.reconnectTimer = setTimeout(() => {
+    sigOwn.reconnectTimer = null;
     if (!state.leaving && !state.fatal) connectWS();
   }, delay);
 }
 
 export function cancelReconnect() {
-  if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
-  state.reconnectTimer = null;
+  if (sigOwn.reconnectTimer) clearTimeout(sigOwn.reconnectTimer);
+  sigOwn.reconnectTimer = null;
   state.reconnectDelay = 500;
 }
 
