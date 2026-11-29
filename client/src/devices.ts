@@ -533,6 +533,10 @@ export function attach(peer, kind: string, track = liveTrack(kind)) {
   if (!tr || !tr.sender) return;
   if (track && (peer.sealed === false || peer.waiting)) return;
   if (track && (!peer.pass || !peer.pass.done)) return;
+  // The audience's own half: a guest standing in an audience area is listen-only,
+  // so its microphone leaves every sender and does not come back until it walks
+  // out. The pictures are untouched — this is a talk, not a blindfold.
+  if (track && kind === 'audio' && micPlaceHeld) return;
   const out = kind === 'audio' && reachesVoice(peer.id);
   if (track && (hearsOnly(peer.id) || (!isRouted(peer.id) && !out))) return;
   if (track && isAttached(peer, kind, track)) return;
@@ -823,10 +827,24 @@ async function openInput(kind) {
   return true;
 }
 
+// The audience's place rule lives in `devices.ts` because the microphone is the
+// one path it touches. `micPlaceHeld` is the place's answer, never the guest's:
+// it is set and read here, and it is what `attach` refuses the voice for.
+const AUDIENCE_NOTICE = 'microphone off while you stand in the audience: this area listens';
+let micPlaceHeld = false;
+let micPlaceWasOn = false;
+
 export async function enableMic(away = false) {
   if (!sealingAvailable()) {
     // No transform, no frame: the microphone stays off and says why.
     say('this browser cannot seal media frames, so the microphone stays off');
+    return;
+  }
+  // The place the guest stands in outranks the button: an audience area is
+  // listen-only, so a press inside it says why and leaves the microphone off
+  // rather than turning it on for the rest of one tick.
+  if (micPlaceHeld) {
+    say(AUDIENCE_NOTICE);
     return;
   }
   if (!state.micTrack && !(await openInput('audio'))) return;
@@ -856,6 +874,58 @@ export function disableMic(persist = true, away = false) {
   if (state.micGain) state.micGain.gain.value = 0;
   updateButtons();
   sendState();
+}
+
+// setMicPlace holds the microphone off while the guest stands in an audience
+// area of the map, and gives it back the moment it walks out.
+//
+// It is not a mute. `disableMic` is the guest's own choice and a choice is
+// remembered, so a zone that is a *place* must not use it: a guest who walked
+// across an audience rectangle would join the next call muted for ever. So this
+// path never stores anything, it keeps its own flag beside the choice, and it
+// remembers whether the microphone was live when the guest stepped in. A guest
+// that walks in muted stays muted on the way out; a guest that had the
+// microphone on gets it back on the tick it leaves, and a guest that pressed the
+// button while inside has made a choice the place may not overrule, so leaving
+// does not turn the microphone on behind their back.
+//
+// The track is not merely silenced: `attach` reads `micPlaceHeld` and refuses
+// the microphone on every sender while it is set, so nothing is encoded, sealed
+// or relayed for the audience, and the receivers have no audio to drop. It is
+// the same gate the earshot is, one sentence further up the same function.
+export function setMicPlace(inArea: boolean) {
+  if (inArea) {
+    const first = !micPlaceHeld;
+    if (first) {
+      micPlaceHeld = true;
+      micPlaceWasOn = !!state.mic;
+      $('mic-btn').title = AUDIENCE_NOTICE;
+      say(AUDIENCE_NOTICE);
+    }
+    // The first tick takes the voice off the senders, and a later one undoes a
+    // press the guest made in the meantime; a tick that finds both already right
+    // costs one comparison and nothing else.
+    if (!state.mic && !first) return;
+    if (state.mic) disableMic(false);
+    for (const peer of state.peers.values()) attach(peer, 'audio', null);
+    return;
+  }
+  if (!micPlaceHeld) return;
+  micPlaceHeld = false;
+  if (state.notice === AUDIENCE_NOTICE) say('');
+  $('mic-btn').title = state.micAway ? 'microphone off while the tab is hidden' : '';
+  // Only a guest that was speaking before it stepped in is given the
+  // microphone back, and only if it still has a live device to give it to.
+  if (micPlaceWasOn && !state.mic) enableMic(true);
+  micPlaceWasOn = false;
+  for (const peer of state.peers.values()) attach(peer, 'audio');
+}
+
+// micPlaceBlocked answers whether a place is holding the microphone off, so a
+// caller can say why instead of turning it on and being turned off again on the
+// next tick.
+export function micPlaceBlocked(): boolean {
+  return micPlaceHeld;
 }
 
 // setAway mutes the microphone while the tab is out of front and gives the prior
