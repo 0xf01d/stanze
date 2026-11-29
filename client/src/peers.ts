@@ -195,18 +195,12 @@ export function connectPeer(id, initiator) {
       // A share that stops or starts again mutes and unmutes the same track, and
       // one that ends says so; the count of live shares changes on each of those,
       // so the ceiling follows the picture and not a flag.
-      track.addEventListener('mute', () => {
-        paintPeerScreen(peer);
-        capScreenSoon();
-      });
-      track.addEventListener('unmute', () => {
-        paintPeerScreen(peer);
-        capScreenSoon();
-      });
-      track.addEventListener('ended', () => {
-        paintPeerScreen(peer);
-        capScreenSoon();
-      });
+      for (const on of ['mute', 'unmute', 'ended']) {
+        track.addEventListener(on, () => {
+          paintPeerScreen(peer);
+          capScreenSoon();
+        });
+      }
       return;
     }
     // The track is kept, so undeafen needs no new negotiation, and a deafened
@@ -216,9 +210,8 @@ export function connectPeer(id, initiator) {
     // A sender that stops its camera mutes the track instead of ending it, so
     // mute, unmute and ended each repaint, and a fresh camera needs no new
     // negotiation.
-    track.addEventListener('mute', () => paintPeerVideo(peer));
-    track.addEventListener('unmute', () => paintPeerVideo(peer));
-    track.addEventListener('ended', () => paintPeerVideo(peer));
+    for (const on of ['mute', 'unmute', 'ended'])
+      track.addEventListener(on, () => paintPeerVideo(peer));
     layoutStage();
   };
 
@@ -251,9 +244,9 @@ export function connectPeer(id, initiator) {
   return peer;
 }
 
-// errName is what a console line carries about a browser error: its name, never
-// its message. A WebRTC message quotes the description, and a console keeps
-// what it is given, sealed call or not.
+// errName is what a console line, or the stats panel's workerErrors, carries
+// about a browser error: its name, never its message. A WebRTC message quotes the
+// description, and both sinks keep what they are given, sealed call or not.
 function errName(err) {
   return (err && (err.name || (err.constructor && err.constructor.name))) || 'error';
 }
@@ -334,12 +327,8 @@ async function applyDescription(peer, type, sdp) {
     // and the stats panel and the console would then hold the call's addresses
     // in the clear under the seal. The error name is enough to tell one failure
     // from another.
-    const kind =
-      (err &&
-        ((err as Error).name || ((err as Error).constructor && (err as Error).constructor.name))) ||
-      'error';
     const short = shortPeer(peer.id);
-    state.workerErrors.push('description failed for ' + short + ': ' + kind);
+    state.workerErrors.push('description failed for ' + short + ': ' + errName(err));
     say('the ' + type + ' with ' + short + ' failed; the link has no media');
   }
 }

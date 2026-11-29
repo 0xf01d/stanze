@@ -1084,6 +1084,15 @@ function filePaintIn(rec) {
   rec.el.status.textContent = fileInText(rec);
 }
 
+// fileEnded paints the row of a transfer that has stopped: no bytes are coming,
+// so the bar goes, the buttons go and the row keeps the one word that says why.
+// Both the settled disk write and the refused or cancelled path end this way.
+function fileEnded(rec, word) {
+  if (!rec.el) return;
+  rec.el.acts.replaceChildren();
+  rec.el.status.textContent = word;
+}
+
 // fileFinishDisk closes the writable after the last queued chunk. The bytes are on
 // disk with the name the guest chose, so the row carries no save link.
 function fileFinishDisk(rec) {
@@ -1097,17 +1106,11 @@ function fileFinishDisk(rec) {
     .then(() => {
       state.fileRecv++;
       state.filesIn.delete(rec.key);
-      if (rec.el) {
-        rec.el.acts.replaceChildren();
-        rec.el.status.textContent = fileInText(rec);
-      }
+      fileEnded(rec, fileInText(rec));
     })
     .catch(() => {
       state.filesIn.delete(rec.key);
-      if (rec.el) {
-        rec.el.acts.replaceChildren();
-        rec.el.status.textContent = 'the disk write failed';
-      }
+      fileEnded(rec, 'the disk write failed');
     });
 }
 
@@ -1160,10 +1163,7 @@ function fileFinishIn(rec, status) {
     state.fileLinks.delete(rec.url);
     rec.url = '';
   }
-  if (rec.el) {
-    rec.el.acts.replaceChildren();
-    rec.el.status.textContent = fileInText(rec);
-  }
+  fileEnded(rec, fileInText(rec));
   state.filesIn.delete(rec.key);
 }
 
