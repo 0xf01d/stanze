@@ -34,12 +34,12 @@ const FILE_LOW = 64 * 1024;
 const FILE_OPEN_WAIT = 15000;
 
 // FILE_MAX is the largest file one offer may name, and it is the one number this
-// path had that a peer could choose. The offer used to be bounded in its name, its
-// type and its id and not in its size: a proved guest sealed `z: 40 GB` and this
-// page held the record, drew the row, and on accept booked whatever its disk path
-// allowed — which on Firefox and Safari, with no `showSaveFilePicker`, is the
-// whole declared size in `rec.chunks`. The size was the only field of an offer
-// that could grow the page's memory after a click.
+// path has that a peer chooses. Name, type and id are bounded elsewhere; the size
+// is what a proved guest can inflate, because this page holds the record, draws
+// the row, and on accept books whatever its disk path allows — which on Firefox
+// and Safari, with no `showSaveFilePicker`, is the whole declared size in
+// `rec.chunks`. The size is the only field of an offer that can grow the page's
+// memory after a click.
 //
 // The number is a hundred MiB: a picture, a document, a chat-sized video, whole
 // and sealed, and nothing that a chat is not. It sits two orders above PIC_MAX, so
@@ -50,7 +50,7 @@ const FILE_OPEN_WAIT = 15000;
 //
 // It is applied on both sides of the boundary and it is exported for the sender
 // that names it in its own message. A receiver that trusts the sender's number is
-// the receiver the issue is about: `fileOnOffer` asks this before a record exists,
+// the receiver the bound is about: `fileOnOffer` asks this before a record exists,
 // so an oversize offer costs one frame and not one row.
 export const FILE_MAX = 100 * 1024 * 1024; // bytes one offer may name
 
@@ -157,12 +157,12 @@ function fileMime(type) {
 // without a click. Everything else keeps accept and refuse.
 const fileAuto = (type, size) => PIC_TYPES.includes(fileMime(type)) && size > 0 && size <= PIC_MAX;
 
-// A click used to be the rate limit: nothing downloaded unless a guest asked for
-// it. Taking pictures without one opens that up, so the page keeps its own cap:
-// at most PREVIEW_MAX previews are carried at once, across every pair, and a
-// chat that already holds PREVIEW_BUSY rows that have not finished is draining as
-// fast as it can. Both numbers are small on purpose: a chat is not a gallery, and
-// each carried preview may be PIC_MAX bytes in memory.
+// A click is not the rate limit for a picture, because a small raster is taken
+// without one. So the page keeps its own cap: at most PREVIEW_MAX previews are
+// carried at once, across every pair, and a chat that already holds PREVIEW_BUSY
+// rows that have not finished is draining as fast as it can. Both numbers are
+// small on purpose: a chat is not a gallery, and each carried preview may be
+// PIC_MAX bytes in memory.
 const PREVIEW_MAX = 4;
 const PREVIEW_BUSY = 24;
 
@@ -435,17 +435,16 @@ export function fileOnMessage(peer, msg) {
 
 // A held offer is the cheapest thing a peer can leave on this page: one sealed
 // frame, one record in `filesIn`, one row in the chat log. Every field of the
-// offer is bounded above; the count was not. A fresh `x` on every frame means
-// the dedupe below never fires, and nothing ever cancels an offer that is not
-// accepted (`fileArmIn` is armed on accept), so a peer in a loop grew the map
-// and the log for as long as it cared to keep sending.
+// offer is bounded above, and so is the count: a fresh `x` on every frame means
+// the dedupe below never fires, and nothing cancels an offer that is not
+// accepted (`fileArmIn` is armed on accept), so without a cap a peer in a loop
+// grows the map and the log for as long as it cares to keep sending.
 //
-// These are the bounds that were missing, and they are the two the rest of the
-// tree uses: FILE_IN_PEER offers one peer may leave held, FILE_IN_MAX over the
-// whole page, because a room of guests must not get five times the allowance and
-// one peer must not take the whole of it. The numbers are small on purpose: a
-// guest sends a picture and maybe another, not a folder, and each held record is
-// a row somebody is meant to read.
+// The two bounds the rest of the tree uses: FILE_IN_PEER offers one peer may
+// leave held, FILE_IN_MAX over the whole page, because a room of guests must not
+// get five times the allowance and one peer must not take the whole of it. The
+// numbers are small on purpose: a guest sends a picture and maybe another, not a
+// folder, and each held record is a row somebody is meant to read.
 //
 // Over a cap the *new* offer is refused and the oldest are kept. Dropping the
 // oldest is the cheaper rule and the worse one: a flood would then evict the
