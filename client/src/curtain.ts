@@ -1,0 +1,133 @@
+/*
+ The curtain: the one secret a pair has before its handshake keys exist.
+*/
+
+import { state } from './state.js';
+import { b64d, b64e } from './sealed.js';
+
+// ------------------------------------------------------------- the curtain
+//
+// Issue #226. The identity bundle a page broadcasts is base64, not sealed, so
+// every guest in the room and the relay read every other guest's long-term
+// Ed25519 key before anybody had proved anything. The identity cannot simply
+// move into the `hello` and the `ok`, because those are base64 too, and it
+// cannot move into the pair keys, because their KDF is salted with a transcript
+// that already names both identities - so both keys must be known before any
+// pair key can exist.
+//
+// What is left is the X25519 half of the per-call material, which the bundle
+// must carry in the clear for the handshake to run at all. Both sides hold a
+// scalar, so
+//
+//   K = X25519(self.xsk, peer.xpub)
+//
+// is a secret the relay cannot compute: it holds both public halves and neither
+// scalar. A third page in the room derives something else from the same bytes.
+// The identity crosses under that, one small frame each way, before the hello.
+//
+// The scalar is a raw 32 byte X25519 private key. WebCrypto wants a PKCS8 DER,
+// and the wrapper is fixed, so it is written out once here.
+const X25519_PKCS8 = '302e020100300506032b656e04220420';
+
+function hexBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+// pkcs8FromScalar wraps one raw X25519 scalar for crypto.subtle.importKey.
+function pkcs8FromScalar(scalar: Uint8Array): Uint8Array {
+  const der = new Uint8Array(16 + 32);
+  der.set(hexBytes(X25519_PKCS8));
+  der.set(scalar, 16);
+  return der;
+}
+
+// curtainReady answers whether this page can derive the curtain at all: the
+// doubt is WebCrypto's X25519, which shipped later than the rest of this file
+// (Chrome 133, Firefox 132, Safari 17.4). The probe is the operation the curtain
+// actually needs — import a scalar as a PKCS8 X25519 private key — because
+// `subtle` existing says nothing about that: a browser can have every other
+// algorithm and reject this one. The answer is asked once and kept.
+//
+// It is a promise, and `sealedSendPub` awaits it, for a reason that matters: a
+// page that guessed "yes" and was wrong would emit a bundle with no identity and
+// then fail to derive the key that carries it, and the pair would never start.
+// The trade is the one the issue asks for last — no browser loses its call over
+// this — so a page that cannot derive says so before it opens the bundle, and
+// falls back to the old shape instead.
+let curtainProbe: Promise<boolean> | null = null;
+
+// probeCurtain is the question itself, as a function of a `subtle`: true when
+// that implementation accepts an X25519 PKCS8 private key. Split out so the
+// answer is testable without a second page, and so the cached promise below is
+// only a memory and not the logic.
+export async function probeCurtain(subtle: any): Promise<boolean> {
+  try {
+    if (!subtle || typeof subtle.importKey !== 'function') return false;
+    const scalar = new Uint8Array(32).fill(7);
+    await subtle.importKey('pkcs8', pkcs8FromScalar(scalar), { name: 'X25519' }, false, [
+      'deriveBits',
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function curtainReady(): Promise<boolean> {
+  if (curtainProbe) return curtainProbe;
+  let subtle: any = null;
+  try {
+    subtle = (globalThis.crypto as any)?.subtle;
+  } catch {
+    // A page with no `crypto` at all cannot derive anything.
+  }
+  curtainProbe = probeCurtain(subtle);
+  return curtainProbe;
+}
+
+// curtainAAD names the pair and both session ids, so a frame recorded in one
+// call cannot be opened in another, and one peer's frame cannot be re-pointed
+// at another peer. The two session ids are ordered by the same rule the pair
+// label uses, because each side builds this string from its own point of view:
+// written in arrival order the two sides would never agree on it.
+export function curtainAAD(peer: any): string {
+  const sids = [String(state.sid || ''), String((peer.pub && peer.pub.sid) || '')].sort().join(' ');
+  return 'stanze curtain v1 id ' + [state.self, peer.id].sort().join('|') + ' ' + sids;
+}
+
+// curtainKey derives the pair's curtain key, or '' when this page or the peer
+// cannot. It is held on the peer against the two values it came from, so a
+// resent bundle costs no second derivation and a restart cannot reuse a stale
+// one: a new per-call half is a new key.
+export function curtainKey(peer: any): Promise<string> {
+  const selfXSK = state.identity && state.identity.xsk;
+  const hit = peer.curtain;
+  if (hit && hit.xsk === selfXSK && hit.x === peer.pub.x) return hit.key;
+  const key = (async () => {
+    if (!(await curtainReady()) || !selfXSK || !peer.pub || !peer.pub.x) return '';
+    try {
+      const subtle = (globalThis.crypto as any).subtle;
+      const mine = await subtle.importKey(
+        'pkcs8',
+        pkcs8FromScalar(selfXSK),
+        { name: 'X25519' },
+        false,
+        ['deriveBits'],
+      );
+      const theirs = await subtle.importKey('raw', b64d(peer.pub.x), { name: 'X25519' }, false, []);
+      const secret = new Uint8Array(
+        await subtle.deriveBits({ name: 'X25519', public: theirs }, mine, 256),
+      );
+      // Both halves are public, but a degenerate key would derive all zeros and
+      // the curtain would seal to nobody. It is refused rather than used.
+      if (!secret.some((b) => b !== 0)) return '';
+      return b64e(secret);
+    } catch {
+      return '';
+    }
+  })();
+  peer.curtain = { xsk: selfXSK, x: peer.pub.x, key };
+  return key;
+}

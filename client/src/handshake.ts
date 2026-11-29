@@ -49,6 +49,7 @@ import { stAnswer, stAsk, stIn } from './mapstate.js';
 // bounds.ts COUNT_MAX, which mapstate.ts and gate.ts read too.
 import { COUNT_MAX } from './bounds.js';
 import { legalPeerId } from './config.js';
+import { curtainAAD, curtainKey, curtainReady } from './curtain.js';
 import {
   PAD_KEY,
   maybeAdmitHeld,
@@ -71,25 +72,113 @@ import {
 
 // ------------------------------------------------------------- handshake
 //
-// The bundle carries the per-call keys, the long-term identity and a session id
-// fresh on every join. Both sides sign one transcript and check the other's
-// signature and confirmation tag in one gate, so a pair is proven or not at
-// all; the keys are HKDF over the ephemeral secrets and reach the worker only
-// after that gate.
-// sealedSendPub sends the key bundle to one peer, or broadcasts it: with no
-// roster from the server a page has no ids to address, so the room learns of
-// it from this bundle alone.
-export function sealedSendPub(peer) {
-  if (!state.identity || !state.idKey) return;
-  const bundle = {
+// The bundle carries the per-call keys and a session id fresh on every join,
+// and no long-term identity (issue #226). The identity cannot go in it: the
+// bundle is the pair's first frame, it cannot be sealed, and it is broadcast to
+// the whole room, so a page that put its Ed25519 key in there published it to
+// every guest and to the relay, which has only to base64-decode the blob it
+// forwards. What the bundle does carry - `x`, `m` - is per-call and public by
+// design.
+//
+// The identity crosses instead under the curtain: X25519 between the two
+// per-call halves, which is the one secret a pair can have before the handshake
+// keys exist. The handshake keys themselves cannot serve, because their KDF is
+// salted with a transcript that already names both identities - so both
+// identities have to be known before any key exists, and the curtain is the
+// only pre-key channel there is. `sealedSendIdentity` puts our key under it,
+// `sealedOnIdentity` takes the peer's, and the hello and the ok stop carrying
+// an identity at all. Both sides send one, so whoever ends up initiating has
+// the id it needs to build the transcript.
+//
+// A page that cannot derive the curtain (no WebCrypto X25519) keeps the old
+// shape and puts `id` in its bundle, which the other side accepts as before: a
+// browser that would otherwise lose the handshake keeps it, and loses only the
+// fix.
+export async function sealedSendPub(peer) {
+  if (!state.identity) return;
+  // The fallback shape is decided before the bundle is built, not after: a page
+  // that cannot derive the curtain sends its identity the old way, and a page
+  // that can does not. Awaiting the probe here is what keeps the two honest.
+  const curtain = await curtainReady();
+  const bundle: any = {
     k: 'pub',
     x: state.identity.xpub,
     m: state.identity.ek,
-    id: state.idKey.pub,
     sid: state.sid,
   };
-  if (peer) sealedSendOpaque(peer.id, bundle);
-  else send({ t: 'enc', b: encOpaque(bundle) });
+  // The fallback shape: a browser with no X25519 in WebCrypto cannot seal the
+  // identity to the one peer, so it sends it where it always did. Only that
+  // page is in the clear, and only because it has nowhere else to put it.
+  if (!curtain && state.idKey) bundle.id = state.idKey.pub;
+  // The page may have joined, or left, while the probe resolved.
+  if (!state.identity) return;
+  if (peer) {
+    // One bundle per peer per rendezvous: a page that answers a bundle with its
+    // own must not be answered again, or two pages would trade bundles forever.
+    peer.sentBundle = state.sid;
+    sealedSendOpaque(peer.id, bundle);
+  } else send({ t: 'enc', b: encOpaque(bundle) });
+}
+
+// ------------------------------------------------------------- the curtain
+//
+// The identity crosses under a secret the relay does not hold: X25519 between
+// the two per-call halves, which is the one thing a pair can share before its
+// handshake keys exist (curtain.ts). `sealedSendIdentity` puts our key under it,
+// `sealedOnIdentity` takes the peer's, and the hello and the ok carry none.
+async function sealedSendIdentity(peer) {
+  if (!state.idKey || !state.identity || !peer.pub) return;
+  const key = await curtainKey(peer);
+  if (!key || !state.peers.has(peer.id) || !peer.pub || state.leaving) return;
+  const pt = b64e(sealUtf8.encode(JSON.stringify({ id: state.idKey.pub, sid: state.sid })));
+  const out = pqCall((json) => pqModule().seal(json), {
+    key,
+    aad: b64e(sealUtf8.encode(curtainAAD(peer))),
+    pt,
+  });
+  if (!out || !out.b) return;
+  peer.sentId = out.b;
+  sealedSendOpaque(peer.id, { k: 'idv', b: out.b });
+}
+
+// sealedOnIdentity takes the peer's identity off a curtain frame. Its session id
+// must be the one its bundle named, which is what keeps a frame of the last
+// handshake out of this one.
+async function sealedOnIdentity(peer, msg) {
+  if (!peer.pub) return sealedHoldCtl(peer, msg);
+  const key = await curtainKey(peer);
+  if (!key || !state.peers.has(peer.id) || !peer.pub) return;
+  const out = pqCall((json) => pqModule().open(json), {
+    key,
+    aad: b64e(sealUtf8.encode(curtainAAD(peer))),
+    b: msg.b,
+  });
+  if (!out || out.error || !out.pt) {
+    // A frame that will not open belongs to a page that cannot derive the
+    // curtain, or to another pair. Neither is an attack worth closing the link
+    // over: the handshake simply does not start.
+    return;
+  }
+  let said;
+  try {
+    said = JSON.parse(new TextDecoder().decode(b64d(out.pt)));
+  } catch {
+    return;
+  }
+  if (!said || said.sid !== peer.pub.sid || typeof said.id !== 'string' || !said.id) return;
+  peer.pub.id = said.id;
+  sealedMaybeInitiate(peer);
+  sealedDrainCtl(peer);
+}
+
+// sealedMaybeInitiate starts the handshake of a pair whose two identities are
+// now known: only the lower peer id initiates, and the other answers the hello.
+function sealedMaybeInitiate(peer) {
+  if (!peer.pub || !peer.pub.id || !peer.pub.sid) return;
+  if (peer.keys || peer.keyPromise) return;
+  if (String(state.self) >= String(peer.id)) return;
+  peer.sentPub = true;
+  sealedInitiate(peer).catch(() => sealedRefuse(peer, 'handshake failed'));
 }
 
 // sealedRefuse closes a pair for good: a relay that strips the identity fields
@@ -207,7 +296,7 @@ export function sealedRestart(peer, resend) {
   }
   if (peer.tile) peer.tile.dataset.sas = '';
   sealedSetE2E(peer, 'new');
-  if (resend) sealedSendPub(peer);
+  if (resend) sealedSendPub(peer).catch(() => {});
   // A pair that restarted still owes the room its proof, and the restart has
   // just emptied it: the passphrase exchange can not start with no keys, so a
   // lower id asks to be looked at again and the bundle it gets back starts the
@@ -231,21 +320,38 @@ function sealedHoldPass(peer) {
   (peer.passHold = peer.passHold || []).push(timer);
 }
 
-// sealedOnPub decides which side initiates: the lower peer id, and the other
-// answers the hello. A bundle with a new session id is the same guest on a fresh
-// call, so the old pair goes first.
+// sealedOnPub takes the peer's bundle. With no identity in it (issue #226),
+// what the bundle gives this page is the peer's per-call halves and its session
+// id: enough to derive the curtain and ask for the identity sealed, and nothing
+// to start a handshake with yet. The identity frame does that, in
+// `sealedOnIdentity`.
+//
+// A bundle that DOES carry an identity is a page from before this change, or one
+// with no WebCrypto X25519. It is taken as it always was - the handshake runs on
+// it directly - so a mixed room still pairs.
 function sealedOnPub(peer, msg) {
   if (peer.pub && peer.pub.sid && msg.sid && peer.pub.sid !== msg.sid) sealedRestart(peer, false);
-  peer.pub = { x: msg.x, m: msg.m, id: msg.id || '', sid: msg.sid || '' };
-  if (!peer.pub.id || !peer.pub.sid) {
-    sealedRefuse(peer, 'sent no identity');
-    return;
-  }
-  // The lower peer id went looking for this bundle, so its hello goes now; the
-  // other side answers it in sealedRespond, which installs the keys.
-  if (!peer.keys && !peer.keyPromise && String(state.self) < String(peer.id)) {
-    peer.sentPub = true;
-    sealedInitiate(peer).catch(() => sealedRefuse(peer, 'handshake failed'));
+  // A bundle with no session id cannot be placed: this page could not tell a
+  // fresh call from the one it is already in. The frame is dropped rather than
+  // half-pairing on it.
+  if (!msg.sid) return;
+  const carried = typeof msg.id === 'string' && msg.id ? msg.id : '';
+  // A proved pair that re-sends its bundle keeps the identity that proof
+  // established; the per-call halves are refreshed either way.
+  const kept = peer.pub && peer.pub.id && peer.proven ? peer.pub.id : '';
+  peer.pub = { x: msg.x, m: msg.m, id: carried || kept, sid: msg.sid };
+  // The bundle is a two-way knock: a page that has not yet sent one for this
+  // session answers with its own, so neither side has to be told who joined
+  // first. The session id makes it once per rendezvous, not once per frame.
+  if (peer.sentBundle !== state.sid) sealedSendPub(peer).catch(() => {});
+  if (carried) {
+    // The old shape: the identity came with the bundle, so the handshake starts
+    // here as it always did.
+    sealedMaybeInitiate(peer);
+  } else if (!kept) {
+    // The new shape: hand ours over sealed under the curtain, and the peer's
+    // arrives the same way. Both sides send one, so whoever initiates has it.
+    sealedSendIdentity(peer).catch(() => {});
   }
   sealedDrainCtl(peer);
 }
@@ -365,13 +471,15 @@ function sealedInstallKeys(peer) {
 }
 
 // sealedProve runs the one gate the module offers: the peer's identity
-// signature over this transcript and its confirmation tag, both or neither.
+// signature over this transcript and its confirmation tag, both or neither. The
+// identity is the one the curtain delivered (issue #226), not a field of the
+// frame: the `ok` carries no identity of its own any more.
 function sealedProve(peer, msg) {
   return pqCall((json) => pqModule().proved(json), {
     key: b64e(peer.keys.recvMedia),
     transcript: peer.transcript,
     tag: msg.c || '',
-    id: msg.id || '',
+    id: peer.pub.id || '',
     sig: msg.sig || '',
   });
 }
@@ -409,12 +517,16 @@ async function sealedSigned(peer, out) {
 
 // sealedSendOk sends the confirmation that names us, so the other side can check
 // us as soon as it has its keys. The same transcript covers both sides.
+//
+// No identity here: it reached the peer under the curtain (issue #226), and the
+// signature below proves it rather than repeating it. The session id stays
+// because it is public, it is what separates a late frame of the last handshake
+// from an attack, and the transcript binds it.
 function sealedSendOk(peer, out) {
   peer.sentConfirm = true;
   sealedSendOpaque(peer.id, {
     k: 'ok',
     c: out.confirm,
-    id: state.idKey.pub,
     sid: state.sid,
     sig: peer.mySig,
   });
@@ -433,7 +545,6 @@ async function sealedInitiate(peer) {
     k: 'hello',
     epk: out.epk,
     ct: out.ct,
-    id: state.idKey.pub,
     sid: state.sid,
     sig,
   });
@@ -443,8 +554,10 @@ async function sealedInitiate(peer) {
 async function sealedRespond(peer, msg) {
   if (!state.identity || !state.idKey || !peer.pub) return;
   // The hello must describe the bundle the peer broadcast. The signature over
-  // the transcript would fail anyway; this refusal just names the reason.
-  if (msg.id !== peer.pub.id || msg.sid !== peer.pub.sid) {
+  // the transcript would fail anyway; this refusal just names the reason. The
+  // identity is not in the hello (issue #226): it came under the curtain, and
+  // the signature is checked against it by the module.
+  if (!peer.pub.id || msg.sid !== peer.pub.sid) {
     sealedRefuse(peer, 'sent a hello for another identity');
     return;
   }
@@ -473,7 +586,10 @@ async function sealedRespond(peer, msg) {
 async function sealedOnProof(peer, msg) {
   if (!peer.keys || !peer.pub || !peer.transcript) return;
   if (peer.confirmed) return;
-  if (msg.id !== peer.pub.id || msg.sid !== peer.pub.sid) {
+  // The proof names no identity (issue #226): the peer's key arrived under the
+  // curtain and the gate checks the signature over *this* transcript against
+  // it, so a proof for another session is the only thing left to refuse here.
+  if (msg.sid !== peer.pub.sid) {
     // A proof for another session is the old handshake arriving late, not an
     // attack: the gate checks the signature over *this* transcript anyway, so a
     // drop here would tear down a fresh pair that crossed its own tail.
@@ -837,8 +953,17 @@ export function sealedHandleOpaque(from, b) {
     case 'pub':
       sealedOnPub(peer, msg);
       break;
+    case 'idv':
+      // The peer's long-term identity, sealed under the curtain. It arrives
+      // before the hello and is what the handshake is built on (issue #226).
+      sealedOnIdentity(peer, msg).catch(() => {});
+      break;
     case 'hello':
-      if (!peer.pub) return sealedHoldCtl(peer, msg);
+      // The identity frame and the hello are two frames, and the identity one
+      // opens asynchronously (curtainKey is a WebCrypto promise), so a hello can
+      // land while the id it must be checked against is still being unwrapped.
+      // That is a hold, not a refusal: sealedOnIdentity drains what waits here.
+      if (!peer.pub || !peer.pub.id) return sealedHoldCtl(peer, msg);
       if (String(state.self) < String(from)) return; // we are the initiator
       if (peer.keys || peer.keyPromise) return; // duplicate hello, keys already set
       sealedRespond(peer, msg).catch(() => sealedRefuse(peer, 'handshake failed'));
