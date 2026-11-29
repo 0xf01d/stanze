@@ -644,9 +644,8 @@ export function pinLabelOf(peer) {
   return peer.pinLabel || '';
 }
 
-// pinned records the one shape a useful pin has on the peer: the changed flag
-// cleared, the label it now holds, and the row repainted. Both paths that make a
-// pin known end here, so the peer and its row can not disagree.
+// pinned records the one shape a useful pin has on the peer. Both paths that
+// make a pin known end here, so the peer and its row can not disagree.
 function pinned(peer, name) {
   peer.pin = '';
   peer.pinLabel = name;

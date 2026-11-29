@@ -182,8 +182,7 @@ export function sideOpen(ids: string[]) {
 }
 
 // sideTo sends one whisper frame to every member of `ids` this page still
-// reaches: the own guest and any member that left are skipped. It is the one
-// loop every frame a whisper writes goes through.
+// reaches: the own guest and any member that left are skipped.
 function sideTo(ids: string[], frame: Record<string, unknown>) {
   for (const id of ids) {
     if (id === state.self) continue;
