@@ -397,7 +397,8 @@ function ellipseRects(obj: any): { x: number; y: number; w: number; h: number }[
   );
 }
 
-// propertyBag reads the property bag of one map object by its author words,
+// propertyBag reads the property bag of one map object or .wam area by its
+// author words,
 // never by a property: Tiled writes an area as a rectangle beside an L, so a
 // word of this code is also a property name of a map. `personal` is the one bit
 // WorkAdventure marks by the type of its property rather than by a name, so the
@@ -553,12 +554,7 @@ function spawnObject(objects: any[]): { x: number; y: number; w: number; h: numb
   for (const layer of objects) {
     for (const obj of layer.objects || []) {
       if (!obj || String(obj.name || '').toLowerCase() !== 'spawn') continue;
-      return {
-        x: Math.round(Number(obj.x) || 0),
-        y: Math.round(Number(obj.y) || 0),
-        w: Math.round(Number(obj.width) || 0),
-        h: Math.round(Number(obj.height) || 0),
-      };
+      return areaRect(obj);
     }
   }
   return null;
@@ -693,7 +689,7 @@ function worldMapUrl(raw: unknown, worldAt: string): string {
 // deployment serves its default world to every room. A map is geometry and zones;
 // it carries no guest and no position, so two rooms on one map leak nothing.
 // This is the fallback, not the whole rule: a room that names a world gets that
-// world first (`pickRoomWorld`), and only a room that names none reads this.
+// world first (`roomMap`), and only a room that names none reads this.
 export function mapPath(room: string): string {
   if (OWN_MAPS.test(room)) return '/world/maps/' + room + '.tmj';
   return '/world/maps/' + room + '.json';
@@ -707,7 +703,8 @@ function isWam(doc: any): boolean {
   );
 }
 
-// areaRect is the rectangle of one .wam area, the way the editor saves it.
+// areaRect is the rectangle of one map object, the way .wam areas and this
+// tree's own spawn object are saved.
 function areaRect(area: any): { x: number; y: number; w: number; h: number } {
   return {
     x: Math.round(Number(area.x) || 0),
@@ -726,16 +723,10 @@ function wamZones(doc: any): any[] {
   const out: any[] = [];
   for (const area of Array.isArray(doc.areas) ? doc.areas : []) {
     if (!area || typeof area !== 'object') continue;
-    const props: Record<string, any> = {};
-    let personal = false;
-    for (const p of Array.isArray(area.properties) ? area.properties : []) {
-      if (!p || !p.name) continue;
-      props[p.name] = p.value;
-      // The editor writes a personal area as a property type, the same way the
-      // Tiled object of an office map carries it.
-      if (p.type === 'personalAreaPropertyData') personal = true;
-    }
-    const bag = props;
+    // The editor writes a personal area as a property type, the same way the
+    // Tiled object of an office map carries it, so the bag is read by the one
+    // reader both parsers share.
+    const { bag, personal } = propertyBag(area);
     let kind = String(bag['kind'] || '');
     if (!kind && personal) kind = 'desk';
     if (!kind && (bag['silent'] === true || bag['silent'] === 'true')) kind = 'silent';
@@ -788,12 +779,11 @@ export const partStemOf = (mapPathUsed: string): string => mapStem(mapPathUsed);
 
 // DEFAULT_MAP is the map of a room that ships none. It is the WorkAdventure
 // office, the same file the room of that name opens: one world for every room
-// that authored nothing, which is what a WorkAdventure deployment serves. The
-// hand made 24x16 starter map that used to be the default is gone from the
-// route: its art read as cut off plants and stray diagonal tiles at this zoom,
-// and two rooms on one map leak nothing (a map is geometry, no guest, no
-// position), so sharing the office costs nothing and looks like the room the
-// map was drawn for.
+// that authored nothing, which is what a WorkAdventure deployment serves. A hand
+// made starter map was tried here and its art read as cut off plants and stray
+// diagonal tiles at this zoom; two rooms on one map leak nothing (a map is
+// geometry, no guest, no position), so sharing the office costs nothing and
+// looks like the room the map was drawn for.
 const DEFAULT_MAP = '/world/maps/office.tmj';
 
 // atlasFrames reads the shipped atlas.json: a named rectangle per tile, which

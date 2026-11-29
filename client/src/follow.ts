@@ -175,22 +175,16 @@ export function endNote(end: FollowEnd, label: string): string {
   return say(label || 'them');
 }
 
-// followNote is the line for a follow that is still on: whom this page walks
-// after, the tap that lets them go, and — when the pair rule says the two are too
-// far apart to hear each other — the fact that walking closer is what fixes it.
-// It is here with `endNote` so the whole vocabulary of the note line is one file's,
-// and so a page that adds a reason to stop does not have to find a second place to
-// spell it.
-export function followWord(label: string, out: boolean): string {
-  const word = 'following ' + (label || 'them') + ', tap them again to stop';
-  return out ? word + ' — out of earshot, walk closer' : word;
-}
-
-// noteLine is the whole note line for one follow: the word while it is on, the
-// sentence it ended with, or the fallback when there is nothing to say. Both halves
-// live here so a page paints the vocabulary and does not spell it.
+// noteLine is the whole note line for one follow: whom this page walks after, the
+// tap that lets them go, and — when the pair rule says the two are too far apart to
+// hear each other — the fact that walking closer is what fixes it; else the
+// sentence the follow ended with, else the fallback. The whole vocabulary of the
+// line lives in this file, so a page paints it and does not spell it, and a page
+// that adds a reason to stop has no second place to find.
 export function noteLine(f: Follow, label: string, fallback: string): string {
-  return (f.on ? followWord(label, f.out) : endNote(f.end, label)) || fallback;
+  if (!f.on) return endNote(f.end, label) || fallback;
+  const word = 'following ' + (label || 'them') + ', tap them again to stop';
+  return f.out ? word + ' — out of earshot, walk closer' : word;
 }
 
 // parkGap is the distance this follow stops at, given the radius the pair rule
@@ -477,9 +471,7 @@ export class Follow {
     // The give-up rule again, on the plan that did produce a route: a route from a
     // place the walker has not left, to a guest that has not moved tile, that the
     // walk still could not take, is a plan that failed.
-    const stuck = this.stalled(self, tile, walker);
-    this.from = { x: self.x, y: self.y };
-    if (stuck) {
+    if (this.stalled(self, tile, walker)) {
       walker.stop();
       return this.endWith('far', target, self);
     }

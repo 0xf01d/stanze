@@ -10,12 +10,11 @@
  module never touches a sender, never builds a track, and never makes a second
  publication path.
 
- The one thing it needs that the tree does not carry is the segmenter itself:
- `static/facemesh/selfie_segmenter.tflite`. Until that file is there the step
- leaves the frame exactly as it found it and says so in one line, because a
- whole frame blur is not this feature — it blurs the person too. See BACKDROP.md
- at the root for the asset, its licence and the three lines that finish the
- wiring once it lands.
+ The one thing it needs beside the landmarker is the segmenter itself:
+ `static/facemesh/selfie_segmenter.tflite`. Without it the step leaves the frame
+ exactly as it found it and says so in one line, because a whole frame blur is
+ not this feature — it blurs the person too. See docs/BACKDROP.md for the asset,
+ its licence and how the wiring is put together.
 */
 
 import { MESH_DIR } from './config.js';
@@ -25,7 +24,7 @@ import { withScriptSink } from './trust.js';
 
 // ---------------------------------------------------------------- the choice
 // The two shapes this issue asks for, on one compositor: a blurred room, or a
-// flat one. A picture behind the person is the same step with an `drawImage`
+// flat one. A picture behind the person is the same step with a `drawImage`
 // where the fill is, so #36 is configuration and not a second compositor.
 export const BACKDROPS = ['none', 'blur', 'flat'];
 
@@ -132,6 +131,16 @@ function segModel() {
   return segReady;
 }
 
+// segSurface makes the small copy the segmenter eats, once per pipeline: a
+// camera switch keeps it, so the mask of one frame and the next are the same
+// canvas.
+function segSurface(p) {
+  if (!p.segCanvas) {
+    p.segCanvas = document.createElement('canvas');
+    p.segCtx = p.segCanvas.getContext('2d', { alpha: false });
+  }
+}
+
 // warmMask is one throwaway segment so the first painted frame has a mask to cut
 // with instead of showing one frame of the blurred base.
 function warmMask() {
@@ -139,10 +148,7 @@ function warmMask() {
   if (!p || !segReady) return;
   const bd = surfaces(p);
   bd.seg = segReady;
-  if (!p.segCanvas) {
-    p.segCanvas = document.createElement('canvas');
-    p.segCtx = p.segCanvas.getContext('2d', { alpha: false });
-  }
+  segSurface(p);
   if (segFrame(p)) segRun(p, bd, true);
 }
 
@@ -296,10 +302,7 @@ export function backdropDraw(p, filter) {
   }
   const bd = surfaces(p);
   bd.seg = seg;
-  if (!p.segCanvas) {
-    p.segCanvas = document.createElement('canvas');
-    p.segCtx = p.segCanvas.getContext('2d', { alpha: false });
-  }
+  segSurface(p);
   if (!segFrame(p)) return false;
 
   const W = p.canvas.width;
@@ -327,19 +330,16 @@ export function backdropDraw(p, filter) {
   // The person, cut out of the sharp frame. Until the first mask lands there is
   // nothing to cut with, so the blurred base is what goes out for a frame.
   segRun(p, bd);
-  if (!bd.maskAt) {
-    state.backdropState = 'ready';
-    backdropNote();
-    return true;
+  if (bd.maskAt) {
+    cg.globalCompositeOperation = 'source-over';
+    cg.drawImage(bd.frame, 0, 0);
+    cg.globalCompositeOperation = 'destination-in';
+    cg.imageSmoothingEnabled = true;
+    cg.imageSmoothingQuality = 'high';
+    cg.drawImage(bd.mask, 0, 0, W, H);
+    cg.globalCompositeOperation = 'source-over';
+    g.drawImage(bd.cut, 0, 0);
   }
-  cg.globalCompositeOperation = 'source-over';
-  cg.drawImage(bd.frame, 0, 0);
-  cg.globalCompositeOperation = 'destination-in';
-  cg.imageSmoothingEnabled = true;
-  cg.imageSmoothingQuality = 'high';
-  cg.drawImage(bd.mask, 0, 0, W, H);
-  cg.globalCompositeOperation = 'source-over';
-  g.drawImage(bd.cut, 0, 0);
   state.backdropState = 'ready';
   backdropNote();
   return true;
@@ -353,19 +353,6 @@ export function backdropDrop(p) {
   p.bd = null;
   p.segCanvas = null;
   p.segCtx = null;
-}
-
-// segClose is for a page that is leaving a call for good. Nothing in the call
-// path calls it: the segmenter is small and reopening it is a fetch of the
-// model, which is the one thing worth keeping.
-export function segClose() {
-  const task = segTask;
-  segTask = null;
-  segTried = false;
-  if (!task) return;
-  task.then((seg) => {
-    if (seg && seg.close) seg.close();
-  });
 }
 
 // ---------------------------------------------------------------- the note

@@ -89,18 +89,42 @@ export function chatStoreLine(entry: unknown, now: number): StoredLine | null {
   return { n: chatClean(one['n']).slice(0, CHAT_NAME_MAX), x: text, ts };
 }
 
-// chatStoreAppend adds one line to a bounded list: the newest CHAT_STORE_MAX are
-// kept and the oldest go first, so a page that says a thousand lines stores the
-// last two hundred. An entry that is not a line is not added.
-export function chatStoreAppend(list: unknown, entry: unknown, now: number): StoredLine[] {
+// keptLines normalises a list of entries to the lines this build would store,
+// bounded to the newest CHAT_STORE_MAX. An entry that is not a line is dropped.
+function keptLines(list: unknown, now: number): StoredLine[] {
   const kept: StoredLine[] = [];
   for (const old of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
     const line = chatStoreLine(old, now);
     if (line) kept.push(line);
   }
+  return kept;
+}
+
+// chatStoreAppend adds one line to a bounded list: the newest CHAT_STORE_MAX are
+// kept and the oldest go first, so a page that says a thousand lines stores the
+// last two hundred. An entry that is not a line is not added.
+export function chatStoreAppend(list: unknown, entry: unknown, now: number): StoredLine[] {
+  const kept = keptLines(list, now);
   const line = chatStoreLine(entry, now);
   if (line) kept.push(line);
   return kept.length > CHAT_STORE_MAX ? kept.slice(kept.length - CHAT_STORE_MAX) : kept;
+}
+
+// readDoc parses a stored value that is a document of this build's shape, or
+// answers null. The length bound is applied before the parse, so a value that is
+// not a document costs one comparison and not a parse of a megabyte.
+function readDoc(raw: unknown): Record<string, unknown> | null {
+  const text = typeof raw === 'string' ? raw : '';
+  if (!text || text.length > CHAT_STORE_BYTES) return null;
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return doc && typeof doc === 'object' && !Array.isArray(doc)
+    ? (doc as Record<string, unknown>)
+    : null;
 }
 
 // chatStoreParse reads a stored document back. A value that is not the document
@@ -110,16 +134,8 @@ export function chatStoreAppend(list: unknown, entry: unknown, now: number): Sto
 // the newest lines.
 export function chatStoreParse(raw: unknown, room: string, now: number): StoredLine[] {
   const out: StoredLine[] = [];
-  const text = typeof raw === 'string' ? raw : '';
-  if (!text || text.length > CHAT_STORE_BYTES) return out;
-  let doc: unknown;
-  try {
-    doc = JSON.parse(text);
-  } catch {
-    return out;
-  }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return out;
-  const shape = doc as Record<string, unknown>;
+  const shape = readDoc(raw);
+  if (!shape) return out;
   if (shape['v'] !== CHAT_STORE_V) return out;
   if (shape['r'] !== String(room || '')) return out;
   const lines = Array.isArray(shape['lines']) ? shape['lines'].slice(-CHAT_STORE_MAX) : [];
@@ -136,11 +152,7 @@ export function chatStoreParse(raw: unknown, room: string, now: number): StoredL
 // when the document was last written, which is the only thing the sweep over a
 // browser's kept rooms reads.
 export function chatStorePack(list: unknown, room: string, now: number): string {
-  const lines: StoredLine[] = [];
-  for (const entry of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
-    const line = chatStoreLine(entry, now);
-    if (line) lines.push(line);
-  }
+  const lines = keptLines(list, now);
   return JSON.stringify({ v: CHAT_STORE_V, r: String(room || ''), at: now, lines });
 }
 
@@ -150,15 +162,6 @@ export function chatStorePack(list: unknown, room: string, now: number): string 
 // It is the timestamp and nothing else: the parse is the same bounded value the
 // restore reads, and it only runs on the write that would go over the room cap.
 export function chatStoreAt(raw: unknown): number {
-  const text = typeof raw === 'string' ? raw : '';
-  if (!text || text.length > CHAT_STORE_BYTES) return 0;
-  let doc: unknown;
-  try {
-    doc = JSON.parse(text);
-  } catch {
-    return 0;
-  }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 0;
-  const at = (doc as Record<string, unknown>)['at'];
+  const at = readDoc(raw)?.['at'];
   return Number.isSafeInteger(at) && (at as number) > 0 ? (at as number) : 0;
 }

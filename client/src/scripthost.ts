@@ -319,6 +319,17 @@ function stateValue(raw: unknown): string | number | boolean | undefined {
   return undefined;
 }
 
+// stateWrite reads one `sv`/`pv` message: a key out of the alphabet and a value
+// that is a scalar, or null. Both halves of WA.state are held to it, so a script
+// can not make a peer hold a key outside the alphabet or a value that is not a
+// scalar, and neither arm can drift from the other.
+function stateWrite(data: Inbound): { n: string; v: string | number | boolean } | null {
+  const key = typeof data['name'] === 'string' ? data['name'] : '';
+  if (!STATE_KEY.test(key)) return null;
+  const v = stateValue(data['value']);
+  return v === undefined ? null : { n: key, v };
+}
+
 // stateEntries bounds one `state`/`pstate` list: a key that does not match the
 // alphabet and a value that is not a scalar are dropped one by one, so one bad
 // entry does not cost the frame the rest of the table.
@@ -482,6 +493,35 @@ function seedHold(box: Box, msg: Seed, same: (one: Seed) => boolean): void {
   if (box.pendingState.length < STATE_LIST_MAX * 2) box.pendingState.push(msg);
 }
 
+// postSeed hands the frame one message that is also a seed: a frame that has
+// not said hello yet holds it (one per key, newest wins) and gets it at `ready`,
+// and a frame that has said hello takes it now. False means there is no frame
+// to deliver to.
+function postSeed(box: Box, msg: Seed, same: (one: Seed) => boolean): boolean {
+  const win = box.frame.contentWindow;
+  if (!win) return false;
+  if (box.phase !== 'ready') {
+    seedHold(box, msg, same);
+    return true;
+  }
+  win.postMessage(msg, '*');
+  return true;
+}
+
+// holdNews hands the frame one line of news: a frame that has not said hello
+// yet waits in the same short queue a seed waits in, capped, and a frame that
+// has said hello takes it now. False means there is no frame to deliver to.
+function holdNews(box: Box, msg: Held): boolean {
+  if (box.phase !== 'ready') {
+    box.pending.push(msg);
+    if (box.pending.length > CHAT_QUEUE_MAX) box.pending.shift();
+    return false;
+  }
+  if (!box.frame.contentWindow) return false;
+  box.frame.contentWindow.postMessage(msg, '*');
+  return true;
+}
+
 // The host's read side: the records as they stand, copied out so a caller can
 // not write back into them, and the phase as the status line reads it.
 type Reads = Pick<
@@ -589,9 +629,9 @@ function openBox(url: string, sink: ScriptSink): Box {
 
 // The message pump's table, as far as one step is about one kind of message:
 // the ladder in `static/script-host.js` mirrors it kind for kind, and a kind not
-// named here is dropped by the pump, never guessed at. The bodies are the ones
-// the single table had; the only edit is that the phase and the sink's members
-// now come off the box, so a group reads the same state the whole host does.
+// named here is dropped by the pump, never guessed at. Every group reads the
+// phase and the sink's members off the box, so it sees the state the whole host
+// does.
 
 // ready is the one message that opens the channel: the script has run its whole
 // body, so what arrived while it was loading is handed over, oldest first.
@@ -654,20 +694,14 @@ function scriptWrites(box: Box): MessageHandlers {
       // A write the script asked to share. The key is matched and the value is
       // bounded before the page sees either, so a script can not make a peer
       // hold a key outside the alphabet or a value that is not a scalar.
-      const key = typeof data['name'] === 'string' ? data['name'] : '';
-      if (!STATE_KEY.test(key)) return;
-      const v = stateValue(data['value']);
-      if (v === undefined) return;
-      if (onState) onState(key, v);
+      const one = stateWrite(data);
+      if (one && onState) onState(one.n, one.v);
     },
     pv(data) {
       // A write the script keeps for itself. The same bounds, and the page holds
       // it in its own table: this one never crosses a pair at all.
-      const key = typeof data['name'] === 'string' ? data['name'] : '';
-      if (!STATE_KEY.test(key)) return;
-      const v = stateValue(data['value']);
-      if (v === undefined) return;
-      if (onPlayerState) onPlayerState(key, v);
+      const one = stateWrite(data);
+      if (one && onPlayerState) onPlayerState(one.n, one.v);
     },
     mv(data) {
       // A place the script asked this guest to walk to. It is bounded here to the
@@ -964,47 +998,30 @@ function portEvent(box: Box): Pick<ScriptHost, 'event'> {
 // every pair, a per-player value never leaves this page, and both wait for the
 // frame to say hello rather than being dropped on a joiner.
 function portState(box: Box): Pick<ScriptHost, 'state' | 'playerState'> {
-  const { frame } = box;
   return {
     // A shared value the page adopted, handed to the frame as text or a number
     // it already holds. A value the page would not hold never reaches here, and
     // the frame checks it once more: two bounds, because the frame has no way
     // to know the page was the one that bounded it.
     state(name: string, value: string | number | boolean) {
-      const win = frame.contentWindow;
-      if (!win) return false;
       const key = typeof name === 'string' ? name : '';
       if (!STATE_KEY.test(key)) return false;
       const v = stateValue(value);
       if (v === undefined) return false;
-      const msg = { k: 'state', n: key, v };
       // A value adopted while the script is still loading waits for `ready`:
       // the frame has no table yet and a dropped seed is a joiner that reads
       // empty. The newest of one key is the only one worth keeping.
-      if (box.phase !== 'ready') {
-        seedHold(box, msg, (one) => one.k === 'state' && one.n === key);
-        return true;
-      }
-      win.postMessage(msg, '*');
-      return true;
+      return postSeed(box, { k: 'state', n: key, v }, (one) => one.k === 'state' && one.n === key);
     },
     // The per-player table, handed over in one message when the frame starts:
     // one message rather than one per key, because a reload of the map is one
     // moment and the table is already capped at STATE_LIST_MAX entries.
     playerState(entries: { n: string; v: string | number | boolean }[]) {
-      const win = frame.contentWindow;
-      if (!win) return false;
       const list = stateEntries(entries);
       if (!list.length) return false;
-      const msg = { k: 'pstate', d: list };
       // The whole table is one message, so it waits as one and replaces any
       // earlier one: a second seed of the same table is the same table.
-      if (box.phase !== 'ready') {
-        seedHold(box, msg, (one) => one.k === 'pstate');
-        return true;
-      }
-      win.postMessage(msg, '*');
-      return true;
+      return postSeed(box, { k: 'pstate', d: list }, (one) => one.k === 'pstate');
     },
   };
 }
@@ -1012,7 +1029,6 @@ function portState(box: Box): Pick<ScriptHost, 'state' | 'playerState'> {
 // A place and a tag list: both are this page's own, both go out only when they
 // changed, and both are re-bounded here before they reach a script.
 function portPlace(box: Box): Pick<ScriptHost, 'pos' | 'tags'> {
-  const { frame } = box;
   return {
     // A place this page's own walker is at, handed to the frame so a script's
     // `getPosition` is this guest and never a number off a wire. The message goes
@@ -1020,8 +1036,6 @@ function portPlace(box: Box): Pick<ScriptHost, 'pos' | 'tags'> {
     // comparison a tick, and a walking guest one small message, which is the
     // cadence a script's `onPositionChange` runs at.
     pos(x: number, y: number) {
-      const win = frame.contentWindow;
-      if (!win) return false;
       const px = Number(x);
       const py = Number(y);
       if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
@@ -1032,21 +1046,13 @@ function portPlace(box: Box): Pick<ScriptHost, 'pos' | 'tags'> {
       const key = spot.x + ',' + spot.y;
       if (key === box.lastPos) return false;
       box.lastPos = key;
-      const msg = { k: 'pos', x: spot.x, y: spot.y };
-      if (box.phase !== 'ready') {
-        seedHold(box, msg, (one) => one.k === 'pos');
-        return true;
-      }
-      win.postMessage(msg, '*');
-      return true;
+      return postSeed(box, { k: 'pos', x: spot.x, y: spot.y }, (one) => one.k === 'pos');
     },
     // The tags this guest carries, as the page decided them. A tag is a short word
     // out of a closed set the page derives (`admin` from the sealed claim), so a
     // list is re-bounded here by count and by length and a word that is not a
     // string is dropped: the frame then hands a script an array of strings.
     tags(list: string[]) {
-      const win = frame.contentWindow;
-      if (!win) return false;
       const clean: string[] = [];
       for (const one of Array.isArray(list) ? list : []) {
         if (clean.length >= PLAYER_TAGS_MAX) break;
@@ -1057,13 +1063,7 @@ function portPlace(box: Box): Pick<ScriptHost, 'pos' | 'tags'> {
       const key = clean.join(',');
       if (key === box.lastTags) return false;
       box.lastTags = key;
-      const msg = { k: 'tags', d: clean };
-      if (box.phase !== 'ready') {
-        seedHold(box, msg, (one) => one.k === 'tags');
-        return true;
-      }
-      win.postMessage(msg, '*');
-      return true;
+      return postSeed(box, { k: 'tags', d: clean }, (one) => one.k === 'tags');
     },
   };
 }
@@ -1071,7 +1071,7 @@ function portPlace(box: Box): Pick<ScriptHost, 'pos' | 'tags'> {
 // The conversation and a boundary: two kinds of news the tick and the room log
 // hand over, both bounded here, and both held for `ready` when they are early.
 function portNews(box: Box): Pick<ScriptHost, 'zone' | 'chat'> {
-  const { frame, pending, zonesSent } = box;
+  const { zonesSent } = box;
   return {
     // A boundary is decided by the tick that already knows the map and this
     // guest's own place: nothing here trusts the id or the name, and both are
@@ -1087,32 +1087,17 @@ function portNews(box: Box): Pick<ScriptHost, 'zone' | 'chat'> {
       const clean =
         typeof name === 'string' ? name.replace(/\p{C}/gu, '').slice(0, ZONE_NAME_MAX).trim() : '';
       const shown = clean || zoneId;
-      const msg: Held = { k: 'zone', side: dir, id: zoneId, name: shown };
       zonesSent.push({ side: dir, id: zoneId, name: shown });
       if (zonesSent.length > ZONES_KEPT) zonesSent.shift();
-      if (box.phase !== 'ready') {
-        pending.push(msg);
-        if (pending.length > CHAT_QUEUE_MAX) pending.shift();
-        return false;
-      }
-      if (!frame.contentWindow) return false;
-      frame.contentWindow.postMessage(msg, '*');
-      return true;
+      return holdNews(box, { k: 'zone', side: dir, id: zoneId, name: shown });
     },
     chat(name: string, text: string) {
       const who = typeof name === 'string' ? name.slice(0, CHAT_NAME_MAX).trim() : '';
       const line = typeof text === 'string' ? text.slice(0, CHAT_TEXT_MAX) : '';
       if (!line.trim()) return;
-      const msg: Held = { k: 'chat', name: who, text: line };
       // A frame that has said hello holds the handlers; one that has not is
-      // still loading, and the line waits with the others it missed.
-      if (box.phase !== 'ready') {
-        pending.push(msg);
-        if (pending.length > CHAT_QUEUE_MAX) pending.shift();
-        return;
-      }
-      if (!frame.contentWindow) return;
-      frame.contentWindow.postMessage(msg, '*');
+      // still loading, and the line waits with the ones it missed.
+      holdNews(box, { k: 'chat', name: who, text: line });
     },
   };
 }

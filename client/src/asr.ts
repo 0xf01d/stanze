@@ -75,17 +75,14 @@ const omni = {
   recs: new Map(), // peer id -> { proc, src, sink }
 };
 
-// asrStats is what the engine last said about itself: start time, the last few
-// decoded phrases with their cost, and what the tap saw. Only window.e2eApp
-// reads it.
+// asrStats is what the engine last said about itself: start time and the last
+// few decoded phrases with their cost. window.e2eApp publishes those four and
+// nothing else reads this.
 export const asrStats = {
   engine: '',
   ready: false,
   initMs: null,
   segments: [],
-  blocks: 0,
-  peak: 0,
-  decoded: 0,
 };
 
 const mb = (n) => `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB`;
@@ -117,22 +114,28 @@ function asrPaintOthers() {
   asrNote('');
 }
 
+// listOnce asks one model directory once and answers the list it holds. A 404,
+// a partial answer and a blocked request are all an empty list, which is how an
+// engine stays out of the menu.
+async function listOnce(url: string, field: string): Promise<any[]> {
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return [];
+    const body = await res.json();
+    return body && Array.isArray(body[field]) ? body[field] : [];
+  } catch {
+    return [];
+  }
+}
+
 // asrProbe asks the server once which vosk models it offers; an empty list keeps
 // that engine out of the menu.
 export async function asrProbe() {
   if (asr.probed) return;
   asr.probed = true;
-  let list = [];
-  try {
-    const res = await fetch(ASR_MODELS, { cache: 'no-store' });
-    if (res.ok) {
-      const body = await res.json();
-      list = body && Array.isArray(body.langs) ? body.langs : [];
-    }
-  } catch {
-    /* offline or blocked: not offered */
-  }
-  asr.models = list.filter((m) => m && typeof m.file === 'string' && m.file);
+  asr.models = (await listOnce(ASR_MODELS, 'langs')).filter(
+    (m) => m && typeof m.file === 'string' && m.file,
+  );
   if (asr.models.length) asrPick(asrDefaultLang());
   asrOffers();
 }
@@ -142,17 +145,9 @@ export async function asrProbe() {
 export async function omniProbe() {
   if (omni.probed) return;
   omni.probed = true;
-  let list = [];
-  try {
-    const res = await fetch(OMNI_MODELS, { cache: 'no-store' });
-    if (res.ok) {
-      const body = await res.json();
-      list = body && Array.isArray(body.files) ? body.files : [];
-    }
-  } catch {
-    /* offline or blocked: not offered */
-  }
-  omni.files = list.filter((f) => f && typeof f.name === 'string' && f.name);
+  omni.files = (await listOnce(OMNI_MODELS, 'files')).filter(
+    (f) => f && typeof f.name === 'string' && f.name,
+  );
   const find = (name) => omni.files.find((f) => f.name === name) || null;
   omni.model = find(OMNI_MODEL);
   const tokens = find(OMNI_TOKENS);
@@ -602,9 +597,7 @@ async function asrStart() {
   } catch (err) {
     if (signal.aborted) return;
     asrStop();
-    asrNote(
-      `Transcription could not start: ${err && (err as Error).message ? (err as Error).message : 'the download failed'}. The call is not affected.`,
-    );
+    asrFault((err && (err as Error).message) || 'the download failed', false);
   }
 }
 
@@ -769,9 +762,6 @@ function omniOnWorker(msg) {
       omniSync();
       omni.timer = setInterval(omniSync, 2000);
       return;
-    case 'decoded':
-      asrStats.decoded++;
-      return;
     case 'line': {
       const ms = Number(msg.ms);
       const sec = Number(msg.sec);
@@ -804,15 +794,20 @@ function omniProgress(msg) {
   );
 }
 
+// asrFault is the one sentence a failed start or a stopped engine says: the
+// call is never affected, which is the whole promise of this feature.
+function asrFault(text: string, stopped: boolean) {
+  asrNote(
+    (stopped ? `Transcription stopped: ${text}` : `Transcription could not start: ${text}`) +
+      '. The call is not affected.',
+  );
+}
+
 // omniFail stops the engine only; the note says so and the call keeps working.
 function omniFail(text) {
   const was = omni.on;
   omniStop();
-  asrNote(
-    was
-      ? `Transcription stopped: ${text}. The call is not affected.`
-      : `Transcription could not start: ${text}. The call is not affected.`,
-  );
+  asrFault(text, was);
 }
 
 export function omniStop() {
@@ -862,14 +857,6 @@ function omniTap(peer) {
   const worker = omni.worker;
   const tap = tapVoice(peer, (block) => {
     if (!omni.on || omni.worker !== worker) return;
-    // What the tap saw, so a test can tell a silent source from a deaf engine.
-    asrStats.blocks++;
-    let top = 0;
-    for (let i = 0; i < block.length; i++) {
-      const v = block[i] < 0 ? -block[i] : block[i];
-      if (v > top) top = v;
-    }
-    if (top > asrStats.peak) asrStats.peak = top;
     const samples = omniDown(block, ctx.sampleRate);
     if (!samples.length) return;
     try {
