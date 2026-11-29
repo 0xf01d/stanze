@@ -38,17 +38,10 @@ function waterSince(now: number): number {
   return from ? Math.max(0, now - from) : 0;
 }
 
-// waterMl is the loss over the stretch so far, in whole steps. The step is
-// rounded to the nearest, so 78 minutes at the usual rate says 350 ml and not
-// the 300 that a floor would print.
-export function waterMl(now = Date.now()): number {
-  return waterReading(waterSince(now)).ml;
-}
-
 // waterText is the readout: millilitres up to a litre, then litres, and the cap
 // with a plus above it, so a call that runs a whole day still prints a few
 // characters and never a wall of digits.
-export function waterText(ml = waterMl()): string {
+function waterText(ml: number): string {
   if (ml > WATER_CAP_ML) return `${litres(WATER_CAP_ML)} l+`;
   if (ml >= 1000) return `${litres(ml)} l`;
   return `${ml} ml`;
@@ -65,15 +58,14 @@ function litres(ml: number): string {
 export function waterTick(now = Date.now()): void {
   const box = $('call-water');
   if (!box) return;
-  const ml = waterMl(now);
-  const text = waterText(ml);
+  const reading = waterReading(waterSince(now));
   const num = $('call-water-num');
-  if (num && num.textContent !== text) num.textContent = text;
+  if (num && num.textContent !== reading.text) num.textContent = reading.text;
   // The glass fills as the number rises and holds full at a litre, so a long
   // call leaves a full glass instead of a bar run out of its frame.
   const fill = box.querySelector('.water-fill') as HTMLElement | null;
   if (fill) {
-    const height = `${Math.round(Math.min(1, ml / WATER_GLASS_ML) * 100)}%`;
+    const height = `${Math.round(reading.fill * 100)}%`;
     if (fill.style.height !== height) fill.style.height = height;
   }
 }
@@ -114,8 +106,8 @@ export function waterSetRate(mlPerHour: number): void {
 // waterState is the reading, the painted text and the moment of the last drink,
 // for the hook a browser test reads.
 export function waterState() {
-  const ml = waterMl();
-  return { ml, text: waterText(ml), rate, drankAt, capped: ml > WATER_CAP_ML };
+  const { ml, text } = waterReading(waterSince(Date.now()));
+  return { ml, text, rate, drankAt, capped: ml > WATER_CAP_ML };
 }
 
 // waterWire wires the one button of the meter. The boot calls it once.
