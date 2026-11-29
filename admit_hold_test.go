@@ -58,10 +58,11 @@ func seated(srv *server, room string) int {
 }
 
 // A switch in a room of N seats and M peers writes M frames per seat that the
-// switch moved, and no frame for a seat that did not: shutting a door that holds
-// nobody is free, and opening it lets every held seat in for one frame each. The
-// count is a count of frames written and not of time, so a slow socket cannot
-// make this pass.
+// switch moved, and no frame for a seat that did not: shutting a door over an
+// all-inside room announces the one seat the door hangs on, opening it lets
+// every held seat in for one frame each, and a switch that leaves the door where
+// it already was writes nothing at all. The count is a count of frames written
+// and not of time, so a slow socket cannot make this pass.
 //
 // This is the finding itself. Before this, handleHold looped the seats and called
 // broadcastTo inside the loop, so a nine guest room paid eighty one frames for
@@ -84,13 +85,20 @@ func TestASwitchWritesOneFramePerMovedSeatPerPeer(t *testing.T) {
 		t.Fatalf("seats = %d, want %d", got, guests+1)
 	}
 
-	// The door shuts: no seat moves, because every guest in the room is already
-	// inside it. A holding command in a room that holds nobody costs nothing.
+	// The door shuts: no admission moves, because every guest in the room is
+	// already inside it, and the seat the door hangs on is announced. A door
+	// that shuts without saying so is the finding: a page that never reads the
+	// shut keeps its switch open and creates the next knocker inside.
 	host.send(holdRequest(true))
 	time.Sleep(120 * time.Millisecond)
 	for i, c := range all {
-		if got := len(framesOver(c, 60*time.Millisecond)); got != 0 {
-			t.Fatalf("peer %d was written %d frames for a shut door that moved no seat, want 0", i, got)
+		frames := framesOver(c, 60*time.Millisecond)
+		if len(frames) != 1 {
+			t.Fatalf("peer %d was written %d frames for a shut door over an all-inside room, want 1", i, len(frames))
+		}
+		seat := toAdmit(frames[0])
+		if seat == nil || seat.Of != host.self {
+			t.Fatalf("peer %d read %v, want the seat the door hangs on (%s)", i, frames[0], host.self)
 		}
 	}
 
@@ -188,11 +196,14 @@ func TestAnAdmitWritesOneFramePerPeerForTheGuestItNames(t *testing.T) {
 	}
 }
 
-// The cheap hold is the other half: a switch that moved no seat writes nothing
-// at all, so a page cannot make the room pay for the switch once a second by
-// repeating it. The door still moved — the record says so — and the room was
-// already where the command wanted it.
-func TestASwitchThatMovesNoSeatWritesNothing(t *testing.T) {
+// The shut door reaches the room, and the cheap hold is still cheap. A shut
+// announces the seat the door hangs on, once per peer, so every page inside
+// reads that the door it can no longer pass has shut — that is the finding: a
+// page that never reads the shut keeps its switch open, and `heldOutside` seeds
+// the next knocker inside on that stale switch. A switch that leaves the door
+// where it already was writes nothing at all, so a page cannot make the room pay
+// for the switch once a second by repeating it.
+func TestAShutDoorIsAnnouncedAndARepeatIsSilent(t *testing.T) {
 	const roomID = "cheap-hold-room"
 	srv, url := admitServer(t)
 
@@ -203,9 +214,32 @@ func TestASwitchThatMovesNoSeatWritesNothing(t *testing.T) {
 		settle(c)
 	}
 
-	// A door that shuts over a room holding nobody moves no seat: the guests in
-	// it are already inside and the shut door holds only the ones after them.
+	// The door shuts over a room whose seats are all inside. No admission moves
+	// — a guest admitted once stays admitted — and the room is told anyway: the
+	// seat the door hangs on, one frame per peer, and no other.
 	host.send(holdRequest(true))
+	time.Sleep(120 * time.Millisecond)
+	for i, c := range all {
+		frames := framesOver(c, 60*time.Millisecond)
+		if len(frames) != 1 {
+			t.Fatalf("peer %d was written %d frames for a shut door, want 1", i, len(frames))
+		}
+		seat := toAdmit(frames[0])
+		if seat == nil || seat.Of != host.self || !seat.In {
+			t.Fatalf("peer %d read %v, want the seat of the door keeper (%s) still inside", i, frames[0], host.self)
+		}
+	}
+	room := roomInMap(srv.hub, roomID)
+	if room == nil {
+		t.Fatal("the room went")
+	}
+	if len(srv.hub.Held(room)) != 0 {
+		t.Fatal("the shut door held a guest that was already inside")
+	}
+	if srv.hub.AdmittedIDs(room) == nil || len(srv.hub.AdmittedIDs(room)) != len(all) {
+		t.Fatalf("the shut door moved an admission: %v", srv.hub.AdmittedIDs(room))
+	}
+
 	// And again, and again: a held door shut again is still shut, and each of
 	// these has nowhere to go.
 	host.send(holdRequest(true))
@@ -216,20 +250,16 @@ func TestASwitchThatMovesNoSeatWritesNothing(t *testing.T) {
 			t.Fatalf("peer %d was written %d frames for a switch that moved no seat, want 0", i, got)
 		}
 	}
-	room := roomInMap(srv.hub, roomID)
-	if room == nil {
-		t.Fatal("the room went")
-	}
-	if srv.hub.Held(room) == nil {
-		// The record says the door is shut even though no frame said so: it is
-		// the server's, and a held room reads it on the next join.
-		t.Fatal("the door did not shut although the switch was allowed")
-	}
 
-	// A guest knocking at the shut door is held, and a second open moves it.
-	late := quietClient(t, url, roomID)
+	// A guest knocking at the shut door is held, and is announced held before
+	// the knock: a page that builds the pair off the knock alone has nothing to
+	// read the door from. A second open then moves its seat.
+	late, _ := wireJoin(t, url, roomID)
 	for _, c := range append(all, late) {
 		settle(c)
+	}
+	if len(srv.hub.Held(room)) != 1 {
+		t.Fatalf("held = %v, want just the guest that knocked", srv.hub.Held(room))
 	}
 	host.send(holdRequest(false))
 	time.Sleep(120 * time.Millisecond)
@@ -352,7 +382,11 @@ func (s *server) budgetTokens(roomID string) float64 {
 	return b.tokens
 }
 
-// setTokens leaves n frames in a room's account, whatever it held.
+// setTokens leaves n frames in a room's account, whatever it held. The refill
+// clock starts at this call: the account refills at roomBudget.perSecond, so an
+// account set a few milliseconds before the command it is meant to refuse
+// without moving `last` would have refilled the cost in the meantime and the
+// test would be measuring the clock and not the refusal.
 func (s *server) setTokens(roomID string, n float64) {
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
@@ -362,4 +396,5 @@ func (s *server) setTokens(roomID string, n float64) {
 		s.budgets["room:"+roomID] = b
 	}
 	b.tokens = n
+	b.last = time.Now()
 }
