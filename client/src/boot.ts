@@ -86,7 +86,8 @@ import { paintGate, passBudgetLoad, setGate } from './handshake.js';
 import { pqSelfTest, preloadSealed } from './wasm.js';
 import { asrStats, initAsr } from './asr.js';
 import { initLobbyWindow } from './lobby.js';
-import { renameSelf, sealedSend, sendSealedChat, setWaitingRoom } from './gate.js';
+import { renameSelf, sendSealedChat, setWaitingRoom } from './gate.js';
+import { sealedSend } from './seal.js';
 import {
   sideLeave,
   sideMembers,

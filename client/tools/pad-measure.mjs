@@ -17,6 +17,7 @@ import { check, client, pair, state, useState } from './pair-harness.mjs';
 import { KINDS, POS, SEALED_OVERHEAD, chatClear, ladderOf, socketOf } from './pad-kinds.mjs';
 
 const gate = client.gate;
+const seal = client.seal;
 useState();
 
 let socketFrame = '';
@@ -60,7 +61,7 @@ function measure(obj) {
   // sequence number widens the app frame by a byte every ten frames, which is
   // the counter's business and not the ladder's.
   peer.seqOut = 0;
-  gate.sealedSend(peer, obj);
+  seal.sealedSend(peer, obj);
   if (!socketFrame) throw new Error('no frame reached the socket');
   const outer = JSON.parse(socketFrame);
   const appText = Buffer.from(outer.b, 'base64').toString('utf8');

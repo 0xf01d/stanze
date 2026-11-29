@@ -23,8 +23,8 @@ import {
   sealedCodePanel,
   sealedKick,
   sealedMute,
-  toSealed,
 } from './gate.js';
+import { toSealed } from './seal.js';
 
 // ---------------------------------------------------------------- host control
 // hostMenu returns the menu element of one member. A tile holds its own menu,

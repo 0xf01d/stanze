@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1199 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 1200 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/follow.ts](src/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/megaphone.ts](src/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 229 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
@@ -41,8 +41,8 @@ module in `src` has no row yet.
 | [src/room.ts](src/room.ts) | 518 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 267 | The websocket frames, both directions. |
-| [src/peers.ts](src/peers.ts) | 400 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 1449 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/peers.ts](src/peers.ts) | 401 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
+| [src/gate.ts](src/gate.ts) | 1214 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
@@ -68,11 +68,11 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1359 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1357 | The post-quantum handshake of a pair. |
 | [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
-| [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/seal.ts](src/seal.ts) | 229 | The sealed frame: the pad ladder, the relay bound, the per-pair write and the broadcast that pays for the padding once. |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
-| [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
+| [src/roomkey.ts](src/roomkey.ts) | 177 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
 | [src/identity.ts](src/identity.ts) | 809 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |

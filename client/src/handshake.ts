@@ -51,7 +51,6 @@ import { COUNT_MAX } from './bounds.js';
 import { legalPeerId } from './config.js';
 import { curtainAAD, curtainKey, curtainReady } from './curtain.js';
 import {
-  PAD_KEY,
   maybeAdmitHeld,
   sealedAnnounceName,
   sealedKick,
@@ -63,12 +62,11 @@ import {
   sealedOnKick,
   sealedOnState,
   sealedOnWait,
-  sealedSend,
   sealedSendClaim,
   sealedSetE2E,
   sealedSetName,
-  toSealed,
 } from './gate.js';
+import { PAD_KEY, sealedSend, toSealed } from './seal.js';
 
 // ------------------------------------------------------------- handshake
 //

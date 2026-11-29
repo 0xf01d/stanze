@@ -55,7 +55,7 @@ if (!fs.existsSync(wasmPath)) {
 // read touches, and the client bundled from its own sources. It installs a stub
 // module, which the real one below replaces.
 const { check, client, pair, report, state, useState } = await import('./pair-harness.mjs');
-const { gate, positions, sealed } = client;
+const { gate, seal, positions, sealed } = client;
 
 // ---------------------------------------------------------------- the module
 //
@@ -291,11 +291,11 @@ positions.posSend(room(), frame);
 // ---- 4. a broadcast seals forty pairs in one crossing too
 {
   room();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
+  seal.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
   wire.length = 0;
   calls.seal = 0;
   calls.sealMany = 0;
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
+  seal.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
   const crossings = calls.seal + calls.sealMany;
   check('a 40-pair broadcast writes one frame per pair', wire.length === GUESTS, {
     frames: wire.length,

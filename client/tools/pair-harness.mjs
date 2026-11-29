@@ -308,6 +308,16 @@ if (fs.existsSync(srcFile('claimchain.ts'))) {
   entries.push(`export * as claimchain from ${JSON.stringify(srcFile('claimchain.ts'))};`);
 }
 
+// seal.ts is the pad and the sink for one sealed frame, and roomkey.ts holds the
+// room scalar on the worker and on this thread alike.
+for (const [name, file] of [
+  ['seal', 'seal.ts'],
+  ['roomkey', 'roomkey.ts'],
+]) {
+  if (fs.existsSync(srcFile(file)))
+    entries.push(`export * as ${name} from ${JSON.stringify(srcFile(file))};`);
+}
+
 // curtain.ts arrives with issue #226, so the tree before it has no such file.
 if (fs.existsSync(srcFile('curtain.ts'))) {
   entries.push(`export * as curtain from ${JSON.stringify(srcFile('curtain.ts'))};`);

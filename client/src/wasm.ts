@@ -6,7 +6,7 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { BUILD_Q, b64d, b64e, pqModule, sealUtf8, win } from './sealed.js';
 import { deviceNote, ensureIdentity } from './identity.js';
-import { padRoundTripOk } from './gate.js';
+import { padRoundTripOk } from './seal.js';
 import { scriptURL } from './trust.js';
 
 // The wasmOwn object is this module's own: each field here was read by no

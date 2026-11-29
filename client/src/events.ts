@@ -17,7 +17,7 @@
 */
 
 import { state } from './state.js';
-import { sealedSend } from './gate.js';
+import { sealedSend } from './seal.js';
 import { forEachReachable } from './sealed.js';
 import { rateWindow, type RateCounter } from './util.js';
 

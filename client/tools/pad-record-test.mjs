@@ -47,7 +47,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const treeDir = path.resolve(here, '..', '..');
 const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(here, '..', 'src');
 
-const { gate, positions } = client;
+const { gate, seal, positions } = client;
 const { posReset, posSend } = positions;
 useState();
 
@@ -88,7 +88,7 @@ function measure(peer, obj) {
   handed = null;
   socketFrames = [];
   peer.seqOut = 0;
-  gate.sealedSend(peer, obj);
+  seal.sealedSend(peer, obj);
   if (socketFrames.length !== 1) throw new Error('one frame should reach the socket');
   const outer = JSON.parse(socketFrames[0]);
   const appText = Buffer.from(outer.b, 'base64').toString('utf8');
@@ -141,7 +141,7 @@ function measure(peer, obj) {
 
   // The control: the relay path is live in this same run.
   socketFrames = [];
-  gate.sealedSend(walker, { k: 'chat', n: 'alpha', x: 'hello', ts: NOW });
+  seal.sealedSend(walker, { k: 'chat', n: 'alpha', x: 'hello', ts: NOW });
   check('the relay path is live for an ordinary sealed frame in the same run', socketFrames.length === 1, {
     socket: socketFrames.length,
   });
@@ -181,7 +181,7 @@ const onFloor = Object.entries(measured).filter(([, m]) => m.padded === 128);
 const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
 
 {
-  const source = fs.readFileSync(path.join(srcDir, 'gate.ts'), 'utf8');
+  const source = fs.readFileSync(path.join(srcDir, 'seal.ts'), 'utf8');
   const counts =
     /Over the (\d+) frame kinds it binds[\s\S]*?\n\/\/\s+(\d+) leave on the 128 rung[\s\S]*?\n\/\/\s+(\d+) leave above it/.exec(
       source,

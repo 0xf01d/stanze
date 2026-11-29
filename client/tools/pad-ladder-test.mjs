@@ -53,6 +53,7 @@ const wasmPath = path.join(treeDir, 'static', 'pq.wasm');
 const execPath = path.join(treeDir, 'static', 'wasm_exec.js');
 
 const gate = client.gate;
+const seal = client.seal;
 useState();
 
 // The socket is a string in this test: `send` puts the frame it is handed here,
@@ -98,7 +99,7 @@ globalThis.stanzePQ = { ...globalThis.stanzePQ, seal: stubSeal };
 // sealOne sends one frame and reads the chain back out of the socket frame.
 function sealOne(obj) {
   socketFrame = '';
-  gate.sealedSend(peer, obj);
+  seal.sealedSend(peer, obj);
   if (!socketFrame) throw new Error('no frame reached the socket');
   const outer = JSON.parse(socketFrame);
   const appText = Buffer.from(outer.b, 'base64').toString('utf8');
@@ -275,11 +276,11 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
 
 // ---- 4. the round trip: nothing on a rung is lost or reshaped
 {
-  check('padRoundTripOk still passes', gate.padRoundTripOk() === true);
+  check('padRoundTripOk still passes', seal.padRoundTripOk() === true);
   let all = true;
   for (const [name, obj] of Object.entries(KINDS)) {
     const back = JSON.parse(measured[name].text);
-    delete back[gate.PAD_KEY];
+    delete back[seal.PAD_KEY];
     if (JSON.stringify(back) !== JSON.stringify(obj)) all = false;
   }
   check('every padded frame reads back as the object it was', all);
@@ -289,7 +290,7 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
 {
   let threw = false;
   try {
-    gate.sealedSend(peer, { k: 'chat', p: 'A'.repeat(10) });
+    seal.sealedSend(peer, { k: 'chat', p: 'A'.repeat(10) });
   } catch {
     threw = true;
   }

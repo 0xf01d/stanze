@@ -24,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, client, pair, report, state, useState } from './pair-harness.mjs';
 
-const { sealed, gate, events, mapstate } = client;
+const { sealed, gate, seal, events, mapstate } = client;
 
 useState();
 
@@ -102,7 +102,7 @@ function stopCapture() {
   const held = pair(HELD);
   held.waiting = true;
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  seal.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   check('toSealed reaches the admitted guest', frames.includes(INSIDE));
   check('toSealed skips the held guest', !frames.includes(HELD));
   stopCapture();
@@ -115,10 +115,10 @@ function stopCapture() {
   const held = pair(HELD);
   held.waiting = true;
   const frames = capture();
-  gate.sealedSend(held, { k: 'admit' });
+  seal.sealedSend(held, { k: 'admit' });
   check('sealedSend still seals to a held guest', frames.includes(HELD));
   frames.length = 0;
-  gate.sealedSend({ id: INSIDE, keys: null }, { k: 'admit' });
+  seal.sealedSend({ id: INSIDE, keys: null }, { k: 'admit' });
   check('sealedSend drops a keyless pair', frames.length === 0);
   stopCapture();
   held.waiting = false;
@@ -172,10 +172,10 @@ function stopCapture() {
   gate.sealedAnnounceName(held);
   check('a name reaches a held pair', frames.includes(HELD));
   frames.length = 0;
-  gate.sealedSendSdp(held, 'offer', 'v=0');
+  seal.sealedSendSdp(held, 'offer', 'v=0');
   check('a sealed offer reaches a held pair', frames.includes(HELD));
   frames.length = 0;
-  gate.sealedSendCand(held, 'candidate:1');
+  seal.sealedSendCand(held, 'candidate:1');
   check('a sealed candidate reaches a held pair', frames.includes(HELD));
   stopCapture();
   held.waiting = false;

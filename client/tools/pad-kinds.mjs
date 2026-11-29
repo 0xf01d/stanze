@@ -15,7 +15,7 @@
 'use strict';
 
 export const SEALED_OVERHEAD = 1 + 12 + 16;
-// PAD_BUCKETS is the shipped ladder, `gate.ts` PAD_BUCKETS, in the one place a
+// PAD_BUCKETS is the shipped ladder, `seal.ts` PAD_BUCKETS, in the one place a
 // tool can reach it: the tests that price a frame before the page seals it use
 // this rather than writing the ladder out again. `pad-record-test.mjs` proves
 // the counts it produces against the real `padPayload`.

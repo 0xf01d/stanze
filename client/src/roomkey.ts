@@ -2,7 +2,7 @@
  The room key: Argon2id off this thread, and one answer in force.
 */
 
-import { roomW } from './gate.js';
+import { pqCall, pqModule } from './sealed.js';
 import { scriptURL } from './trust.js';
 
 // A gate change turns the room word into the SPAKE2 scalar, and Argon2id is
@@ -23,8 +23,8 @@ import { scriptURL } from './trust.js';
 //   teardown      a worker is terminated the moment its answer lands, and a run
 //                that never answers is terminated and failed rather than left to
 //                hold the module and the passphrase it was handed.
-//   no fallback   a browser with no Worker derives here, as it always did: slow,
-//                never wrong, and never pretending to be off-thread.
+//   no fallback   a derivation always lands: a browser with no Worker derives
+//                here on the thread that asked, slow and never wrong.
 
 type Job = {
   pass: string;
@@ -88,14 +88,29 @@ function stopRun() {
   settle(held.job, '', superseded());
 }
 
+// roomW turns the room passphrase into the SPAKE2 scalar on this thread. The
+// count inside the module is high on purpose: it prices one guess after a dump,
+// and it is paid here, where the passphrase never leaves the page.
+//
+// An open room has no passphrase, and an empty password would make SPAKE2 prove
+// the same public constant to everyone. The empty case gets a fixed label, so an
+// open room and a passphrase room look alike on the wire.
+export function roomW(pass: string, room: string): string {
+  const secret = pass === '' ? '\u0000open room' : pass;
+  const out = pqCall((json) => pqModule().spakew(json), { pass: secret, salt: room });
+  if (!out || typeof out.w !== 'string' || !out.w)
+    throw new Error('the room key could not be derived');
+  return out.w;
+}
+
 // roomKey asks for the scalar of one room word. It resolves with the scalar,
 // rejects with the tagged superseded error when a newer request replaced it, and
 // rejects with the module's fault when the derivation fails.
 export function roomKey(pass: string, room: string): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     if (typeof Worker !== 'function') {
-      // The old stall, kept for a browser that has no worker at all: the same
-      // scalar, computed the same way, on the thread that asked.
+      // A browser with no Worker derives on the thread that asked: slow, never
+      // wrong, and never pretending to be off-thread.
       try {
         resolve(roomW(pass, room));
       } catch (err) {

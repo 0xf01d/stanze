@@ -54,7 +54,7 @@ import { Worker as NodeWorker } from 'node:worker_threads';
 
 import { check, client, report, state } from './pair-harness.mjs';
 
-const { gate, handshake } = client;
+const { gate, handshake, roomkey } = client;
 const { deriveRoomW, adoptGate } = handshake;
 
 // ---------------------------------------------------------------- the stub
@@ -220,7 +220,7 @@ globalThis.Worker = function (url) {
   ];
   for (const [pass, room] of cases) {
     const label = pass === '' ? 'the open room' : JSON.stringify(pass);
-    const fallback = gate.roomW(pass, room);
+    const fallback = roomkey.roomW(pass, room);
     created = [];
     const fromWorker = await deriveRoomW(pass, room);
     check(
@@ -246,7 +246,7 @@ globalThis.Worker = function (url) {
 
   check(
     'the no-worker fallback answers the same scalar',
-    fallbackAnswer === gate.roomW('ottone', 'room-off-thread'),
+    fallbackAnswer === roomkey.roomW('ottone', 'room-off-thread'),
     fallbackAnswer,
   );
   check(

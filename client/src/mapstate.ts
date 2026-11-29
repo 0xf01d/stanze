@@ -41,7 +41,7 @@
 */
 
 import { state } from './state.js';
-import { sealedSend } from './gate.js';
+import { sealedSend } from './seal.js';
 import { forEachReachable, reachable } from './sealed.js';
 import { rateWindow, type RateCounter } from './util.js';
 // Every bound of this table is the scripting channel's, so it is declared once in

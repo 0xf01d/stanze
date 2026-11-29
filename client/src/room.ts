@@ -33,7 +33,7 @@ import { startSealedWorker } from './frame.js';
 import { ensureReady } from './wasm.js';
 import { asrStop, omniStop } from './asr.js';
 import { canary } from './audit.js';
-import { roomW } from './gate.js';
+import { roomW } from './roomkey.js';
 import { applyImmersive } from './phone.js';
 import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';

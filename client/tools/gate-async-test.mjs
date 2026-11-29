@@ -66,7 +66,7 @@ const wasmPath = artifactPath(rootDir, 'static/pq.wasm');
 const realWasm = present(wasmPath);
 
 const { adoptGate, deriveRoomW } = client.handshake;
-const { roomW } = client.gate;
+const { roomW } = client.roomkey;
 
 // The stub the harness installs has no `spakew`. Without the artifact this one
 // burns the clock the module burns on a machine like this (about 150 ms for

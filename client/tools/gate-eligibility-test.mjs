@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, client, pair, report, state, useState } from './pair-harness.mjs';
 
-const { sealed, gate } = client;
+const { sealed, gate, seal } = client;
 
 // A build that predates this change has no `proved` and no `eligible`. Asking a
 // missing function would throw and end the run on its first check, which hides
@@ -122,7 +122,7 @@ function stopCapture() {
   const before = { cleared: cleared.seqOut, held: held.seqOut };
 
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  seal.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   stopCapture();
 
   const toCleared = frames.filter((f) => f.to === CLEARED).length;
@@ -149,7 +149,7 @@ function stopCapture() {
   const keyed = pair(CLEARED);
   keyed.pass = null;
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  seal.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   stopCapture();
   check(
     'a keyed pair with no proof still receives the broadcast, for its buffer to hold',

@@ -8,7 +8,7 @@ import { clamp, say } from './util.js';
 import { CHAT_MAX, addChatLine, chatEmpty, chatTime } from './chat.js';
 import { b64d, b64e, fileAAD, forEachReachable, peerName, pqCall, pqModule } from './sealed.js';
 import { canary } from './audit.js';
-import { sealedSend } from './gate.js';
+import { sealedSend } from './seal.js';
 import { hearsOnly, isRouted } from './presence.js';
 import { posOnMessage } from './positions.js';
 import { worldOnPos } from './roomworld.js';

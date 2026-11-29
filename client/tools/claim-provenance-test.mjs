@@ -53,6 +53,7 @@ import { check, client, deliver, pair, report, state, useState } from './pair-ha
 import { PAD_BUCKETS, ladderOf, sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
+const seal = client.seal;
 const sealed = client.sealed;
 
 // ---------------------------------------------------------------- identities
@@ -365,8 +366,8 @@ function adopt(peer, obj) {
   }, 0);
   check(
     'a sliced frame stays inside the relay bound on one sealed blob',
-    worst <= gate.ENC_MAX && worst <= 96 * 1024,
-    { worst, bound: gate.ENC_MAX },
+    worst <= seal.ENC_MAX && worst <= 96 * 1024,
+    { worst, bound: seal.ENC_MAX },
   );
 
   // And it is adopted when the slices are assembled, from a cold page, over the

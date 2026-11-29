@@ -38,6 +38,7 @@ import { check, client, deliver, pair, report, state, useState } from './pair-ha
 import { PAD_BUCKETS, ladderOf, sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
+const seal = client.seal;
 const sealed = client.sealed;
 const chain = client.claimchain;
 
@@ -227,9 +228,9 @@ function adopt(peer, obj) {
     const blob = sealedLen(ladderOf(frame, PAD_BUCKETS).padded);
     return Math.max(big, blob);
   }, 0);
-  check('the relay frame stays inside the relay bound', widest <= gate.ENC_MAX, {
+  check('the relay frame stays inside the relay bound', widest <= seal.ENC_MAX, {
     widest,
-    bound: gate.ENC_MAX,
+    bound: seal.ENC_MAX,
   });
   void joiner;
 }
