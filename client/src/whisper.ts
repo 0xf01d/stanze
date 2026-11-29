@@ -37,8 +37,8 @@ import { addLine, blankLine, chatOnClear } from './chat.js';
 type Side = { owner: string; members: string[] };
 
 let side: Side | null = null;
-// sideLine is what the panel says about the conversation when it is not a
-// line of chat: who is in it, or why it ended.
+// sideNote is what the panel says about the conversation when it is not a line
+// of chat: who is in it, or why it ended.
 let sideNote = '';
 
 // sidePeer answers the peer a whisper names, or null when the id is not in this
