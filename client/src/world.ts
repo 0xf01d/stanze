@@ -1176,20 +1176,34 @@ export class WorldView {
       // in front of. Sorting by the foot cannot say this: two guests in one band
       // at different foot lines still have to be on the same side of the band
       // between them. Band by band, then by foot line, is what a guest sees.
+      // The band is worked out once per guest, not once per comparison.
       const where = new Map<Avatar, number>();
       for (const one of list) where.set(one, above.cover(one.x, one.y, CHAR_H, HALO_RY));
-      const ordered = [...list].sort(
-        (a, b) =>
-          (where.get(a) as number) - (where.get(b) as number) ||
-          a.y - b.y ||
-          (a.id < b.id ? -1 : 1),
-      );
+      // One sort, and it only decides the band. `list` arrives sorted by
+      // (foot line, id) and `cover` is monotone non-decreasing in the foot line
+      // — a floor of an increasing function, clamped to the map's last band —
+      // so a stable sort by band alone leaves the same order as sorting by
+      // (band, foot line, id) from scratch, which is what the second sort here
+      // used to re-decide (#173). Array#sort is stable, so the tie break inside
+      // a band is the foot line the first sort already settled. The clamp only
+      // merges guests into the last band, where they stay in foot line order.
+      const ordered = [...list].sort((a, b) => (where.get(a) as number) - (where.get(b) as number));
       for (const one of ordered) {
         flush(where.get(one) as number);
         this.drawAvatar(one);
       }
+      // The bands of the map, and not one more. `above.row(0, heightPx) + 1` is
+      // how many bands the band canvas holds — one per map row, 21 on the
+      // office — and it is where the paint ends. It used to be followed by a
+      // `flush(height)` meant to cover "the rest of the window": `height` is the
+      // canvas height in device pixels, so a 1280x720 window asked for 720 bands
+      // out of a canvas that holds 21, and every one past the last copied a
+      // source row past the end of the canvas and drew nothing — 699 of 762
+      // drawImage calls on one repaint, growing with the window and with HiDPI
+      // (#171). A window does not own a band the map does not have: below the
+      // last row there is nothing to put between two guests, so the loop ends
+      // there. `bands-test.mjs` pins the count.
       flush(above.row(0, above.heightPx) + 1);
-      flush(height);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.frames++;
