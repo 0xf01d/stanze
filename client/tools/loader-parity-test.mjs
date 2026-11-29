@@ -261,7 +261,12 @@ async function digest(mod, room, part) {
     },
     spawns,
     defaultSpawn: world.startPoint(null),
-    fetched: page.fetched,
+    // The fetch list is part of the loader's contract, but a room's own world
+    // file (#98 §5) is a probe the reference loader could not have made: it is
+    // asked for once, it is optional, and a tree with no `/world/worlds/` is
+    // the answer every room gives today. It is excluded by name rather than by
+    // a wildcard, so an unexpected request beside it is still a difference.
+    fetched: page.fetched.filter((one) => !/^world\/worlds\/[^/]+\.wam$/.test(one)),
     drew: page.drawn.length,
   };
 }

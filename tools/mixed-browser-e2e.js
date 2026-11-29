@@ -13,7 +13,7 @@ const fs = require('fs');
 const pw = require(process.env.PW || 'playwright');
 const chromium = pw.chromium;
 const firefox = pw.firefox;
-const { expectedMiss } = require('./expected-404');
+const { expectedMiss, expectedStatus } = require('./expected-404');
 
 const BASE = (process.env.ROOMSBASE || 'http://127.0.0.1:8095').replace(/\/+$/, '');
 const OUT = process.env.OUTDIR || '';
@@ -69,7 +69,8 @@ function room() {
 function watch(page, tag, errors, missed) {
   page.on('pageerror', (e) => errors.push(tag + ' pageerror: ' + (e && e.message ? e.message : e)));
   page.on('response', (res) => {
-    if (res.status() >= 400) missed.push(res.url());
+    if (res.status() >= 400 && !expectedStatus(res.status(), new URL(res.url()).pathname))
+      missed.push(res.url());
   });
   page.on('console', (m) => {
     if (m.type() !== 'error') return;

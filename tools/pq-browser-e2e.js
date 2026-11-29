@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const { chromium } = require(process.env.PW);
+const { expectedStatus } = require('./expected-404');
 
 const BASE = process.env.ROOMSBASE || 'http://127.0.0.1:8096';
 const OUT = process.env.OUTDIR || 'shots';
@@ -67,6 +68,7 @@ function attach(page, errors) {
     const path = new URL(r.url()).pathname;
     if (r.status() === 404 && EXPECTED_404.includes(path)) return;
     if (r.status() === 404 && EXPECTED_MAP_MISS.test(path)) return;
+    if (expectedStatus(r.status(), path)) return;
     errors.push('http ' + r.status() + ': ' + r.url());
   });
   page.on('requestfailed', (r) => errors.push('requestfailed: ' + r.url() + ' ' + (r.failure() || {}).errorText));
