@@ -216,7 +216,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
         await ensureReady();
         $('sealed-note').textContent = 'pq-e2e ready, ' + deviceNote();
       } catch (err) {
-        const why = err && (err as Error).message ? (err as Error).message : String(err);
+        const why = whyText(err);
         $('sealed-note').textContent = 'the sealed client did not start: ' + why;
         // No silent fallback to an unsealed room: the lobby says what failed.
         state.room = '';
@@ -318,10 +318,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     } catch (err) {
       leave('');
       state.leaving = false;
-      say(
-        'cannot open a sealed room: ' +
-          (err && (err as Error).message ? (err as Error).message : String(err)),
-      );
+      say('cannot open a sealed room: ' + whyText(err));
     } finally {
       state.entering = false;
       const button = $('enter-btn');
@@ -332,6 +329,13 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     state.entering = false;
     throw err;
   }
+}
+
+// whyText is the one reading of a thrown value: the message of it when it has
+// one, the value itself otherwise. A caught error reaches a guest's screen
+// through it, so the two paths that say "cannot open a sealed room" agree.
+function whyText(err) {
+  return err && (err as Error).message ? (err as Error).message : String(err);
 }
 
 // leaveFor is what a door calls. It leaves this room with no message and then
