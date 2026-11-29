@@ -249,9 +249,11 @@ appears in a path or a query.
   as sealed payloads too, so the server never carries a codec list, a DTLS
   fingerprint or an address. It relays the blob and refuses a clear description
   with `sealed-only`, which only a page from before this change can send.
-- **Fixed sizes.** Every sealed payload is padded to 512, 2048 or 8192 bytes, or
-  a whole multiple of 8192, before it is sealed, so the frame size does not say
-  whether a chat line or a file offer went by.
+- **Fixed sizes.** Every sealed payload is padded to 128, 512, 2048 or 8192 bytes,
+  or a whole multiple of 8192, before it is sealed, so the frame size does not
+  say whether a chat line or a file offer went by. 128 is the floor because a
+  short frame — a hand raise, a name, a one-word chat — is the commonest on the
+  wire and the one a 512 floor made three times too big.
 - **Short code.** Both sides show the same 13-character code and six emoji per
   tile, for comparison over the call, next to a fingerprint badge that reads
   `verified N of M`.

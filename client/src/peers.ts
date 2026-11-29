@@ -15,7 +15,7 @@ import { FILE_LABEL, fileBindChannel, fileDropPeer } from './files.js';
 import { sealedSendOpaque, shortPeer } from './sealed.js';
 import { updatePinCount } from './identity.js';
 import { wipeKeys } from './handshake.js';
-import { sealedSendCand, sealedSendSdp } from './gate.js';
+import { heldOutside, sealedSendCand, sealedSendSdp } from './gate.js';
 import { markRelay } from './badge.js';
 import { worldDrop } from './roomworld.js';
 import { forgetRoute, paintPresence, routeNow } from './presence.js';
@@ -49,7 +49,7 @@ export function ensurePeer(id) {
     mic: true,
     cam: true,
     deaf: false,
-    waiting: !!state.waitingRoom && !state.waiting, // held outside the room
+    waiting: heldOutside(id), // held outside the room, off the record or the switch
     hand: false, // a raised hand
     handTs: 0,
     camOn: true, // the guest's own camera flag, sealed to this pair
