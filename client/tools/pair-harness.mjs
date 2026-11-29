@@ -298,6 +298,7 @@ fs.writeFileSync(
     `export * as screen from ${JSON.stringify(srcFile('screen.ts'))};`,
     `export * as media from ${JSON.stringify(srcFile('media.ts'))};`,
     `export * as status from ${JSON.stringify(srcFile('status.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
   ].join('\n'),
   'utf8',
 );

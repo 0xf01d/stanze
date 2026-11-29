@@ -25,7 +25,13 @@
  *                was changed, because `isAttached` called an un-negotiated
  *                sender attached and nothing re-attached after the description;
  *   the return   a routed pair that walks out and back gets the track again, on
- *                the same transceiver and with no new negotiation.
+ *                the same transceiver and with no new negotiation;
+ *   the podium   the megaphone routes a whole pair, and now the voice follows
+ *                that route exactly as the pictures always did: a pair the stage
+ *                turns on carries voice and camera, a pair it leaves off carries
+ *                neither. Routing was already pair-level, so a podium sounds the
+ *                same as before; audio simply stops being the one kind that
+ *                skipped the sender-side rule.
  *
  *   node client/tools/earshot-gate-test.mjs
  */
@@ -96,6 +102,32 @@ const sent = (peer, kind) => {
 // settle lets one attachment land: `attach` calls `replaceTrack` and does not
 // wait for it, so a check reads the sender one turn later.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// routeBy walks every pair through the real routing rule — `proximity.ts`
+// `judge`, the one decider — and then asks `setRouted` the way `roomworld.ts`
+// `route` does. It is here for the podium block: the megaphone must reach the
+// senders through the same two calls as an ordinary near pair.
+function routeBy(selfId, guests, peers) {
+  const rule = new client.proximity.Proximity();
+  const heard = new Set(rule.build(selfId, guests));
+  for (const peer of peers) {
+    if (client.presence.isRouted(peer.id) !== heard.has(peer.id))
+      client.presence.setRouted(peer.id, heard.has(peer.id));
+  }
+  return heard;
+}
+
+const guestAt = (at, zonesHere) => ({
+  at: { x: at.x, y: at.y },
+  zones: zonesHere.map((z) => ({ id: z.id, kind: z.kind, proximity: z.proximity })),
+  full: '',
+});
+const stage = { id: 'stage', kind: 'speaker', proximity: 96 };
+const lobby = { id: 'lobby', kind: '', proximity: 96 };
+const yard = { id: 'yard', kind: '', proximity: 96 };
+const PODIUM = { x: 40, y: 40 };
+const ACROSS = { x: 1200, y: 900 };
+const ELSEWHERE = { x: 1200, y: 40 };
 
 // ---- a camera that comes on while the pair is out of earshot
 {
@@ -268,6 +300,56 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     'the return costs no new transceiver and no new negotiation',
     peer.tx.audio === transceiver && peer.tx.audio.sender.track === state.micTrack,
     { same: peer.tx.audio === transceiver, track: sent(peer, 'audio') },
+  );
+}
+
+// ---- the podium: the megaphone routes a pair, and voice follows that route
+// `megaphone.ts` puts a `speaker` zone into `judge` as a fifth input to the one
+// rule, so a pair the stage turns on is routed exactly as a near pair is. What
+// this block pins is that the voice is now on that route and not beside it: a
+// guest heard from the stage gets the voice and the camera on its senders, and
+// a guest the stage does not reach gets neither — the same answer for all three
+// kinds, which is what audio was missing. The asymmetry the megaphone header
+// admits is untouched: a route is a property of a pair, so the page on the stage
+// offers its camera on that pair too, as it always has.
+{
+  const peer = wired(OTHER);
+  state.micTrack = track('audio');
+  state.camTrack = track('video');
+  state.outStream = {
+    getTracks: () => [state.micTrack, state.camTrack],
+    getVideoTracks: () => [state.camTrack],
+  };
+  const guests = new Map([
+    [OTHER, guestAt(PODIUM, [stage])],
+    [MINE, guestAt(ACROSS, [lobby])],
+  ]);
+  // The block starts from a pair nobody has routed, so the only thing that can
+  // put a track on it is the route below.
+  client.presence.setRouted(OTHER, false);
+  const heard = routeBy(MINE, guests, [peer]);
+  check(
+    'the stage routes the pair, as the megaphone rule says',
+    heard.has(OTHER) && client.presence.isRouted(OTHER),
+    { heard: heard.has(OTHER), routed: client.presence.isRouted(OTHER) },
+  );
+  await settle();
+  check(
+    'a guest heard from the podium gets the voice and the camera on its senders',
+    sent(peer, 'audio') === 'audio' && sent(peer, 'video') === 'video',
+    { audio: sent(peer, 'audio'), video: sent(peer, 'video') },
+  );
+
+  // The speaker steps off the stage and walks to the far corner: the pair is
+  // judged again as two neighbours, and every kind leaves together. Had audio
+  // kept its exemption it would still be crossing here.
+  guests.set(OTHER, guestAt(ELSEWHERE, [yard]));
+  const after = routeBy(MINE, guests, [peer]);
+  await settle();
+  check(
+    'the same guest off the stage carries no kind at all',
+    !after.has(OTHER) && sent(peer, 'audio') === 'none' && sent(peer, 'video') === 'none',
+    { audio: sent(peer, 'audio'), video: sent(peer, 'video'), routed: client.presence.isRouted(OTHER) },
   );
 }
 
