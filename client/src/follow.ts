@@ -321,19 +321,14 @@ export class Follow {
   start(id: string, self: string): boolean {
     const who = String(id || '');
     if (!who || who === 'self' || who === String(self || '')) return false;
+    // A start is a stop plus the two numbers a follow begins at, so no field
+    // can be reset by one and forgotten by the other.
+    this.stop();
     this.id = who;
     this.at = 0;
-    this.aim = null;
-    this.tile = '';
-    this.settled = false;
     this.plans = 0;
-    this.stuck = 0;
-    this.from = null;
     this.park = FOLLOW_GAP_PX;
     this.reach = Infinity;
-    this.out = false;
-    this.retune = false;
-    this.end = '';
     return true;
   }
 

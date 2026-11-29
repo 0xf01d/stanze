@@ -55,16 +55,6 @@ type PageTab = {
   offer: HTMLElement | null;
 };
 
-// pageStats is what the panel did: the pages it opened and closed, the URLs it
-// refused, the offers a guest pressed and the frames it made.
-export const pageStats = {
-  opened: 0,
-  closed: 0,
-  refused: 0,
-  offers: 0,
-  frames: 0,
-};
-
 // pages is every open zone page, newest last, in the order a guest walked in.
 const pages: PageTab[] = [];
 // doc is the seam a page without a document runs through: the panel nodes are
@@ -114,10 +104,7 @@ function pageHost(url: string): string {
 // counter and nothing else.
 export function pageOpen(zone: Zone | null): boolean {
   const url = navUrl(zone && zone.page);
-  if (!zone || !url) {
-    if (zone && zone.page) pageStats.refused++;
-    return false;
-  }
+  if (!zone || !url) return false;
   if (pages.some((one) => one.zone === zone.id)) return true;
   // The trigger is the map's word: `onaction` is a press the guest makes inside
   // the zone, and this build opens the panel on enter only, so an area that
@@ -133,7 +120,6 @@ export function pageOpen(zone: Zone | null): boolean {
     button: null,
     offer: null,
   });
-  pageStats.opened++;
   // The world tick calls this on a boundary and paints; a test with no DOM
   // still gets the state, which is what it judges.
   pagePaint();
@@ -147,7 +133,6 @@ export function pageClose(zoneId: string): boolean {
   const at = pages.findIndex((one) => one.zone === zoneId);
   if (at < 0) return false;
   pages.splice(at, 1);
-  pageStats.closed++;
   pagePaint();
   return true;
 }
@@ -156,9 +141,7 @@ export function pageClose(zoneId: string): boolean {
 // guest's own close. The frames go with the state, so nothing keeps loading a
 // page a guest is no longer standing on.
 export function pageCloseAll(): void {
-  const had = pages.length;
   pages.length = 0;
-  pageStats.closed += had;
   pagePaint();
 }
 
@@ -199,7 +182,6 @@ function pagePaint(): void {
   for (const tab of pages) {
     if (tab.own && !tab.frame) {
       tab.frame = pageFrame(d, tab.url);
-      pageStats.frames++;
     }
     if (!tab.button) tab.button = pageTabButton(d, tab);
     if (!tab.offer) tab.offer = pageOffer(d, tab);
@@ -302,7 +284,6 @@ export function pageFollow(zoneId: string): boolean {
   if (!tab) return false;
   const url = navUrl(tab.url);
   if (!url) return false;
-  pageStats.offers++;
   openTab(url);
   return true;
 }
