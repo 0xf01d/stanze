@@ -710,18 +710,6 @@ func (r *seatRecord) insideCount() int {
 	return n
 }
 
-// heldCount is how many seats of a room the door is shut against. It counts
-// without copying, so pricing a switch allocates nothing.
-func heldCount(room *Room) int {
-	n := 0
-	for _, st := range room.seats {
-		if !st.admitted {
-			n++
-		}
-	}
-	return n
-}
-
 func idsWhere(room *Room, admitted bool) []string {
 	if room == nil {
 		return nil
@@ -770,8 +758,13 @@ func (h *Hub) admit(p *Peer, target string) *seatRecord {
 	if target == p.id && st.admitted {
 		return nil
 	}
-	// Once in, in: a second admit for an admitted guest changes no seat and is
-	// answered with the record the room already holds.
+	if st.admitted {
+		// Once in, in: the frame is answered with the record it already holds,
+		// so a page that asked twice reads the same seat and not a silence it
+		// has to guess at. No cell moves, so nothing but this one seat is
+		// announced.
+		return seatRecordLocked(room, target)
+	}
 	st.admitted = true
 	return seatRecordLocked(room, target)
 }
@@ -780,8 +773,11 @@ func (h *Hub) admit(p *Peer, target string) *seatRecord {
 // it. Shutting the door holds the guests that arrive after it, and it changes no
 // seat that is already in: a guest admitted once stays admitted, which is the
 // rule the whole record exists to keep. Opening the door lets every held seat in.
-// It returns nil when the caller may not move the switch, so a frame that
-// changes nothing is not answered either.
+// It returns nil when the caller may not move the switch, so a frame from a page
+// without the door is answered with nothing and costs nothing. A caller that is
+// allowed always gets the record back, even when the switch moved no seat: it is
+// the caller that reads the marks and sends nothing, so the hub never has to
+// decide whether a silence or an empty frame is the right answer.
 //
 // The record comes back copied once, the same as admit's, with each seat marked
 // with whether this switch let it in. Only a seat whose cell moved is announced:
@@ -796,25 +792,26 @@ func (h *Hub) hold(p *Peer, on bool) *seatRecord {
 		return nil
 	}
 	room.open = !on
-	// The seats the door was holding, taken before it opens: those are the only
-	// cells an open moves, and taking them first is what tells them from the
-	// seats that were already inside.
-	var freed map[string]bool
-	if !on && heldCount(room) > 0 {
-		freed = make(map[string]bool, len(room.seats))
+	// What the open moves is the seats the door was holding, and they are read
+	// before they are let in, in the one pass over the record. A door shutting
+	// holds only the guests that knock after it, so it moves no seat at all.
+	var freed map[string]struct{}
+	if !on {
 		for _, st := range room.seats {
-			if !st.admitted {
-				freed[st.id] = true
+			if st.admitted {
+				continue
 			}
-		}
-		for _, st := range room.seats {
+			if freed == nil {
+				freed = make(map[string]struct{}, len(room.seats))
+			}
+			freed[st.id] = struct{}{}
 			st.admitted = true
 		}
 	}
 	admitRightLocked(room)
 	rec := seatRecordLocked(room, "")
 	for i, q := range rec.peers {
-		rec.announce[i] = freed[q.id]
+		_, rec.announce[i] = freed[q.id]
 	}
 	return rec
 }

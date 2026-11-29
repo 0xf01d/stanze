@@ -134,6 +134,124 @@ func TestASwitchWritesOneFramePerMovedSeatPerPeer(t *testing.T) {
 	}
 }
 
+// An admit is the same walk with one seat moved: the guest it is about is named
+// once to every peer of the room, and a second admit for a guest that is already
+// in moves no cell and is met with the same silence a cheap hold gets — the
+// record already says what the frame would say.
+func TestAnAdmitWritesOneFramePerPeerForTheGuestItNames(t *testing.T) {
+	const roomID = "admit-count-room"
+	srv, url := admitServer(t)
+
+	host := quietClient(t, url, roomID)
+	guest := quietClient(t, url, roomID)
+	third := quietClient(t, url, roomID)
+	all := []*wireClient{host, guest, third}
+	for _, c := range all {
+		settle(c)
+	}
+	host.send(holdRequest(true))
+	for _, c := range all {
+		settle(c)
+	}
+
+	// Three peers, one moved seat: three frames, one per peer each.
+	host.send(map[string]any{"t": "admit", "to": third.self})
+	time.Sleep(120 * time.Millisecond)
+	for i, c := range all {
+		frames := framesOver(c, 80*time.Millisecond)
+		if len(frames) != 1 {
+			t.Fatalf("peer %d was written %d frames for one admit, want 1", i, len(frames))
+		}
+		seat := toAdmit(frames[0])
+		if seat == nil || seat.Of != third.self || !seat.In {
+			t.Fatalf("peer %d read %v, want the seat of %s inside", i, frames[0], third.self)
+		}
+	}
+	if !srv.hub.Admitted(roomInMap(srv.hub, roomID), third.self) {
+		t.Fatal("the guest was not admitted")
+	}
+
+	// The same admit again: the seat is already in, so the only news is that
+	// seat, one frame per peer — the record is echoed to the asker and no other
+	// seat is re-announced. This is the shape the old code had for one guest,
+	// kept for the repeat so a dropped answer can be asked for again.
+	host.send(map[string]any{"t": "admit", "to": third.self})
+	time.Sleep(120 * time.Millisecond)
+	for i, c := range all {
+		frames := framesOver(c, 80*time.Millisecond)
+		if len(frames) != 1 {
+			t.Fatalf("peer %d was written %d frames for a repeated admit, want 1", i, len(frames))
+		}
+		if seat := toAdmit(frames[0]); seat == nil || seat.Of != third.self || !seat.In {
+			t.Fatalf("peer %d read %v, want the seat of %s still in", i, frames[0], third.self)
+		}
+	}
+}
+
+// The cheap hold is the other half: a switch that moved no seat writes nothing
+// at all, so a page cannot make the room pay for the switch once a second by
+// repeating it. The door still moved — the record says so — and the room was
+// already where the command wanted it.
+func TestASwitchThatMovesNoSeatWritesNothing(t *testing.T) {
+	const roomID = "cheap-hold-room"
+	srv, url := admitServer(t)
+
+	host := quietClient(t, url, roomID)
+	guest := quietClient(t, url, roomID)
+	all := []*wireClient{host, guest}
+	for _, c := range all {
+		settle(c)
+	}
+
+	// A door that shuts over a room holding nobody moves no seat: the guests in
+	// it are already inside and the shut door holds only the ones after them.
+	host.send(holdRequest(true))
+	// And again, and again: a held door shut again is still shut, and each of
+	// these has nowhere to go.
+	host.send(holdRequest(true))
+	host.send(holdRequest(true))
+	time.Sleep(120 * time.Millisecond)
+	for i, c := range all {
+		if got := len(framesOver(c, 60*time.Millisecond)); got != 0 {
+			t.Fatalf("peer %d was written %d frames for a switch that moved no seat, want 0", i, got)
+		}
+	}
+	room := roomInMap(srv.hub, roomID)
+	if room == nil {
+		t.Fatal("the room went")
+	}
+	if srv.hub.Held(room) == nil {
+		// The record says the door is shut even though no frame said so: it is
+		// the server's, and a held room reads it on the next join.
+		t.Fatal("the door did not shut although the switch was allowed")
+	}
+
+	// A guest knocking at the shut door is held, and a second open moves it.
+	late := quietClient(t, url, roomID)
+	for _, c := range append(all, late) {
+		settle(c)
+	}
+	host.send(holdRequest(false))
+	time.Sleep(120 * time.Millisecond)
+	for _, c := range append(all, late) {
+		if got := len(framesOver(c, 80*time.Millisecond)); got != 1 {
+			t.Fatalf("a peer was written %d frames for the seat that was let in, want 1", got)
+		}
+	}
+	if !srv.hub.Admitted(room, late.self) {
+		t.Fatal("the guest that knocked was not let in")
+	}
+
+	// The door is open now, so opening it again moves nothing and says nothing.
+	host.send(holdRequest(false))
+	time.Sleep(120 * time.Millisecond)
+	for i, c := range append(all, late) {
+		if got := len(framesOver(c, 60*time.Millisecond)); got != 0 {
+			t.Fatalf("peer %d was written %d frames for an open door reopened, want 0", i, got)
+		}
+	}
+}
+
 // A page that does not hold the door costs the room nothing: no seat, no frame,
 // no budget. The refusal is the same silence it was (by design, so the asker
 // learns nothing); the point of this test is the price, and the price of a
@@ -149,11 +267,7 @@ func TestARefusedDecisionCostsNoFrameAndNoBudget(t *testing.T) {
 		settle(c)
 	}
 
-	spender := srv.hub.peerOf(roomInMap(srv.hub, roomID), guest.self)
-	if spender == nil {
-		t.Fatal("the guest has no socket")
-	}
-	before := srv.budgetTokens(spender)
+	before := srv.budgetTokens(roomID)
 
 	// An admit from a page without the right, an admit naming nobody, an admit
 	// naming a page that is not in this room, and a switch from a page without
@@ -170,7 +284,7 @@ func TestARefusedDecisionCostsNoFrameAndNoBudget(t *testing.T) {
 	}
 	// Nothing was charged either: a page that cannot move the record cannot
 	// spend the room's budget on frames that were never written.
-	if after := srv.budgetTokens(spender); after < before-0.5 {
+	if after := srv.budgetTokens(roomID); after < before-0.5 {
 		t.Fatalf("a refused command spent the room's tokens: %.2f -> %.2f", before, after)
 	}
 }
@@ -195,14 +309,9 @@ func TestAnAdmitIsPaidForOutOfTheRoomBudget(t *testing.T) {
 	for _, c := range []*wireClient{host, guest, late} {
 		settle(c)
 	}
-	holder := srv.hub.peerOf(roomInMap(srv.hub, roomID), host.self)
-	if holder == nil {
-		t.Fatal("the holder has no socket")
-	}
-
 	// One seat moves (the late guest's), and the room has one frame left: three
-	// peers want two frames each and the account cannot pay for them.
-	srv.setTokens(holder, 1)
+	// peers want one frame each and the account cannot pay for them.
+	srv.setTokens(roomID, 1)
 
 	host.send(map[string]any{"t": "admit", "to": late.self})
 	time.Sleep(120 * time.Millisecond)
@@ -221,7 +330,7 @@ func TestAnAdmitIsPaidForOutOfTheRoomBudget(t *testing.T) {
 
 	// With the account filled again the same admit is answered, so the budget
 	// withheld a frame and did not eat the decision.
-	srv.setTokens(holder, roomBudget.burst)
+	srv.setTokens(roomID, roomBudget.burst)
 	host.send(map[string]any{"t": "admit", "to": late.self})
 	time.Sleep(120 * time.Millisecond)
 	if got := len(framesOver(late, 80*time.Millisecond)); got != 1 {
@@ -229,26 +338,28 @@ func TestAnAdmitIsPaidForOutOfTheRoomBudget(t *testing.T) {
 	}
 }
 
-// budgetTokens reads what a room has left. It is a test's eye on the account and
-// touches nothing: no refill, no charge, no mark.
-func (s *server) budgetTokens(p *Peer) float64 {
+// budgetTokens reads what a room's account has left. It is a test's eye on the
+// account and touches nothing: no refill, no charge, no mark. It is keyed by room
+// id and not by peer, because a closing socket writes the peer's room fields and
+// a test that read them would be the race it is looking for.
+func (s *server) budgetTokens(roomID string) float64 {
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	b := s.budgets[budgetKey(p)]
+	b := s.budgets["room:"+roomID]
 	if b == nil {
 		return roomBudget.burst
 	}
 	return b.tokens
 }
 
-// setTokens leaves n frames in the room's account, whatever it held.
-func (s *server) setTokens(p *Peer, n float64) {
+// setTokens leaves n frames in a room's account, whatever it held.
+func (s *server) setTokens(roomID string, n float64) {
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	b := s.budgets[budgetKey(p)]
+	b := s.budgets["room:"+roomID]
 	if b == nil {
 		b = &relayBudget{tokens: roomBudget.burst, bytes: roomBudget.bytes, last: time.Now()}
-		s.budgets[budgetKey(p)] = b
+		s.budgets["room:"+roomID] = b
 	}
 	b.tokens = n
 }

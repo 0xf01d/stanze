@@ -544,10 +544,10 @@ func (s *server) nothingReached(p *Peer) {
 // spent, because the refusal is a nil record and no frame is ever built for it.
 //
 // A frame that is allowed produces one `admit` about the guest it is about, to
-// each seat of the room, the refused page included, drawn from the record after
-// the decision. One guest costs one frame per seat, and the room pays for them
+// every peer of the room, the refused page included, drawn from the record after
+// the decision. One guest costs one frame per peer, and the room pays for them
 // out of the same relay budget a sealed blob is paid out of: a decision costs a
-// frame per seat, so the room's take is not free just because it is small.
+// frame per peer, so the room's take is not free just because it is small.
 func (s *server) handleAdmit(p *Peer, m clientMsg) bool {
 	room := s.hub.roomOf(p)
 	if room == nil {
@@ -575,11 +575,12 @@ func (s *server) handleAdmit(p *Peer, m clientMsg) bool {
 // lets the whole room in. A frame from anybody else changes nothing and is
 // answered with nothing, exactly as a refused admit is, and costs nothing.
 //
-// The switch costs the room one frame per seat whose state this switch touched,
-// over the peer list it was handed and not one peer lookup per seat: the same
-// fan-out an admit uses, and the same relay budget. A switch that touched
-// nothing — a room that holds nobody, a door already open — is answered with
-// nothing at all rather than with a frame per seat.
+// The switch costs the room one frame per peer for every seat whose state this
+// switch moved, over the peer list it was handed and not one peer lookup per
+// seat: the same fan-out an admit uses, and the same relay budget. A switch that
+// moved nothing — a door shut over a room that holds nobody, a door already open
+// — is answered with nothing at all rather than with a frame per seat, so the
+// cheap hold stays cheap.
 func (s *server) handleHold(p *Peer, m clientMsg) bool {
 	room := s.hub.roomOf(p)
 	if room == nil || m.Action != actionHold {
@@ -599,33 +600,28 @@ func (s *server) handleHold(p *Peer, m clientMsg) bool {
 	return true
 }
 
-// fanOut writes the decision the record left, one frame per seat that moved. It
-// walks the peer list the decision was taken on, so a room of M peers costs M
-// frames per moved seat and one peer list, and each frame is built once and
-// handed to every peer that reads the same seat — not serialised once per
-// (seat, peer) pair.
+// fanOut writes the decision the record left: for every seat it moved, one frame
+// naming that seat, written once and handed to every peer of the room. The peer
+// list is the one the decision was taken on, so a room of M peers costs M frames
+// per moved seat and no second lookup, and a frame is serialised once per moved
+// seat rather than once per (seat, peer) pair.
 //
-// A decision that moved no seat writes nothing at all: a room that is already
-// where the command wants it is not told, so shutting a door that holds nobody
-// and opening one that is already open cost the room nothing.
+// A decision that moved no seat writes nothing at all: a room already where the
+// command wants it is not told, so shutting a door that holds nobody and opening
+// one that is already open cost the room nothing.
 func (s *server) fanOut(rec *seatRecord, from string) {
 	if rec == nil {
 		return
 	}
-	bySeat := make(map[string][]byte, len(rec.peers))
-	for i, q := range rec.peers {
+	for i := range rec.peers {
 		if !rec.announce[i] {
 			continue
 		}
-		msg, ok := bySeat[q.id]
-		if !ok {
-			msg = mustJSON(serverMsg{T: "admit", From: from, Admit: &admitFrame{
-				Right: rec.right,
-				Of:    q.id,
-				In:    rec.inside[i],
-			}})
-			bySeat[q.id] = msg
-		}
+		msg := mustJSON(serverMsg{T: "admit", From: from, Admit: &admitFrame{
+			Right: rec.right,
+			Of:    rec.peers[i].id,
+			In:    rec.inside[i],
+		}})
 		for _, to := range rec.peers {
 			to.enqueue(msg)
 		}
