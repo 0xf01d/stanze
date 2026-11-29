@@ -95,9 +95,9 @@ page, so nothing of a real room is in the pictures.
   there. A tampered link, a dropped link, a wrong anchor and a step that does not
   advance by one are all refused, and a page that can not walk a chain to its
   anchor adopts nothing and keeps what it holds. The cost is the run itself: a
-  claim at six links and a wide roster leaves the page as a 10,960 byte sealed
-  blob, 11.1% of the 96 KiB a frame may be; six links at a three-admin roster is
-  2,768 bytes (2.8%), and a bare step is 720 bytes. A room whose id carries no
+  claim at six links and a wide roster leaves the page as a 10,964 byte sealed
+  blob, 11.2% of the 96 KiB a frame may be; six links at a three-admin roster is
+  2,772 bytes (2.8%), and a bare step is 724 bytes. A room whose id carries no
   root — a typed name, or a link from a build before roles were rooted — has no
   anchor for anybody but the browser that created it, so role enforcement there
   is only on that page. That is a known limit and it needs a record on the server
