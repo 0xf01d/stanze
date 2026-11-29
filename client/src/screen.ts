@@ -5,7 +5,7 @@
 
 import { QUALITY } from './config.js';
 import { state } from './state.js';
-import { disconnectQuietly, say, stopTracks } from './util.js';
+import { disconnectQuietly, nextFrame, say, stopTracks } from './util.js';
 import { layoutStage, makeTile } from './tiles.js';
 import { capVideoSender, shareVideo } from './media.js';
 import { resumeAudio, sendState, updateButtons } from './audio.js';
@@ -77,12 +77,10 @@ let capPending = false;
 export function capScreenSoon() {
   if (capPending) return;
   capPending = true;
-  const run = () => {
+  nextFrame(() => {
     capPending = false;
     capScreenSenders();
-  };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
-  else setTimeout(run, 0);
+  });
 }
 
 // capScreenSenders puts the ceiling on the screen sender of every pair. It is

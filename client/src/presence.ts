@@ -14,6 +14,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
+import { nextFrame } from './util.js';
 import { applyFlags, applyGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { addChatLine } from './chat.js';
@@ -86,12 +87,10 @@ let stageDirty = false;
 export function stageLayoutSoon() {
   if (stageDirty) return;
   stageDirty = true;
-  const run = () => {
+  nextFrame(() => {
     stageDirty = false;
     layoutStage();
-  };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
-  else setTimeout(run, 0);
+  });
 }
 
 // setRouted turns the audio and the pictures of one pair on or off, and says
@@ -408,17 +407,16 @@ export function channelOf(peerId: string): string {
 // `positions.ts` IDLE_AFTER), so it can never be forged and costs no bit of a
 // byte that has no free bit to spend.
 
-// statusDeclared is the word the guest says about itself, for anything that
-// names a guest by id: the sealed state word when it sent one and the position
-// byte otherwise, and nothing at all for a pair that never spoke.
-export function statusDeclared(peerId: string): string {
-  return statusChip(statusOfId(peerId));
-}
-
-// idleNow answers whether a guest has stood still long enough to read as idle.
-// `now` is the drawing clock of the caller, so a test can move the clock.
-export function idleNow(peerId: string, now: number): boolean {
-  return remoteIdle(peerId, now);
+// statusLine is the one word the presence line adds to a name, or an empty
+// string. It is the same mark the tile carries, and it is read through the same
+// decision (`statusOf`), so the line and the tile cannot name a guest differently.
+// The guest's own declared word wins; a guest that declared nothing and has not
+// moved is `idle`. `now` is the drawing clock of the caller, so a test can move
+// the clock.
+export function statusLine(peerId: string, now: number): string {
+  const word = statusChip(statusOfId(peerId));
+  if (word) return word;
+  return remoteIdle(peerId, now) ? 'idle' : '';
 }
 
 // SET_STATUS maps the menu's words to the bits of the frozen status byte. The
@@ -464,17 +462,6 @@ export function statusRestore(): void {
 let statusChanged = () => {};
 export function statusHook(fn: () => void): void {
   statusChanged = fn;
-}
-
-// statusLine is the one word the presence line adds to a name, or an empty
-// string. It is the same mark the tile carries, and it is read through the same
-// decision (`statusOf`), so the line and the tile cannot name a guest differently.
-// The guest's own declared word wins; a guest that declared nothing and has not
-// moved is `idle`.
-export function statusLine(peerId: string, now: number): string {
-  const word = statusDeclared(peerId);
-  if (word) return word;
-  return idleNow(peerId, now) ? 'idle' : '';
 }
 
 // paintPresence draws the one line. It is called on the world tick, five times a
