@@ -120,8 +120,11 @@ export function joinWords(list) {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 
-// ---------------------------------------------------------------- menu bar
-
-// The menu bar carries one thin entry per drop-down. Only one panel is open at
-// a time, the way a Windows menu bar behaves.
-/** @type {[keyof Elements, keyof Elements][]} */
+// nextFrame runs one pass on the next animation frame, or on a timeout in a page
+// with no frame clock (a headless test). It is the one spelling of the coalescing
+// every "one pass per frame" caller asks for, so a second copy of the branch can
+// not drift from this one.
+export function nextFrame(run: () => void) {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 0);
+}
