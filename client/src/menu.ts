@@ -7,6 +7,7 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { newRoomID } from './util.js';
 import { auditWire } from './audit.js';
+import { roomMode } from './roommode.js';
 
 const MENUS = [
   ['menu-settings-btn', 'menu-settings'],
@@ -203,15 +204,55 @@ export function normalizeRoom(raw) {
   return text.trim().toLowerCase();
 }
 
-export function roomFromHash() {
-  const raw = location.hash.replace(/^#/, '');
-  const id = normalizeRoom(new URLSearchParams(raw).get('r') || '');
-  return ROOM_RE.test(id) ? id : '';
+// A join link carries the room's kind as a path segment: `#call/<room>` or
+// `#world/<room>`. The fragment is where it lives for the same reason the room is
+// (`setHash`): a room id in a path would land in an access log, and the single
+// page is served at `/` only, so `/call/<room>` by itself is a 404. That spelling
+// is still read, so a deploy that serves the page under a path needs no change
+// here.
+//
+// The two words are matched and never repaired, the same rule `roommode.ts`
+// applies to the wire: `grid`, `map`, `CALL` and a padded word are not a kind,
+// and a link carrying one fixes nothing. The room part must also run to the end
+// of the path, so `/world/maps/office.tmj` — a map, not a room — names no room.
+const LINK_SEGMENT = /(?:^|#|\/)(world|call)\/([^/?#\s]{0,80})(?=$|[?#])/;
+
+// roomFromLink is the room and the kind a join link names, wherever this page is
+// asked for it: the fragment a link carries, the path a server may serve it
+// under, and the `#r=` form this page wrote before the kind was in the link.
+//
+// `mode` is '' when the link fixes no kind — a room named without a segment,
+// which is a world and today's behaviour — and one of the two words when it does.
+// A segment with no room (`#call/`) still fixes the kind, because that is a
+// lobby link asking for a new room of that kind, and `room` is '' for it.
+export function roomFromLink(raw = location.href) {
+  const text = String(raw || '');
+  const at = text.match(LINK_SEGMENT);
+  if (at) {
+    const id = normalizeRoom(at[2]);
+    return { room: ROOM_RE.test(id) ? id : '', mode: at[1] as 'world' | 'call' };
+  }
+  const hash = text.match(/#r=([^&\s"'<>]+)/);
+  const id = normalizeRoom(hash ? hash[1] : '');
+  return { room: ROOM_RE.test(id) ? id : '', mode: '' as const };
 }
 
-// setHash keeps the room in the fragment, so it never reaches the server.
+// roomLink is the join link of a room, as the fragment that carries it: the kind
+// as a path segment for a call, and the `#r=` form for a world, which is the
+// default and the spelling every link written before this had. A link is read off
+// the room's own kind and never off a pick, so a link handed to somebody else
+// asks for the app the room already has.
+export function roomLink(room) {
+  const id = String(room || '');
+  if (!ROOM_RE.test(id)) return '';
+  return roomMode() === 'call' ? '#call/' + encodeURIComponent(id) : '#r=' + encodeURIComponent(id);
+}
+
+// setHash keeps the room in the fragment, so it never reaches the server, and
+// writes the room's kind into the link with it.
 export function setHash(room) {
-  history.replaceState(null, '', room ? `#r=${encodeURIComponent(room)}` : location.pathname);
+  const link = room ? roomLink(room) : '';
+  history.replaceState(null, '', link || location.pathname);
 }
 
 export function wsURL() {
