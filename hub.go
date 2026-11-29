@@ -108,6 +108,56 @@ func (h *Hub) modeOf(room *Room) string {
 	return room.mode
 }
 
+// kindCap is how many room ids remember what kind they were made as. A room is
+// dropped the moment it empties, so without a memory a call room becomes a world
+// on the next visit; the memory has to be bounded all the same, or a server
+// named by passers-by grows a map of every id it ever saw. It is the room cap
+// many times over, because this is a much smaller record than a room and the
+// point is to outlive the rooms, not to match their lifetime.
+const kindCap = 4096
+
+// rememberKindLocked records the kind a room was made as. The newest id is at
+// the end of `kindOrder`, and the oldest is dropped with the map entry when the
+// bound is reached, so a long-lived server costs one small entry per room id and
+// not an unbounded map.
+func (h *Hub) rememberKindLocked(roomID, mode string) {
+	if h.kinds == nil {
+		h.kinds = make(map[string]string)
+	}
+	if _, seen := h.kinds[roomID]; !seen {
+		h.kindOrder = append(h.kindOrder, roomID)
+	}
+	h.kinds[roomID] = mode
+	for len(h.kindOrder) > kindCap {
+		oldest := h.kindOrder[0]
+		h.kindOrder = h.kindOrder[1:]
+		// An id that was re-remembered still has a later slot in the order, so
+		// the entry is only dropped when the order's oldest is the one it holds.
+		if _, still := h.kinds[oldest]; still {
+			delete(h.kinds, oldest)
+		}
+	}
+}
+
+// kindForLocked is the mode a room is made with. The join that makes a room
+// decides it, and a join of a room that has gone is a *new* room with no memory
+// of its own; a page that has been in a room sends no kind at all (issue #160),
+// so the id's remembered kind is the only thing that can keep a call a call
+// across a room emptying out. A join that names a mode still wins over the
+// memory: that is the guest who made the room, making it again.
+func (h *Hub) kindForLocked(roomID, asked string) string {
+	if asked != "" {
+		return modeOrDefault(asked)
+	}
+	if h.kinds == nil {
+		return modeOrDefault(asked)
+	}
+	if mode, ok := h.kinds[roomID]; ok && validRoomMode(mode) {
+		return mode
+	}
+	return modeOrDefault(asked)
+}
+
 // newPeerID mints an id for a peer.
 func newPeerID() (string, error) {
 	b := make([]byte, 6)
@@ -191,6 +241,19 @@ type Room struct {
 type Hub struct {
 	mu    sync.Mutex
 	rooms map[string]*Room
+	// kinds remembers what kind a room was made as, by room id, after the room
+	// itself has gone. A room is dropped the moment its last peer leaves, and
+	// its mode is written once, by the join that made it — so without this the
+	// next join of the same id makes a *new* room, sends no mode (a page that has
+	// been in a room asks for no kind, issue #160), and gets the default. A room
+	// made as a call came back as a world on every return visit: the one bug that
+	// stayed invisible while the empty room still happened to be in memory.
+	//
+	// It is a cache of a decision the room made, so it never overrides a room
+	// that is in the map, and it is bounded and old entries go first, the same
+	// way the rooms themselves are bounded.
+	kinds     map[string]string
+	kindOrder []string
 	// made counts the rooms each client address holds open. It is the same
 	// key as the per address socket cap, and it goes down where a room goes,
 	// so an address that lets its rooms die can make new ones again.
@@ -212,6 +275,7 @@ func newHub(cfg *Config) *Hub {
 	now := time.Now()
 	return &Hub{
 		rooms:     make(map[string]*Room),
+		kinds:     make(map[string]string),
 		made:      make(map[string]int),
 		maxPeers:  cfg.MaxPeers,
 		maxRooms:  cfg.MaxRooms,
@@ -287,13 +351,14 @@ func (h *Hub) joinMode(roomID string, p *Peer, owner, mode string) (*Room, error
 		room = &Room{
 			id:       roomID,
 			peers:    make(map[string]*Peer),
-			mode:     modeOrDefault(mode),
+			mode:     h.kindForLocked(roomID, mode),
 			owner:    owner,
 			open:     true,
 			lastSeen: now,
 			started:  now,
 		}
 		h.rooms[roomID] = room
+		h.rememberKindLocked(roomID, room.mode)
 		if owner != "" {
 			h.made[owner]++
 		}
