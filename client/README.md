@@ -87,7 +87,7 @@ module in `src` has no row yet.
 | [src/path.ts](src/path.ts) | 407 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 261 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
-| [src/proximity.ts](src/proximity.ts) | 183 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
+| [src/proximity.ts](src/proximity.ts) | 206 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 | [src/positions.ts](src/positions.ts) | 458 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 973 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/playerapi.ts](src/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
@@ -98,8 +98,8 @@ module in `src` has no row yet.
 | [src/navapi.ts](src/navapi.ts) | 345 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/uiapi.ts](src/uiapi.ts) | 359 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/roomworld.ts](src/roomworld.ts) | 1834 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
-| [src/presence.ts](src/presence.ts) | 472 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/roomworld.ts](src/roomworld.ts) | 1840 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/presence.ts](src/presence.ts) | 527 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/sidepanel.ts](src/sidepanel.ts) | 347 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/status.ts](src/status.ts) | 205 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
@@ -108,7 +108,7 @@ module in `src` has no row yet.
 | [src/asr.ts](src/asr.ts) | 1290 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2596 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 928 | The device pickers of the join card and the toolbar. |
+| [src/devices.ts](src/devices.ts) | 936 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1154 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

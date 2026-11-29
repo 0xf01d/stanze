@@ -17,7 +17,7 @@ import {
 } from './tiles.js';
 import { applyFlags, paintVolume } from './volume.js';
 import { SPEAK_FFT } from './audio.js';
-import { hearsOnly, isRouted, stageLayoutSoon } from './presence.js';
+import { hearsOnly, isRouted, reachesVoice, stageLayoutSoon } from './presence.js';
 import { paintWaiting } from './host.js';
 import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.js';
 import {
@@ -518,6 +518,13 @@ function liveTrack(kind: string) {
 // earshot carries no voice is the track never reaching its sender. The return
 // into earshot re-attaches it in `setRouted`, which does not renegotiate.
 //
+// The one pair the route closes on this side and the voice still crosses is the
+// megaphone: a page standing on a speaker zone is heard by the room and gains no
+// listener, so `judge` routes the pair on the audience's page and not on the
+// stage's. `reachesVoice` is that outward half, worked out by the same rule on
+// the same tick. It opens the microphone and nothing else — no picture, no screen
+// — so a talk is heard and still not seen, and the stage still hears nothing back.
+//
 // `track` set to null takes the track off, which is how a pair that walked out
 // of earshot is stopped and how a stopped share leaves the sender.
 export function attach(peer, kind: string, track = liveTrack(kind)) {
@@ -526,7 +533,8 @@ export function attach(peer, kind: string, track = liveTrack(kind)) {
   if (!tr || !tr.sender) return;
   if (track && (peer.sealed === false || peer.waiting)) return;
   if (track && (!peer.pass || !peer.pass.done)) return;
-  if (track && (!isRouted(peer.id) || hearsOnly(peer.id))) return;
+  const out = kind === 'audio' && reachesVoice(peer.id);
+  if (track && (hearsOnly(peer.id) || (!isRouted(peer.id) && !out))) return;
   if (track && isAttached(peer, kind, track)) return;
   // Nothing to send, and nothing to take away on a pair that never had it.
   if (!track && !tr.sender.track) return;

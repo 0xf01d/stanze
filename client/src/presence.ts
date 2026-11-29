@@ -318,6 +318,61 @@ export function forgetRoute(peerId: string) {
   talks.delete(peerId);
 }
 
+// ------------------------------------------------- the stage's outward half
+// `isRouted` answers *whether* a pair's media crosses, and it gives one answer
+// per pair. The megaphone is the one place the two ends of a pair disagree about
+// it: `judge` asks from the listener's places, so the audience routes the pair
+// and the page standing on the stage does not — that is the one direction the
+// contract promises, and it gives the stage no audience. While the voice was
+// exempt from the sender gate the disagreement could not be seen, because the
+// speaker's microphone crossed anyway. With every kind gated on the route it can:
+// the audience would hold a pair whose far end never attached a track, and a talk
+// would be silent. So the stage's own half is named here.
+//
+// `voiceReach` is that half and only that half: the guests this page's *voice*
+// crosses because this page stands on a speaker zone an author drew. It is
+// computed by `roomworld.ts` from the same judge, on the same tick and the same
+// places, and never from a word a peer sent. The microphone uses it; a picture,
+// a screen and a gain never do, and `volume.ts` does not read it — so a talk is
+// heard and still not seen, and the stage still hears nothing back.
+const voiceReach = new Set<string>();
+
+// reachesVoice answers whether this page's microphone is meant for that guest
+// even though the route on this side is closed. It is read by `attach` at its
+// earshot arm, for audio alone.
+export function reachesVoice(peerId: string): boolean {
+  return voiceReach.has(peerId);
+}
+
+// setVoiceReach replaces the set and moves the one sender whose answer changed.
+// The axis that moved is the voice, so only the microphone is touched: a guest
+// that steps onto a stage is heard on that tick, and one that steps off stops,
+// with no renegotiation and no new transceiver.
+export function setVoiceReach(ids: string[]): void {
+  const next = new Set(ids);
+  const touched: string[] = [];
+  for (const id of next) {
+    if (voiceReach.has(id)) continue;
+    voiceReach.add(id);
+    touched.push(id);
+  }
+  for (const id of [...voiceReach]) {
+    if (next.has(id)) continue;
+    voiceReach.delete(id);
+    touched.push(id);
+  }
+  for (const id of touched) {
+    const peer = state.peers.get(id);
+    if (peer) attach(peer, 'audio', next.has(id) ? undefined : null);
+  }
+}
+
+// forgetVoiceReach drops the stage when the room does, so a map left behind does
+// not leave a voice reachable in the next one.
+export function forgetVoiceReach() {
+  voiceReach.clear();
+}
+
 // setGuestFlags takes the camera and microphone lamps of one guest from its own
 // sealed flags, which the mesh delivers over the pair channel.
 export function setGuestFlags(peerId: string, flags: { cam?: boolean; mic?: boolean }) {
