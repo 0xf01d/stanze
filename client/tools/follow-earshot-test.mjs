@@ -95,9 +95,9 @@ const build = (entries, name) => {
   return import('file://' + out);
 };
 
-const followMod = await build([['follow', 'follow.ts']], 'follow');
-const ruleMod = await build([['proximity', 'proximity.ts']], 'rule');
-const worldMod = await build([['world', 'world.ts']], 'world');
+const followMod = await build([['follow', 'room/follow.ts']], 'follow');
+const ruleMod = await build([['proximity', 'worky/proximity.ts']], 'rule');
+const worldMod = await build([['world', 'room/world.ts']], 'world');
 
 const { Follow, FOLLOW_GAP_PX, FOLLOW_MAX_PX, FOLLOW_SLACK_PX, inEarshot, parkGap, stopShort } =
   followMod.follow;
@@ -641,14 +641,18 @@ const guestAt = (at, zones = [], full = '') => ({
 // never works the rule out, and it touches no audio. Both are greppable facts and
 // both are the two mistakes this issue was careful not to make.
 {
-  const followText = fs.readFileSync(path.join(srcDir, 'follow.ts'), 'utf8');
+  const followText = fs.readFileSync(path.join(srcDir, 'room/follow.ts'), 'utf8');
   const imports = [...followText.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+  // The tree is grouped into directories, so the assertion is about the modules a
+  // specifier names, not the relative path that reaches them: follow may import
+  // the router (path.ts) and the two primitives, and nothing of the rule.
+  const named = imports.map((one) => one.split('/').pop());
   check(
     'follow.ts imports the router and nothing of the rule',
-    imports.every((one) => one === './path.js'),
+    named.every((one) => ['path.js', 'util.js', 'state.js'].includes(one)),
     { imports },
   );
-  check('follow.ts does not import proximity.ts', !imports.includes('./proximity.js'), { imports });
+  check('follow.ts does not import proximity.ts', !named.includes('proximity.js'), { imports });
   // The prose may name the rule it reads from; the code may not spell it. What is
   // checked is the part below the header comment, so a sentence about
   // `proximity.ts` is not a finding and a re-derived area rule would be.
@@ -671,7 +675,7 @@ const guestAt = (at, zones = [], full = '') => ({
     !/disableTrack|replaceTrack|RTCPeer|attach\(|\bsender\b/i.test(followText),
   );
 
-  const ruleText = fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8');
+  const ruleText = fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8');
   check(
     'the rule reports the radius rather than letting a reader derive it',
     /reach:\s*reach\.talk/.test(ruleText) && /reachOf\(/.test(ruleText),

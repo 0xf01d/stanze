@@ -26,7 +26,7 @@ const { build } = await import('esbuild');
 const out = mkdtempSync(join(tmpdir(), 'chatstore-'));
 const bundle = join(out, 'chatstore.mjs');
 await build({
-  entryPoints: [join(clientDir, 'src', 'chatstore.ts')],
+  entryPoints: [join(clientDir, 'src', 'state/chatstore.ts')],
   bundle: true,
   format: 'esm',
   platform: 'neutral',
@@ -37,7 +37,7 @@ await build({
 // rather than scraped out of chat.ts as text.
 const boundsBundle = join(out, 'bounds.mjs');
 await build({
-  entryPoints: [join(clientDir, 'src', 'bounds.ts')],
+  entryPoints: [join(clientDir, 'src', 'state/bounds.ts')],
   bundle: true,
   format: 'esm',
   platform: 'neutral',

@@ -185,13 +185,18 @@ function measure(peer, obj) {
 // run above proves this path; this catches a second one added later. It answers
 // file names and not their text.
 function relayPathCarriesPos() {
-  return fs
-    .readdirSync(srcDir)
-    .filter((name) => name.endsWith('.ts'))
-    .filter((name) => {
-      const text = fs.readFileSync(path.join(srcDir, name), 'utf8');
-      return /sealedSendOpaque\s*\(|\btoSealed\s*\(\s*\{/.test(text) && /k:\s*'pos'/.test(text);
+  // The tree is grouped into directories, so this walks it: a flat readdir finds
+  // no file at all and the check passes on an empty set.
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) return walk(at);
+      return e.name.endsWith('.ts') ? [path.relative(srcDir, at).split(path.sep).join('/')] : [];
     });
+  return walk(srcDir).filter((name) => {
+    const text = fs.readFileSync(path.join(srcDir, name), 'utf8');
+    return /sealedSendOpaque\s*\(|\btoSealed\s*\(\s*\{/.test(text) && /k:\s*'pos'/.test(text);
+  });
 }
 
 // ------------------------------------------- 2. the classes the comment states
@@ -207,7 +212,7 @@ const onFloor = Object.entries(measured).filter(([, m]) => m.padded === 128);
 const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
 
 {
-  const source = fs.readFileSync(path.join(srcDir, 'gate.ts'), 'utf8');
+  const source = fs.readFileSync(path.join(srcDir, 'p2p/gate.ts'), 'utf8');
   const counts =
     /Over the (\d+) frame kinds it binds[\s\S]*?\n\/\/\s+(\d+) leave on the 128 rung[\s\S]*?\n\/\/\s+(\d+) leave above it/.exec(
       source,

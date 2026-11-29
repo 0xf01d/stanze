@@ -1,7 +1,7 @@
 /* The part word on a rail row is written when it changes, and not five times a
  * second: issue #194.
  *
- * `client/src/tiles.ts` `paintRowPart` wrote `hidden` and `title` on every call
+ * `client/src/video/tiles.ts` `paintRowPart` wrote `hidden` and `title` on every call
  * and compared only the text. `roomworld.ts` `paintStatusMarks` calls it for
  * every peer with a tile on every world tick, and the tick is 5 Hz for the whole
  * of a session, so a room where everybody stands on this page's map paid 80
@@ -422,11 +422,11 @@ const bundle = path.join(dir, 'paint.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(src('roomworld.ts'))};`,
-    `export * as roommode from ${JSON.stringify(src('roommode.ts'))};`,
-    `export * as state from ${JSON.stringify(src('state.ts'))};`,
-    `export * as positions from ${JSON.stringify(src('positions.ts'))};`,
-    `export * as tiles from ${JSON.stringify(src('tiles.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as roommode from ${JSON.stringify(src('room/roommode.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as tiles from ${JSON.stringify(src('video/tiles.ts'))};`,
   ].join('\n'),
   'utf8',
 );

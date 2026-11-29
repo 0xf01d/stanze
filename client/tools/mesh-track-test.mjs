@@ -8,7 +8,7 @@
  *
  * because MediaPipe starts its wasm loader as a `<script src=wasmLoaderPath>` of
  * its own, and the page's CSP is `require-trusted-types-for 'script';
- * trusted-types stanze` (main.go, pinned by csp_test.go). `client/src/trust.ts`
+ * trusted-types stanze` (main.go, pinned by csp_test.go). `client/src/state/trust.ts`
  * already had the policy, and MediaPipe's loader never called it. The landmarker
  * therefore never opened, `meshOpen()`'s `.catch(() => null)` swallowed it, and
  * `lookDraw` fell back to the 64x48 skin-tone box for the whole session — a mask
@@ -236,9 +236,9 @@ const entry = path.join(dir, 'entry.ts');
 fs.writeFileSync(
   entry,
   [
-    `export * as trust from ${JSON.stringify(srcFile('trust.ts'))};`,
-    `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as trust from ${JSON.stringify(srcFile('state/trust.ts'))};`,
+    `export * as look from ${JSON.stringify(srcFile('video/look.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );

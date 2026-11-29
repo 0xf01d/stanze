@@ -244,9 +244,9 @@ const entry = path.join(bundleDir, 'entry.ts');
 fs.writeFileSync(
   entry,
   [
-    `export * from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
-    `export { state } from ${JSON.stringify(path.join(srcDir, 'state.ts'))};`,
-    `export { own } from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
+    `export * from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
+    `export { state } from ${JSON.stringify(path.join(srcDir, 'state/state.ts'))};`,
+    `export { own } from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
   ].join('\n'),
   'utf8',
 );

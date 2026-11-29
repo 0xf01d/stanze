@@ -34,7 +34,7 @@ globalThis.window = { localStorage: shim };
 Object.defineProperty(globalThis, 'localStorage', { value: shim, configurable: true });
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = join(here, '..', 'src', 'world.ts');
+const src = join(here, '..', 'src', 'room/world.ts');
 const { build } = await import('esbuild');
 const out = await build({
   entryPoints: [src],

@@ -29,7 +29,7 @@
 // guards is the tree that is here, and a wave that lowers a number lowers the pin
 // in the same commit.
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -47,11 +47,14 @@ const PIN = {
 // ---------------------------------------------------------------- the graph
 const SPEC = /(?:from|import)\s*\(?\s*['"]\.\/([A-Za-z0-9_.\-/]+)\.js['"]/g;
 
+// The walk is shared: the source is grouped into directories, and a tool that
+// read only the root would silently see nothing and pass.
+import { modules as scanModules } from './lib-scan.mjs';
+
 function modules() {
   const out = new Map();
-  for (const name of readdirSync(srcDir)) {
-    if (!name.endsWith('.ts')) continue;
-    out.set(name.slice(0, -3), readFileSync(join(srcDir, name), 'utf8'));
+  for (const [bare, path] of scanModules(srcDir)) {
+    out.set(bare, readFileSync(join(srcDir, path + '.ts'), 'utf8'));
   }
   return out;
 }

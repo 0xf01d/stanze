@@ -279,45 +279,46 @@ const bundleEntry = path.join(bundleDir, 'entry.ts');
 const bundle = path.join(bundleDir, 'pairproof.mjs');
 
 const entries = [
-  `export * as handshake from ${JSON.stringify(srcFile('handshake.ts'))};`,
-  `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
-  `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
-  `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
-  `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-  `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
-  `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-  `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
-  `export * as whisper from ${JSON.stringify(srcFile('whisper.ts'))};`,
+  `export * as handshake from ${JSON.stringify(srcFile('p2p/handshake.ts'))};`,
+  `export * as peers from ${JSON.stringify(srcFile('p2p/peers.ts'))};`,
+  `export * as devices from ${JSON.stringify(srcFile('audio/devices.ts'))};`,
+  `export * as sealed from ${JSON.stringify(srcFile('state/sealed.ts'))};`,
+  `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+  `export * as host from ${JSON.stringify(srcFile('room/host.ts'))};`,
+  `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+  `export * as chat from ${JSON.stringify(srcFile('ui/chat.ts'))};`,
+  `export * as whisper from ${JSON.stringify(srcFile('ui/whisper.ts'))};`,
 
-  `export * as positions from ${JSON.stringify(srcFile('positions.ts'))};`,
-  `export * as tiles from ${JSON.stringify(srcFile('tiles.ts'))};`,
-  `export * as look from ${JSON.stringify(srcFile('look.ts'))};`,
-  `export * as backdrop from ${JSON.stringify(srcFile('backdrop.ts'))};`,
-  `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
-  `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
-  `export * as events from ${JSON.stringify(srcFile('events.ts'))};`,
-  `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
-  `export * as audio from ${JSON.stringify(srcFile('audio.ts'))};`,
-  `export * as screen from ${JSON.stringify(srcFile('screen.ts'))};`,
-  `export * as media from ${JSON.stringify(srcFile('media.ts'))};`,
-  `export * as status from ${JSON.stringify(srcFile('status.ts'))};`,
-  `export * as files from ${JSON.stringify(srcFile('files.ts'))};`,
-  `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-  `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
-  `export * as wire from ${JSON.stringify(srcFile('wire.ts'))};`,
-  `export * as metrics from ${JSON.stringify(srcFile('metrics.ts'))};`,
+  `export * as positions from ${JSON.stringify(srcFile('state/positions.ts'))};`,
+  `export * as tiles from ${JSON.stringify(srcFile('video/tiles.ts'))};`,
+  `export * as look from ${JSON.stringify(srcFile('video/look.ts'))};`,
+  `export * as backdrop from ${JSON.stringify(srcFile('video/backdrop.ts'))};`,
+  `export * as gate from ${JSON.stringify(srcFile('p2p/gate.ts'))};`,
+  `export * as mapstate from ${JSON.stringify(srcFile('worky/mapstate.ts'))};`,
+  `export * as events from ${JSON.stringify(srcFile('worky/events.ts'))};`,
+  `export * as volume from ${JSON.stringify(srcFile('state/volume.ts'))};`,
+  `export * as audio from ${JSON.stringify(srcFile('audio/audio.ts'))};`,
+  `export * as screen from ${JSON.stringify(srcFile('audio/screen.ts'))};`,
+  `export * as media from ${JSON.stringify(srcFile('audio/media.ts'))};`,
+  `export * as status from ${JSON.stringify(srcFile('state/status.ts'))};`,
+  `export * as files from ${JSON.stringify(srcFile('room/files.ts'))};`,
+  `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+  `export * as signaling from ${JSON.stringify(srcFile('p2p/signaling.ts'))};`,
+  `export * as wire from ${JSON.stringify(srcFile('base/wire.ts'))};`,
+  `export * as metrics from ${JSON.stringify(srcFile('state/metrics.ts'))};`,
+  `export * as flags from ${JSON.stringify(srcFile('ui/flags.ts'))};`,
 ];
 
 // A module this harness knows about may not exist in the sources under test --
 // PAIR_SRC can point at an older tree, which is how a test is shown to fail on
 // the code before its change. Only those optional ones are conditional.
-if (fs.existsSync(srcFile('claimchain.ts'))) {
-  entries.push(`export * as claimchain from ${JSON.stringify(srcFile('claimchain.ts'))};`);
+if (fs.existsSync(srcFile('p2p/claimchain.ts'))) {
+  entries.push(`export * as claimchain from ${JSON.stringify(srcFile('p2p/claimchain.ts'))};`);
 }
 
 // curtain.ts arrives with issue #226, so the tree before it has no such file.
-if (fs.existsSync(srcFile('curtain.ts'))) {
-  entries.push(`export * as curtain from ${JSON.stringify(srcFile('curtain.ts'))};`);
+if (fs.existsSync(srcFile('p2p/curtain.ts'))) {
+  entries.push(`export * as curtain from ${JSON.stringify(srcFile('p2p/curtain.ts'))};`);
 }
 
 fs.writeFileSync(bundleEntry, entries.join('\n'), 'utf8');

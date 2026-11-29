@@ -469,8 +469,17 @@ for (const { name, drive } of SITES) {
     ? path.resolve(process.env.PAIR_SRC)
     : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
   const copies = [];
-  for (const file of fs.readdirSync(srcDir).filter((name) => name.endsWith('.ts'))) {
-    const text = fs.readFileSync(path.join(srcDir, file), 'utf8');
+  // The source is grouped into directories now, so the scan walks the tree. A
+  // test that read only src/*.ts would find no copy of the rule and pass on an
+  // empty set, which is the one way this check can lie.
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) return walk(at);
+      return e.name.endsWith('.ts') ? [at] : [];
+    });
+  for (const file of walk(srcDir)) {
+    const text = fs.readFileSync(file, 'utf8');
     const hits = text.match(/state\.deaf\s*\|\|\s*!\s*(?:up\.volume\.)?isRouted/g) || [];
     copies.push(...hits.map(() => file));
   }

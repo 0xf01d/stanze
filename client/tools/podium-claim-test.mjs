@@ -54,13 +54,13 @@ const bundleOut = path.join(bundleDir, 'claim.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as positions from ${JSON.stringify(srcFile('positions.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as roomworld from ${JSON.stringify(srcFile('roomworld.ts'))};`,
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as positions from ${JSON.stringify(srcFile('state/positions.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );

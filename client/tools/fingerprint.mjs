@@ -58,7 +58,7 @@ const bundle = path.join(bundleDir, 'config.mjs');
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
   [
-    path.join(srcDir, 'config.ts'),
+    path.join(srcDir, 'state/config.ts'),
     '--bundle',
     '--format=esm',
     '--log-level=error',

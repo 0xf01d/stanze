@@ -63,8 +63,8 @@ const bundleOut = path.join(bundleDir, 'symmetry.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
   ].join('\n'),
   'utf8',
 );

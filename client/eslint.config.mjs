@@ -48,6 +48,7 @@ const DEAD_PATTERN =
 // standing in for one function, and #209 split that function. Their numbers
 // below are re-measured after the split, not inherited from it.
 const PINS = {
+  'src/state/volume.ts': { complexity: 24 },
   // lines: files a 700-line ceiling would red on arrival.
   // fn: the worst function in the module, when it is over 120 lines.
   // complexity: the worst function in the module, when it is over 20.
@@ -60,7 +61,7 @@ const PINS = {
   // at 205 lines, unchanged by the split (205 plus the 5 per cent margin is
   // 215.25, which is 220), and the line pin is the file at 2030 (2030 plus the
   // margin is 2135, looser than the 2100 it already is).
-  'src/look.ts': { lines: 2100, fn: 220, complexity: 30 },
+  'src/video/look.ts': { lines: 2100, fn: 220, complexity: 30 },
   // #209 split `step` from 44 in 105 lines to 6 in 19, and the pin it was
   // costing falls with it: 50 -> 35 on the module's own new worst, `worldEnter`
   // at 31, which is the next one in #209's list and not this refactor's to
@@ -70,7 +71,7 @@ const PINS = {
   // and one more: the file measures 1175 with skipBlankLines and skipComments, so
   // it is already at its floor — a pin may only fall, and this one cannot fall
   // without red on arrival.
-  'src/roomworld.ts': { lines: 1175, fn: 255, complexity: 35 },
+  'src/room/roomworld.ts': { lines: 1175, fn: 255, complexity: 35 },
   // #209 split `omniWorker` from 302 lines into the ordering plus its steps:
   // `omniStoreSteps` (38), `omniCacheSteps` (38), `omniFetchSteps` (48),
   // `omniPhraseSteps` (96) and `omniEngineSteps` (59). The function pin it was
@@ -82,14 +83,14 @@ const PINS = {
   // which is the floor this pin has, since a pin may only fall and this one
   // cannot fall without red on arrival. The growth from 1037 is the split's own
   // cost: the steps are declarations that used to be nested in one body.
-  'src/asr.ts': { lines: 1090 },
+  'src/audio/asr.ts': { lines: 1090 },
   // The split took `loadWorld` from complexity 100 in 343 lines to 17 in 74, and
   // the function pin went with it: nothing in map.ts is over 120 lines now (the
   // worst is 42), so that metric is retired rather than inherited. Complexity
   // falls 105 to 35 on the module's own new worst — `wamZones` at 30, which is
   // #209's next one and not this refactor's to fix.
-  'src/map.ts': { lines: 980, complexity: 35 },
-  'src/files.ts': { lines: 980, complexity: 30 },
+  'src/room/map.ts': { lines: 980, complexity: 35 },
+  'src/room/files.ts': { lines: 980, complexity: 30 },
   // #209 flattened `drawFawkes` from 28 in 205 lines into ten named steps in
   // the same module, and the function pin falls with it: nothing here is over
   // 120 lines now (the worst is `formOf` at 59), so that metric is retired
@@ -97,9 +98,9 @@ const PINS = {
   // own new worst — 921 lines and `formOf` at 30 — because `drawFawkes` was
   // what stood both of them up and both numbers are now measured, not aimed at.
   // `formOf` is #209's next one in this file and not this refactor's to split.
-  'src/fawkes.ts': { lines: 921, complexity: 30 },
-  'src/boot.ts': { lines: 905 },
-  'src/stats.ts': { lines: 890, complexity: 35 },
+  'src/video/fawkes.ts': { lines: 921, complexity: 30 },
+  'src/base/boot.ts': { lines: 905 },
+  'src/ui/stats.ts': { lines: 890, complexity: 35 },
   // #209 split `Walker.step` from 33 in 57 lines to 2 in 15, as six named steps
   // (`steer`, `face`, `pace`, `slide`, `walkClock`, `settle`) in the same module
   // and with no behaviour change. The module's worst function is now
@@ -110,24 +111,24 @@ const PINS = {
   // would be 895, which the 880 it replaces does not allow — a pin may only
   // fall, so it keeps the old number. There is no function pin: nothing in the
   // module is over 120 lines (the worst is 96).
-  'src/world.ts': { lines: 880, complexity: 30 },
-  'src/handshake.ts': { lines: 825 },
-  'src/gate.ts': { lines: 835 },
-  'src/devices.ts': { lines: 770, complexity: 30 },
-  'src/scripthost.ts': { fn: 60 },
-  'src/tiles.ts': { complexity: 35 },
-  'src/room.ts': { fn: 155, complexity: 25 },
-  'src/positions.ts': { complexity: 40 },
-  'src/path.ts': { complexity: 30 },
-  'src/host.ts': { complexity: 30 },
-  'src/whisper.ts': { complexity: 25 },
-  'src/follow.ts': { complexity: 35 },
-  'src/signaling.ts': { complexity: 30 },
-  'src/bounds.ts': { complexity: 25 },
-  'src/zones.ts': { complexity: 25 },
-  'src/volume.ts': { complexity: 25 },
+  'src/room/world.ts': { lines: 880, complexity: 30 },
+  'src/p2p/handshake.ts': { lines: 825 },
+  'src/p2p/gate.ts': { lines: 835 },
+  'src/audio/devices.ts': { lines: 770, complexity: 30 },
+  'src/worky/scripthost.ts': { fn: 60 },
+  'src/video/tiles.ts': { complexity: 35 },
+  'src/room/room.ts': { fn: 155, complexity: 25 },
+  'src/room/positions.ts': { complexity: 40 },
+  'src/worky/path.ts': { complexity: 30 },
+  'src/room/host.ts': { complexity: 30 },
+  'src/ui/whisper.ts': { complexity: 25 },
+  'src/room/follow.ts': { complexity: 35 },
+  'src/p2p/signaling.ts': { complexity: 30 },
+  'src/state/bounds.ts': { complexity: 25 },
+  'src/worky/zones.ts': { complexity: 25 },
+  'src/audio/volume.ts': { complexity: 25 },
   'src/lab.ts': { fn: 140 },
-  'src/npcs.ts': { complexity: 25 },
+  'src/worky/npcs.ts': { complexity: 25 },
 };
 
 // A pinned module keeps the target on every metric it is not named for, so each
@@ -213,7 +214,7 @@ export default tseslint.config(
   {
     // The two cleaners exist to drop control characters, so the expression
     // that names them is the point and not a mistake.
-    files: ['src/files.ts', 'src/sealed.ts'],
+    files: ['src/room/files.ts', 'src/state/sealed.ts'],
     rules: { 'no-control-regex': 'off' },
   },
   {

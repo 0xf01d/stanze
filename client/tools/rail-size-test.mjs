@@ -42,7 +42,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const css = stripComments(readFileSync(join(root, 'static', 'style.css'), 'utf8'));
-const tilesSrc = readFileSync(join(root, 'client', 'src', 'tiles.ts'), 'utf8');
+const tilesSrc = readFileSync(join(root, 'client', 'src', 'video/tiles.ts'), 'utf8');
 const indexSrc = readFileSync(join(root, 'static', 'index.html'), 'utf8');
 
 // ---------------------------------------------------------------- the stylesheet
@@ -416,7 +416,7 @@ test('the wide column is gated on a peer picture that is playing', () => {
   }
   // `.playing` and `[data-local]` are the page's own names, and a gate spelled
   // with a class nobody sets is a rule that never fires.
-  const devices = readFileSync(join(root, 'client', 'src', 'devices.ts'), 'utf8');
+  const devices = readFileSync(join(root, 'client', 'src', 'audio/devices.ts'), 'utf8');
   assert.match(devices, /classList\.add\('playing'\)/, 'nothing sets .playing any more');
   assert.match(devices, /dropPeerCamera[\s\S]*?classList\.remove\('playing'\)/);
   assert.match(

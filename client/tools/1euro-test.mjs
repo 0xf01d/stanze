@@ -47,7 +47,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = process.env.PAIR_SRC ? process.env.PAIR_SRC : join(here, '..', 'src');
-const src = join(srcDir, 'positions.ts');
+const src = join(srcDir, 'state/positions.ts');
 
 // The entry is a file of this test's own so the page's shared state is bundled
 // beside the module under test: the leave path builds its outbound key from the
@@ -57,7 +57,7 @@ const entryFile = join(entryDir, 'entry.ts');
 writeFileSync(
   entryFile,
   `export * as positions from ${JSON.stringify(src)};\n` +
-    `export { state } from ${JSON.stringify(join(srcDir, 'state.ts'))};\n`,
+    `export { state } from ${JSON.stringify(join(srcDir, 'state/state.ts'))};\n`,
 );
 
 // The sealed module answers plaintext instead of ciphertext, so a frame can be

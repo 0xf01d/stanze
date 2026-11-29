@@ -5,7 +5,7 @@
  *
  *   - `javascript:` and `data:` are refused, twice: once inside the frame
  *     (static/script-host.js, its own copy of the rule) and once in the page
- *     (client/src/navapi.ts, the end that opens a window);
+ *     (client/src/worky/navapi.ts, the end that opens a window);
  *   - an `https:` URL passes and reaches `window.open` as exactly
  *     `(url, '_blank', 'noopener,noreferrer')`, and only on the click the guest
  *     makes — an arm with no click opens nothing at all;
@@ -14,10 +14,10 @@
  *   - a hold on the walk keys restores itself at its cap on the page's own
  *     clock, refused to extend a live one, and refuses past its total.
  *
- * The page's two ends are `client/src/scripthost.ts` and `client/src/navapi.ts`
+ * The page's two ends are `client/src/worky/scripthost.ts` and `client/src/worky/navapi.ts`
  * bundled by esbuild, the frame is the shipped `static/script-host.js` loaded as
  * a module with a loopback for `postMessage`, and the keys are the real
- * `WorldView` of `client/src/world.ts` with a fake canvas. That is the same four
+ * `WorldView` of `client/src/room/world.ts` with a fake canvas. That is the same four
  * files a browser runs.
  *
  *   node client/tools/nav-api-test.mjs
@@ -137,13 +137,13 @@ globalThis.document = {
   },
 };
 
-const hostBundle = bundleIn(path.join(clientDir, 'src/scripthost.ts'), 'host.mjs');
+const hostBundle = bundleIn(path.join(clientDir, 'src/worky/scripthost.ts'), 'host.mjs');
 const { startScript } = await import(pathToFileURL(hostBundle.out).href);
 
 // --------------------------------------------------------------- the page's end
-const navBundle = bundleIn(path.join(clientDir, 'src/navapi.ts'), 'navapi.mjs');
+const navBundle = bundleIn(path.join(clientDir, 'src/worky/navapi.ts'), 'navapi.mjs');
 const nav = await import(pathToFileURL(navBundle.out).href);
-const boundsBundle = bundleIn(path.join(clientDir, 'src/bounds.ts'), 'bounds.mjs');
+const boundsBundle = bundleIn(path.join(clientDir, 'src/state/bounds.ts'), 'bounds.mjs');
 const bounds = await import(pathToFileURL(boundsBundle.out).href);
 
 // ------------------------------------------------------------------ the keys
@@ -203,7 +203,7 @@ const fakeCanvas = () => ({
   removeEventListener: noop,
 });
 
-const worldBundle = bundleIn(path.join(clientDir, 'src/world.ts'), 'world.mjs');
+const worldBundle = bundleIn(path.join(clientDir, 'src/room/world.ts'), 'world.mjs');
 const { WorldView, Walker } = await import(pathToFileURL(worldBundle.out).href);
 
 // A map big enough to walk on, with no collision: the walk is not what this test

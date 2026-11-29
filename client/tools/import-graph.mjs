@@ -16,7 +16,7 @@
 // Nothing here is installed: the layout is a longest-path layering over the SCC
 // condensation, and the SVG is written with the node's own string building.
 
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,11 +27,17 @@ const outPath = process.argv.includes('--out')
   ? process.argv[process.argv.indexOf('--out') + 1]
   : join(clientDir, '..', 'docs', 'import-graph.svg');
 
-const SPEC = /(?:from|import)\s*\(?\s*['"]\.\/([A-Za-z0-9_.\-/]+)\.js['"]/g;
+// The tree is grouped into directories, so a specifier is `./x.js` or
+// `../state/x.js`; the reach is the bare module name.
+const SPEC = /(?:from|import)\s*\(?\s*['"](?:\.\.?\/)+([A-Za-z0-9_.\-/]+)\.js['"]/g;
+
+// The source is grouped into directories; the walk is shared so a tool cannot
+// read only the root and pass on an empty map.
+import { modules as scanModules } from './lib-scan.mjs';
 
 const mods = new Map();
-for (const name of readdirSync(srcDir)) {
-  if (name.endsWith('.ts')) mods.set(name.slice(0, -3), readFileSync(join(srcDir, name), 'utf8'));
+for (const [bare, path] of scanModules(srcDir)) {
+  mods.set(bare, readFileSync(join(srcDir, path + '.ts'), 'utf8'));
 }
 
 const edges = new Map();

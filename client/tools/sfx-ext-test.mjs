@@ -44,7 +44,7 @@ import { check, report } from './pair-harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const sfxDir = path.join(root, 'static', 'sfx');
-const sfxSrc = fs.readFileSync(path.join(root, 'client', 'src', 'sfx.ts'), 'utf8');
+const sfxSrc = fs.readFileSync(path.join(root, 'client', 'src', 'state/sfx.ts'), 'utf8');
 
 // ------------------------------------------------------------------ the table
 //
@@ -152,7 +152,7 @@ const entry = path.join(bundleDir, 'entry.ts');
 const bundle = path.join(bundleDir, 'sfxext.mjs');
 fs.writeFileSync(
   entry,
-  `export * as sfx from ${JSON.stringify(path.join(root, 'client', 'src', 'sfx.ts'))};\n`,
+  `export * as sfx from ${JSON.stringify(path.join(root, 'client', 'src', 'state/sfx.ts'))};\n`,
   'utf8',
 );
 execFileSync(
@@ -253,7 +253,7 @@ const webmEntry = path.join(webmDir, 'entry.ts');
 const webmBundle = path.join(webmDir, 'sfxwebm.mjs');
 fs.writeFileSync(
   webmEntry,
-  `export * as sfx from ${JSON.stringify(path.join(root, 'client', 'src', 'sfx.ts'))};\n`,
+  `export * as sfx from ${JSON.stringify(path.join(root, 'client', 'src', 'state/sfx.ts'))};\n`,
   'utf8',
 );
 execFileSync(

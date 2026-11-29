@@ -35,7 +35,7 @@ const { build } = await import('esbuild');
 const out = mkdtempSync(join(tmpdir(), 'floor-'));
 const bundle = join(out, 'floor.mjs');
 await build({
-  entryPoints: [join(srcDir, 'floor.ts')],
+  entryPoints: [join(srcDir, 'ui/floor.ts')],
   bundle: true,
   format: 'esm',
   platform: 'neutral',
@@ -314,7 +314,7 @@ const page = () => createFloor((id) => id === SELF);
 
 // ---- the source: the order is a counter, and this module reads no clock
 {
-  const src = readFileSync(join(srcDir, 'floor.ts'), 'utf8');
+  const src = readFileSync(join(srcDir, 'ui/floor.ts'), 'utf8');
   assert.ok(!/Date\.now\s*\(/.test(src), 'floor.ts must not sample the wall clock');
   assert.ok(
     !/performance\.now\s*\(/.test(src),

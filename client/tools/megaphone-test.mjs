@@ -62,13 +62,13 @@ const bundleOut = path.join(bundleDir, 'megaphone.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
-    `export * as vote from ${JSON.stringify(srcFile('wire.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as volume from ${JSON.stringify(srcFile('state/volume.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+    `export * as vote from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -564,7 +564,7 @@ state.deaf = false;
 // carries state, and the whole of the rule is one function called from one site.
 // A copy of the rule in a second file is what this check exists for.
 {
-  const ruleText = fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8');
+  const ruleText = fs.readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8');
   const imports = [...ruleText.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
   check(
     'the rule imports the zone kind and nothing that carries a frame',
@@ -577,20 +577,36 @@ state.deaf = false;
   // The rule is imported by one file and called there once: a second file that
   // imports it is a second opinion about who hears whom, which is what every
   // earshot bug in this tree has looked like.
+  // The tree is grouped into directories, so this walks it and asks about the
+  // specifier by its tail: that the rule is imported from megaphone.ts is the
+  // assertion, not which relative path reaches it.
+  const all = (() => {
+    const walk = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const at = path.join(dir, e.name);
+        if (e.isDirectory()) return walk(at);
+        return e.name.endsWith('.ts') ? [at] : [];
+      });
+    return walk(srcDir);
+  })();
   const importers = [];
-  for (const file of fs.readdirSync(srcDir).filter((name) => name.endsWith('.ts'))) {
-    const text = fs.readFileSync(path.join(srcDir, file), 'utf8');
-    if (/import\s*\{[^}]*\bhearsSpeaker\b[^}]*\}\s*from\s*'\.\/megaphone\.js'/.test(text))
-      importers.push(file);
+  for (const file of all) {
+    const text = fs.readFileSync(file, 'utf8');
+    if (
+      /import\s*\{[^}]*\bhearsSpeaker\b[^}]*\}\s*from\s*'(?:\.\.?\/)*(?:worky\/)?megaphone\.js'/.test(
+        text,
+      )
+    )
+      importers.push(path.relative(srcDir, file).split(path.sep).join('/'));
   }
   check(
     'the megaphone rule is imported by `judge` and by nobody else',
-    importers.length === 1 && importers[0] === 'proximity.ts',
+    importers.length === 1 && importers[0] === 'worky/proximity.ts',
     {
       importers,
     },
   );
-  const judgeText = fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8');
+  const judgeText = fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8');
   check(
     'and it is asked once there, at the top of `judge`',
     (judgeText.match(/\bif \(hearsSpeaker\(mine, them\)\)/g) || []).length === 1,
@@ -599,16 +615,16 @@ state.deaf = false;
     'the rule itself is defined once, in megaphone.ts',
     (
       fs
-        .readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8')
+        .readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8')
         .match(/export function hearsSpeaker\s*\(/g) || []
     ).length === 1,
   );
 
-  const presenceText = fs.readFileSync(path.join(srcDir, 'presence.ts'), 'utf8');
+  const presenceText = fs.readFileSync(path.join(srcDir, 'room/presence.ts'), 'utf8');
   check(
     'the routing answer is still the one `isRouted`, which the gain rule reads',
     /export function isRouted/.test(presenceText) &&
-      /isRouted\(peer\.id\)/.test(fs.readFileSync(path.join(srcDir, 'volume.ts'), 'utf8')),
+      /isRouted\(peer\.id\)/.test(fs.readFileSync(path.join(srcDir, 'state/volume.ts'), 'utf8')),
   );
 }
 

@@ -231,7 +231,7 @@ function stopCapture() {
         if (decl) fn = decl[1];
         if (owns.has(fn)) return;
         // sealed.ts is where the rule lives; its one spelling is the definition.
-        if (name === 'sealed.ts' && fn === 'proved') return;
+        if (name === 'state/sealed.ts' && fn === 'proved') return;
         const code = line.replace(/\/\/.*$/, '');
         if (spelled.test(code)) offenders.push(name + ':' + (at + 1) + ' ' + code.trim());
       });

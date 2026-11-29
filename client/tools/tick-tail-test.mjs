@@ -375,11 +375,11 @@ const bundle = path.join(dir, 'tick.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(src('roomworld.ts'))};`,
-    `export * as presence from ${JSON.stringify(src('presence.ts'))};`,
-    `export * as tiles from ${JSON.stringify(src('tiles.ts'))};`,
-    `export * as state from ${JSON.stringify(src('state.ts'))};`,
-    `export * as positions from ${JSON.stringify(src('positions.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as presence from ${JSON.stringify(src('room/presence.ts'))};`,
+    `export * as tiles from ${JSON.stringify(src('video/tiles.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
   ].join('\n'),
   'utf8',
 );

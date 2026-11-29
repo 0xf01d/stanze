@@ -66,8 +66,8 @@ const bundleOut = path.join(bundleDir, 'callsite.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -337,8 +337,8 @@ check(
 // The text the issue names: the sentences a reader trusts must describe two
 // readers and two named halves, and no other module may ask the pair rule.
 {
-  const megaText = fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8');
-  const proxText = fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8');
+  const megaText = fs.readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8');
+  const proxText = fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8');
   const contract = fs.readFileSync(path.join(clientDir, '..', 'docs', 'WORLD_CONTRACT.md'), 'utf8');
 
   check(
@@ -377,24 +377,33 @@ check(
   // `onPodium` for the stage display, which is a fact about one guest and not a
   // second opinion about a pair, so the names that decide a pair are what is
   // counted here.
-  const askers = fs
-    .readdirSync(srcDir)
-    .filter((name) => name.endsWith('.ts'))
-    .filter((name) =>
-      /\b(podiumReach|hearsSpeaker|speaksTo)\b/.test(
-        fs.readFileSync(path.join(srcDir, name), 'utf8'),
-      ),
-    )
-    .filter((name) => !/^\s*\/\//.test(name));
+  // The tree is grouped into directories, so this walks it: a flat readdir would
+  // find no asker at all and the check would pass on an empty list.
+  const all = (() => {
+    const walk = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const at = path.join(dir, e.name);
+        if (e.isDirectory()) return walk(at);
+        return e.name.endsWith('.ts') ? [path.relative(srcDir, at).split(path.sep).join('/')] : [];
+      });
+    return walk(srcDir);
+  })();
+  const askers = all.filter((name) =>
+    /\b(podiumReach|hearsSpeaker|speaksTo)\b/.test(
+      fs.readFileSync(path.join(srcDir, name), 'utf8'),
+    ),
+  );
   const importsRule = askers.filter((name) => {
     const text = fs.readFileSync(path.join(srcDir, name), 'utf8');
-    return /import\s*\{[^}]*\b(podiumReach|hearsSpeaker|speaksTo)\b[^}]*\}\s*from\s*'\.\/megaphone\.js'/.test(
+    // The specifier is relative to the group now; that it is megaphone.ts is
+    // the assertion, not which relative path reaches it.
+    return /import\s*\{[^}]*\b(podiumReach|hearsSpeaker|speaksTo)\b[^}]*\}\s*from\s*'(?:\.\.?\/)*(?:worky\/)?megaphone\.js'/.test(
       text,
     );
   });
   check(
     'and the pair rule has two readers and no third: only proximity.ts imports it',
-    importsRule.length === 1 && importsRule[0] === 'proximity.ts',
+    importsRule.length === 1 && importsRule[0] === 'worky/proximity.ts',
     {
       importsRule,
     },

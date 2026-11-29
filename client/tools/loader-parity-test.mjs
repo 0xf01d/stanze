@@ -290,9 +290,12 @@ const CASES = [
   ['a-room-with-no-map', ''],
 ];
 
-const oldUrl = await bundle(path.join(refDir, 'map.ts'), path.join(clientDir, '.old-bundle.mjs'));
+const oldUrl = await bundle(
+  path.join(refDir, 'room/map.ts'),
+  path.join(clientDir, '.old-bundle.mjs'),
+);
 const newUrl = await bundle(
-  path.join(clientDir, 'src/map.ts'),
+  path.join(clientDir, 'src/room/map.ts'),
   path.join(clientDir, '.new-bundle.mjs'),
 );
 

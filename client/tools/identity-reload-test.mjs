@@ -281,12 +281,12 @@ const entry = path.join(bundleDir, 'entry.ts');
 fs.writeFileSync(
   entry,
   [
-    `export * from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
-    `export { state } from ${JSON.stringify(path.join(srcDir, 'state.ts'))};`,
+    `export * from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
+    `export { state } from ${JSON.stringify(path.join(srcDir, 'state/state.ts'))};`,
     // The fields this module owns are its `own` object now, not page state: a
     // page that reports the identity reports both, as one shape.
-    `export { own } from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
-    `export * as sealed from ${JSON.stringify(path.join(srcDir, 'sealed.ts'))};`,
+    `export { own } from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
+    `export * as sealed from ${JSON.stringify(path.join(srcDir, 'state/sealed.ts'))};`,
   ].join('\n'),
   'utf8',
 );

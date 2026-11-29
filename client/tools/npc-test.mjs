@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const entry = path.join(clientDir, 'src/npcs.ts');
+const entry = path.join(clientDir, 'src/worky/npcs.ts');
 const bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'npc-')), 'npcs.mjs');
 
 let fails = 0;
@@ -259,7 +259,7 @@ globalThis.document = {
   },
 };
 
-const hostEntry = path.join(clientDir, 'src/scripthost.ts');
+const hostEntry = path.join(clientDir, 'src/worky/scripthost.ts');
 const hostBundle = path.join(frameDir, 'host.mjs');
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),

@@ -63,13 +63,13 @@ const bundleOut = path.join(bundleDir, 'audience.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
-    `export * as site from ${JSON.stringify(srcFile('wire.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as devices from ${JSON.stringify(srcFile('audio/devices.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+    `export * as site from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -533,7 +533,7 @@ state.deaf = false;
 // storage. A stored microphone choice is read back here, and it must be the same
 // before and after a walk through the audience.
 {
-  const text = fs.readFileSync(path.join(srcDir, 'devices.ts'), 'utf8');
+  const text = fs.readFileSync(path.join(srcDir, 'audio/devices.ts'), 'utf8');
   const start = text.indexOf('export function setMicPlace');
   const body = start < 0 ? '' : text.slice(start, text.indexOf('\n}\n', start) + 3);
   check('the audience gate exists in devices.ts', body.length > 0);
@@ -614,7 +614,7 @@ state.deaf = false;
 // read from the tick that already knows where the guest stands — a second copy
 // of any of the three is the drift this file exists to catch.
 {
-  const zonesText = fs.readFileSync(path.join(srcDir, 'zones.ts'), 'utf8');
+  const zonesText = fs.readFileSync(path.join(srcDir, 'worky/zones.ts'), 'utf8');
   check(
     'the audience kind is spelled once, in the table of kinds',
     (zonesText.match(/export const AUDIENCE_KIND = 'audience';/g) || []).length === 1,
@@ -624,7 +624,7 @@ state.deaf = false;
     /ZONE_KINDS = \[[^\]]*AUDIENCE_KIND\]/.test(zonesText),
   );
 
-  const megaText = fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8');
+  const megaText = fs.readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8');
   check(
     'the listening side of the rule is one predicate',
     (megaText.match(/export function inAudience/g) || []).length === 1,
@@ -635,11 +635,13 @@ state.deaf = false;
   );
   check(
     'the megaphone rule is still imported by `judge` and by nobody else',
-    [fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8')].length === 1 &&
-      !/from '\.\/megaphone\.js'/.test(fs.readFileSync(path.join(srcDir, 'presence.ts'), 'utf8')),
+    [fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8')].length === 1 &&
+      !/from '\.\/megaphone\.js'/.test(
+        fs.readFileSync(path.join(srcDir, 'room/presence.ts'), 'utf8'),
+      ),
   );
 
-  const worldText = fs.readFileSync(path.join(srcDir, 'roomworld.ts'), 'utf8');
+  const worldText = fs.readFileSync(path.join(srcDir, 'room/roomworld.ts'), 'utf8');
   // The place is read inside the one function that already hit-tests the walker
   // this tick (`tickZones`), by the same `zones.at` call the walk made, and the
   // predicate is named once. A second reading of it anywhere in the module is the
@@ -665,7 +667,7 @@ state.deaf = false;
   // this change touches no parser, which the contract states. The two parsers are
   // `zoneKindOf` (the object layer) and `wamZones` (the `.wam` areas), and the
   // word is copied by each of them without a table of its own.
-  const mapText = fs.readFileSync(path.join(srcDir, 'map.ts'), 'utf8');
+  const mapText = fs.readFileSync(path.join(srcDir, 'room/map.ts'), 'utf8');
   check(
     'the two zone parsers carry the kind word without naming it',
     (mapText.match(/String\(bag\['kind'\] \|\| ''\)/g) || []).length === 2 &&

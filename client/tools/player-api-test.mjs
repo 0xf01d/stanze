@@ -11,8 +11,8 @@
  *     other spelling: one table, and this test proves the two names meet;
  *   - `tags` is this page's own word (`admin` from the sealed claim), read-only.
  *
- * The page's end is `client/src/scripthost.ts` bundled by esbuild, the walker is
- * `client/src/world.ts` bundled the same way, and the frame is the shipped
+ * The page's end is `client/src/worky/scripthost.ts` bundled by esbuild, the walker is
+ * `client/src/room/world.ts` bundled the same way, and the frame is the shipped
  * `static/script-host.js` loaded as a module with a loopback for `postMessage`.
  * That is the same three files a browser runs, so what is asserted here is the
  * channel and not this test's idea of it.
@@ -57,19 +57,19 @@ const bundleIn = (entry, name) => {
 // ------------------------------------------------------------------ the walker
 // The real `Walker` out of the client's own source, so the move is measured on
 // the code the page walks with and not on a stand-in.
-const worldBundle = bundleIn(path.join(clientDir, 'src/world.ts'), 'world.mjs');
+const worldBundle = bundleIn(path.join(clientDir, 'src/room/world.ts'), 'world.mjs');
 // The walker reads the stored key binding on its first step, so the one global
 // it touches gets an empty store: this is a first visit, not a stub.
 globalThis.window = { localStorage: { getItem: () => null, setItem: () => {} } };
 const { Walker, WALK_SPEED } = await import(pathToFileURL(worldBundle.out).href);
 
 // The page's half of WA.player: the bounds and the move, bundled from source.
-const apiBundle = bundleIn(path.join(clientDir, 'src/playerapi.ts'), 'playerapi.mjs');
+const apiBundle = bundleIn(path.join(clientDir, 'src/worky/playerapi.ts'), 'playerapi.mjs');
 const api = await import(pathToFileURL(apiBundle.out).href);
 // The numbers themselves, out of `bounds.ts`: the page-side declaration the
 // frame keeps its own copy of, so a test that hard-coded 4 would pass while the
 // file said 3.
-const boundsBundle = bundleIn(path.join(clientDir, 'src/bounds.ts'), 'bounds.mjs');
+const boundsBundle = bundleIn(path.join(clientDir, 'src/state/bounds.ts'), 'bounds.mjs');
 const bounds = await import(pathToFileURL(boundsBundle.out).href);
 
 // ------------------------------------------------------------- the host + frame
@@ -137,7 +137,7 @@ globalThis.document = {
   },
 };
 
-const hostBundle = bundleIn(path.join(clientDir, 'src/scripthost.ts'), 'host.mjs');
+const hostBundle = bundleIn(path.join(clientDir, 'src/worky/scripthost.ts'), 'host.mjs');
 const { startScript } = await import(pathToFileURL(hostBundle.out).href);
 
 // The map's script, in the one place a map script runs: it uses the API the way

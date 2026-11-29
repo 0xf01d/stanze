@@ -192,7 +192,7 @@ function stopCapture() {
   const raw = /(!\s*[\w.]*keys\s*\|\|\s*[\w.]*waiting)|([\w.]*keys\s*&&\s*!\s*[\w.]*waiting)/;
   const offenders = [];
   for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith('.ts') || name === 'sealed.ts') continue;
+    if (!name.endsWith('.ts') || name === 'state/sealed.ts') continue;
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     text.split('\n').forEach((line, at) => {
       const code = line.replace(/\/\/.*$/, '');

@@ -38,7 +38,7 @@
 
 import { answerWith, check, client, pair, report, state, useState } from './pair-harness.mjs';
 
-const { audio, gate, positions, status } = client;
+const { gate, positions, status } = client;
 
 const OTHER = '222222222222';
 const MINE = '111111111111';
@@ -217,7 +217,7 @@ reset();
       return JSON.stringify({ b: 'c2VhbGVk' });
     },
   };
-  audio.sendState();
+  client.flags.sendState();
   check('an online page sends one frame per pair', frames.length === 1, frames.length);
   const online = frames[0] || {};
   check('the state frame carries the word', online.status === 'online', online.status);
@@ -227,7 +227,7 @@ reset();
   frames.length = 0;
   status.statusIdleAt(T0 + state.idleMs);
   check('the page has gone away', status.statusLive() === 'away');
-  audio.sendState();
+  client.flags.sendState();
   globalThis.stanzePQ = before;
   const away = frames[0] || {};
   check('the next frame carries `away`', away.status === 'away', away.status);

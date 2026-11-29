@@ -2,7 +2,7 @@
  * issues 159 and 161, checked without a browser.
  *
  * The acceptance list of both issues is mostly decisions, so the decisions are
- * pure functions in `client/src/part.ts` and this file drives them directly. It
+ * pure functions in `client/src/worky/part.ts` and this file drives them directly. It
  * also runs the real code each decision feeds, because a decision that is right
  * and not called is not a fix:
  *
@@ -146,13 +146,13 @@ const sharedOut = path.join(sharedDir, 'shared.mjs');
 fs.writeFileSync(
   sharedEntry,
   [
-    `export * as part from ${JSON.stringify(path.join(clientDir, 'src/part.ts'))};`,
-    `export * as roomworld from ${JSON.stringify(path.join(clientDir, 'src/roomworld.ts'))};`,
-    `export * as positions from ${JSON.stringify(path.join(clientDir, 'src/positions.ts'))};`,
-    `export * as mapstate from ${JSON.stringify(path.join(clientDir, 'src/mapstate.ts'))};`,
-    `export * as prefs from ${JSON.stringify(path.join(clientDir, 'src/prefs.ts'))};`,
-    `export * as world from ${JSON.stringify(path.join(clientDir, 'src/world.ts'))};`,
-    `export * as state from ${JSON.stringify(path.join(clientDir, 'src/state.ts'))};`,
+    `export * as part from ${JSON.stringify(path.join(clientDir, 'src/worky/part.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(path.join(clientDir, 'src/room/roomworld.ts'))};`,
+    `export * as positions from ${JSON.stringify(path.join(clientDir, 'src/state/positions.ts'))};`,
+    `export * as mapstate from ${JSON.stringify(path.join(clientDir, 'src/worky/mapstate.ts'))};`,
+    `export * as prefs from ${JSON.stringify(path.join(clientDir, 'src/state/prefs.ts'))};`,
+    `export * as world from ${JSON.stringify(path.join(clientDir, 'src/room/world.ts'))};`,
+    `export * as state from ${JSON.stringify(path.join(clientDir, 'src/state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -555,7 +555,9 @@ check(
     }
   };
 
-  const map = await import('file://' + bundleOf(path.join(clientDir, 'src/map.ts'), 'map.mjs').out);
+  const map = await import(
+    'file://' + bundleOf(path.join(clientDir, 'src/room/map.ts'), 'map.mjs').out
+  );
   const plainWorld = await map.loadWorld('office');
   check(
     'a room with no part is its own map',

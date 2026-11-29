@@ -1,7 +1,7 @@
 /* WA.room.load and WA.room.setTiles, driven through the page's own wiring.
  *
  * Issue #207. The two members were correct on their own and dead in the shipped
- * page: `client/src/roomapi.ts` was imported by nothing, so esbuild dropped it,
+ * page: `client/src/worky/roomapi.ts` was imported by nothing, so esbuild dropped it,
  * and `scripthost.ts` called `sink.load`/`sink.tiles` only when a page provided
  * them. The test this file used to be built the sink itself, which proved the
  * policy and never the wiring — it passed on the tree where neither member
@@ -402,13 +402,13 @@ const bundlePath = path.join(dir, 'room.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(srcFile('roomworld.ts'))};`,
-    `export * as roommode from ${JSON.stringify(srcFile('roommode.ts'))};`,
-    `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
-    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as roomapi from ${JSON.stringify(srcFile('roomapi.ts'))};`,
-    `export * as bounds from ${JSON.stringify(srcFile('bounds.ts'))};`,
-    `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
+    `export * as roommode from ${JSON.stringify(srcFile('room/roommode.ts'))};`,
+    `export * as mapstate from ${JSON.stringify(srcFile('worky/mapstate.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as roomapi from ${JSON.stringify(srcFile('worky/roomapi.ts'))};`,
+    `export * as bounds from ${JSON.stringify(srcFile('state/bounds.ts'))};`,
+    `export * as chat from ${JSON.stringify(srcFile('ui/chat.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -688,7 +688,7 @@ check('and a load from the map just left walks nowhere', doors.length === roomsA
 const appOut = path.join(dir, 'app.js');
 buildSync({
   absWorkingDir: clientDir,
-  entryPoints: [srcFile('boot.ts')],
+  entryPoints: [srcFile('base/boot.ts')],
   bundle: true,
   format: 'iife',
   target: ['es2022'],

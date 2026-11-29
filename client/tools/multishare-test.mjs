@@ -489,7 +489,7 @@ function reset() {
     return real(json);
   };
   state.ws = { readyState: 1, send() {} };
-  client.audio.sendState();
+  client.flags.sendState();
   globalThis.stanzePQ.seal = real;
   state.ws = null;
 

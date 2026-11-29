@@ -3,7 +3,7 @@
  *
  * The boundary itself is already `ZoneWatch.update` in `zones.ts`, and the tick
  * that runs it is `roomworld.ts` `step`. What this pins is the two ends either
- * side of that: the page-side host (`client/src/scripthost.ts`) re-bounds a
+ * side of that: the page-side host (`client/src/worky/scripthost.ts`) re-bounds a
  * boundary the tick hands it and posts one message into the frame, and the
  * frame's own bridge (`static/script-host.js`) keeps the handlers a map
  * registered and calls only the ones that asked for that zone.
@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 const repoDir = path.resolve(clientDir, '..');
-const HOST = path.join(clientDir, 'src/scripthost.ts');
+const HOST = path.join(clientDir, 'src/worky/scripthost.ts');
 const FRAME = path.join(repoDir, 'static/script-host.js');
 
 let fails = 0;

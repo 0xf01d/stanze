@@ -359,9 +359,9 @@ const bundle = path.join(out, 'roommode-path.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as menu from ${JSON.stringify(srcFile('menu.ts'))};`,
-    `export * as roommode from ${JSON.stringify(srcFile('roommode.ts'))};`,
-    `export * as roomworld from ${JSON.stringify(srcFile('roomworld.ts'))};`,
+    `export * as menu from ${JSON.stringify(srcFile('ui/menu.ts'))};`,
+    `export * as roommode from ${JSON.stringify(srcFile('room/roommode.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -399,11 +399,11 @@ const { menu, roommode } = first;
 let lobby = null;
 async function lobbyPaint(href) {
   if (!lobby) {
-    const lobbyEntry = path.join(out, 'lobby.ts');
+    const lobbyEntry = path.join(out, 'lobby-entry.ts');
     const lobbyBundle = path.join(out, 'lobby.mjs');
     fs.writeFileSync(
       lobbyEntry,
-      `export * as boot from ${JSON.stringify(srcFile('boot.ts'))};`,
+      `export * as boot from ${JSON.stringify(srcFile('base/boot.ts'))};`,
       'utf8',
     );
     buildSync({
@@ -675,7 +675,7 @@ async function mount(mode) {
     'r=target',
     'a world door keeps the old fragment',
   );
-  const src = fs.readFileSync(srcFile('roomworld.ts'), 'utf8');
+  const src = fs.readFileSync(srcFile('room/roomworld.ts'), 'utf8');
   assert.ok(/location\.hash = roomLink\(/.test(src), 'the door builds its link with roomLink');
   assert.ok(
     !/location\.hash = 'r=' \+ encodeURIComponent/.test(src),
@@ -688,7 +688,7 @@ async function mount(mode) {
 // The rules the code has to keep, read off the files, because a comment is not a
 // check and this is the tree where a stale comment survived a fix once already.
 {
-  const boot = fs.readFileSync(srcFile('boot.ts'), 'utf8');
+  const boot = fs.readFileSync(srcFile('base/boot.ts'), 'utf8');
   // The kind is taken from the link and pinned in the lobby, and the pick is not
   // a fallback for it: a link that names a kind wins over whatever was showing.
   assert.ok(/roomFromLink\(\)/.test(boot), 'boot.ts reads the kind off the link');
@@ -699,7 +699,7 @@ async function mount(mode) {
 
   // The segment is read in one place and built in one place: a second parser is a
   // second spelling of the truth, and the two would drift.
-  for (const name of ['boot.ts', 'roomworld.ts', 'room.ts', 'signaling.ts']) {
+  for (const name of ['base/boot.ts', 'room/roomworld.ts', 'room/room.ts', 'p2p/signaling.ts']) {
     const src = fs.readFileSync(srcFile(name), 'utf8');
     assert.ok(
       !/\(world\|call\)\\\//.test(src),
@@ -709,7 +709,7 @@ async function mount(mode) {
 
   // Nothing here stores a kind. The mode is the room's and the link's: a stored
   // one is the per-visitor switch #52 removed.
-  for (const name of ['menu.ts', 'boot.ts', 'roomworld.ts', 'roommode.ts']) {
+  for (const name of ['ui/menu.ts', 'base/boot.ts', 'room/roomworld.ts', 'room/roommode.ts']) {
     const src = fs.readFileSync(srcFile(name), 'utf8');
     assert.ok(!/load\('world'\)/.test(src), `${name} reads no stored world pref`);
     assert.ok(!/store\('world'/.test(src), `${name} writes no stored world pref`);

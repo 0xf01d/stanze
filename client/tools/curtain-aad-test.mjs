@@ -93,11 +93,12 @@ check(
 // The behaviour above holds for a copy of the rule as well as for the rule, so
 // the sentence that stops the copy coming back is read off the source: the
 // module must import pairLabel, and must not spell the sort out again.
-const text = fs.readFileSync(path.join(srcDir, 'curtain.ts'), 'utf8');
+const text = fs.readFileSync(path.join(srcDir, 'p2p/curtain.ts'), 'utf8');
 
 check(
   'curtain.ts imports pairLabel from sealed.js',
-  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'\.\/sealed\.js'/.test(text),
+  // sealed.ts is in state/ now, so the specifier is relative to the group.
+  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'(?:\.\.?\/)*state\/sealed\.js'/.test(text),
   { imports: (text.match(/^import .*$/m) || [])[0] },
 );
 

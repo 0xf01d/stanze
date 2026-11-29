@@ -44,10 +44,13 @@ const ENTRY = ['boot'];
 
 // The trees are read, not assumed: a `.ts` file is a module, a `.d.ts` is a
 // declaration and is skipped because it exists to be read by tsc alone.
+// The source is grouped into directories; the walk is shared so a tool cannot
+// read only the root and pass on an empty map.
+import { modules as scanModules } from './lib-scan.mjs';
+
 const mods = new Map();
-for (const name of readdirSync(srcDir)) {
-  if (!name.endsWith('.ts') || name.endsWith('.d.ts')) continue;
-  mods.set(name.slice(0, -3), readFileSync(join(srcDir, name), 'utf8'));
+for (const [bare, path] of scanModules(srcDir)) {
+  mods.set(bare, readFileSync(join(srcDir, path + '.ts'), 'utf8'));
 }
 
 // The import may span lines: `import {\n  a,\n  b,\n} from './m.js'` is the
@@ -57,10 +60,15 @@ for (const name of readdirSync(srcDir)) {
 // './m.js'`. A barrel is how a module says "these are my API", and the
 // names in its list are imported on behalf of whoever reads the barrel, so
 // the matcher has to count them or the gate calls a live name dead.
+// Both forms, and the specifier keeps its `../`: the tree is grouped into
+// directories, so `../state/util.js` is how a module in audio/ reaches one in
+// state/, and a matcher that only accepted `./name.js` read those as no import.
 const IMPORT =
-  /(?:import|export)\s*(?:type\s*)?\{([\s\S]*?)\}\s*(?:from\s*)?['"]\.\/([A-Za-z0-9_.\-/]+)\.js['"]/g;
+  /(?:import|export)\s*(?:type\s*)?\{([\s\S]*?)\}\s*(?:from\s*)?['"]((?:\.\.?\/)+[A-Za-z0-9_.\-/]+)\.js['"]/g;
 
-// Who imports what: module -> set of names another module takes from it.
+// Who imports what: module -> set of names another module takes from it. The
+// reach is resolved by bare name: names are unique in this tree, which is what
+// lets a grouped tree keep one name per module.
 const wanted = new Map([...mods.keys()].map((m) => [m, new Set()]));
 for (const [, text] of mods) {
   for (const m of text.matchAll(IMPORT)) {

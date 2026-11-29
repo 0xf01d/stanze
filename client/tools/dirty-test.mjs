@@ -147,9 +147,9 @@ const bundle = path.join(dir, 'dirty.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(src('roomworld.ts'))};`,
-    `export * as positions from ${JSON.stringify(src('positions.ts'))};`,
-    `export * as state from ${JSON.stringify(src('state.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );

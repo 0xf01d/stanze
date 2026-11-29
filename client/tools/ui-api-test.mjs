@@ -2,8 +2,8 @@
  *
  * Issue 9's proof. The three files a browser runs are driven here on their own:
  * the shipped frame (static/script-host.js), the page's end of the channel
- * (client/src/scripthost.ts, bundled by esbuild) and the module that draws
- * (client/src/uiapi.ts), each against the other rather than against a copy.
+ * (client/src/worky/scripthost.ts, bundled by esbuild) and the module that draws
+ * (client/src/worky/uiapi.ts), each against the other rather than against a copy.
  *
  * The claims:
  *   - a box is text and buttons the PAGE builds: a message of `<b>x</b>` shows
@@ -188,11 +188,11 @@ const parentWindow = {
 globalThis.window = pageWindow;
 
 // ------------------------------------------------------------- the three files
-const hostBundle = bundleIn(path.join(clientDir, 'src/scripthost.ts'), 'host.mjs');
+const hostBundle = bundleIn(path.join(clientDir, 'src/worky/scripthost.ts'), 'host.mjs');
 const { startScript } = await import(pathToFileURL(hostBundle.out).href);
-const uiBundle = bundleIn(path.join(clientDir, 'src/uiapi.ts'), 'uiapi.mjs');
+const uiBundle = bundleIn(path.join(clientDir, 'src/worky/uiapi.ts'), 'uiapi.mjs');
 const ui = await import(pathToFileURL(uiBundle.out).href);
-const boundsBundle = bundleIn(path.join(clientDir, 'src/bounds.ts'), 'bounds.mjs');
+const boundsBundle = bundleIn(path.join(clientDir, 'src/state/bounds.ts'), 'bounds.mjs');
 const bounds = await import(pathToFileURL(boundsBundle.out).href);
 
 // The frame: the shipped static/script-host.js, loaded as a module with a

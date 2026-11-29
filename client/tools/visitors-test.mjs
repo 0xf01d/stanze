@@ -7,7 +7,7 @@
  * in the same breath, because a durable record of attendance has no shape that
  * is not one.
  *
- * So the panel in `client/src/host.ts` is a *projection* and never a record:
+ * So the panel in `client/src/room/host.ts` is a *projection* and never a record:
  * `visitorsHere()` walks the pairs the page already holds, `peer.waiting` is the
  * guest's own admission from the server's record (`gate.ts` `applySeat`), and
  * `paintVisitors()` rewrites the list from that on every paint. This file drives
@@ -308,11 +308,11 @@ const bundle = path.join(dir, 'visitors.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
-    `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
-    `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
-    `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
-    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as gate from ${JSON.stringify(srcFile('p2p/gate.ts'))};`,
+    `export * as host from ${JSON.stringify(srcFile('room/host.ts'))};`,
+    `export * as peers from ${JSON.stringify(srcFile('p2p/peers.ts'))};`,
+    `export * as signaling from ${JSON.stringify(srcFile('p2p/signaling.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -337,7 +337,9 @@ const state = client.state.state;
 // The tree before this change has no panel at all, which is how the file is
 // shown to fail on it: a missing export is a failed check, not a crash.
 if (typeof host.paintVisitors !== 'function' || typeof host.visitorsHere !== 'function') {
-  console.log('FAIL  client/src/host.ts exports no visitors panel (paintVisitors, visitorsHere)');
+  console.log(
+    'FAIL  client/src/room/host.ts exports no visitors panel (paintVisitors, visitorsHere)',
+  );
   console.log('1 check(s) failed');
   process.exit(1);
 }

@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
-const sfxSrc = readFileSync(join(root, 'client', 'src', 'sfx.ts'), 'utf8');
+const sfxSrc = readFileSync(join(root, 'client', 'src', 'state/sfx.ts'), 'utf8');
 const dir = join(root, 'static', 'sfx');
 
 // The list is read out of the source rather than imported, because importing
@@ -118,13 +118,13 @@ test('every name the source plays is listed', () => {
   // Other modules call playSfx too, and their literals matter for the same
   // reason: a typo at a call site is a sound that never happens.
   const others = [
-    'chat.ts',
-    'whisper.ts',
-    'handshake.ts',
-    'host.ts',
-    'signaling.ts',
-    'gate.ts',
-    'devices.ts',
+    'ui/chat.ts',
+    'ui/whisper.ts',
+    'p2p/handshake.ts',
+    'room/host.ts',
+    'p2p/signaling.ts',
+    'p2p/gate.ts',
+    'audio/devices.ts',
   ];
   for (const f of others) {
     let text;

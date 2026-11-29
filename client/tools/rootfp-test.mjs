@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const entry = path.join(clientDir, 'src/gate.ts');
+const entry = path.join(clientDir, 'src/p2p/gate.ts');
 const bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rootfp-')), 'gate.mjs');
 
 let fails = 0;

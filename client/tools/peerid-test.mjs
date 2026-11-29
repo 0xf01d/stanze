@@ -65,8 +65,8 @@ const bundle = path.join(dir, 'peerid.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as config from ${JSON.stringify(srcFile('config.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
+    `export * as config from ${JSON.stringify(srcFile('state/config.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -248,7 +248,7 @@ check(
 // whole client (a DOM, a worker) to reach, and a test that builds that is a
 // different test.
 
-const sites = ['gate.ts', 'handshake.ts', 'proximity.ts'];
+const sites = ['p2p/gate.ts', 'p2p/handshake.ts', 'worky/proximity.ts'];
 const ownRule = /\[0-9a-f\]\{12\}/;
 
 for (const name of sites) {
@@ -260,20 +260,27 @@ for (const name of sites) {
   check(name + ' calls legalPeerId', /\blegalPeerId\b/.test(text));
   check(
     name + ' takes it from config',
-    /import \{[^}]*legalPeerId[^}]*\} from '\.\/config\.js'/.test(text),
+    // The import path is relative to the module's group now, so it is `../state/`
+    // from a group directory and `./` only from src/ itself.
+    /import \{[^}]*legalPeerId[^}]*\} from '(?:\.\.\/)*state\/config\.js'/.test(text),
   );
 }
 
 // And nothing anywhere in src/ keeps a second copy of the rule, comments
 // included: the thirty-two prose words in npcs.ts describe it, they do not
 // check it.
-const all = fs
-  .readdirSync(srcDir)
-  .filter((name) => name.endsWith('.ts'))
-  .map((name) => ({ name, text: fs.readFileSync(path.join(srcDir, name), 'utf8') }));
+const all = (() => {
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) return walk(at);
+      return e.name.endsWith('.ts') ? [at] : [];
+    });
+  return walk(srcDir);
+})().map((name) => ({ name, text: fs.readFileSync(name, 'utf8') }));
 
 const holders = all
-  .filter((one) => ownRule.test(one.text) && one.name !== 'config.ts')
+  .filter((one) => ownRule.test(one.text) && !one.name.endsWith('state/config.ts'))
   .map((one) => one.name);
 check('no module but config.ts holds the rule', holders.length === 0, holders);
 

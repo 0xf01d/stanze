@@ -294,13 +294,13 @@ const bundle = path.join(dir, 'joinseat.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
-    `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
-    `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
-    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as metrics from ${JSON.stringify(srcFile('metrics.ts'))};`,
-    `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
-    `export * as splice from ${JSON.stringify(srcFile('wire.ts'))};`,
+    `export * as signaling from ${JSON.stringify(srcFile('p2p/signaling.ts'))};`,
+    `export * as gate from ${JSON.stringify(srcFile('p2p/gate.ts'))};`,
+    `export * as peers from ${JSON.stringify(srcFile('p2p/peers.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as metrics from ${JSON.stringify(srcFile('state/metrics.ts'))};`,
+    `export * as sealed from ${JSON.stringify(srcFile('state/sealed.ts'))};`,
+    `export * as splice from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -565,7 +565,7 @@ function chat(text) {
 // the invariant and a later edit could restore the old one without failing any
 // check above if it also moved the apply.
 {
-  const src = fs.readFileSync(srcFile('signaling.ts'), 'utf8');
+  const src = fs.readFileSync(srcFile('p2p/signaling.ts'), 'utf8');
   const apply = src.indexOf('applySeat(msg.admit.of');
   check('the joined branch applies the seat its frame carries', apply > 0);
   const cleared = src.indexOf('resetAdmission()', src.indexOf("case 'joined'"));

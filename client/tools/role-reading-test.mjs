@@ -283,14 +283,14 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rolereading-'));
 const entry = path.join(dir, 'entry.ts');
 const bundle = path.join(dir, 'rolereading.mjs');
 const lines = [
-  `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
-  `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
-  `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
-  `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
-  `export * as util from ${JSON.stringify(srcFile('util.ts'))};`,
+  `export * as gate from ${JSON.stringify(srcFile('p2p/gate.ts'))};`,
+  `export * as peers from ${JSON.stringify(srcFile('p2p/peers.ts'))};`,
+  `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
+  `export * as sealed from ${JSON.stringify(srcFile('state/sealed.ts'))};`,
+  `export * as util from ${JSON.stringify(srcFile('state/util.ts'))};`,
 ];
-if (fs.existsSync(srcFile('claimchain.ts'))) {
-  lines.push(`export * as claimchain from ${JSON.stringify(srcFile('claimchain.ts'))};`);
+if (fs.existsSync(srcFile('p2p/claimchain.ts'))) {
+  lines.push(`export * as claimchain from ${JSON.stringify(srcFile('p2p/claimchain.ts'))};`);
 }
 fs.writeFileSync(entry, lines.join('\n'), 'utf8');
 

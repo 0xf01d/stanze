@@ -56,7 +56,7 @@ function check(name, ok, detail) {
 // they were split into, pinned because a split that keeps the entry point small
 // and lets one callee grow back to 44 has not paid the debt, it has moved it.
 const PINS = {
-  'src/map.ts': {
+  'src/room/map.ts': {
     loadWorld: { complexity: 17, lines: 74 },
     zoneObjects: { complexity: 4, lines: 10 },
     zoneFromObject: { complexity: 11, lines: 20 },
@@ -68,12 +68,12 @@ const PINS = {
     paintLayers: { complexity: 11, lines: 20 },
     overheadPaint: { complexity: 7, lines: 42 },
   },
-  'src/mapdraw.ts': {
+  'src/room/mapdraw.ts': {
     paintKit: { complexity: 1, lines: 96 },
     animClock: { complexity: 1, lines: 22 },
     repaintCell: { complexity: 4, lines: 15 },
   },
-  'src/roomworld.ts': {
+  'src/room/roomworld.ts': {
     step: { complexity: 6, lines: 19 },
     judgePairs: { complexity: 4, lines: 19 },
     paintTick: { complexity: 2, lines: 11 },
@@ -86,7 +86,7 @@ const PINS = {
   // ordering of named steps, and the steps themselves are pinned, because a
   // split that leaves one callee holding the whole body has moved the debt
   // rather than paid it.
-  'src/handshake.ts': {
+  'src/p2p/handshake.ts': {
     sealedDispatchApp: { complexity: 3, lines: 8 },
     sealedAppPair: { complexity: 11, lines: 13 },
     sealedAppSeat: { complexity: 5, lines: 6 },
@@ -94,14 +94,14 @@ const PINS = {
     sealedAppHost: { complexity: 6, lines: 11 },
     sealedAppRoom: { complexity: 11, lines: 17 },
   },
-  'src/positions.ts': {
+  'src/state/positions.ts': {
     posOnMessage: { complexity: 10, lines: 14 },
     posPlaceLegal: { complexity: 7, lines: 5 },
     posFresh: { complexity: 2, lines: 4 },
     posReadable: { complexity: 11, lines: 12 },
     posRemember: { complexity: 9, lines: 19 },
   },
-  'src/tiles.ts': {
+  'src/video/tiles.ts': {
     layoutStage: { complexity: 9, lines: 17 },
     layoutPip: { complexity: 11, lines: 10 },
     layoutTiles: { complexity: 15, lines: 21 },
@@ -206,12 +206,12 @@ for (const [file, pins] of Object.entries(PINS)) {
 // `posOnMessage` (35) and `layoutStage` (33) — and they are asserted the same
 // way: the number the issue measured is gone, not merely pinned.
 for (const [file, fn, was] of [
-  ['src/map.ts', 'loadWorld', 100],
-  ['src/map.ts', 'zoneObjects', 50],
-  ['src/roomworld.ts', 'step', 44],
-  ['src/handshake.ts', 'sealedDispatchApp', 39],
-  ['src/positions.ts', 'posOnMessage', 35],
-  ['src/tiles.ts', 'layoutStage', 33],
+  ['src/room/map.ts', 'loadWorld', 100],
+  ['src/room/map.ts', 'zoneObjects', 50],
+  ['src/room/roomworld.ts', 'step', 44],
+  ['src/p2p/handshake.ts', 'sealedDispatchApp', 39],
+  ['src/state/positions.ts', 'posOnMessage', 35],
+  ['src/video/tiles.ts', 'layoutStage', 33],
 ]) {
   const one = measured.get(file)?.get(fn);
   check(
@@ -224,7 +224,7 @@ for (const [file, fn, was] of [
 // callee of the same size: the pieces it was split into are pinned above, and
 // these two exist by name so a later wave cannot quietly fold them back in.
 for (const fn of ['judgePairs', 'paintTick']) {
-  check('roomworld.ts has ' + fn, !!measured.get('src/roomworld.ts')?.get(fn));
+  check('roomworld.ts has ' + fn, !!measured.get('src/room/roomworld.ts')?.get(fn));
 }
 
 // The same for the three this wave split: each entry point is a call to named
@@ -237,13 +237,13 @@ for (const fn of [
   'sealedAppHost',
   'sealedAppRoom',
 ]) {
-  check('handshake.ts has ' + fn, !!measured.get('src/handshake.ts')?.get(fn));
+  check('handshake.ts has ' + fn, !!measured.get('src/p2p/handshake.ts')?.get(fn));
 }
 for (const fn of ['posPlaceLegal', 'posFresh', 'posReadable', 'posRemember']) {
-  check('positions.ts has ' + fn, !!measured.get('src/positions.ts')?.get(fn));
+  check('positions.ts has ' + fn, !!measured.get('src/state/positions.ts')?.get(fn));
 }
 for (const fn of ['layoutPip', 'layoutTiles']) {
-  check('tiles.ts has ' + fn, !!measured.get('src/tiles.ts')?.get(fn));
+  check('tiles.ts has ' + fn, !!measured.get('src/video/tiles.ts')?.get(fn));
 }
 
 // Every function this wave created is under the target, which is the check that

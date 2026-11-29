@@ -80,10 +80,10 @@ const src = (name) => JSON.stringify(path.join(srcDir, name));
 fs.writeFileSync(
   entry,
   [
-    `export * as handshake from ${src('handshake.ts')};`,
-    `export * as sealed from ${src('sealed.ts')};`,
-    `export * as clientState from ${src('state.ts')};`,
-    `export * as curtain from ${src('curtain.ts')};`,
+    `export * as handshake from ${src('p2p/handshake.ts')};`,
+    `export * as sealed from ${src('state/sealed.ts')};`,
+    `export * as clientState from ${src('state/state.ts')};`,
+    `export * as curtain from ${src('p2p/curtain.ts')};`,
   ].join('\n'),
   'utf8',
 );

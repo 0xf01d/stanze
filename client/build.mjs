@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 const options = {
   absWorkingDir: here,
-  entryPoints: ['src/boot.ts'],
+  entryPoints: ['src/base/boot.ts'],
   bundle: true,
   format: 'iife',
   target: ['es2022'],

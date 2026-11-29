@@ -101,17 +101,17 @@ globalThis.document = {
 // A bundle of the three modules the rule lives in. One import of it is one page;
 // a second import over the same `disk` is a reload, with module state really lost.
 const entry = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pos-restore-')), 'entry.ts');
-for (const name of ['prefs.ts', 'part.ts', 'positions.ts']) {
+for (const name of ['state/prefs.ts', 'worky/part.ts', 'state/positions.ts']) {
   const rel = path.join(clientDir, 'src', name);
   if (!fs.existsSync(rel)) throw new Error('missing source: ' + rel);
 }
 fs.writeFileSync(
   entry,
   [
-    `export * as prefs from ${JSON.stringify(path.join(clientDir, 'src/prefs.ts'))};`,
-    `export * as part from ${JSON.stringify(path.join(clientDir, 'src/part.ts'))};`,
-    `export * as positions from ${JSON.stringify(path.join(clientDir, 'src/positions.ts'))};`,
-    `export * as pathlib from ${JSON.stringify(path.join(clientDir, 'src/path.ts'))};`,
+    `export * as prefs from ${JSON.stringify(path.join(clientDir, 'src/state/prefs.ts'))};`,
+    `export * as part from ${JSON.stringify(path.join(clientDir, 'src/worky/part.ts'))};`,
+    `export * as positions from ${JSON.stringify(path.join(clientDir, 'src/state/positions.ts'))};`,
+    `export * as pathlib from ${JSON.stringify(path.join(clientDir, 'src/worky/path.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -339,17 +339,17 @@ check('a guest on a part says which part, and nothing else', onPart.p === 'confe
 const srcOf = (name) => fs.readFileSync(path.join(clientDir, 'src', name), 'utf8');
 check(
   'positions.ts never reads or writes a stored place',
-  !/place(Save|Read|Drop|Key)/.test(srcOf('positions.ts')),
+  !/place(Save|Read|Drop|Key)/.test(srcOf('state/positions.ts')),
   'positions.ts mentions a stored place',
 );
 check(
   'part.ts holds the landing rule and no storage',
-  /export function landingAt/.test(srcOf('part.ts')) &&
-    !/localStorage|prefs/.test(srcOf('part.ts')),
+  /export function landingAt/.test(srcOf('worky/part.ts')) &&
+    !/localStorage|prefs/.test(srcOf('worky/part.ts')),
 );
 check(
   'the place is stored in prefs.ts, which is the only module with the store',
-  /placeSave/.test(srcOf('prefs.ts')) && /localStorage/.test(srcOf('prefs.ts')),
+  /placeSave/.test(srcOf('state/prefs.ts')) && /localStorage/.test(srcOf('state/prefs.ts')),
 );
 
 // ------------------------------------------------- 6. a room the guest left

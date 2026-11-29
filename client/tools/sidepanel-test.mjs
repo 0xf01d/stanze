@@ -6,11 +6,11 @@
  *
  *   1. the loader reads WorkAdventure's `openWebsite` off an area and carries it
  *      into the runtime zone, and a URL the allowlist refuses is a zone with no
- *      page rather than a zone that failed (`client/src/map.ts` `zoneObjects`
- *      and `client/src/zones.ts` `zoneFromObject`, run over a real Tiled map and
+ *      page rather than a zone that failed (`client/src/room/map.ts` `zoneObjects`
+ *      and `client/src/worky/zones.ts` `zoneFromObject`, run over a real Tiled map and
  *      its `.wam` twin);
  *   2. the panel opens on entering the zone, holds one page per zone, closes on
- *      leaving it, and empties when the room is left (`client/src/sidepanel.ts`);
+ *      leaving it, and empties when the room is left (`client/src/ui/sidepanel.ts`);
  *   3. a page of this origin is framed in a sandbox, and a page of another
  *      origin is never framed at all: it is the host and a button the guest
  *      presses, which opens exactly `(url, '_blank', 'noopener,noreferrer')`
@@ -163,7 +163,7 @@ const CTX = new Proxy(
   },
 );
 
-const panel = bundleIn(path.join(clientDir, 'src/sidepanel.ts'), 'sidepanel.mjs');
+const panel = bundleIn(path.join(clientDir, 'src/ui/sidepanel.ts'), 'sidepanel.mjs');
 const side = await import(pathToFileURL(panel.out).href);
 
 // --------------------------------------------------------------- the loader
@@ -193,9 +193,9 @@ globalThis.Image = class {
   }
 };
 
-const mapMod = bundleIn(path.join(clientDir, 'src/map.ts'), 'map.mjs');
+const mapMod = bundleIn(path.join(clientDir, 'src/room/map.ts'), 'map.mjs');
 const { loadWorld } = await import(pathToFileURL(mapMod.out).href);
-const zonesMod = bundleIn(path.join(clientDir, 'src/zones.ts'), 'zones.mjs');
+const zonesMod = bundleIn(path.join(clientDir, 'src/worky/zones.ts'), 'zones.mjs');
 const { zoneList, zoneFromObject } = await import(pathToFileURL(zonesMod.out).href);
 
 // ------------------------------------------------------------ 1. the loader

@@ -132,7 +132,7 @@ const out = path.join(dir, 'map.mjs');
 execFileSync(
   ESBUILD,
   [
-    path.join(clientDir, 'src/map.ts'),
+    path.join(clientDir, 'src/room/map.ts'),
     '--bundle',
     '--format=esm',
     '--log-level=error',

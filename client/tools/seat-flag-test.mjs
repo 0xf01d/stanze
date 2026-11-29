@@ -38,7 +38,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = process.env.PAIR_SRC
   ? path.resolve(process.env.PAIR_SRC)
   : path.join(here, '..', 'src');
-const gateSrc = fs.readFileSync(path.join(srcDir, 'gate.ts'), 'utf8');
+const gateSrc = fs.readFileSync(path.join(srcDir, 'p2p/gate.ts'), 'utf8');
 
 useState();
 

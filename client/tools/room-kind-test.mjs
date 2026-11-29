@@ -146,10 +146,10 @@ const bundle = path.join(dir, 'roomkind.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as room from ${JSON.stringify(srcFile('room.ts'))};`,
-    `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
-    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as roommode from ${JSON.stringify(srcFile('roommode.ts'))};`,
+    `export * as room from ${JSON.stringify(srcFile('room/room.ts'))};`,
+    `export * as signaling from ${JSON.stringify(srcFile('p2p/signaling.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as roommode from ${JSON.stringify(srcFile('room/roommode.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -298,7 +298,7 @@ const MODES = ['world', 'call'];
 {
   // The lie of #160, pinned so it cannot come back: the field's emptiness was
   // the test for "am I making a room", so a typed name dropped the pick.
-  const boot = fs.readFileSync(srcFile('boot.ts'), 'utf8');
+  const boot = fs.readFileSync(srcFile('base/boot.ts'), 'utf8');
   assert.ok(!/const opened = !named/.test(boot), 'boot.ts no longer tests the field for emptiness');
   assert.ok(/roomModeFor\(named,/.test(boot), 'boot.ts asks the predicate for the kind');
   assert.ok(/roomsBeen\(\)/.test(boot), 'boot.ts asks which rooms this browser has been in');
@@ -307,7 +307,7 @@ const MODES = ['world', 'call'];
   assert.ok(!/if \(opened && !rootFingerprint/.test(boot), 'a typed name is still not rooted here');
 
   // The join frame carries the kind only for a room this page is making.
-  const signalingSrc = fs.readFileSync(srcFile('signaling.ts'), 'utf8');
+  const signalingSrc = fs.readFileSync(srcFile('p2p/signaling.ts'), 'utf8');
   assert.ok(/roomJoinMode\(\)/.test(signalingSrc), 'the join frame reads roomJoinMode');
   assert.ok(
     !/send\(\{ t: 'join', room: state\.room, mode: roomModeWanted\(\) \}\)/.test(signalingSrc),
@@ -316,7 +316,7 @@ const MODES = ['world', 'call'];
 
   // And nothing about a room's kind is stored: the list this file adds is the
   // rooms, not their kinds, so a stored kind can never fight the room.
-  const roomSrc = fs.readFileSync(srcFile('room.ts'), 'utf8');
+  const roomSrc = fs.readFileSync(srcFile('room/room.ts'), 'utf8');
   assert.ok(/store\('been'/.test(roomSrc), 'the rooms this browser entered are recorded');
   assert.ok(!/store\('roommode'|load\('roommode'/.test(roomSrc), 'no kind is stored');
 }

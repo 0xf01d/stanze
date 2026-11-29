@@ -51,13 +51,13 @@ const bundleOut = path.join(bundleDir, 'podium.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as volume from ${JSON.stringify(srcFile('state/volume.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as devices from ${JSON.stringify(srcFile('audio/devices.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -530,7 +530,7 @@ state.deaf = false;
 // The direction is read in one place and the panel is drawn from one set, and a
 // second copy of either is the drift this file exists to catch.
 {
-  const presenceText = fs.readFileSync(path.join(srcDir, 'presence.ts'), 'utf8');
+  const presenceText = fs.readFileSync(path.join(srcDir, 'room/presence.ts'), 'utf8');
   check(
     'the direction is spelled once, as a type',
     (presenceText.match(/export type RouteDir/g) || []).length === 1,
@@ -547,19 +547,19 @@ state.deaf = false;
     ),
   );
 
-  const volumeText = fs.readFileSync(path.join(srcDir, 'volume.ts'), 'utf8');
+  const volumeText = fs.readFileSync(path.join(srcDir, 'state/volume.ts'), 'utf8');
   check(
     'the gain rule does not read the direction',
     !/hearsOnly|RouteDir|routeDir/.test(volumeText),
   );
 
-  const devicesText = fs.readFileSync(path.join(srcDir, 'devices.ts'), 'utf8');
+  const devicesText = fs.readFileSync(path.join(srcDir, 'audio/devices.ts'), 'utf8');
   check(
     '`attach` holds a picture off a listening pair',
     /kind !== 'audio' && \(!isRouted\(peer\.id\) \|\| hearsOnly\(peer\.id\)\)/.test(devicesText),
   );
 
-  const worldText = fs.readFileSync(path.join(srcDir, 'roomworld.ts'), 'utf8');
+  const worldText = fs.readFileSync(path.join(srcDir, 'room/roomworld.ts'), 'utf8');
   check(
     "the route reads the judge's `speaker` word for the direction",
     /reason\(peer\.id\) === 'speaker' \? 'hear' : 'both'/.test(worldText),
