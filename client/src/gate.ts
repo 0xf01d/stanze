@@ -660,10 +660,27 @@ export function resetAdmission() {
 // applySeat installs one seat off the server's record. It is the only writer of
 // seats and doorId, so no path can move the door except the server's frame
 // doing it.
+//
+// It is also the one place the record reaches the flag beside it. `peer.waiting`
+// is seeded at the knock (peers.ts, off the switch) and used to mean "held" for
+// the whole call, because the only clearing path was admitPeer(state.self):
+// a guest the server had let in kept the flag, so on every other page it stayed
+// mute and invisible — no track (devices.ts, attach), "not in this room" in the
+// presence line, not reachable for sealed news, dropped by a whisper. The two
+// answers must not disagree, and where they do the record decides, so the flag
+// is derived from the seat here: peer.waiting = !inside on the peer the frame
+// names. The two `of === state.self` branches below are left as they are: this
+// page's own admission is more than the flag, and admitPeer already clears it.
 export function applySeat(of, right, inside) {
   if (typeof right === 'string') doorId = right;
   if (!of) return;
   seats.set(of, !!inside);
+  // The flag follows the record, in that one direction: a page the server let in
+  // is not waiting, and a page it holds is. Nothing here writes seats from the
+  // flag, so a stale flag can never re-seat anybody, and no frame can arrive
+  // with the flag as its evidence.
+  const seated = state.peers.get(of);
+  if (seated) seated.waiting = !inside;
   // The switch reads off the record: a room that is holding somebody is a room
   // whose door is shut, and nothing else says so. So the box follows the server
   // and not the click that asked for it.
