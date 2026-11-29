@@ -29,3 +29,5 @@ tools/gopath
 tools/gocache
 # The scanner tools/govulncheck.sh installs, one directory per pinned version.
 tools/govulncheck/
+# The scanner tools/gocyclo.sh installs, same rule.
+tools/gocyclo/

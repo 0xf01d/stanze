@@ -185,188 +185,259 @@ func clientAddr(r *http.Request, behindProxy bool) string {
 
 func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 	addr := clientAddr(r, s.cfg.BehindProxy)
-	if !s.joins.allow(addr) {
-		http.Error(w, "too many connections", http.StatusTooManyRequests)
+	conn, ok := s.acceptSocket(w, r, addr)
+	if !ok {
 		return
 	}
-	if !s.sockets.acquire(addr) {
-		http.Error(w, "too many connections", http.StatusTooManyRequests)
-		return
-	}
-	conn, err := s.upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		s.sockets.release(addr)
-		return
-	}
-	conn.SetReadLimit(s.cfg.MaxMsgBytes)
-
-	p := newPeer()
-	done := make(chan struct{})
-	var once sync.Once
-	p.onClose = func() {
-		once.Do(func() {
-			close(done)
-			conn.Close()
-			s.sockets.release(addr)
-			s.forgetLive(p)
-			// The peer is out of the room, so the notice reaches the rest of
-			// it. An empty room is already gone and hears nothing.
-			room := s.hub.leave(p)
-			// The relay account is settled after the leave: it is the leave
-			// that says whether the room is still there.
-			s.forget(p, room == nil)
-			if room != nil {
-				s.hub.broadcastTo(room, mustJSON(serverMsg{T: "peer-left", From: p.id}))
-				s.log.Debug("peer left")
-			}
-		})
-	}
+	p, done := s.newSocket(conn, addr)
 	defer p.close()
 	go p.writeLoop(conn, done)
 	// One panic in a per-peer goroutine used to take every room with it.
-	defer func() {
-		if r := recover(); r != nil {
-			s.log.Error("panic in the socket handler", "err", r, "stack", string(debug.Stack()))
-		}
-	}()
+	defer s.recoverSocket()
 
 	s.remember(p)
 	// joined says the socket has a room, so its deadline is the traffic budget
 	// and not the join budget. The handlers below run on the read goroutine, the
 	// same one that sets this, so it needs no lock.
-	joined := false
-	// rearm moves the read deadline forward on a sign of life. Before the join
-	// the deadline is the join budget, fixed at connect and never moved here: a
-	// control frame from a socket that has not joined would otherwise hand it a
-	// fresh wsReadTimeout, and a peer that only pings would hold a socket slot
-	// for as long as it liked without ever knocking.
-	rearm := func() error {
-		if !joined {
+	var joined bool
+	rearm := s.keeper(conn, &joined)
+	conn.SetReadDeadline(time.Now().Add(s.joinTimeout))
+	s.answerControlFrames(conn, p, rearm)
+
+	for {
+		data, ok := s.readFrame(conn, rearm, done)
+		if !ok {
+			return
+		}
+		if !s.routeFrame(conn, p, data, addr, &joined) {
+			return
+		}
+	}
+}
+
+// acceptSocket takes the socket slot and hands back the connection. Every
+// refusal on the way is the same 429: the caller learns it may not connect, not
+// which of the two limits it hit.
+func (s *server) acceptSocket(w http.ResponseWriter, r *http.Request, addr string) (*websocket.Conn, bool) {
+	if !s.joins.allow(addr) {
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return nil, false
+	}
+	if !s.sockets.acquire(addr) {
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return nil, false
+	}
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		s.sockets.release(addr)
+		return nil, false
+	}
+	conn.SetReadLimit(s.cfg.MaxMsgBytes)
+	return conn, true
+}
+
+// newSocket makes the peer for the connection and wires its close, so the slot
+// and the room record are given back however the read loop ends. done is shut
+// once, by whichever goroutine closes the peer first.
+func (s *server) newSocket(conn *websocket.Conn, addr string) (*Peer, chan struct{}) {
+	p := newPeer()
+	done := make(chan struct{})
+	var once sync.Once
+	p.onClose = func() {
+		once.Do(func() {
+			s.socketClosed(p, conn, addr, done)
+		})
+	}
+	return p, done
+}
+
+// socketClosed is the whole of a peer going away: the slot, the live list, the
+// room, the relay account, and the notice to whoever is left.
+func (s *server) socketClosed(p *Peer, conn *websocket.Conn, addr string, done chan struct{}) {
+	close(done)
+	conn.Close()
+	s.sockets.release(addr)
+	s.forgetLive(p)
+	// The peer is out of the room, so the notice reaches the rest of
+	// it. An empty room is already gone and hears nothing.
+	room := s.hub.leave(p)
+	// The relay account is settled after the leave: it is the leave
+	// that says whether the room is still there.
+	s.forget(p, room == nil)
+	if room != nil {
+		s.hub.broadcastTo(room, mustJSON(serverMsg{T: "peer-left", From: p.id}))
+		s.log.Debug("peer left")
+	}
+}
+
+// recoverSocket keeps one failing socket from taking the process with it. It is
+// deferred on the read goroutine, which is where a frame is decoded.
+func (s *server) recoverSocket() {
+	if r := recover(); r != nil {
+		s.log.Error("panic in the socket handler", "err", r, "stack", string(debug.Stack()))
+	}
+}
+
+// keeper moves the read deadline forward on a sign of life. Before the join the
+// deadline is the join budget, fixed at connect and never moved here: a control
+// frame from a socket that has not joined would otherwise hand it a fresh
+// wsReadTimeout, and a peer that only pings would hold a socket slot for as
+// long as it liked without ever knocking.
+func (s *server) keeper(conn *websocket.Conn, joined *bool) func() error {
+	return func() error {
+		if !*joined {
 			return nil
 		}
 		return conn.SetReadDeadline(time.Now().Add(s.readTimeout))
 	}
-	conn.SetReadDeadline(time.Now().Add(s.joinTimeout))
-	// Every frame the client sends, and every ping it answers, says the socket
-	// is alive: the deadline is pushed forward each time. A ping is answered
-	// here rather than by the default handler, because the default one does
-	// not touch the deadline and a quiet tab would otherwise be cut.
-	//
-	// A control frame also says the guest is still in the room, so it touches
-	// the room exactly as a message does. A call carries no application frame
-	// once it is up: positions, chat and the media signalling all ride the
-	// sealed channels of each pair, and the only WebSocket traffic left is the
-	// keepalive the server sends and the browser answers. Without this touch a
-	// room where everybody is talking and nobody types is swept as idle.
-	// A peer that holds no room yet, or no longer holds one, touches nothing.
-	conn.SetPingHandler(func(appData string) error {
+}
+
+// answerControlFrames installs the ping and pong handlers. Every frame the
+// client sends, and every ping it answers, says the socket is alive: the
+// deadline is pushed forward each time. A ping is answered here rather than by
+// the default handler, because the default one does not touch the deadline and
+// a quiet tab would otherwise be cut.
+//
+// A control frame also says the guest is still in the room, so it touches the
+// room exactly as a message does. A call carries no application frame once it
+// is up: positions, chat and the media signalling all ride the sealed channels
+// of each pair, and the only WebSocket traffic left is the keepalive the server
+// sends and the browser answers. Without this touch a room where everybody is
+// talking and nobody types is swept as idle. A peer that holds no room yet, or
+// no longer holds one, touches nothing.
+func (s *server) answerControlFrames(conn *websocket.Conn, p *Peer, rearm func() error) {
+	conn.SetPingHandler(s.answerPing(conn, p, rearm))
+	conn.SetPongHandler(s.answerPong(p, rearm))
+}
+
+func (s *server) answerPing(conn *websocket.Conn, p *Peer, rearm func() error) func(string) error {
+	return func(appData string) error {
 		if err := rearm(); err != nil {
 			return err
 		}
 		s.hub.touch(s.hub.roomOf(p))
 		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(wsWriteTimeout))
-	})
-	conn.SetPongHandler(func(string) error {
+	}
+}
+
+func (s *server) answerPong(p *Peer, rearm func() error) func(string) error {
+	return func(string) error {
 		if err := rearm(); err != nil {
 			return err
 		}
 		s.hub.touch(s.hub.roomOf(p))
 		return nil
-	})
-
-	for {
-		_, data, err := conn.ReadMessage()
-		if err != nil {
-			return
-		}
-		// A message that arrived at all proves the socket is alive: a silent
-		// socket that only holds a slot dies at the deadline instead.
-		if err := rearm(); err != nil {
-			return
-		}
-		// A kick closes the socket from another goroutine; a frame already
-		// read must not act on a peer that has left the room.
-		select {
-		case <-done:
-			return
-		default:
-		}
-		if !p.limit.allow() {
-			s.log.Debug("peer exceeded message rate")
-			return
-		}
-		// Any frame of a live peer is the room being used, whether or not it
-		// is a ping: the idle sweep only ever takes a room nobody touches.
-		room := s.hub.roomOf(p)
-		s.hub.touch(room)
-		var m clientMsg
-		if err := json.Unmarshal(data, &m); err != nil {
-			p.writeNow(conn, serverMsg{T: "error", Code: "bad-message"})
-			continue
-		}
-		if room == nil {
-			if m.T != "join" {
-				p.writeNow(conn, serverMsg{T: "error", Code: "unavailable"})
-				return
-			}
-			if !s.handleJoin(p, conn, m, addr) {
-				return
-			}
-			// From here the deadline is the traffic budget. handleJoin armed
-			// it once; every frame and every control answer moves it on.
-			joined = true
-			continue
-		}
-		if sent, ok := s.handleIce(p, conn, m); sent || !ok {
-			if !ok {
-				return
-			}
-			continue
-		}
-		switch m.T {
-		case "offer", "answer", "ice":
-			// A description and a candidate belong inside the pair channel:
-			// this server carries the sealed blob and never a codec or an
-			// address. A client that is old enough to send one is told to
-			// reload, and the peer hears nothing.
-			p.writeNow(conn, serverMsg{T: "error", Code: "sealed-only"})
-		case "state":
-			// The microphone, camera, deafen, share and hand flags travel
-			// sealed, one copy per pair, so the server keeps none of them and
-			// relays none of them. A frame from a client that still sends a
-			// clear toggle is dropped: the room state belongs to the guests.
-			break
-		case "enc":
-			// Opaque end-to-end payload: forwarded verbatim, never stored.
-			if !s.handleEnc(p, m) {
-				return
-			}
-		case "mod":
-			// The role, the kick and the mute are sealed notices between the
-			// guests now, and a clear command is dropped: this server has no
-			// way to check a role and no role to check. The waiting room is
-			// the one room decision it does keep, and it keeps it because the
-			// guests cannot be trusted to: see admit below and hub.admit.
-			break
-		case "admit":
-			// The admission decision is the server's. The frame names the guest
-			// to let in, the room's record says whether this page may let
-			// anybody in, and the answer goes to the whole room, so every guest
-			// reads one record and not one per member that pressed a button.
-			s.handleAdmit(p, m)
-		case "hold":
-			// The waiting room switch, from the page that holds the door. It is
-			// the one clear command with a meaning here, because it moves the
-			// record that is the server's to keep: going on holds every guest
-			// but the holder, and going off lets the whole room in. A frame from
-			// a page that does not hold the door changes nothing.
-			s.handleHold(p, m)
-		case "leave":
-			return
-		case "ping":
-			p.enqueueJSON(serverMsg{T: "pong"})
-		}
 	}
+}
+
+// readFrame waits for one frame and says whether the socket is still usable. A
+// message that arrived at all proves the socket is alive: a silent socket that
+// only holds a slot dies at the deadline instead. A kick closes the socket from
+// another goroutine, so a frame already read must not act on a peer that has
+// left the room.
+func (s *server) readFrame(conn *websocket.Conn, rearm func() error, done <-chan struct{}) ([]byte, bool) {
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		return nil, false
+	}
+	if err := rearm(); err != nil {
+		return nil, false
+	}
+	select {
+	case <-done:
+		return nil, false
+	default:
+	}
+	return data, true
+}
+
+// routeFrame sends one frame of a live socket where it belongs, and reports
+// whether the socket stays open. A frame is first checked against the peer's own
+// rate, then counted against the room it is in: any frame of a live peer is the
+// room being used, whether or not it is a ping, because the idle sweep only
+// ever takes a room nobody touches.
+func (s *server) routeFrame(conn *websocket.Conn, p *Peer, data []byte, addr string, joined *bool) bool {
+	if !p.limit.allow() {
+		s.log.Debug("peer exceeded message rate")
+		return false
+	}
+	room := s.hub.roomOf(p)
+	s.hub.touch(room)
+	var m clientMsg
+	if err := json.Unmarshal(data, &m); err != nil {
+		p.writeNow(conn, serverMsg{T: "error", Code: "bad-message"})
+		return true
+	}
+	if room == nil {
+		return s.joinFirst(conn, p, m, addr, joined)
+	}
+	if sent, ok := s.handleIce(p, conn, m); sent || !ok {
+		return ok
+	}
+	return s.routeRoomFrame(conn, p, m)
+}
+
+// joinFirst is the whole vocabulary of a socket with no room: a join, and
+// nothing else. Any other frame closes it, because a peer that asks for
+// something before it knocked is not a page this server wrote.
+func (s *server) joinFirst(conn *websocket.Conn, p *Peer, m clientMsg, addr string, joined *bool) bool {
+	if m.T != "join" {
+		p.writeNow(conn, serverMsg{T: "error", Code: "unavailable"})
+		return false
+	}
+	if !s.handleJoin(p, conn, m, addr) {
+		return false
+	}
+	// From here the deadline is the traffic budget. handleJoin armed
+	// it once; every frame and every control answer moves it on.
+	*joined = true
+	return true
+}
+
+// routeRoomFrame is the vocabulary of a socket that holds a room. Everything
+// that used to travel as a clear command is gone, so most arms here are named
+// no-ops: they are the record of what is accepted and dropped, and of why.
+func (s *server) routeRoomFrame(conn *websocket.Conn, p *Peer, m clientMsg) bool {
+	switch m.T {
+	case "offer", "answer", "ice":
+		// A description and a candidate belong inside the pair channel:
+		// this server carries the sealed blob and never a codec or an
+		// address. A client that is old enough to send one is told to
+		// reload, and the peer hears nothing.
+		p.writeNow(conn, serverMsg{T: "error", Code: "sealed-only"})
+	case "state":
+		// The microphone, camera, deafen, share and hand flags travel
+		// sealed, one copy per pair, so the server keeps none of them and
+		// relays none of them. A frame from a client that still sends a
+		// clear toggle is dropped: the room state belongs to the guests.
+	case "enc":
+		// Opaque end-to-end payload: forwarded verbatim, never stored.
+		return s.handleEnc(p, m)
+	case "mod":
+		// The role, the kick and the mute are sealed notices between the
+		// guests now, and a clear command is dropped: this server has no
+		// way to check a role and no role to check. The waiting room is
+		// the one room decision it does keep, and it keeps it because the
+		// guests cannot be trusted to: see admit below and hub.admit.
+	case "admit":
+		// The admission decision is the server's. The frame names the guest
+		// to let in, the room's record says whether this page may let
+		// anybody in, and the answer goes to the whole room, so every guest
+		// reads one record and not one per member that pressed a button.
+		s.handleAdmit(p, m)
+	case "hold":
+		// The waiting room switch, from the page that holds the door. It is
+		// the one clear command with a meaning here, because it moves the
+		// record that is the server's to keep: going on holds every guest
+		// but the holder, and going off lets the whole room in. A frame from
+		// a page that does not hold the door changes nothing.
+		s.handleHold(p, m)
+	case "leave":
+		return false
+	case "ping":
+		p.enqueueJSON(serverMsg{T: "pong"})
+	}
+	return true
 }
 
 // tooBig tells the sender that a frame did not go out. The receiver's

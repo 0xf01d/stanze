@@ -249,6 +249,13 @@ jobs:
         with:
           path: tools/govulncheck
           key: govulncheck-${{ runner.os }}-${{ hashFiles('tools/govulncheck.env') }}
+      # Same rule for the complexity scanner: pinned in tools/gocyclo.env, cached
+      # on that pin, installed by the script rather than named here.
+      - name: gocyclo cache
+        uses: actions/cache@v4
+        with:
+          path: tools/gocyclo
+          key: gocyclo-${{ runner.os }}-${{ hashFiles('tools/gocyclo.env') }}
       - uses: actions/download-artifact@v4
         with:
           name: client-artifacts
@@ -297,6 +304,15 @@ jobs:
       # test failure.
       - name: govulncheck
         run: tools/govulncheck.sh
+
+      # The complexity gate answers a question vet cannot: is one function so
+      # tangled that its next change is a guess? It needs no network and no
+      # artifacts, unlike govulncheck above, so it is its own step and a named
+      # failure rather than a line inside a green "vet and test". The threshold
+      # and the count's scope live in tools/gocyclo.env, the only place either
+      # is written; it is red on exactly the functions #209 measured.
+      - name: gocyclo
+        run: tools/gocyclo.sh
 
   binaries:
     name: stanze ${{ matrix.label }}

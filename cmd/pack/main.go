@@ -44,44 +44,12 @@ func main() {
 	out := flag.String("out", "packed/static.tgz", "output archive")
 	flag.Parse()
 
-	var names []string
-	err := filepath.WalkDir(*src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(*src, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if notClient[rel] {
-			return nil
-		}
-		names = append(names, rel)
-		return nil
-	})
-	if err != nil {
-		fail(err)
-	}
+	names := clientFiles(*src)
 	sort.Strings(names)
 	if len(names) == 0 {
 		fail(fmt.Errorf("no files under %s", *src))
 	}
-	// The page fetches these at run time and a missing one is a broken feature
-	// only the browser notices, so the packer refuses to ship without them.
-	for _, must := range []string{"fe.wasm", "fe.q8", "facemesh/selfie_segmenter.tflite"} {
-		p := filepath.Join(*src, filepath.FromSlash(must))
-		st, err := os.Stat(p)
-		if err != nil {
-			fail(fmt.Errorf("%s is missing: build the filter first (./build.sh)", p))
-		}
-		if st.Size() == 0 {
-			fail(fmt.Errorf("%s is empty: build the filter first (./build.sh)", p))
-		}
-	}
+	requireFeatures(*src)
 
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 		fail(err)
@@ -101,45 +69,7 @@ func main() {
 	fmt.Printf("key %s\n", key)
 
 	for i, name := range names {
-		data, err := os.ReadFile(filepath.Join(*src, filepath.FromSlash(name)))
-		if err != nil {
-			fail(err)
-		}
-		if name == "index.html" {
-			data = keyIndex(data, key)
-		}
-		// One member per file. Flush ends the file's blocks on a tar block
-		// boundary and Close ends the member; the last file writes the
-		// archive end marker instead, so the members concatenate into one
-		// continuous tar stream.
-		zw, err := gzip.NewWriterLevel(bw, gzip.BestCompression)
-		if err != nil {
-			fail(err)
-		}
-		tw := tar.NewWriter(zw)
-		hdr := &tar.Header{
-			Name:     path.Clean(name),
-			Mode:     0o644,
-			Size:     int64(len(data)),
-			Typeflag: tar.TypeReg,
-			Format:   tar.FormatPAX,
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			fail(err)
-		}
-		if _, err := tw.Write(data); err != nil {
-			fail(err)
-		}
-		if i == len(names)-1 {
-			if err := tw.Close(); err != nil {
-				fail(err)
-			}
-		} else if err := tw.Flush(); err != nil {
-			fail(err)
-		}
-		if err := zw.Close(); err != nil {
-			fail(err)
-		}
+		writeMember(bw, *src, name, key, i == len(names)-1)
 	}
 	if err := bw.Flush(); err != nil {
 		fail(err)
@@ -148,6 +78,93 @@ func main() {
 		fail(err)
 	}
 	fmt.Printf("packed %d files into %s\n", len(names), *out)
+}
+
+// clientFiles lists what goes in the archive: every regular file under src,
+// by slash separated name relative to it, with the module's own record of the
+// bake left out. The order is the caller's to sort; this only decides the set.
+func clientFiles(src string) []string {
+	var names []string
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if notClient[rel] {
+			return nil
+		}
+		names = append(names, rel)
+		return nil
+	})
+	if err != nil {
+		fail(err)
+	}
+	return names
+}
+
+// requireFeatures refuses to build an archive that would ship a broken page.
+// The page fetches these at run time and a missing one is a broken feature only
+// the browser notices, so the packer refuses to ship without them.
+func requireFeatures(src string) {
+	for _, must := range []string{"fe.wasm", "fe.q8", "facemesh/selfie_segmenter.tflite"} {
+		p := filepath.Join(src, filepath.FromSlash(must))
+		st, err := os.Stat(p)
+		if err != nil {
+			fail(fmt.Errorf("%s is missing: build the filter first (./build.sh)", p))
+		}
+		if st.Size() == 0 {
+			fail(fmt.Errorf("%s is empty: build the filter first (./build.sh)", p))
+		}
+	}
+}
+
+// writeMember appends one file to the archive. Flush ends the file's blocks on
+// a tar block boundary and Close ends the member; the last file writes the
+// archive end marker instead, so the members concatenate into one continuous
+// tar stream.
+func writeMember(bw *bufio.Writer, src, name, key string, last bool) {
+	data, err := os.ReadFile(filepath.Join(src, filepath.FromSlash(name)))
+	if err != nil {
+		fail(err)
+	}
+	if name == "index.html" {
+		data = keyIndex(data, key)
+	}
+	zw, err := gzip.NewWriterLevel(bw, gzip.BestCompression)
+	if err != nil {
+		fail(err)
+	}
+	tw := tar.NewWriter(zw)
+	hdr := &tar.Header{
+		Name:     path.Clean(name),
+		Mode:     0o644,
+		Size:     int64(len(data)),
+		Typeflag: tar.TypeReg,
+		Format:   tar.FormatPAX,
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		fail(err)
+	}
+	if _, err := tw.Write(data); err != nil {
+		fail(err)
+	}
+	if last {
+		if err := tw.Close(); err != nil {
+			fail(err)
+		}
+	} else if err := tw.Flush(); err != nil {
+		fail(err)
+	}
+	if err := zw.Close(); err != nil {
+		fail(err)
+	}
 }
 
 // assetKey hashes the client files that a page loads, so the key changes with

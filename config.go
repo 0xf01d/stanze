@@ -165,10 +165,39 @@ func loadConfig(args []string) (*Config, error) {
 	return cfg, nil
 }
 
+// validate refuses a configuration the server could not honour. The checks run
+// in the order listed and the first one to fail is the one reported: a later
+// check never speaks for an earlier one, so an operator fixing a config sees
+// the problems one at a time, in the order a reader of config.go meets them.
 func (c *Config) validate() error {
+	for _, check := range []func() error{
+		c.requireServeAddr,
+		c.requireRoomLimits,
+		c.requireRelayRange,
+		c.requireRelayListenPorts,
+		c.requireCredentialTTL,
+	} {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// requireServeAddr is the one thing there is no default for: a server with no
+// address has nowhere to listen.
+func (c *Config) requireServeAddr() error {
 	if c.Listen == "" {
 		return errors.New("-listen must not be empty")
 	}
+	return nil
+}
+
+// requireRoomLimits bounds what one room and one frame may cost this process.
+// The floor of 2 is a room, and the ceiling of 32 is where a full mesh stops
+// being cheaper than a relay; the message bound is what the socket read limit
+// and the relay both assume.
+func (c *Config) requireRoomLimits() error {
 	if c.MaxPeers < 2 {
 		return fmt.Errorf("-max-peers must be at least 2 (got %d)", c.MaxPeers)
 	}
@@ -181,11 +210,13 @@ func (c *Config) validate() error {
 	if c.MaxMsgBytes < 4096 || c.MaxMsgBytes > 8*1024*1024 {
 		return fmt.Errorf("-max-msg-bytes must be between 4096 and 8388608 (got %d)", c.MaxMsgBytes)
 	}
-	// The relay range has to be a real one: the allocation manager narrows the
-	// two bounds to uint16, so a value outside a port would wrap into a range
-	// nobody asked for. The listening port is checked too: 0 asks the kernel for
-	// a free one, anything else must be a port, and a listening port inside the
-	// relay range would collide with allocations on the same host.
+	return nil
+}
+
+// requireRelayRange makes the relay range a real one: the allocation manager
+// narrows the two bounds to uint16, so a value outside a port would wrap into a
+// range nobody asked for.
+func (c *Config) requireRelayRange() error {
 	if c.TurnMinPort < 1 || c.TurnMinPort > 65535 {
 		return fmt.Errorf("-turn-min-port must be between 1 and 65535 (got %d)", c.TurnMinPort)
 	}
@@ -195,20 +226,41 @@ func (c *Config) validate() error {
 	if c.TurnMaxPort <= c.TurnMinPort {
 		return errors.New("-turn-max-port must be greater than -turn-min-port")
 	}
+	return nil
+}
+
+// requireRelayListenPorts checks the ports the relay itself listens on: 0 asks
+// the kernel for a free one, anything else must be a port, and a listening port
+// inside the relay range would collide with allocations on the same host.
+func (c *Config) requireRelayListenPorts() error {
 	if c.TurnPort < 0 || c.TurnPort > 65535 {
 		return fmt.Errorf("-turn-port must be between 0 and 65535 (got %d)", c.TurnPort)
 	}
 	if c.TurnTCPPort < 0 || c.TurnTCPPort > 65535 {
 		return fmt.Errorf("-turn-tcp-port must be between 0 and 65535 (got %d)", c.TurnTCPPort)
 	}
-	if c.turnWanted() {
-		if c.TurnPort > 0 && c.TurnPort >= c.TurnMinPort && c.TurnPort <= c.TurnMaxPort {
-			return fmt.Errorf("-turn-port %d is inside the relay range %d-%d", c.TurnPort, c.TurnMinPort, c.TurnMaxPort)
-		}
-		if c.TurnTCPPort > 0 && c.TurnTCPPort >= c.TurnMinPort && c.TurnTCPPort <= c.TurnMaxPort {
-			return fmt.Errorf("-turn-tcp-port %d is inside the relay range %d-%d", c.TurnTCPPort, c.TurnMinPort, c.TurnMaxPort)
-		}
+	if !c.turnWanted() {
+		return nil
 	}
+	if c.insideRelayRange(c.TurnPort) {
+		return fmt.Errorf("-turn-port %d is inside the relay range %d-%d", c.TurnPort, c.TurnMinPort, c.TurnMaxPort)
+	}
+	if c.insideRelayRange(c.TurnTCPPort) {
+		return fmt.Errorf("-turn-tcp-port %d is inside the relay range %d-%d", c.TurnTCPPort, c.TurnMinPort, c.TurnMaxPort)
+	}
+	return nil
+}
+
+// insideRelayRange reports whether a listening port would be handed out as a
+// relay allocation. A port of 0 is a request for a free one, never a collision.
+func (c *Config) insideRelayRange(port int) bool {
+	return port > 0 && port >= c.TurnMinPort && port <= c.TurnMaxPort
+}
+
+// requireCredentialTTL keeps a minted credential short lived: no lifetime is a
+// lifetime of zero, and past an hour the relay is a standing account rather
+// than a credential for one call.
+func (c *Config) requireCredentialTTL() error {
 	if c.TurnTTL <= 0 {
 		return fmt.Errorf("-turn-ttl must be positive (got %s)", c.TurnTTL)
 	}
