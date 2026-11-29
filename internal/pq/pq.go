@@ -56,8 +56,6 @@ const (
 	// okmSize is the amount of key material derived per pair:
 	// media i->r, media r->i, chat i->r, chat r->i, sas seed.
 	okmSize = 4*mediaKeySize + 8
-
-	sasBytes = 8
 )
 
 var (

@@ -86,7 +86,6 @@ type iceCfg struct {
 type sigMsg struct {
 	T     string     `json:"t"`
 	Self  string     `json:"self"`
-	Peers []peerInfo `json:"peers"`
 	Peer  *peerInfo  `json:"peer"`
 	From  string     `json:"from"`
 	Code  string     `json:"code"`
@@ -104,7 +103,6 @@ type sigMsg struct {
 type sigClient struct {
 	conn *websocket.Conn
 	self string
-	ice  []iceCfg
 
 	msgs chan sigMsg
 
@@ -232,7 +230,6 @@ func (c *sigClient) drain(d time.Duration) []sigMsg {
 type joinedPeer struct {
 	c    *sigClient
 	self string
-	ice  []iceCfg
 }
 
 // join enters a room. It sends no passphrase, because the server has none to
@@ -349,7 +346,7 @@ func testHTTPSurface() {
 	}
 	found := false
 	for _, p := range append(paths, "/api/rooms/"+room, "/room/"+room) {
-		code, body, err := httpDo(http.MethodGet, p, "")
+		_, body, err := httpDo(http.MethodGet, p, "")
 		if err != nil {
 			continue
 		}
@@ -357,13 +354,10 @@ func testHTTPSurface() {
 			found = true
 			reportf("room id not exposed by GET "+p, "body contains the room id")
 		}
-		_ = code
 	}
 	if !found {
 		report("room id never appears in any GET response", nil)
 	}
-
-	_ = code
 }
 
 func testUnauthorizedJoin() {

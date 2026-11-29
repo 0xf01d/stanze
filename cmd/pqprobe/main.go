@@ -54,11 +54,6 @@ type sigMsg struct {
 	Text string `json:"text"`
 	Kind string `json:"kind"`
 	Code string `json:"code"`
-	Chat []struct {
-		Kind string `json:"kind"`
-		Name string `json:"name"`
-		Text string `json:"text"`
-	} `json:"chat"`
 }
 
 type client struct {
@@ -162,16 +157,6 @@ type opaque struct {
 func enc(v any) string {
 	b, _ := json.Marshal(v)
 	return base64.StdEncoding.EncodeToString(b)
-}
-
-func dec(s string) (opaque, error) {
-	var o opaque
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		return o, err
-	}
-	err = json.Unmarshal(b, &o)
-	return o, err
 }
 
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
