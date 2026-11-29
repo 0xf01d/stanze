@@ -178,7 +178,6 @@ type Sample = {
   mv: boolean;
   at: number;
   stillAt: number;
-  n: number;
   fx: OneEuro | null;
   fy: OneEuro | null;
 };
@@ -386,19 +385,11 @@ export function remotePart(id: string): string | null {
   return sample ? sample.part : null;
 }
 
-// posDelay is how long to wait before the next frame. A walking guest sends at
-// about thirty a second, and one frame per pair, so the cost grows with the
-// room. A guest standing still sends once a second, which is all a late
-// joiner needs to learn where everybody is.
-export function posDelay(moving: boolean): number {
-  return moving ? MOVING_DELAY : IDLE_DELAY;
-}
-
 // shouldSend answers whether this animation frame is a frame of the cadence. A
 // stop or a turn goes out at once, so the last step of a walk and the new
 // facing are never held back by a slow clock.
 export function shouldSend(now: number, lastAt: number, moving: boolean, edge: boolean): boolean {
-  return edge || now - lastAt >= posDelay(moving);
+  return edge || now - lastAt >= (moving ? MOVING_DELAY : IDLE_DELAY);
 }
 
 // posSend seals one frame for every proven pair and puts it on the files
@@ -562,7 +553,6 @@ function posRemember(peer: any, frame: PosFrame, part: string | null) {
     // a guest that has been standing there. A frame that did not change place
     // keeps the clock it had, which is what makes a stop measurable at all.
     stillAt: before && !moved ? before.stillAt : now,
-    n: frame.n,
     fx: before && moved ? before.fx : null,
     fy: before && moved ? before.fy : null,
   });

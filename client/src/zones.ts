@@ -42,7 +42,8 @@ export const ZONE_KINDS = ['meeting', 'silent', 'desk', SPEAKER_KIND, AUDIENCE_K
 // in a speaker zone is heard across the map, and one in an audience zone hears it
 // and is listen-only. The kind comes off the map, through `map.ts`, and is
 // checked against ZONE_KINDS above before it survives, so this is a word test and
-// not a word a page sent. The rules that read them are `megaphone.ts`'s.
+// not a word a page sent. The rules that read them are `megaphone.ts`'s
+// `onPodium` and `inAudience`.
 export function speakerZone(zone: { kind: string }): boolean {
   return !!zone && zone.kind === SPEAKER_KIND;
 }
