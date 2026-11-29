@@ -263,7 +263,14 @@ function webcryptoIdentity(key, pub, secret) {
     pub,
     fp: fingerprint(pub),
     sign: (msg) => crypto.subtle.sign({ name: 'Ed25519' }, key, b64d(msg)).then(b64e),
-    store: () => sealedRecord('webcrypto', secret, pub),
+    // The seed is only here to be written into the record, and this shape does
+    // not sign with it: it is emptied as soon as the record is sealed, which is
+    // the one thing this shape can do that the fallback below must not.
+    store: () =>
+      sealedRecord('webcrypto', secret, pub).then((rec) => {
+        if (secret && typeof secret.fill === 'function') secret.fill(0);
+        return rec;
+      }),
   };
 }
 
@@ -271,12 +278,18 @@ function webcryptoIdentity(key, pub, secret) {
 // the record keeps it sealed under a non-extractable AES-GCM key. It is the
 // shape a browser without WebCrypto Ed25519 gets, and the envelope it writes is
 // the one the WebCrypto shape above reuses.
+//
+// The seed is the signing secret for as long as this page lives, so it stays in
+// this closure, where `sign` reads it, and is deliberately not a field of the
+// returned key: there is no property for a later step to empty. Emptying it once
+// the record had been written is what made every fallback page sign with 32 zero
+// bytes after the first handshake, which no peer can verify (issue 222). The
+// only durable copy of the secret is the sealed blob in the record.
 function seedIdentity(seed, pub, kind) {
   return {
     kind,
     pub,
     fp: fingerprint(pub),
-    seed,
     sign: async (msg) => {
       const out = pqCall((json) => pqModule().idsign(json), { seed: b64e(seed), msg });
       return out && out.sig ? out.sig : '';
@@ -425,11 +438,20 @@ let identityInPagePub = '';
 // reopened" about a key that was never reopenable is the bug this started from:
 // it reads as a changed device on an ordinary reload.
 //
-//   key     the key, when the record could be reopened
+// The proof is the last thing that happens here, on the very object handed
+// back, and `why` is what that proof answered. 'kept' therefore means the key
+// in this answer signed for its own public key a moment ago, and the caller is
+// holding a usable key and not a shape that once looked right: a record that
+// rebuilds a key which cannot sign is 'broken', however it got that way
+// (issue 222 -- the sealed shape was proved and then had its secret emptied, so
+// the page said 'kept' for an identity no peer could verify).
+//
+//   key     the key, when the record could be reopened and it signed
 //   why     'kept'    a sealed secret came back, rebuilt a key, and it signed
 //           'page'    a record with no secret in it: what a load before this
 //                     build wrote, so this page's key is the only one there is
-//           'broken'  a record that should have reopened and did not
+//           'broken'  a record that should have reopened and did not, or one
+//                     that rebuilt a key which does not sign for it
 //           'none'    no record at all
 async function reopenIdentity(rec) {
   if (identityInPage && rec && rec.pub && rec.pub === identityInPagePub)
@@ -481,6 +503,13 @@ function loadPins() {
 let identityLoad = null;
 
 // ensureIdentity loads or creates the long-term key and the pins, once per page.
+//
+// What the reader is told is the state of the key this call returns, and the
+// last thing this function does is make the key prove itself, so 'kept' is only
+// ever said of an identity that signed for its own public half a moment ago.
+// Issue 222 is why: the page proved the reopened key, emptied the very seed the
+// sealed shape signs with, and then said 'kept' -- the word this UI reserves for
+// an attack arriving -- about an identity no peer could verify.
 export function ensureIdentity() {
   if (identityLoad) return identityLoad;
   identityLoad = (async () => {
@@ -494,6 +523,8 @@ export function ensureIdentity() {
     const back = await reopenIdentity(rec);
     let key = back.key;
     if (key) {
+      // The shape that really came back out of the record, which is the only
+      // thing that may be called kept.
       state.device = 'kept';
     } else {
       key = await createIdentity();
@@ -525,13 +556,12 @@ export function ensureIdentity() {
         state.device = 'session';
       }
     }
-    // The seed is only ever needed to write the record, and that is done. Both
-    // shapes drop it here, so the secret the page holds is the non-extractable
-    // handle and nothing else.
-    if (key.seed) {
-      key.seed.fill(0);
-      key.seed = null;
-    }
+    // The one proof that decides the word above. The record write is the step
+    // that used to break a sealed identity: it is done, the seed the sealed
+    // shape signs with is still in the closure that signs with it (it is not a
+    // field of the key, so nothing here can empty it), and this says so out
+    // loud instead of trusting the path that got here.
+    if (state.device === 'kept' && !(await provesKey(key.pub, key.sign))) state.device = 'fresh';
     state.idKey = key;
     return key;
   })().catch((err) => {
