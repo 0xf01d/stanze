@@ -83,10 +83,14 @@ const MINE = '111111111111';
 const SPEAKER = '222222222222';
 const NEIGHBOUR = '333333333333';
 
-// A map corner each: (40,40) and (1200,900) are as far apart as a room gets, so
-// nothing below passes by being inside a conversation bubble.
+// A map corner each: (40,40) and (2400,1900) are as far apart as two parts of one
+// long room get, so nothing below passes by being inside a conversation bubble.
 const PODIUM = { x: 40, y: 40 };
-const FAR = { x: 1200, y: 900 };
+const FAR = { x: 2400, y: 1900 };
+// FLOOR is the front of the room: outside every bubble and inside `megaphone.ts`
+// SPEAKER_REACH, which is where a listener to a talk stands (#188). FAR is the far
+// corner, beyond that reach, and the case that issue measured.
+const FLOOR = { x: 520, y: 40 };
 const NEAR = { x: 40, y: 90 };
 
 // ------------------------------------------------------------------ the fixture
@@ -179,7 +183,7 @@ state.deaf = false;
   const peers = [them, guest];
 
   const stage = new Map([
-    [MINE, guestAt(FAR, [plain])],
+    [MINE, guestAt(FLOOR, [plain])],
     [SPEAKER, guestAt(PODIUM, [podium])],
     [NEIGHBOUR, guestAt({ x: PODIUM.x + 20, y: PODIUM.y }, [plain])],
   ]);
@@ -367,7 +371,7 @@ state.deaf = false;
   // A routed listening pair on a page that deafens is silent at once and needs no
   // re-judgement: the judge never sees the toggle, the gain does.
   const open = new Map([
-    [MINE, guestAt(FAR, [plain])],
+    [MINE, guestAt(FLOOR, [plain])],
     [SPEAKER, guestAt(PODIUM, [podium])],
   ]);
   const live = judgeAll(MINE, open);

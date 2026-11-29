@@ -74,18 +74,20 @@ the bubble is worth, and never the whole room.
  silence off.
 
  Capacity holds on the podium too. A speaker zone with a capacity is an area like
- any other, so a guest over its cap is not on the podium and is heard by nobody
- across the map: the author asked for a stage for N, not for a way around the cap.
+any other, so a guest over its cap is not on the podium and is heard by nobody
+across the room: the author asked for a stage for N, not for a way around the cap.
 
  The other half of a podium is the audience (`zones.ts` AUDIENCE_KIND), and it is
  read here because it is the same pair seen from the listener's end. A guest
- standing in an audience area is **listen-only**: it hears the podium — the reach
- above already carries a stage into the whole room, so nothing new is routed —
- and it *is* nothing. An audience area drawn over a speaker zone makes the guest
- in it no podium, for the same reason the silent zone does: the author said this
- place listens, and a place that listens does not also speak. Its microphone is
- held off by `devices.ts` while it stands there, which is the visible half of the
- same sentence; the routing half is that no pair in the room finds it on a stage.
+ standing in an audience area is **listen-only**: it hears the podium, and since
+ the bound above it is the one place that hears a stage from further than
+ `SPEAKER_REACH` — a room that needs its stage heard at the back draws the floor,
+ and the sentence is the author's. It also *is* nothing: an audience area drawn
+ over a speaker zone makes the guest in it no podium, for the same reason the
+ silent zone does — the author said this place listens, and a place that listens
+ does not also speak. Its microphone is held off by `devices.ts` while it stands
+ there, which is the visible half of the same sentence; the routing half is that no
+ pair in the room finds it on a stage.
 
  Silence is read before both halves and is not argued with. A guest in a silent
  zone in an audience area hears nothing and is nothing, exactly as it would be
@@ -117,18 +119,20 @@ import { AUDIENCE_KIND, SPEAKER_KIND } from './zones.js';
 export const SILENT_KIND = 'silent';
 
 // SPEAKER_REACH is how far a podium is honoured, in map pixels: one room. It is
-// twenty five tiles of this tree's 32 px map, which is wider than the biggest
-// part either shipped map has, so an honest stage on either of them still reaches
-// its whole floor and the bound never cuts a talk the author drew.
+// fifty tiles of this tree's 32 px map, which is wider than the diagonal of every
+// map in `static/world/maps` (the widest is 40x14 tiles, 1356 px corner to corner),
+// so an honest stage on a real map still reaches its whole floor and the bound
+// never cuts a talk the author drew. A larger authored room is not left without an
+// answer: its stage is heard at the back by drawing an `audience` area over the
+// floor, which is the §7.3 word for exactly that and is exempt below.
 //
 // It is not a distance a person is meant to notice; it is the width of the claim
 // the receiver will believe. The number it replaces was infinity, and infinity is
-// the one value a sender-written place must not be able to buy (issue #188): the
-// megaphone and the conversation bubble are the only two reaches here that do not
-// come from a shared area, and the bubble is already bounded by BUBBLE. A bound
-// above the map is what makes "heard across the map" a claim about a room and not
-// a subscription to every page in it.
-export const SPEAKER_REACH = 800;
+// the one value a sender-written place must not be able to buy (issue #188): a
+// place is a number a peer writes, and the megaphone was the one rule that let a
+// number buy the whole room instead of a bubble. One room is the most a claim is
+// worth, and a claim from outside the room this listener stands in is not a stage.
+export const SPEAKER_REACH = 1600;
 
 // A zone of a place, as the pair rule carries it: enough to know which area it
 // is and what kind of ground it is. The other fields of `Zone` (exit, start) are

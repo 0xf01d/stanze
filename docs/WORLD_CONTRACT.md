@@ -34,12 +34,14 @@ kind: "speaker"
 
 ### The rule
 
-A guest standing in a speaker zone is **heard by every other guest in the room**,
-at any distance — and that is all it does:
+A guest standing in a speaker zone is **heard across the room it stands in**, at
+any distance inside one room — and that is all it does:
 
 ```
 hear(this page, that guest) :=  that guest is on a speaker zone
                                 and neither of the two places is in a silent zone
+                                and the two places are within SPEAKER_REACH
+                                    (or this page stands in an audience zone)
 ```
 
 Read, in order:
@@ -55,7 +57,14 @@ Read, in order:
    standing on a stage. Two guests who are both off the podium are still judged
    by proximity among themselves, so a room with a talk in it is not an open
    bridge where every pair hears every pair.
-3. **Capacity holds on the podium.** A speaker zone with `capacity` is an area
+3. **And the podium is one room wide** (§7.4, issue #188). The two places must be
+   within `megaphone.ts` `SPEAKER_REACH` (1600 px, wider than the diagonal of
+   every map this tree ships), or the listener must stand in an `audience` zone,
+   which is the author's word for a floor that listens. The bound is the pair's
+   and reads the same from both ends: a stage out of earshot is out of earshot in
+   both directions. A place is a number a peer writes, so a reach computed from
+   one is a reach a peer can buy; one room is the most it buys.
+4. **Capacity holds on the podium.** A speaker zone with `capacity` is an area
    like any other: a guest over its cap is not on the podium (`full` is the same
    area the shared-area test already reads), so a stage for N is a stage for N
    and not a way around the cap.
@@ -88,12 +97,16 @@ line names the pair because it names every routed pair.
 
 ### Not on the wire, and not a right a page can claim
 
-- **No frame carries it.** Not the position byte, not a sealed state word, not a
-  script message. In particular the status byte's `0x20 megaphone-on-air` bit
-  (named in #127 §2) is still set by nobody and **read by nobody**: a page that
-  sets it gains a word beside its name and no listener. The right is the map's
-  and the place's, which is the reason it cannot be forged — the only way to be
-  heard by the room is to walk into a rectangle the author drew.
+- **No frame carries the right.** Not the position byte, not a sealed state word,
+  not a script message. In particular the status byte's `0x20 megaphone-on-air`
+  bit (named in #127 §2) is still set by nobody and **read by nobody**: a page
+  that sets it gains a word beside its name and no listener. The right is the
+  map's and the place's — but the place is a number the sender writes
+  (`positions.ts` `posOnMessage` bounds `x`/`y` to 65535 and compares them to
+  nothing), so "the only way to be heard by the room is to walk into the
+  rectangle" was **false** until §7.4 bounded the reach. What the rule can
+  promise, and now does: a page that claims a place buys the room its claim is in
+  and no more.
 - A guest that leaves the zone stops being a megaphone **on the next judgement**:
   the world tick re-judges every pair from the places alone (`roomworld.ts`
   `step` → `judge`), so the tick that reports the leave is the tick that stops
@@ -125,10 +138,11 @@ what a pair may carry once it is.
 | Where | What |
 |---|---|
 | `client/src/zones.ts` | `SPEAKER_KIND`, the word in `ZONE_KINDS`, `speakerZone()` |
-| `client/src/megaphone.ts` | `podiumReach`, `hearsSpeaker`, `speaksTo`, `onPodium`, `silentPlace`, `inKind` |
+| `client/src/megaphone.ts` | `podiumReach`, `hearsSpeaker`, `speaksTo`, `onPodium`, `silentPlace`, `inKind`; the bound is `SPEAKER_REACH` + `inStageEarshot` (§7.4) |
 | `client/src/proximity.ts` | `judge` asks silence on both places, then `hearsSpeaker`; `why: 'speaker'`; `build` asks `speaksTo` for the stage's half |
 | `client/src/presence.ts` | unchanged answer; the comment says routing ≠ gain |
 | `client/tools/megaphone-test.mjs` | the kind, the reach, the leaving, one direction, silence, capacity, the gain |
+| `client/tools/podium-claim-test.mjs` | the bound: a sealed frame claiming a stage is one room wide and no more (§7.4) |
 
 ## §7.2 A part: a door inside one room
 
@@ -474,12 +488,13 @@ kind: "audience"
 The two sentences:
 
 1. **The reach is the stage's, not the floor's.** A guest standing in an audience
-   area hears a podium in the same room at any distance, because §7.1's rule
-   already reaches the whole room and an audience area is a place inside it. The
-   audience kind adds **no reach of its own**: it does not connect two listeners,
-   it does not connect a listener to a neighbour, and a guest far from the floor
-   is still far from it. That is what makes a large area fill: the reach was
-   always room-wide, and the audience area is where the room's guests stand.
+   area hears a podium in the same room at any distance, and §7.4 made that
+   sentence load-bearing: the audience area is the one exemption from
+   `SPEAKER_REACH`, so a room bigger than one bound hears its stage at the back
+   by drawing the floor. The audience kind still adds **no reach of its own**: it
+   does not connect two listeners, it does not connect a listener to a neighbour,
+   and a guest far from the floor is still far from it. What it does is say where
+   the room's guests stand, and it is the author's word and not a page's.
 2. **A place that listens is not a place that speaks.** An audience area drawn
    over a speaker rectangle makes the guest in it **no podium** — `onPodium`
    reads `inAudience` beside `silentPlace`, in the same first line — so the room
@@ -566,3 +581,92 @@ routing rule reads:
 | `static/style.css` | `.hq-podium`, `.hq-podium-row`, `.tile.podium`, `.plist-row.podium` |
 | `client/tools/podium-test.mjs` | direction, gain, silence, capacity, the panel, and the shapes |
 | `client/tools/audience-test.mjs` | the audience kind, the reach from the floor, silence, the microphone hold and its release, and the shapes |
+
+---
+
+## §7.4 The podium is a place, and the place is a number the sender writes
+
+Extends #127 §7 (the hit test) and §7.1/§7.3 (the speaker and audience kinds) by
+putting a **bound** on the one reach in this tree that had none. It adds **one
+constant**, **one predicate** and **one sentence to the rule**; no authoring word,
+no wire field and no new route.
+
+Issue #188. `positions.ts` `posOnMessage` opens a sealed frame, bounds `x`/`y` to
+`POS_MAX_POINT` (65535) and stores it. Nothing compares the place to the walker,
+the collision grid or the map, so a receiver's copy of a peer's place is that
+peer's word about itself. §7.1 built the megaphone on that place, so one sealed
+frame naming a pixel inside a speaker rectangle was heard across the whole room,
+from wherever the page actually stood, with no distance and no shared area. §7.1
+said "the only way to be heard by the room is to walk into a rectangle the author
+drew"; the rectangle was right and the walking was not.
+
+### The sentence
+
+```
+within(this page, that guest) :=  the two places are no more than SPEAKER_REACH
+                                  apart, or this page is in an audience zone
+```
+
+- `client/src/megaphone.ts` `SPEAKER_REACH` is **1600 px**: fifty tiles of this
+  tree's 32 px map, which is wider than the diagonal of every map in
+  `static/world/maps` (the widest is 40x14 tiles, 1356 px corner to corner), so no
+  honest room in this tree is cut in half by it.
+- `inStageEarshot(mine, them)` is the whole of the bound: two places, one
+  distance. It reads nothing else, so it is a function of the same two places the
+  rest of the rule is a function of.
+- `podiumReach` reads it **once** and applies it to both halves, because it is one
+  distance between two places: a stage out of earshot is out of earshot from both
+  ends. The listener's `hears` is
+  `onPodium(them) && (inStageEarshot || inAudience(mine))`; the stage's `heard` is
+  `onPodium(mine) && (inStageEarshot || inAudience(them))`.
+- The exempt half is the **audience** kind and it is the author's answer to a
+  bigger room: a floor that listens is a rectangle in a map file (§7.3), so a
+  room that needs its stage heard at the back draws one. A page's claim of a seat
+  never gets anybody heard by the room; it only gets the claimant heard by the
+  stage, which is a reach the stage already gave away.
+
+### What the bound does and does not do
+
+- **It bounds a lie, and it does not detect one.** A modified client that claims
+  a stage in the front of the room is still heard by the front of the room. The
+  sentence a reader may rely on is: *a podium is a place an honest page walks to,
+  and a modified client is heard from the front of the room it claims.* The bound
+  turns "the whole map" into "one room", which is the same reach the conversation
+  bubble already gives away.
+- **A lie from the wrong end is bounded too.** A page that claims to stand next to
+  a far stage hears that stage, and the claim costs it the same one room. Neither
+  end can be widened by the other's word, and neither end can reach across one.
+- **Nothing else changed.** Silence is still read first on both sides and still
+  beats the podium; capacity still holds; a route is still `hear` for a
+  `speaker` pair and `both` for everything else; loudness is still the listener's.
+  A map with no speaker zone routes exactly as it did.
+
+### Weighed and not taken
+
+- **A movement budget on the frames** (`positions.ts`: a hop no walk could make is
+  a dropped frame, beside the `POS_MAX_POINT` bound). Rejected. A first frame has
+  no predecessor and a rejoining pair is measured against nothing, so the frame
+  that carries a lie is exactly the frame a budget cannot judge; and a guest whose
+  tab was asleep while this page stayed awake really does hop, so the budget
+  refuses honest guests to catch dishonest ones it cannot catch on their first
+  frame anyway.
+- **Requiring a shared area as well as the speaker zone.** Rejected as a rule and
+  not merely as a fix: a stage is drawn for a room, the floor need not be an area
+  at all, and the speaker rectangle itself is often the only thing two places
+  share. It would silently turn off talks on maps that never drew a `meeting` or
+  `audience` rectangle.
+- **Arming the megaphone only for guests the record seated.** Rejected: the record
+  is the waiting room, which answers a different question (who may be in the room
+  at all), does not exist in a room with no gate, and would still let a seated
+  guest be heard from anywhere.
+
+### Where it lives, and what pins it
+
+| Where | What |
+|---|---|
+| `client/src/megaphone.ts` | `SPEAKER_REACH`, `inStageEarshot`, and the one line of `podiumReach` that reads them |
+| `client/src/proximity.ts` | unchanged: the bound is inside `hearsSpeaker`, so `judge` and `build` inherit it |
+| `client/src/roomworld.ts` | unchanged: `route` still reads `why === 'speaker'` |
+| `client/tools/podium-claim-test.mjs` | a real sealed frame and a real zone load driven into the real `Proximity`, the far claim refused, the front of the room heard, both ends bounded by one number, the seats exempt, the direction untouched, and a frame that jumped the map still a legal frame |
+| `client/tools/megaphone-test.mjs` | the bound is a positive integer above the bubble, one pixel past it is out, and the far corner is `far` from both ends |
+| `client/tools/megaphone-callsite-test.mjs` | the grid, re-measured over a room: a `plain-near` place is a talk and every far place is not |

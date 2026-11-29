@@ -97,7 +97,7 @@ const NEIGHBOUR = '333333333333';
 // Two corners of one room: nothing below passes by being inside a conversation
 // bubble, and the audience area is a big rectangle, which is the point.
 const PODIUM = { x: 40, y: 40 };
-const FAR = { x: 1200, y: 900 };
+const FAR = { x: 2400, y: 1900 };
 const NEAR = { x: 40, y: 90 };
 
 // ------------------------------------------------------------- the kind
