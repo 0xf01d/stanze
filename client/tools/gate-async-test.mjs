@@ -34,25 +34,36 @@
  *
  *   node client/tools/gate-async-test.mjs
  *
+ * The artifact: static/pq.wasm is generated and gitignored, so a fresh clone has
+ * none of it. Two of the claims here need that module - that the scalar the
+ * other thread answers is the shipped module's, and that the winning word in a
+ * burst is the tenth one's - and the rest (that the derivation moves off this
+ * thread, and that a burst of changes costs one run) are proved with a stub on
+ * the same path. So a tree without the artifact runs, refuses to assert the two
+ * artifact-bound claims, and says which artifact it is missing: a skip printed
+ * by name (artifact-guard.mjs), never a wrong-value failure that reads as a
+ * product bug. ./build.sh wasm turns both into real checks.
+ *
  * PAIR_SRC points the harness at another copy of the sources, which is how this
  * file is run against the tree before the change and shown to fail on it.
  */
 'use strict';
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { Worker as NodeWorker } from 'node:worker_threads';
 
+import { artifactPath, present, skipNote, skipped } from './artifact-guard.mjs';
 import { check, client, pair, report, state } from './pair-harness.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const rootDir = join(here, '..', '..');
-const wasmPath = join(rootDir, 'static/pq.wasm');
-const realWasm = existsSync(wasmPath);
+const wasmPath = artifactPath(rootDir, 'static/pq.wasm');
+const realWasm = present(wasmPath);
 
 const { adoptGate, deriveRoomW } = client.handshake;
 const { roomW } = client.gate;
@@ -125,7 +136,12 @@ writeFileSync(
     '};',
     'if (!workerData.wasm) {',
     '  spin(workerData.ms);',
-    "  const w = createHash('sha256').update(workerData.pass + '\\\\u0000' + workerData.salt).digest('hex');",
+    // The separator is built rather than written as an escape: through two
+    // levels of string literal a \u0000 loses a backslash and the worker's stub
+    // answers a different digest from the parent's stub above, which is a
+    // wrong-value failure for a missing artifact.
+    '  const sep = String.fromCharCode(0);',
+    "  const w = createHash('sha256').update(workerData.pass + sep + workerData.salt).digest('hex');",
     '  parentPort.postMessage({ w });',
     '} else {',
     "  vm.runInThisContext(fs.readFileSync(workerData.root + '/static/wasm_exec.js', 'utf8'));",
@@ -212,7 +228,9 @@ function page(room) {
 console.log(
   realWasm
     ? 'deriving with the shipped Argon2id from static/pq.wasm, on both threads'
-    : 'note: no static/pq.wasm; the worker burns the same clock with a stub (run ./build.sh wasm)',
+    : skipNote('static/pq.wasm') +
+        '\nnote: the stub burns the same clock on both threads, so which thread derives and which answer lands' +
+        ' is measured and checked below; only the module identity is skipped',
 );
 
 // ------------------------------------------------------------- before/after
@@ -270,7 +288,16 @@ console.log(
     made: made.length,
     terminated: made[0] && made[0].terminated,
   });
-  check('the off-thread scalar is the one this thread derives', afterScalar === beforeScalar);
+  // Both threads answer the same scalar. Without the artifact both sides are the
+  // same stub, so the equality still proves the answer travelled the worker path
+  // unchanged; that the answer is the shipped module's is what the artifact adds,
+  // and it is named as a skip instead of asserted on a stub.
+  check(
+    'the off-thread scalar is the one this thread derives',
+    afterScalar === beforeScalar,
+    afterScalar.slice(0, 8),
+  );
+  if (!realWasm) skipped("the scalar is the shipped module's answer, not a stub's", 'static/pq.wasm');
   const built = made[0] || { url: '', sent: {}, terminated: false };
   check('the worker script is the derive worker', built.url === '/wasm-derive.js', built.url);
   check(
@@ -371,7 +398,9 @@ console.log(
   page(room);
   made.length = 0;
   const room10 = room;
-  const want = realWasm ? null : digest('gate-10', room10);
+  // The tenth word here is churn-10, not gate-10: this block adopts churn-1..10,
+  // and a digest of the burst block's word can never be the answer.
+  const want = realWasm ? null : digest('churn-10', room10);
 
   const started = Date.now();
   let blockedChurn = 0;
