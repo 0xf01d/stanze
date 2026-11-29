@@ -32,8 +32,6 @@ export const state = {
   admins: new Set(), // the role list of the sealed claim; empty until one arrives
   camTrack: null,
   freeze: false, // the outgoing camera picture is locked to one frame
-  freezeTrack: null, // the still that carries that frame
-  freezeCanvas: null, // the canvas behind the still, kept so it stays live
   micTrack: null,
   outStream: null, // what is sent to peers
   lookParked: false, // true while a hidden tab sends the raw camera
@@ -44,7 +42,6 @@ export const state = {
   micSource: null,
   micAnalyser: null, // tap on the microphone input, for the stats level
   meterPeak: 0, // decaying peak, so one tick per second can see a word
-  denoise: null,
   denoiseOn: false,
   denoiseEngine: 'off', // the filter on the microphone now, 'off' on the raw path
   playCtx: null, // the remote audio graph, so a peer can go over 100%
@@ -53,35 +50,21 @@ export const state = {
   mic: false, // live in this call, and the stored choice
   cam: false,
   deaf: false, // this browser plays no sound and sends no microphone
-  muteOnHidden: true, // a hidden tab mutes the microphone, unless the guest says no
-  camId: '', // deviceId of the chosen camera, '' = the system device
-  micId: '', // the same for the microphone
   path: 'auto',
   quality: '1280x720@30',
   shareQuality: '1920x1080@30', // the screen has its own quality step
-  perf: 0, // performance step, 0 = full quality (the default)
-  statsBytes: false, // the stats panel reads its rates in kibibytes and mebibytes
   waitingRoom: false, // the room switch an admin sets
   waiting: false, // this guest is held outside until a member lets it in
   hand: false, // this guest has a raised hand
   handTs: 0, // when it went up, so every guest orders the queue the same
   status: 0, // the availability bits this guest put in the position frame (busy, away)
-  idleMs: 300000, // five minutes still and silent, and this page says it is away
   insideFps: new Set(), // fingerprints of proven guests seen inside this call, for a quick return
   mirror: true,
   selfPip: false, // the own picture is a small preview, not a tile in the grid
   voiceTiles: true, // a guest without a camera also gets a tile in the large area
-  look: 'none', // the look of the own camera, drawn in this tab
-  masks: [], // masks drawn on the face, any number at once
   backdrop: 'none', // the room behind this guest: none, blur or flat
-  backdropState: 'off', // why the choice is or is not drawn: off, loading, ready, no model
-  meshState: 'off', // the face landmarker: off, loading, ready, or no model (the colour test places the mask)
-  maskPlace: 'none', // what placed the mask on the last painted frame: none, box, mesh
   lookPipe: null, // the canvas pipeline while a look or a mask is on
   lookOut: null, // the canvas video track that peers receive
-  lookGrace: 0, // when the kept look pipeline goes off, 0 = no grace running
-  lookGraceMs: 120000, // how long that grace lasts, for a test to shorten
-  lookSwaps: 0, // sender track swaps made by lookPublish, for a test
   noiseWanted: true, // the microphone filter is on
   noiseEngine: 'gtcrn', // the model that filter uses, the incoming side is not touched
   leaving: false,
@@ -90,29 +73,22 @@ export const state = {
   notice: '', // the text on the status line now, so a later step can tell whose it is
   // The moment of the join and the timer that paints it are the call clock's
   // own fields (clock.ts `CallClock`), not page state: one owner, one writer.
-  sfxCtx: null,
-  sfxSource: null,
   spotlight: '', // peer id or 'self' while one guest holds the large area
 
   // Sealed state for one join: the worker, the identity and the counters die with it.
   wasmTest: null, // the result of that self test, for the stats panel
   identity: null, // our per-call key bundle, wiped in leave
   idKey: null, // our long-term Ed25519 identity; a WebCrypto one lives for this page only
-  device: '', // kept, page (per-page WebCrypto key), fresh (a record would not reopen) or session (nothing kept)
   sid: '', // session id of this call, public, never a secret
   w: '', // SPAKE2 scalar of the room passphrase, never sent
   gate: { v: null, n: 0 }, // the room passphrase the members hold now, with a counter
   auth: { n: -1, admins: [], by: '', sig: '' }, // the signed role claim this page holds
   root: '', // the identity fingerprint that roots this room, '' while it is unknown
-  authTimer: null, // the one timer that seeds step 0 on the page that made the room
-  passTries: 0, // passphrase guesses this browser has spent in this room, kept across loads
   passRefusals: 0, // pairs closed for exceeding that budget
   seqGaps: 0, // sealed frames that arrived with a gap in their counter
   wait: { on: false, n: 0 }, // the sealed waiting-room switch, with a counter
   kickedFps: new Set(), // identities this page removed for good in this call
   banned: new Map(), // "room length:room fp" -> {fp, room, at, until, by, label}, bans kept across calls
-  pins: new Map(), // local label -> {label, fp, first, last}
-  revoked: new Map(), // fingerprint -> {fp, label, at}, a pin that was replaced
   identityFailures: 0, // a peer that sent no identity or could not prove one
   worker: null, // /e2e-transform.js, one per sealed call
   keyWait: new Map(), // pair -> {gen, resolve}, waiting for the worker to import keys

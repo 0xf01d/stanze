@@ -290,6 +290,7 @@ fs.writeFileSync(
     `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
     `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
     `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
+    `export * as splice from ${JSON.stringify(srcFile('wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -301,6 +302,10 @@ execFileSync(
 );
 
 const client = await import(bundle);
+// The modules are bundled without boot, so the page's one wiring call is made
+// here: the host slots the gate asks are filled by the same functions the page
+// fills them with.
+client.splice.wirePage();
 const { signaling, gate } = client;
 const state = client.state.state;
 

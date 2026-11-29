@@ -9,7 +9,7 @@ import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   denoiseFeId: 0, // worker lane of the microphone filter when FastEnhancer owns it
   feStats: new Map<number, { frames: number; dropped: number; ms: number }>(),
   gtStats: new Map<string, { dir: string; frames: number; ms: number; starved: number }>(),
@@ -19,6 +19,7 @@ const own = {
   feSeq: 0, // lane ids of the streams that attach to that worker
   speakTimer: null, // the green light on each tile while a person talks
   ownSpoke: null,
+  denoise: null,
 };
 import { detachMedia, disconnectQuietly, isAdmin, say } from './util.js';
 import { layoutStage, ownTile, rowOf } from './tiles.js';
@@ -304,9 +305,9 @@ async function makeFastEnhancerNode(ctx) {
 // dropMicFilter takes the microphone filter out of the graph and drops its
 // worker lane, so a change of model builds the next one from a clean state.
 function dropMicFilter() {
-  if (state.denoise) {
-    disconnectQuietly(state.denoise);
-    const id = gtIds.get(state.denoise);
+  if (own.denoise) {
+    disconnectQuietly(own.denoise);
+    const id = gtIds.get(own.denoise);
     if (id) own.gtStats.delete(id);
   }
   if (own.denoiseFeId) {
@@ -314,7 +315,7 @@ function dropMicFilter() {
     own.feStats.delete(own.denoiseFeId);
     own.denoiseFeId = 0;
   }
-  state.denoise = null;
+  own.denoise = null;
   state.denoiseEngine = 'off';
   paintFilterNote();
 }
@@ -329,21 +330,21 @@ export async function setNoise(on, engine = state.noiseEngine) {
     return false;
   }
   const want = on ? (engine === 'fastenhancer' ? 'fastenhancer' : 'gtcrn') : 'off';
-  if (want !== 'off' && state.denoise && state.denoiseEngine !== want) dropMicFilter();
-  if (want !== 'off' && !state.denoise) {
+  if (want !== 'off' && own.denoise && state.denoiseEngine !== want) dropMicFilter();
+  if (want !== 'off' && !own.denoise) {
     try {
       if (want === 'gtcrn') {
         // The wasm bytes travel in processorOptions: a worklet can only build
         // a module from bytes it already holds.
-        state.denoise = await makeDenoiseNode(state.audioCtx, 'out');
+        own.denoise = await makeDenoiseNode(state.audioCtx, 'out');
       } else {
         // FastEnhancer keeps its model and runtime in the worker, and its port
         // is transferred, so no sample passes through the page.
         const { node, id } = await makeFastEnhancerNode(state.audioCtx);
-        state.denoise = node;
+        own.denoise = node;
         own.denoiseFeId = id;
       }
-      state.denoise.connect(state.micGain);
+      own.denoise.connect(state.micGain);
       state.denoiseEngine = want;
     } catch (err) {
       console.warn('noise suppression unavailable', err);
@@ -357,7 +358,7 @@ export async function setNoise(on, engine = state.noiseEngine) {
     state.micSource.connect(state.micGain);
     state.denoiseOn = false;
   } else {
-    state.micSource.connect(state.denoise);
+    state.micSource.connect(own.denoise);
     state.denoiseOn = true;
   }
   sendState();

@@ -5,6 +5,11 @@
 
 import { PERF, QUALITY } from './config.js';
 import { state } from './state.js';
+
+// The page state only this module owns.
+export const own = {
+  perf: 0, // performance step, 0 = full quality (the default)
+};
 import { store } from './prefs.js';
 import { clamp, say } from './util.js';
 import { lookResize, lookTrack } from './look.js';
@@ -20,7 +25,7 @@ function qualityNow() {
 
 // perfNow is the chosen performance step, full quality for an unknown value.
 function perfNow() {
-  return PERF[state.perf] || PERF[0];
+  return PERF[own.perf] || PERF[0];
 }
 
 // evenPx scales a side and keeps it even, which every encoder accepts.
@@ -73,7 +78,7 @@ function perfText() {
 export function paintPerf() {
   // The step the page shows: a stored value this build does not know is the
   // full quality step.
-  const step = state.perf >= 0 && state.perf < PERF.length ? state.perf : 0;
+  const step = own.perf >= 0 && own.perf < PERF.length ? own.perf : 0;
   const index = PERF.length - 1 - step;
   for (const id of ['perf', 'perf-live']) {
     const el = document.getElementById(id) as HTMLInputElement | null;
@@ -95,8 +100,8 @@ export function paintPerf() {
 // same state as the other one shows.
 export async function setPerf(index: number) {
   const n = clamp(Math.round(index), 0, PERF.length - 1);
-  state.perf = PERF.length - 1 - n;
-  store('perf', state.perf);
+  own.perf = PERF.length - 1 - n;
+  store('perf', own.perf);
   paintPerf();
   await applyQuality();
 }

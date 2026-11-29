@@ -5,6 +5,14 @@
 import { LOOKS, PERF, QUALITY, ROOM_RE } from './config.js';
 import { $ } from './dom.js';
 import { paintBuildTag } from './buildtag.js';
+import { own as backdropOwn } from './backdrop.js';
+import { own as devicesOwn } from './devices.js';
+import { own as handshakeOwn } from './handshake.js';
+import { own as identityOwn } from './identity.js';
+import { own as lookOwn } from './look.js';
+import { own as mediaOwn } from './media.js';
+import { own as statsOwn } from './stats.js';
+import { own as statusOwn } from './status.js';
 import { state } from './state.js';
 import { clamp, isAdmin, newRoomID, say } from './util.js';
 import { insideOf, rootFingerprint, setRoot } from './gate.js';
@@ -174,7 +182,7 @@ win().e2eApp = {
       ? {
           kind: state.idKey.kind,
           fp: state.idKey.fp,
-          device: state.device,
+          device: identityOwn.device,
           note: deviceNote(),
           // The same fact in the few words the stats panel prints: a browser
           // that keeps the key for the page only has to say so next to the
@@ -183,8 +191,8 @@ win().e2eApp = {
           sid: state.sid,
         }
       : null,
-  pins: () => [...state.pins.values()].map((r) => ({ label: r.label, fp: r.fp })),
-  revoked: () => [...state.revoked.values()].map((r) => ({ label: r.label, fp: r.fp })),
+  pins: () => [...identityOwn.pins.values()].map((r) => ({ label: r.label, fp: r.fp })),
+  revoked: () => [...identityOwn.revoked.values()].map((r) => ({ label: r.label, fp: r.fp })),
   pin: (peerId, label) => {
     const peer = state.peers.get(peerId);
     return peer ? pinPeer(peer, label) : 'no peer';
@@ -223,7 +231,7 @@ win().e2eApp = {
   // budget closed. It is what a browser test reads to see that a reload resumed
   // the budget instead of resetting it; the counter itself never leaves the
   // page otherwise.
-  passBudget: () => ({ tries: state.passTries, refusals: state.passRefusals }),
+  passBudget: () => ({ tries: handshakeOwn.passTries, refusals: state.passRefusals }),
   passBudgetLoad: (id: string) => passBudgetLoad(id),
   pinCount: () => ({ verified: verifiedPeers(), total: state.peers.size }),
   pinState: (peerId) => {
@@ -299,7 +307,7 @@ win().e2eApp = {
   status: () => ({
     mine: statusNow(),
     live: statusLive(),
-    idle: state.idleMs,
+    idle: statusOwn.idleMs,
     awake: statusAwake(),
     peers: [...state.peers.values()].map((p) => ({ id: p.id, name: p.name, status: statusOf(p) })),
     pick: $('status-pick') ? $('status-pick').value : '',
@@ -315,7 +323,7 @@ win().e2eApp = {
   // setIdle shortens the idle window and re-arms the clock, which is the one way
   // a browser test can see a five-minute wait without waiting five minutes.
   setIdle: (ms: number) => {
-    state.idleMs = Math.max(0, Number(ms) || 0);
+    statusOwn.idleMs = Math.max(0, Number(ms) || 0);
     statusIdleStart();
   },
   // The world of the room: the drawn map, the avatars, and a walk with the
@@ -337,19 +345,19 @@ win().e2eApp = {
   // The drawn camera is reported by the track each camera sender carries, so a
   // test can see the swap a hidden tab makes without reading a picture.
   effects: () => ({
-    look: state.look,
-    masks: state.masks.slice(),
-    mask: state.masks.join('+') || 'none',
+    look: lookOwn.look,
+    masks: lookOwn.masks.slice(),
+    mask: lookOwn.masks.join('+') || 'none',
     backdrop: state.backdrop,
-    backdropState: state.backdropState,
-    meshState: state.meshState,
-    maskPlace: state.maskPlace,
+    backdropState: backdropOwn.backdropState,
+    meshState: lookOwn.meshState,
+    maskPlace: lookOwn.maskPlace,
     maskNote: (document.getElementById('mask-note') || {}).textContent || '',
     on: lookOn(),
     drawn: !!lookTrack(),
     parked: !!state.lookParked,
     loop: !!(state.lookPipe && state.lookPipe.clock),
-    swaps: state.lookSwaps,
+    swaps: lookOwn.lookSwaps,
     cam: state.camTrack ? state.camTrack.readyState : 'none',
     senders: [...state.peers.values()].map((peer) => {
       const tr = peer.tx && peer.tx.video;
@@ -374,10 +382,10 @@ win().e2eApp = {
       return { id: peer.id, video: track('video'), screen: track('screen'), audio: track('audio') };
     }),
   setLook: (name) => {
-    state.look = Object.prototype.hasOwnProperty.call(LOOKS, name) ? name : 'none';
-    store('look', state.look);
+    lookOwn.look = Object.prototype.hasOwnProperty.call(LOOKS, name) ? name : 'none';
+    store('look', lookOwn.look);
     const pick = $('look-filter');
-    if (pick) pick.value = state.look;
+    if (pick) pick.value = lookOwn.look;
     return lookRestart();
   },
   setBackdrop: (name) => {
@@ -388,16 +396,16 @@ win().e2eApp = {
     return lookRestart();
   },
   setLookGrace: async (ms) => {
-    state.lookGraceMs = Math.max(0, Number(ms) || 0);
-    state.lookGrace = 0;
+    lookOwn.lookGraceMs = Math.max(0, Number(ms) || 0);
+    lookOwn.lookGrace = 0;
     // While an effect is on there is nothing to restart: the new grace is read
     // when the last one goes off.
     if (!lookOn()) await lookRestart();
   },
   setMask: (names) => {
-    state.masks = maskSet(names);
-    store('mask', state.masks.join('+'));
-    for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset['mask']);
+    lookOwn.masks = maskSet(names);
+    store('mask', lookOwn.masks.join('+'));
+    for (const box of maskBoxes()) box.checked = lookOwn.masks.includes(box.dataset['mask']);
     return lookRestart();
   },
   // The water meter over the map, at a rate a test can shorten: the reading
@@ -512,8 +520,8 @@ function restorePrefs() {
   // The chosen devices come back like the on and off choices. An id is only
   // meaningful inside this browser profile, so a stale one is not found and the
   // system device is used.
-  state.camId = load('camId').slice(0, 256);
-  state.micId = load('micId').slice(0, 256);
+  devicesOwn.camId = load('camId').slice(0, 256);
+  devicesOwn.micId = load('micId').slice(0, 256);
   const storedPath = load('path');
   if (['auto', 'p2p', 'relay'].includes(storedPath)) {
     state.path = storedPath;
@@ -530,7 +538,7 @@ function restorePrefs() {
   // The performance step comes back too. No stored value is full quality; the
   // one paint sets both sliders and their words from that value.
   const storedPerf = parseInt(load('perf'), 10);
-  state.perf = storedPerf >= 0 && storedPerf < PERF.length ? storedPerf : 0;
+  mediaOwn.perf = storedPerf >= 0 && storedPerf < PERF.length ? storedPerf : 0;
   paintPerf();
   // A phone that has never been told that a tap brings the frame back reads
   // the hint once over the folded call.
@@ -553,8 +561,8 @@ function restorePrefs() {
   // A hidden tab mutes the microphone unless the guest said otherwise, and the
   // answer comes back with the other switches. It is read before any listener
   // is wired, so the first tab change already acts on the stored choice.
-  state.muteOnHidden = load('mutehidden') !== '0';
-  $('mute-hidden').checked = state.muteOnHidden;
+  devicesOwn.muteOnHidden = load('mutehidden') !== '0';
+  $('mute-hidden').checked = devicesOwn.muteOnHidden;
   // A guest without a camera holds a tile by default, so the switch hides those
   // tiles. The older key that stored the opposite meaning is dropped.
   state.voiceTiles = load('hidevoicetiles') !== '1';
@@ -816,7 +824,7 @@ function wireSwitches() {
   // switch only writes that; the next tab change acts on it.
   const muteHidden = $('mute-hidden');
   muteHidden.addEventListener('change', () => {
-    state.muteOnHidden = muteHidden.checked;
+    devicesOwn.muteOnHidden = muteHidden.checked;
     store('mutehidden', muteHidden.checked ? 1 : 0);
   });
 }
@@ -869,13 +877,13 @@ function wirePanels() {
 
   // The stats setting reads its rates in bytes. One stored choice for the
   // guest, and an open panel redraws at once instead of waiting for a tick.
-  state.statsBytes = load('statsbytes') === '1';
+  statsOwn.statsBytes = load('statsbytes') === '1';
   const bytesBox = $('stats-bytes');
   if (bytesBox) {
-    bytesBox.checked = state.statsBytes;
+    bytesBox.checked = statsOwn.statsBytes;
     bytesBox.addEventListener('change', () => {
-      state.statsBytes = bytesBox.checked;
-      store('statsbytes', state.statsBytes ? 1 : 0);
+      statsOwn.statsBytes = bytesBox.checked;
+      store('statsbytes', statsOwn.statsBytes ? 1 : 0);
       if (statsOpen()) updateStats();
     });
   }

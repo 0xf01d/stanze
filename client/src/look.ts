@@ -4,20 +4,29 @@
 
 import { LOOKS, LOOK_MAX, MASKS, MESH_DIR, MESH_HZ_MAX, MESH_HZ_MIN, MESH_W } from './config.js';
 import { $ } from './dom.js';
+import { up } from './hooks.js';
 import { CUST_DEFAULTS, state } from './state.js';
 // The state only this module owns: `state` is the page's, and these are
 // not shared with any other module.
-const own = {
+export const own = {
   cust: { ...CUST_DEFAULTS },
   freezeSource: null,
   freezeTimer: null,
   freezeVideo: null,
   lookSrc: null,
   lookTimer: null,
+  look: 'none', // the look of the own camera, drawn in this tab
+  masks: [], // masks drawn on the face, any number at once
+  meshState: 'off', // the face landmarker: off, loading, ready, or no model (the colour test places the mask)
+  maskPlace: 'none', // what placed the mask on the last painted frame: none, box, mesh
+  lookGrace: 0, // when the kept look pipeline goes off, 0 = no grace running
+  lookGraceMs: 120000, // how long that grace lasts, for a test to shorten
+  lookSwaps: 0, // sender track swaps made by lookPublish, for a test
+  freezeTrack: null, // the still that carries that frame
+  freezeCanvas: null, // the canvas behind the still, kept so it stays live
 };
 import { clamp, detachMedia, say, stopQuietly, stopTracks } from './util.js';
 import { load, store } from './prefs.js';
-import { attach, paintSelfCam } from './devices.js';
 import { scriptURL, withScriptSink } from './trust.js';
 import { drawFawkes } from './fawkes.js';
 import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } from './backdrop.js';
@@ -27,7 +36,7 @@ import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } fro
 // A background is a drawn step like a look, and it is the one that needs the
 // pipeline in order to reach any sender at all: see backdrop.ts.
 export function lookOn() {
-  return (state.look && state.look !== 'none') || state.masks.length > 0 || backdropOn();
+  return (own.look && own.look !== 'none') || own.masks.length > 0 || backdropOn();
 }
 
 // maskSet reads a stored or a remote mask choice into the drawn list, in MASKS
@@ -119,7 +128,7 @@ let meshOpenTask = null;
 // arguments. Same policy, same origin rule, one sink.
 function meshOpen() {
   if (!meshOpenTask) {
-    state.meshState = 'loading';
+    own.meshState = 'loading';
     meshNote();
     meshOpenTask = withScriptSink(async () => {
       // The bundle is local, so the specifier stays a constant string.
@@ -137,7 +146,7 @@ function meshOpen() {
       });
     })
       .then((fm) => {
-        state.meshState = fm ? 'ready' : 'no model';
+        own.meshState = fm ? 'ready' : 'no model';
         meshNote();
         return fm;
       })
@@ -145,7 +154,7 @@ function meshOpen() {
         // The silence that hid this for so long: a landmarker that never opens
         // is now a word in the state, a line in the menu and a sentence in the
         // console, instead of a mask that looks tracked and is not.
-        state.meshState = 'no model';
+        own.meshState = 'no model';
         console.warn('face landmarker did not open, the mask is placed by a colour test', err);
         meshNote();
         return null;
@@ -161,13 +170,13 @@ function meshNote() {
   const box = document.getElementById('mask-note');
   if (!box) return;
   let text = '';
-  if (state.masks.length) {
-    if (state.meshState === 'loading') text = 'finding the face landmarker';
-    else if (state.meshState === 'no model')
+  if (own.masks.length) {
+    if (own.meshState === 'loading') text = 'finding the face landmarker';
+    else if (own.meshState === 'no model')
       text = 'the landmarker did not load, so the mask is placed by a colour test';
-    else if (state.meshState === 'ready' && state.maskPlace === 'mesh')
+    else if (own.meshState === 'ready' && own.maskPlace === 'mesh')
       text = 'the mask follows the face mesh';
-    else if (state.meshState === 'ready')
+    else if (own.meshState === 'ready')
       text = 'the mask is placed by a colour test until a face is found';
   }
   if (box.textContent !== text) box.textContent = text;
@@ -307,14 +316,14 @@ function lookClock(p) {
 function lookDraw(p) {
   if (state.lookParked) return;
   if (p.video.readyState < 2 || !p.video.videoWidth) return;
-  const filter = LOOKS[state.look] || 'none';
+  const filter = LOOKS[own.look] || 'none';
   const based = backdropDraw(p, filter);
   if (!based) {
     if (filter !== 'none') p.ctx.filter = filter;
     p.ctx.drawImage(p.video, 0, 0, p.canvas.width, p.canvas.height);
     if (filter !== 'none') p.ctx.filter = 'none';
   }
-  if (!state.masks.length || !p.sctx) {
+  if (!own.masks.length || !p.sctx) {
     armPublish(p);
     return;
   }
@@ -329,11 +338,11 @@ function lookDraw(p) {
   if (p.frame % 2 === 1 && !(p.anchor && p.anchor.lm)) lookAnchor(p);
   const a = p.anchor || { x: 0.5, y: 0.42, w: 0.4, h: 0.42, place: 'guess' };
   const place = a.lm && a.lm.length ? 'mesh' : a.place === 'box' ? 'box' : 'guess';
-  if (state.maskPlace !== place) {
-    state.maskPlace = place;
+  if (own.maskPlace !== place) {
+    own.maskPlace = place;
     meshNote();
   }
-  for (const which of state.masks) {
+  for (const which of own.masks) {
     if (which === 'big') lookWarp(p, a, filter);
     else if (which === 'wide') lookWide(p, a, filter);
     else if (which === 'small') lookSmall(p, a, filter);
@@ -1844,7 +1853,7 @@ function wigLoad() {
     wigArt = c;
     // A mask already on screen takes the drawing on the next painted frame.
     const p = state.lookPipe;
-    if (p && state.masks.includes('miku')) lookDraw(p);
+    if (p && own.masks.includes('miku')) lookDraw(p);
   };
   img.src = WIG_URL;
 }
@@ -2208,20 +2217,20 @@ function drawMiku(ctx, g) {
 export async function lookPublish(track) {
   if (!state.outStream) return;
   // A frozen picture stays on the senders: only the freeze itself swaps it.
-  if (state.freeze && track !== state.freezeTrack) return;
+  if (state.freeze && track !== own.freezeTrack) return;
   // attach answers the earshot rule for every camera sender, so a drawn track
   // reaches only the pairs this page is talking to.
   const swapped = Array.from(state.peers.values()).filter((peer) => {
     const tr = peer.tx && peer.tx.video;
     return tr && tr.sender.track !== track;
   });
-  if (swapped.length) state.lookSwaps++;
+  if (swapped.length) own.lookSwaps++;
   for (const old of state.outStream.getVideoTracks()) {
     if (old !== track) state.outStream.removeTrack(old);
   }
   if (track && !state.outStream.getVideoTracks().includes(track)) state.outStream.addTrack(track);
-  for (const peer of state.peers.values()) attach(peer, 'video', track);
-  paintSelfCam(true);
+  for (const peer of state.peers.values()) up.look.attach(peer, 'video', track);
+  up.look.paintSelfCam(true);
 }
 
 // freezeShot takes one picture of what the peers see now and returns a track
@@ -2276,7 +2285,7 @@ async function freezeShot() {
   if (!track) return null;
   track.contentHint = 'detail';
   if ((track as any).requestFrame) (track as any).requestFrame();
-  state.freezeCanvas = canvas;
+  own.freezeCanvas = canvas;
   return track;
 }
 
@@ -2289,14 +2298,14 @@ async function freezeShot() {
 function freezePulse() {
   if (own.freezeTimer) clearInterval(own.freezeTimer);
   own.freezeTimer = setInterval(() => {
-    if (!state.freeze || !state.freezeCanvas || !own.freezeSource) {
+    if (!state.freeze || !own.freezeCanvas || !own.freezeSource) {
       clearInterval(own.freezeTimer);
       own.freezeTimer = null;
       return;
     }
-    const g = state.freezeCanvas.getContext('2d');
+    const g = own.freezeCanvas.getContext('2d');
     if (g) g.drawImage(own.freezeSource, 0, 0);
-    const t = state.freezeTrack as any;
+    const t = own.freezeTrack as any;
     if (t && t.requestFrame) t.requestFrame();
   }, 500);
 }
@@ -2318,7 +2327,7 @@ export async function setFreeze(on) {
       return false;
     }
     state.freeze = true;
-    state.freezeTrack = track;
+    own.freezeTrack = track;
     freezePulse();
     await lookPublish(track);
     return true;
@@ -2328,9 +2337,9 @@ export async function setFreeze(on) {
     clearInterval(own.freezeTimer);
     own.freezeTimer = null;
   }
-  const old = state.freezeTrack;
-  state.freezeTrack = null;
-  state.freezeCanvas = null;
+  const old = own.freezeTrack;
+  own.freezeTrack = null;
+  own.freezeCanvas = null;
   own.freezeSource = null;
   await lookPublish(lookTrack() || state.camTrack);
   if (old) stopQuietly(old);
@@ -2375,7 +2384,7 @@ export function lookStop(restore = true) {
   state.lookOut = null;
   state.lookParked = false;
   own.lookSrc = null;
-  state.lookGrace = 0;
+  own.lookGrace = 0;
   if (own.lookTimer) {
     clearTimeout(own.lookTimer);
     own.lookTimer = null;
@@ -2393,9 +2402,9 @@ export function lookStop(restore = true) {
   if (state.outStream) {
     for (const old of state.outStream.getVideoTracks()) state.outStream.removeTrack(old);
     if (track) state.outStream.addTrack(track);
-    for (const peer of state.peers.values()) attach(peer, 'video', track || null);
+    for (const peer of state.peers.values()) up.look.attach(peer, 'video', track || null);
   }
-  paintSelfCam(!!track && state.cam);
+  up.look.paintSelfCam(!!track && state.cam);
 }
 
 // armLookTearDown re-arms the tear-down timer that ends the grace; it does
@@ -2406,8 +2415,8 @@ function armLookTearDown() {
     own.lookTimer = null;
   }
   if (lookOn()) return;
-  if (!state.lookGrace) return;
-  const left = Math.max(0, state.lookGrace - Date.now());
+  if (!own.lookGrace) return;
+  const left = Math.max(0, own.lookGrace - Date.now());
   own.lookTimer = setTimeout(() => {
     own.lookTimer = null;
     lookRestart();
@@ -2427,14 +2436,14 @@ export async function lookRestart() {
     if (lookOn()) {
       // An effect is back, so no tear-down is owed. The grace starts again
       // from the next moment every effect is off.
-      state.lookGrace = 0;
+      own.lookGrace = 0;
       armLookTearDown();
       return;
     }
     // Plain passthrough frames keep the track alive, so turning an effect off
     // and on again does not touch the senders.
-    if (!state.lookGrace) state.lookGrace = Date.now() + state.lookGraceMs;
-    if (Date.now() < state.lookGrace) {
+    if (!own.lookGrace) own.lookGrace = Date.now() + own.lookGraceMs;
+    if (Date.now() < own.lookGrace) {
       armLookTearDown();
       return;
     }
@@ -2444,7 +2453,7 @@ export async function lookRestart() {
   if (!lookOn() || !state.camTrack) return;
   await lookStart();
   if (state.lookPipe) {
-    state.lookGrace = 0;
+    own.lookGrace = 0;
     armLookTearDown();
     return;
   }
@@ -2456,8 +2465,8 @@ export async function lookRestart() {
 // boxes, so any number of them is on at one time.
 export function lookInit() {
   const saved = load('look');
-  state.look = Object.prototype.hasOwnProperty.call(LOOKS, saved) ? saved : 'none';
-  state.masks = maskSet(load('mask'));
+  own.look = Object.prototype.hasOwnProperty.call(LOOKS, saved) ? saved : 'none';
+  own.masks = maskSet(load('mask'));
   backdropSet(load('backdrop'));
   const pick = $('backdrop-pick');
   if (pick) {
@@ -2472,22 +2481,20 @@ export function lookInit() {
   }
   const lookPick = $('look-filter');
   if (lookPick) {
-    lookPick.value = state.look;
+    lookPick.value = own.look;
     lookPick.addEventListener('change', () => {
-      state.look = Object.prototype.hasOwnProperty.call(LOOKS, lookPick.value)
+      own.look = Object.prototype.hasOwnProperty.call(LOOKS, lookPick.value)
         ? lookPick.value
         : 'none';
-      store('look', state.look);
+      store('look', own.look);
       lookRestart();
     });
   }
   for (const box of maskBoxes()) {
-    box.checked = state.masks.includes(box.dataset['mask']);
+    box.checked = own.masks.includes(box.dataset['mask']);
     box.addEventListener('change', () => {
-      state.masks = maskSet(
-        [...maskBoxes()].filter((b) => b.checked).map((b) => b.dataset['mask']),
-      );
-      store('mask', state.masks.join('+'));
+      own.masks = maskSet([...maskBoxes()].filter((b) => b.checked).map((b) => b.dataset['mask']));
+      store('mask', own.masks.join('+'));
       // The custom knobs are only in reach while their mask is on.
       paintCustomPanel();
       // The masks line says what is placing the mask now that the choice moved.
@@ -2620,7 +2627,7 @@ function paintCustomValues() {
 // paintCustomPanel shows the knobs only while the custom mask is on.
 function paintCustomPanel() {
   const panel = document.getElementById('cx-panel');
-  if (panel) panel.hidden = !state.masks.includes('custom');
+  if (panel) panel.hidden = !own.masks.includes('custom');
 }
 
 // maskBoxes is the mask row of the effects menu: one box per drawing.

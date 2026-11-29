@@ -7,7 +7,7 @@ import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   wasmOk: false, // /pq.wasm loaded and the self test passed once
 };
 import { BUILD_Q, b64d, b64e, pqModule, sealUtf8, win } from './sealed.js';

@@ -7,7 +7,6 @@ import { state } from './state.js';
 import { up } from './hooks.js';
 import { send } from './menu.js';
 import { say } from './util.js';
-import { connectPeer, onCandidate, onDescription } from './peers.js';
 
 // ---------------------------------------------------------------- sealing
 //
@@ -483,10 +482,10 @@ export async function sealedOnOffer(peer, sdp) {
     return;
   }
   if (!state.peers.has(peer.id)) return; // the peer left while the keys installed
-  const target = connectPeer(peer.id, false);
-  for (const cand of target.candEarly || []) onCandidate(target, cand);
+  const target = up.sealed.connectPeer(peer.id, false);
+  for (const cand of target.candEarly || []) up.sealed.onCandidate(target, cand);
   target.candEarly = [];
-  await onDescription(target, 'offer', sdp);
+  await up.sealed.onDescription(target, 'offer', sdp);
 }
 
 // ---------------------------------------------------------------- the sealed write

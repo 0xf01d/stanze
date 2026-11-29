@@ -9,7 +9,7 @@
 
  This module is the other half, the one a guest never has to set: a page that has
  neither taken a step nor heard a word from its own microphone for
- `state.idleMs` (five minutes) says `away` about itself, and the first step or the
+ `own.idleMs` (five minutes) says `away` about itself, and the first step or the
  first word puts it back. WorkAdventure derives the same mark from the absence of
  a person, and a guest who walks away to answer the door should read as gone to
  the room without touching a menu.
@@ -32,6 +32,11 @@
 */
 
 import { state } from './state.js';
+
+// The page state only this module owns.
+export const own = {
+  idleMs: 300000, // five minutes still and silent, and this page says it is away
+};
 import { clamp } from './util.js';
 
 // The four words of the wire. `silent` is a word another build may send about a
@@ -172,7 +177,7 @@ export function statusMark(at: number = Date.now()) {
 // `now` is the caller's clock, so a test can move it and a tick can pass the time
 // it already holds.
 export function statusIdleAt(now: number = Date.now()): boolean {
-  const still = ownWord() === 'online' && now - lastActiveAt >= Number(state.idleMs);
+  const still = ownWord() === 'online' && now - lastActiveAt >= Number(own.idleMs);
   const next: '' | 'away' = still ? 'away' : '';
   if (next === derived) return false;
   derived = next;
@@ -192,7 +197,7 @@ export function statusIdleStep(now: number = Date.now()): boolean {
 // it follows `idleMs` so a test that shortens the window is not made to wait
 // five seconds for a check the page already knows the answer to.
 function idleEvery(): number {
-  return clamp(Math.floor(Number(state.idleMs) / 4) || 100, 100, 5000);
+  return clamp(Math.floor(Number(own.idleMs) / 4) || 100, 100, 5000);
 }
 
 // statusIdleStart arms the one timer of the derivation. It is started by the

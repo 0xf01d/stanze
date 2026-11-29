@@ -9,12 +9,15 @@ import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   micBeforeDeaf: false, // the microphone state to restore when deaf mode ends
   micAway: false, // the tab mute is in force, and the return turns it back on
   camBeforeDeaf: false, // the camera state to restore when deaf mode ends
   devCams: [], // last enumerateDevices() video inputs
   devMics: [], // last enumerateDevices() audio inputs
+  muteOnHidden: true, // a hidden tab mutes the microphone, unless the guest says no
+  camId: '', // deviceId of the chosen camera, '' = the system device
+  micId: '', // the same for the microphone
 };
 import { detachMedia, disconnectQuietly, isAdmin, joinWords, say, stopQuietly } from './util.js';
 import { store } from './prefs.js';
@@ -28,7 +31,6 @@ import {
 } from './tiles.js';
 import { applyFlags, paintVolume } from './volume.js';
 import { SPEAK_FFT } from './audio.js';
-import { hearsOnly, isRouted, reachesVoice, stageLayoutSoon } from './presence.js';
 import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.js';
 import {
   applyMirror,
@@ -38,7 +40,7 @@ import {
   setNoise,
   updateButtons,
 } from './audio.js';
-import { lookRestart, lookStop, lookTrack } from './look.js';
+import { lookRestart, lookStop, lookTrack, own as lookOwn } from './look.js';
 import { stopShare, capScreenSenders } from './screen.js';
 import { playSfx } from './sfx.js';
 import { pairLabel, sealingAvailable } from './sealed.js';
@@ -46,7 +48,7 @@ import { paintMenuChoice } from './menu.js';
 
 // ---------------------------------------------------------------- devices
 //
-// Pickers share one list and the choice in state.camId and state.micId, so they
+// Pickers share one list and the choice in own.camId and own.micId, so they
 // can not disagree. Labels and ids need one permission; a stored id stays in its
 // picker as an extra entry until then, so a reload keeps the camera.
 const DEVICE_NOUN = { video: 'camera', audio: 'microphone' };
@@ -60,12 +62,12 @@ function deviceList(kind) {
 }
 
 function chosenDevice(kind) {
-  return (kind === 'video' ? state.camId : state.micId) || '';
+  return (kind === 'video' ? own.camId : own.micId) || '';
 }
 
 function setChosenDevice(kind, id) {
-  if (kind === 'video') state.camId = id;
-  else state.micId = id;
+  if (kind === 'video') own.camId = id;
+  else own.micId = id;
   store(kind === 'video' ? 'camId' : 'micId', id);
 }
 
@@ -174,11 +176,11 @@ function qualityRows() {
 // paintDeviceMenu rebuilds the four lists: microphone, camera, camera quality and
 // screen quality, ticked at the choice in force.
 export function paintDeviceMenu() {
-  paintMenuChoice($('dev-mic-list'), deviceRows('audio'), state.micId, (value) => {
+  paintMenuChoice($('dev-mic-list'), deviceRows('audio'), own.micId, (value) => {
     onDevicePicked('audio', value);
     paintDeviceMenu();
   });
-  paintMenuChoice($('dev-cam-list'), deviceRows('video'), state.camId, (value) => {
+  paintMenuChoice($('dev-cam-list'), deviceRows('video'), own.camId, (value) => {
     onDevicePicked('video', value);
     paintDeviceMenu();
   });
@@ -338,8 +340,8 @@ export async function requestLocal() {
 
   if (wantMic && wantCam) {
     const both = await ask({
-      audio: constraintsFor('audio', state.micId),
-      video: constraintsFor('video', state.camId),
+      audio: constraintsFor('audio', own.micId),
+      video: constraintsFor('video', own.camId),
     });
     if (both.stream) {
       await adoptMic(both.stream.getAudioTracks()[0]);
@@ -354,10 +356,7 @@ export async function requestLocal() {
     } else {
       // One of the two may be missing or busy: ask for each alone, so the other
       // starts. A stored device that is unavailable falls back to the system.
-      const parts = await Promise.all([
-        askKind('audio', state.micId),
-        askKind('video', state.camId),
-      ]);
+      const parts = await Promise.all([askKind('audio', own.micId), askKind('video', own.camId)]);
       const mic = parts[0].stream ? parts[0].stream.getAudioTracks()[0] : null;
       const cam = parts[1].stream ? parts[1].stream.getVideoTracks()[0] : null;
       await adoptMic(mic);
@@ -366,12 +365,12 @@ export async function requestLocal() {
       if (!cam) noteErr(parts[1].err, 'camera');
     }
   } else if (wantMic) {
-    const mic = await askKind('audio', state.micId);
+    const mic = await askKind('audio', own.micId);
     const track = mic.stream ? mic.stream.getAudioTracks()[0] : null;
     await adoptMic(track);
     if (!track) noteErr(mic.err, 'microphone');
   } else {
-    const cam = await askKind('video', state.camId);
+    const cam = await askKind('video', own.camId);
     const track = cam.stream ? cam.stream.getVideoTracks()[0] : null;
     await adoptCam(track);
     if (!track) noteErr(cam.err, 'camera');
@@ -525,8 +524,8 @@ export function attach(peer, kind: string, track = liveTrack(kind)) {
   // so its microphone leaves every sender and does not come back until it walks
   // out. The pictures are untouched — this is a talk, not a blindfold.
   if (track && kind === 'audio' && micPlaceHeld) return;
-  const out = kind === 'audio' && reachesVoice(peer.id);
-  if (track && (hearsOnly(peer.id) || (!isRouted(peer.id) && !out))) return;
+  const out = kind === 'audio' && up.devices.reachesVoice(peer.id);
+  if (track && (up.devices.hearsOnly(peer.id) || (!up.devices.isRouted(peer.id) && !out))) return;
   if (track && isAttached(peer, kind, track)) return;
   // Nothing to send, and nothing to take away on a pair that never had it.
   if (!track && !tr.sender.track) return;
@@ -651,8 +650,8 @@ function setVideoTrack(video, track) {
 // camSource is the own preview picture: the frozen still while the freeze is on,
 // else the drawn track, else the camera.
 function camSource() {
-  if (state.freeze && state.freezeTrack && state.freezeTrack.readyState === 'live')
-    return state.freezeTrack;
+  if (state.freeze && lookOwn.freezeTrack && lookOwn.freezeTrack.readyState === 'live')
+    return lookOwn.freezeTrack;
   return lookTrack() || state.camTrack;
 }
 
@@ -671,7 +670,7 @@ export function paintSelfCam(on) {
     self.classList.remove('playing');
     detachMedia(video);
   }
-  stageLayoutSoon();
+  up.devices.stageLayoutSoon();
 }
 
 // paintPeerVideo shows or hides one guest picture. A deafened guest draws none,
@@ -683,7 +682,11 @@ export function paintPeerVideo(peer) {
   // The picture is drawn for a guest in the conversation and for nobody else:
   // the presence line names every guest this page draws.
   const live =
-    track && track.readyState === 'live' && !track.muted && peer.cam !== false && isRouted(peer.id);
+    track &&
+    track.readyState === 'live' &&
+    !track.muted &&
+    peer.cam !== false &&
+    up.devices.isRouted(peer.id);
   if (!state.deaf && live) {
     setVideoTrack(video, track);
     peer.tile.classList.add('playing');
@@ -691,7 +694,7 @@ export function paintPeerVideo(peer) {
   } else {
     dropPeerCamera(peer);
   }
-  stageLayoutSoon();
+  up.devices.stageLayoutSoon();
 }
 
 // dropPeerCamera empties the element and lets the tile fall back to its name. The
@@ -731,7 +734,7 @@ export function paintPeerScreen(peer) {
   if (!track) return;
   if (
     !state.deaf &&
-    isRouted(peer.id) &&
+    up.devices.isRouted(peer.id) &&
     peer.screenShared !== false &&
     track.readyState === 'live' &&
     !track.muted
@@ -746,7 +749,7 @@ export function paintPeerScreen(peer) {
     peer.screenTile.classList.remove('playing');
     detachMedia(video);
   }
-  stageLayoutSoon();
+  up.devices.stageLayoutSoon();
 }
 
 // dropPeerScreen removes the tile and its frozen last frame. The receiver track
@@ -758,17 +761,17 @@ export function dropPeerScreen(peer) {
   detachMedia(video);
   peer.screenTile.remove();
   peer.screenTile = null;
-  stageLayoutSoon();
+  up.devices.stageLayoutSoon();
 }
 
 // clearFreeze drops the frozen still and unticks its switch, so the live camera
 // comes back with no stale picture in front of it.
 function clearFreeze() {
   if (!state.freeze) return;
-  if (state.freezeTrack) stopQuietly(state.freezeTrack);
+  if (lookOwn.freezeTrack) stopQuietly(lookOwn.freezeTrack);
   state.freeze = false;
-  state.freezeTrack = null;
-  state.freezeCanvas = null;
+  lookOwn.freezeTrack = null;
+  lookOwn.freezeCanvas = null;
   const box = $('freeze');
   if (box) box.checked = false;
 }
@@ -800,7 +803,7 @@ async function adoptCam(track) {
 // openInput asks for one input and adopts the track, so both buttons share one
 // path. It answers false when nothing opened; the reason is already on screen.
 async function openInput(kind) {
-  const got = await askKind(kind, kind === 'video' ? state.camId : state.micId);
+  const got = await askKind(kind, kind === 'video' ? own.camId : own.micId);
   const track = got.stream ? got.stream.getTracks()[0] : null;
   if (!track) {
     say(
@@ -926,7 +929,7 @@ export function setAway(hidden) {
   // here, so a flag can not be carried into the next room.
   const inCall = !!state.room && !state.leaving;
   if (!inCall) own.micAway = false;
-  else if (hidden && state.muteOnHidden && state.mic) {
+  else if (hidden && own.muteOnHidden && state.mic) {
     own.micAway = true;
     disableMic(false, true);
   } else if (!hidden && own.micAway) {

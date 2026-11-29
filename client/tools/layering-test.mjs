@@ -39,8 +39,8 @@ const srcDir = resolve(here, '..', 'src');
 // The pins. Each number is the value measured when this file was written, and a
 // change that lowers one lowers the pin here too.
 const PIN = {
-  rings: 24, // modules in an import cycle
-  state: 112, // fields of the page state object
+  rings: 0, // modules in an import cycle
+  state: 88, // fields of the page state object
   restated: 0, // a function body repeated in another module
 };
 

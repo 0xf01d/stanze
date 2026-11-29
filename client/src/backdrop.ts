@@ -20,6 +20,11 @@
 
 import { MESH_DIR } from './config.js';
 import { state } from './state.js';
+
+// The page state only this module owns.
+export const own = {
+  backdropState: 'off', // why the choice is or is not drawn: off, loading, ready, no model
+};
 import { clamp } from './util.js';
 import { withScriptSink } from './trust.js';
 
@@ -40,7 +45,7 @@ export function backdropOn() {
 export function backdropSet(value) {
   const name = String(value || '');
   state.backdrop = BACKDROPS.includes(name) ? name : 'none';
-  if (!backdropOn()) state.backdropState = 'off';
+  if (!backdropOn()) own.backdropState = 'off';
   backdropNote();
   return state.backdrop;
 }
@@ -119,12 +124,12 @@ function segOpen() {
 function segModel() {
   if (!segTried) {
     segTried = true;
-    state.backdropState = 'loading';
+    own.backdropState = 'loading';
     segOpen()
       .catch(() => null)
       .then((seg) => {
         segReady = seg || null;
-        state.backdropState = segReady ? 'ready' : 'no model';
+        own.backdropState = segReady ? 'ready' : 'no model';
         if (segReady && backdropOn()) warmMask();
         backdropNote();
       });
@@ -291,7 +296,7 @@ export function backdropDraw(p, filter) {
   if (!backdropOn()) return false;
   const seg = segModel();
   if (!seg) {
-    state.backdropState = state.backdropState === 'loading' ? 'loading' : 'no model';
+    own.backdropState = own.backdropState === 'loading' ? 'loading' : 'no model';
     return false;
   }
   const bd = surfaces(p);
@@ -328,7 +333,7 @@ export function backdropDraw(p, filter) {
   // nothing to cut with, so the blurred base is what goes out for a frame.
   segRun(p, bd);
   if (!bd.maskAt) {
-    state.backdropState = 'ready';
+    own.backdropState = 'ready';
     backdropNote();
     return true;
   }
@@ -340,7 +345,7 @@ export function backdropDraw(p, filter) {
   cg.drawImage(bd.mask, 0, 0, W, H);
   cg.globalCompositeOperation = 'source-over';
   g.drawImage(bd.cut, 0, 0);
-  state.backdropState = 'ready';
+  own.backdropState = 'ready';
   backdropNote();
   return true;
 }
@@ -377,9 +382,9 @@ export function backdropNote() {
   if (!box) return;
   let text = '';
   if (backdropOn()) {
-    if (state.backdropState === 'no model') {
+    if (own.backdropState === 'no model') {
       text = 'the segmenter is not in this build, so the picture goes out as it came in';
-    } else if (state.backdropState === 'loading') {
+    } else if (own.backdropState === 'loading') {
       text = 'loading the segmenter';
     } else {
       // A parked tab has no frame to draw, so it sends the raw camera: the

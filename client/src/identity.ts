@@ -5,6 +5,13 @@
 import { $ } from './dom.js';
 import { up } from './hooks.js';
 import { state } from './state.js';
+
+// The page state only this module owns.
+export const own = {
+  device: '', // kept, page (per-page WebCrypto key), fresh (a record would not reopen) or session (nothing kept)
+  pins: new Map(), // local label -> {label, fp, first, last}
+  revoked: new Map(), // fingerprint -> {fp, label, at}, a pin that was replaced
+};
 import { rowOf } from './tiles.js';
 import {
   b64d,
@@ -473,7 +480,7 @@ let identityInPagePub = '';
 //
 // The answer names which of four it was, because the caller has to tell a
 // browser that never intended to keep the key from a record that was there and
-// would not open. `state.device` is what the UI says, and saying "could not be
+// would not open. `own.device` is what the UI says, and saying "could not be
 // reopened" about a key that was never reopenable is the bug this started from:
 // it reads as a changed device on an ordinary reload.
 //
@@ -537,8 +544,8 @@ function seedOf(secret) {
 function loadPins() {
   return Promise.all([idbAll('pins'), idbAll('revoked')])
     .then(([pins, revoked]) => {
-      for (const rec of pins || []) if (rec && rec.label && rec.fp) state.pins.set(rec.label, rec);
-      for (const rec of revoked || []) if (rec && rec.fp) state.revoked.set(rec.fp, rec);
+      for (const rec of pins || []) if (rec && rec.label && rec.fp) own.pins.set(rec.label, rec);
+      for (const rec of revoked || []) if (rec && rec.fp) own.revoked.set(rec.fp, rec);
     })
     .catch(() => {
       /* no local database: the pins live in this page only */
@@ -570,7 +577,7 @@ export function ensureIdentity() {
     if (key) {
       // The shape that really came back out of the record, which is the only
       // thing that may be called kept.
-      state.device = 'kept';
+      own.device = 'kept';
     } else {
       key = await createIdentity();
       if (!key) throw new Error('no identity key');
@@ -584,9 +591,9 @@ export function ensureIdentity() {
       //            half alone. Nothing went wrong; there was nothing to reopen.
       //   kept     no record yet, or one that was replaced by a key this load
       //            can write and the next one can open.
-      if (back.why === 'broken') state.device = 'fresh';
-      else if (back.why === 'page') state.device = 'page';
-      else state.device = 'kept';
+      if (back.why === 'broken') own.device = 'fresh';
+      else if (back.why === 'page') own.device = 'page';
+      else own.device = 'kept';
       identityInPage = key;
       identityInPagePub = key.pub;
       try {
@@ -598,7 +605,7 @@ export function ensureIdentity() {
         // Private mode, or a browser that refuses the record: the key works
         // for this page, and the device is honest about not being kept.
         key.kind = 'session';
-        state.device = 'session';
+        own.device = 'session';
       }
     }
     // The one proof that decides the word above. The record write is the step
@@ -606,7 +613,7 @@ export function ensureIdentity() {
     // shape signs with is still in the closure that signs with it (it is not a
     // field of the key, so nothing here can empty it), and this says so out
     // loud instead of trusting the path that got here.
-    if (state.device === 'kept' && !(await provesKey(key.pub, key.sign))) state.device = 'fresh';
+    if (own.device === 'kept' && !(await provesKey(key.pub, key.sign))) own.device = 'fresh';
     state.idKey = key;
     return key;
   })().catch((err) => {
@@ -617,13 +624,13 @@ export function ensureIdentity() {
 }
 
 export function deviceNote() {
-  return ID_NOTE[state.device] || ID_NOTE.session;
+  return ID_NOTE[own.device] || ID_NOTE.session;
 }
 
 // deviceWord is the same fact in a few words, for a row of the stats panel
 // where the full sentence would not fit.
 export function deviceWord() {
-  return ID_WORD[state.device] || ID_WORD.session;
+  return ID_WORD[own.device] || ID_WORD.session;
 }
 
 // pinState says what a proved fingerprint means here. A pin is stored by
@@ -632,14 +639,14 @@ export function deviceWord() {
 export function pinState(peer) {
   if (peer.pin === 'changed') return 'changed';
   if (!peer.fp) return 'new';
-  if (state.revoked.has(peer.fp)) return 'rollback';
-  for (const rec of state.pins.values()) if (rec.fp === peer.fp) return 'known';
+  if (own.revoked.has(peer.fp)) return 'rollback';
+  for (const rec of own.pins.values()) if (rec.fp === peer.fp) return 'known';
   return 'new';
 }
 
 // pinLabelOf is the label this browser pinned under the fingerprint of a peer.
 export function pinLabelOf(peer) {
-  for (const rec of state.pins.values()) if (rec.fp === peer.fp) return rec.label;
+  for (const rec of own.pins.values()) if (rec.fp === peer.fp) return rec.label;
   return peer.pinLabel || '';
 }
 
@@ -649,7 +656,7 @@ export function pinLabelOf(peer) {
 export function pinPeer(peer, label) {
   if (!peer || !peer.fp) return 'new';
   const name = String(label || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
-  const held = state.pins.get(name);
+  const held = own.pins.get(name);
   if (held && held.fp !== peer.fp) {
     peer.pin = 'changed';
     peer.pinLabel = name;
@@ -658,10 +665,10 @@ export function pinPeer(peer, label) {
   }
   const now = Date.now();
   const rec = { label: name, fp: peer.fp, first: held ? held.first : now, last: now };
-  state.pins.set(name, rec);
+  own.pins.set(name, rec);
   idbPut('pins', name, rec).catch(() => {});
-  if (state.revoked.has(peer.fp)) {
-    state.revoked.delete(peer.fp);
+  if (own.revoked.has(peer.fp)) {
+    own.revoked.delete(peer.fp);
     idbDelete('revoked', peer.fp).catch(() => {});
   }
   peer.pin = '';
@@ -680,14 +687,14 @@ export function renamePin(peer, label) {
     .trim()
     .slice(0, 32);
   if (!name || name === old) return 'known';
-  const held = state.pins.get(name);
+  const held = own.pins.get(name);
   if (held && held.fp !== peer.fp) return pinPeer(peer, name);
-  const was = state.pins.get(old);
-  state.pins.delete(old);
+  const was = own.pins.get(old);
+  own.pins.delete(old);
   idbDelete('pins', old).catch(() => {});
   const now = Date.now();
-  state.pins.set(name, { label: name, fp: peer.fp, first: was ? was.first : now, last: now });
-  idbPut('pins', name, state.pins.get(name)).catch(() => {});
+  own.pins.set(name, { label: name, fp: peer.fp, first: was ? was.first : now, last: now });
+  idbPut('pins', name, own.pins.get(name)).catch(() => {});
   peer.pin = '';
   peer.pinLabel = name;
   paintPin(peer);
@@ -698,12 +705,12 @@ export function renamePin(peer, label) {
 // revoked and the new one takes the label. A deliberate click, never automatic.
 export function resetDevice(peer, label) {
   const name = String(label || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
-  const held = state.pins.get(name);
+  const held = own.pins.get(name);
   if (held && held.fp && held.fp !== peer.fp) {
     const gone = { fp: held.fp, label: name, at: Date.now() };
-    state.revoked.set(gone.fp, gone);
+    own.revoked.set(gone.fp, gone);
     idbPut('revoked', gone.fp, gone).catch(() => {});
-    state.pins.delete(name);
+    own.pins.delete(name);
     idbDelete('pins', name).catch(() => {});
   }
   peer.pin = '';

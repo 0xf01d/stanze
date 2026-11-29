@@ -27,9 +27,11 @@ export const up = {
     sealedSend: noop as (peer: unknown, frame: unknown) => void,
   },
   // the tile layer asks for a toolbar repaint when a layout pass changed what a
-  // button shows.
+  // button shows, and for the host controls of one tile and one row.
   tiles: {
     updateButtons: noop as () => void,
+    wireAdmit: noop as (host: unknown) => void,
+    wireDots: noop as (host: unknown) => void,
   },
   // the volume panel asks the hand queue for the place of a raised hand.
   volume: {
@@ -45,6 +47,10 @@ export const up = {
     lookRestart: (() => null) as () => unknown,
     lookStop: noop as () => void,
     lookTrack: noop as (track: unknown) => void,
+    hearsOnly: (() => false) as (id: string) => boolean,
+    isRouted: (() => false) as (id: string) => boolean,
+    reachesVoice: (() => false) as (id: string) => boolean,
+    stageLayoutSoon: noop as () => void,
   },
   // the face pipeline asks the device layer to attach its output track.
   look: {
@@ -55,15 +61,23 @@ export const up = {
   screen: {
     attach: noop as (peer: unknown, kind: string, track: unknown) => void,
   },
-  // the sealed channel asks the host layer to redraw the state of one pair.
+  // the sealed channel asks the pair layer to build the connection its keys
+  // belong to, and hands it the early candidates and the offer.
   sealed: {
     sealedSetE2E: noop as (peer: unknown, state: string) => void,
+    connectPeer: (() => null) as (id: string, initiator: boolean) => any,
+    onCandidate: noop as (peer: unknown, cand: unknown) => void,
+    onDescription: (() => Promise.resolve()) as (
+      peer: unknown,
+      type: string,
+      sdp: unknown,
+    ) => Promise<unknown>,
   },
   // the sealed panel and the seat rules ask the host layer for the tile of a
   // guest and for the menu rows of one.
   host: {
     admitPeer: noop as (id: string) => void,
-    hostMenu: (() => null) as (host: unknown) => unknown,
+    hostMenu: (() => null) as (host: unknown) => any,
     markAdmins: noop as () => void,
     paintWaiting: noop as () => void,
     ownTile: (() => null) as () => unknown,

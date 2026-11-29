@@ -3,15 +3,16 @@
 */
 
 import { $ } from './dom.js';
-import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   sounds: true, // the room's event cues and the lost connection chime
   lostSource: null, // the loop that plays while the socket is down
   lostGain: null,
   lostWanted: false,
+  sfxCtx: null,
+  sfxSource: null,
 };
 import { disconnectQuietly, clamp, say, stopQuietly } from './util.js';
 import { newAudioCtx } from './audio.js';
@@ -95,7 +96,7 @@ function pickSfxExt(): string | null {
 }
 
 export function ensureSfx() {
-  if (!state.sfxCtx) state.sfxCtx = newAudioCtx();
+  if (!own.sfxCtx) own.sfxCtx = newAudioCtx();
 }
 
 // preloadSfx decodes the cues once, so the first event that plays one does not
@@ -105,7 +106,7 @@ export function ensureSfx() {
 // a room that is silent leaves a reason behind instead of a shrug.
 export function preloadSfx() {
   ensureSfx();
-  const ctx = state.sfxCtx;
+  const ctx = own.sfxCtx;
   if (!ctx) {
     sfxFault();
     return;
@@ -148,8 +149,8 @@ function sfxFault() {
 // scales the cue's own gain, for a caller that wants it quieter.
 export function playSfx(name, rate = 1) {
   if (!own.sounds) return;
-  if (!state.sfxCtx || !SFX_NAMES.includes(name)) return;
-  const ctx = state.sfxCtx;
+  if (!own.sfxCtx || !SFX_NAMES.includes(name)) return;
+  const ctx = own.sfxCtx;
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   const buffer = sfxCache.get(name);
   if (!buffer) {
@@ -166,9 +167,9 @@ export function playSfx(name, rate = 1) {
     src.connect(gain);
     gain.connect(ctx.destination);
     src.onended = () => {
-      if (state.sfxSource === src) state.sfxSource = null;
+      if (own.sfxSource === src) own.sfxSource = null;
     };
-    state.sfxSource = src;
+    own.sfxSource = src;
     src.start();
   } catch {
     // The context is gone; the next join builds a new one.
@@ -177,9 +178,9 @@ export function playSfx(name, rate = 1) {
 
 // stopSfx cuts the one shot that plays now, if any: the next cue replaces it.
 function stopSfx() {
-  if (!state.sfxSource) return;
-  stopQuietly(state.sfxSource);
-  state.sfxSource = null;
+  if (!own.sfxSource) return;
+  stopQuietly(own.sfxSource);
+  own.sfxSource = null;
 }
 
 // startLost loops the waiting chime while the signaling socket is down. A second
@@ -190,7 +191,7 @@ export function startLost() {
   own.lostWanted = true;
   if (!own.sounds) return;
   if (own.lostSource) return;
-  const ctx = state.sfxCtx;
+  const ctx = own.sfxCtx;
   const buffer = sfxCache.get('lost');
   if (!ctx || !buffer) return;
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -225,9 +226,9 @@ export function setSounds(on) {
   const box = $('sounds');
   if (box) box.checked = on;
   if (!on) {
-    if (state.sfxSource) {
-      stopQuietly(state.sfxSource);
-      state.sfxSource = null;
+    if (own.sfxSource) {
+      stopQuietly(own.sfxSource);
+      own.sfxSource = null;
     }
     // Cut the pad but keep the wish for it.
     const wanted = own.lostWanted;

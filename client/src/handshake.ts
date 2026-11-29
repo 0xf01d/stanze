@@ -4,11 +4,10 @@
 
 import { state } from './state.js';
 
-// The page state only this module writes: wGen is the generation of the
-// derivation in flight, so the newest answer wins; passRecorded is the tries
-// this page has already stored, so an unchanged count skips the write; keyGen is
-// one rising number for every key agreement on the page.
-export const own = { wGen: 0, passRecorded: 0, keyGen: 0 };
+// The page state only this module owns: the guesses this browser has spent in
+// this room, the derivation generation (newest answer wins), the tries already
+// stored, and one rising number per key agreement.
+export const own = { passTries: 0, wGen: 0, passRecorded: 0, keyGen: 0 };
 
 import { up } from './hooks.js';
 import { isAdmin, say } from './util.js';
@@ -384,7 +383,7 @@ function sealedOnPub(peer, msg) {
 // frame.
 function startPassNow(peer) {
   if (!peer.keys || peer.keyPromise || peer.pass || peer.passSpent) return false;
-  if (state.passTries >= PASS_PAGE_TRIES) return false;
+  if (own.passTries >= PASS_PAGE_TRIES) return false;
   return passMayStart(peer, Date.now());
 }
 
@@ -721,7 +720,7 @@ function passBudgetRecord(rec) {
 // will not open leaves the counter at zero, which is the behaviour before this
 // store existed, and a record that does not parse is dropped rather than read.
 export async function passBudgetLoad(room) {
-  state.passTries = 0;
+  own.passTries = 0;
   own.passRecorded = 0;
   if (!room) return 0;
   let rec;
@@ -736,7 +735,7 @@ export async function passBudgetLoad(room) {
     budgetStoreDelete(room).catch(() => {});
     return 0;
   }
-  state.passTries = held.tries;
+  own.passTries = held.tries;
   own.passRecorded = held.tries;
   return held.tries;
 }
@@ -749,8 +748,8 @@ export async function passBudgetLoad(room) {
 // and hand the page a fresh budget.
 function passBudgetSave() {
   const room = state.room;
-  if (!room || state.passTries <= own.passRecorded) return;
-  const tries = Math.min(state.passTries, PASS_PAGE_TRIES);
+  if (!room || own.passTries <= own.passRecorded) return;
+  const tries = Math.min(own.passTries, PASS_PAGE_TRIES);
   own.passRecorded = tries;
   // A failed write is not a spent-free try: the counter in the page is what the
   // exchange is paced on. The next spend writes again, and a browser that keeps
@@ -762,7 +761,7 @@ function passBudgetSave() {
 // the one thing that says the passphrase this page holds is right, so it is the
 // only reset: a load, a leave or a new call keeps what the room already cost.
 function passBudgetClear() {
-  state.passTries = 0;
+  own.passTries = 0;
   own.passRecorded = 0;
   // A record that is already gone is not a failure this page can act on.
   if (state.room) budgetStoreDelete(state.room).catch(() => {});
@@ -772,14 +771,14 @@ function passBudgetClear() {
 // nor this page has any left, and the pair is closed.
 function sealedPassBudget(peer) {
   peer.passTries = (peer.passTries || 0) + 1;
-  state.passTries += 1;
+  own.passTries += 1;
   // A peer that never sends its bundle pays for the exchange it is answered
   // with; a peer we never saw pays for nothing we did not talk to.
   if (!peer.pub && !peer.pass) {
     passBudgetSave();
     return true;
   }
-  if (peer.passTries <= PASS_TRIES && state.passTries <= PASS_PAGE_TRIES) {
+  if (peer.passTries <= PASS_TRIES && own.passTries <= PASS_PAGE_TRIES) {
     passBudgetSave();
     return true;
   }
@@ -796,7 +795,7 @@ function sealedPassBudget(peer) {
 // which is the page's and is unchanged. A page that spent its budget begins
 // nothing at all.
 function passMayStart(peer, now) {
-  if (state.passTries >= PASS_PAGE_TRIES) return false;
+  if (own.passTries >= PASS_PAGE_TRIES) return false;
   return now - (peer.passLast || 0) >= PASS_SPEND_MS;
 }
 

@@ -275,6 +275,9 @@ fs.writeFileSync(
   [
     `export * from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
     `export { state } from ${JSON.stringify(path.join(srcDir, 'state.ts'))};`,
+    // The fields this module owns are its `own` object now, not page state: a
+    // page that reports the identity reports both, as one shape.
+    `export { own } from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
     `export * as sealed from ${JSON.stringify(path.join(srcDir, 'sealed.ts'))};`,
   ].join('\n'),
   'utf8',
@@ -453,7 +456,7 @@ stubPQ();
   await settle();
   check('a browser without WebCrypto Ed25519 gets the sealed shape', keyA.kind === 'sealed', keyA.kind);
   check('the sealed record was written', db.row('id', 'self').kind === 'sealed', db.row('id', 'self').kind);
-  check('the first load reports the identity kept', first.state.device === 'kept', first.state.device);
+  check('the first load reports the identity kept', first.own.device === 'kept', first.own.device);
   // The fresh page: a signature made now, after ensureIdentity has returned,
   // must be this key's signature.
   check(
@@ -474,7 +477,7 @@ stubPQ();
     before: keyA.fp,
     after: keyB.fp,
   });
-  check("a sealed reload says 'kept', not 'fresh'", second.state.device === 'kept', second.state.device);
+  check("a sealed reload says 'kept', not 'fresh'", second.own.device === 'kept', second.own.device);
   // The reload is the path that was worse than broken: the key was proved, the
   // seed was then emptied, and the page said 'kept'. Both halves are checked.
   check(
@@ -511,7 +514,7 @@ stubPQ();
     !!rec && !('key' in rec),
     rec && Object.keys(rec || {}),
   );
-  check('the first WebCrypto load says the identity is kept', first.state.device === 'kept', first.state.device);
+  check('the first WebCrypto load says the identity is kept', first.own.device === 'kept', first.own.device);
 
   const second = await page();
   const keyB = await second.ensureIdentity();
@@ -522,8 +525,8 @@ stubPQ();
   });
   check(
     "a WebCrypto reload says 'kept', not 'page' and not 'fresh'",
-    second.state.device === 'kept',
-    second.state.device,
+    second.own.device === 'kept',
+    second.own.device,
   );
   check(
     'and the note does not claim a stored key failed',
@@ -548,8 +551,8 @@ stubPQ();
   await settle();
   check(
     'a sealed record that will not decrypt is still reported as fresh',
-    broken.state.device === 'fresh',
-    broken.state.device,
+    broken.own.device === 'fresh',
+    broken.own.device,
   );
 
   db.reset();
@@ -562,8 +565,8 @@ stubPQ();
   await settle();
   check(
     "the old 'public' record is a record with no secret, so it is 'page'",
-    legacy.state.device === 'page',
-    legacy.state.device,
+    legacy.own.device === 'page',
+    legacy.own.device,
   );
 }
 
@@ -589,7 +592,7 @@ stubPQ();
   const keyB = await second.ensureIdentity();
   await settle();
   await new Promise((resolve) => setTimeout(resolve, 40));
-  check('the pin list survived the reload', second.state.pins.size === 1, [...second.state.pins.keys()]);
+  check('the pin list survived the reload', second.own.pins.size === 1, [...second.own.pins.keys()]);
   const peerB = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
   check(
     'the sealed path comes back with the same key, so the pin is still known',
@@ -629,7 +632,7 @@ stubPQ();
 {
   const shape = await page();
   const noteFor = (device) => {
-    shape.state.device = device;
+    shape.own.device = device;
     return typeof shape.deviceNote === 'function' ? shape.deviceNote() : '';
   };
   const kept = noteFor('kept');
@@ -673,13 +676,13 @@ stubPQ();
   await settle();
   check(
     'a record whose secret does not sign for its public half is not reported as kept',
-    third.state.device !== 'kept',
-    third.state.device,
+    third.own.device !== 'kept',
+    third.own.device,
   );
   check(
     'and that load says the stored key was unusable rather than inventing a quiet word',
-    third.state.device === 'fresh',
-    third.state.device,
+    third.own.device === 'fresh',
+    third.own.device,
   );
   check(
     'and the key it hands out really signs, which the word above says it did not inherit',
@@ -726,8 +729,8 @@ async function oldEnvelopeRow() {
   await settle();
   check(
     'the old envelope reopens, so the upgrade does not cost the identity',
-    keyA.pub === old.pub && upgraded.state.device === 'kept',
-    { same: keyA.pub === old.pub, device: upgraded.state.device },
+    keyA.pub === old.pub && upgraded.own.device === 'kept',
+    { same: keyA.pub === old.pub, device: upgraded.own.device },
   );
   const row = db.row('id', 'self');
   check(
@@ -750,8 +753,8 @@ async function oldEnvelopeRow() {
   await settle();
   check(
     'and the rewritten row reopens on the next load',
-    keyB.pub === keyA.pub && back.state.device === 'kept',
-    { before: keyA.pub, after: keyB.pub, device: back.state.device },
+    keyB.pub === keyA.pub && back.own.device === 'kept',
+    { before: keyA.pub, after: keyB.pub, device: back.own.device },
   );
   check(
     'with a signature that belongs to the key it publishes',
@@ -816,7 +819,7 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
     before: keyA.pub,
     after: keyB.pub,
   });
-  check('the reload on the real module says kept', second.state.device === 'kept', second.state.device);
+  check('the reload on the real module says kept', second.own.device === 'kept', second.own.device);
   const backSig = await keyB.sign(b64('pq-e2e v2 transcript'));
   check(
     'a reloaded sealed identity signature verifies on the real module',

@@ -6,7 +6,7 @@ import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   reconnectTimer: null,
 };
 import { say, setAdmins } from './util.js';

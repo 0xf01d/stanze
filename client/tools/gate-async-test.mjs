@@ -221,7 +221,7 @@ function page(room) {
   handshake.own.wGen = 0;
   state.gate = { v: null, n: 0 };
   state.peers.clear();
-  state.passTries = 0;
+  handshake.own.passTries = 0;
   state.passLast = 0;
   installWorker();
 }

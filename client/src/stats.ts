@@ -9,10 +9,11 @@ import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   statsTimer: null,
   statsBusy: false,
   statHist: [], // one sample a second, for the graph in the stats panel
+  statsBytes: false, // the stats panel reads its rates in kibibytes and mebibytes
 };
 import {
   pairLabel,
@@ -205,7 +206,7 @@ async function peerStats(peer) {
 
 // rateScale puts a bitrate on a k/m scale, in bytes with the byte setting on.
 function rateScale(kbit) {
-  const bytes = state.statsBytes;
+  const bytes = own.statsBytes;
   const n = Math.max(0, kbit) * (bytes ? 125 : 1);
   const big = n >= (bytes ? 1048576 : 1000);
   const v = n / (big ? (bytes ? 1048576 : 1000) : bytes ? 1024 : 1);
@@ -704,7 +705,7 @@ function statsNote(id, text) {
 // rateWords is a bitrate with its unit spelled out, for the line under a graph.
 function rateWords(kbit) {
   const r = rateScale(kbit);
-  const words = state.statsBytes ? ['KiB/s', 'MiB/s'] : ['kbit/s', 'Mbit/s'];
+  const words = own.statsBytes ? ['KiB/s', 'MiB/s'] : ['kbit/s', 'Mbit/s'];
   return `${r.num} ${words[r.unit === 'm' ? 1 : 0]}`;
 }
 
@@ -893,7 +894,7 @@ export async function updateStats() {
     $('stats-sum').replaceChildren(...sealedAlarms(), statsSummary(live, state.peers.size));
     const legend = document.createElement('p');
     legend.className = 'slegend';
-    legend.textContent = state.statsBytes
+    legend.textContent = own.statsBytes
       ? 'k is KiB/s and m is MiB/s, eight bits to the byte. The up arrow is what you send, the down arrow what you receive.'
       : 'k is kbit/s and m is Mbit/s. The up arrow is what you send, the down arrow what you receive.';
     body.replaceChildren(...rows, ...sealedCards(), legend);

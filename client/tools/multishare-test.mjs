@@ -162,7 +162,7 @@ function reset() {
   share(false);
   state.shareQuality = '1920x1080@30';
   state.quality = '1920x1080@30';
-  state.perf = 0;
+  media.own.perf = 0;
   for (const id of [OTHER, THIRD]) state.peers.delete(id);
 }
 
@@ -428,7 +428,7 @@ function reset() {
 {
   const one = sender();
   state.quality = '1280x720@30';
-  state.perf = 2; // light: 0.35 of the step and 20 frames
+  media.own.perf = 2; // light: 0.35 of the step and 20 frames
   await media.capVideoSender(one);
   check('the camera takes the quality and performance steps', one.encodings[0].maxBitrate === 525000, one.encodings[0]);
   check('the camera keeps its frame cap', one.encodings[0].maxFramerate === 20, one.encodings[0]);
@@ -439,7 +439,7 @@ function reset() {
   const named = one.encodings[0];
   check('a named ceiling is the whole answer', named.maxBitrate === STEPPED, named);
   check('a named ceiling carries no frame cap', named.maxFramerate === undefined, named);
-  state.perf = 0;
+  media.own.perf = 0;
 }
 
 report();

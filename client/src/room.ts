@@ -7,7 +7,7 @@ import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
-const own = {
+export const own = {
   entering: false, // a join is loading; a second submit is refused
   warmed: false, // the module is loaded and the room key derived
 };
@@ -27,15 +27,16 @@ import {
   startSpeaking,
   stopSpeaking,
   updateButtons,
+  own as audioOwn,
 } from './audio.js';
 import { fileClearAll } from './files.js';
-import { ensureSfx, preloadSfx, sfxCache, stopLost } from './sfx.js';
+import { ensureSfx, preloadSfx, sfxCache, stopLost, own as sfxOwn } from './sfx.js';
 import { clearStatsPanel, stopStats } from './stats.js';
 import { b64d, b64e, cleanSealedName, pqModule, sealingAvailable } from './sealed.js';
 import { deviceNote, roomRoot, updatePinCount } from './identity.js';
 import { banLoad } from './bans.js';
 import { deriveRoomW, paintGate, passBudgetLoad, wipeIdentity } from './handshake.js';
-import { rootFingerprint, setRoot } from './gate.js';
+import { rootFingerprint, setRoot, own as gateOwn } from './gate.js';
 import { startSealedWorker } from './frame.js';
 import { ensureReady } from './wasm.js';
 import { asrStop, omniStop } from './asr.js';
@@ -398,8 +399,8 @@ export function leave(message) {
   state.seqGaps = 0;
   state.gate = { v: null, n: 0 };
   state.auth = { n: -1, admins: [], by: '', sig: '' };
-  if (state.authTimer) clearTimeout(state.authTimer);
-  state.authTimer = null;
+  if (gateOwn.authTimer) clearTimeout(gateOwn.authTimer);
+  gateOwn.authTimer = null;
   state.wait = { on: false, n: 0 };
   state.kickedFps = new Set();
   // state.banned is not cleared here: that is the whole point of it. The rows
@@ -448,16 +449,16 @@ export function leave(message) {
     state.playCtx = null;
   }
   stopLost();
-  if (state.sfxCtx) {
-    state.sfxCtx.close().catch(() => {});
-    state.sfxCtx = null;
+  if (sfxOwn.sfxCtx) {
+    sfxOwn.sfxCtx.close().catch(() => {});
+    sfxOwn.sfxCtx = null;
   }
   sfxCache.clear();
-  state.sfxSource = null;
+  sfxOwn.sfxSource = null;
   state.mixer = null;
   state.micGain = null;
   state.micSource = null;
-  state.denoise = null;
+  audioOwn.denoise = null;
   state.denoiseOn = false;
   state.denoiseEngine = 'off';
   state.micAnalyser = null;

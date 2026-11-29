@@ -67,6 +67,7 @@ fs.writeFileSync(
     `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
     `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
     `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
+    `export * as site from ${JSON.stringify(srcFile('wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -78,6 +79,10 @@ execFileSync(
 );
 
 const api = await import(bundleOut);
+// The modules are bundled without boot, so the page's one wiring call is made
+// here: the earshot slot the device layer asks is filled by the same function
+// the page fills it with.
+api.site.wirePage();
 const { presence, proximity, megaphone, devices, zones } = api;
 const state = api.clientState.state;
 

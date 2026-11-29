@@ -9,7 +9,6 @@ import { state } from './state.js';
 import { load, store } from './prefs.js';
 // A dragged box is held to its frame, and the band is the page's `clamp`.
 import { clamp } from './util.js';
-import { wireAdmit, wireDots } from './host.js';
 import { remoteIdle } from './positions.js';
 import { statusChip, statusLive, statusOfId } from './status.js';
 
@@ -268,8 +267,8 @@ export function makeTile(id, name, local = false, screen = false) {
   // A remote guest is heard through its own gain node, so the video element
   // only ever carries pictures and stays muted.
   if (!local) tile.querySelector('video').muted = true;
-  if (!plain) wireDots(tile);
-  if (!plain) wireAdmit(tile);
+  if (!plain) up.tiles.wireDots(tile);
+  if (!plain) up.tiles.wireAdmit(tile);
   tile.addEventListener('keydown', (event) => {
     if (event.target !== tile || (event.key !== 'Enter' && event.key !== ' ')) return;
     event.preventDefault();
@@ -328,8 +327,8 @@ function makeRow(id, name, local = false) {
   }
   paintRowName(row, name, local);
   if (!local) {
-    wireDots(row);
-    wireAdmit(row);
+    up.tiles.wireDots(row);
+    up.tiles.wireAdmit(row);
   }
   row.addEventListener('keydown', (event) => {
     if (event.target !== row || (event.key !== 'Enter' && event.key !== ' ')) return;

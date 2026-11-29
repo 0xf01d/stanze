@@ -22,7 +22,7 @@
  *      sink is put back afterwards, so a page that is not loading a model has
  *      the browser's own `createElement`.
  *
- *   2. THE SILENCE. A landmarker that does not open leaves `state.meshState` as
+ *   2. THE SILENCE. A landmarker that does not open leaves `look.own.meshState` as
  *      'no model' and puts a sentence in the effects menu, so a guest can tell a
  *      tracked mask from a guessed one. Before this it was `.catch(() => null)`.
  *
@@ -248,7 +248,6 @@ execFileSync(
 
 const client = await import(out);
 const { trust, look } = client;
-const state = client.clientState.state;
 
 process.on('exit', () => {
   try {
@@ -447,16 +446,16 @@ if (sink) {
 
 if (typeof look.meshOpenForTest === 'function') {
   await look.meshOpenForTest();
-  check('a landmarker that did not open says so in the state', state.meshState === 'no model', {
-    meshState: state.meshState,
+  check('a landmarker that did not open says so in the state', look.own.meshState === 'no model', {
+    meshState: look.own.meshState,
   });
 }
 const note = typeof look.meshNoteForTest === 'function' ? look.meshNoteForTest : () => {};
 
 {
   const box = element('mask-note');
-  state.masks = ['big'];
-  state.maskPlace = 'box';
+  look.own.masks = ['big'];
+  look.own.maskPlace = 'box';
   note();
   check('the masks line says the mask is placed by a colour test', /colour test/.test(box.textContent), {
     text: box.textContent,
@@ -468,11 +467,11 @@ const note = typeof look.meshNoteForTest === 'function' ? look.meshNoteForTest :
   // A ready landmarker on a guessed anchor has its own sentence: the model is
   // there and has not found a face yet, which is not a failure.
   const box = element('mask-note');
-  state.meshState = 'ready';
-  state.maskPlace = 'box';
+  look.own.meshState = 'ready';
+  look.own.maskPlace = 'box';
   note();
   const boxed = box.textContent;
-  state.maskPlace = 'mesh';
+  look.own.maskPlace = 'mesh';
   note();
   const meshed = box.textContent;
   check('a ready landmarker on a colour box says so', /colour test/.test(boxed), { boxed });
@@ -483,15 +482,15 @@ const note = typeof look.meshNoteForTest === 'function' ? look.meshNoteForTest :
 {
   // With no mask chosen there is nothing to say, and no line is left over.
   const box = element('mask-note');
-  state.masks = [];
+  look.own.masks = [];
   note();
   check('no mask, no line', box.textContent === '' && box.hidden === true, {
     text: box.textContent,
     hidden: box.hidden,
   });
-  state.masks = ['big'];
-  state.maskPlace = 'mesh';
-  state.meshState = 'ready';
+  look.own.masks = ['big'];
+  look.own.maskPlace = 'mesh';
+  look.own.meshState = 'ready';
 }
 
 // ---------------------------------------------------------------- 4. the stride

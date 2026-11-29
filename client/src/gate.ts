@@ -8,11 +8,15 @@ import { $ } from './dom.js';
 export { padRoundTripOk } from './sealed.js';
 import { up } from './hooks.js';
 import { state } from './state.js';
+
+// The page state only this module owns.
+export const own = {
+  authTimer: null, // the one timer that seeds step 0 on the page that made the room
+};
 import { clamp, isAdmin, say, setAdmins } from './util.js';
 import { send } from './menu.js';
 import { ownTile, paintName, paintRowDeaf, paintStatusFor, rowOf } from './tiles.js';
 import { applyFlags } from './volume.js';
-import { admitPeer, hostMenu, markAdmins, paintWaiting } from './host.js';
 import { dropPeerCamera, dropPeerScreen, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { paintHandQueue } from './audio.js';
 import { chatSay } from './chat.js';
@@ -246,8 +250,8 @@ function adoptClaim(claim, chain) {
   state.auth = { n: claim.n, admins: claim.admins.slice(), by: claim.by, sig: claim.sig };
   claimSet(Array.isArray(chain) && chain.length ? chain : []);
   setAdmins(claim.admins);
-  markAdmins();
-  paintWaiting();
+  up.host.markAdmins();
+  up.host.paintWaiting();
   announceClaimAll();
 }
 
@@ -590,9 +594,9 @@ function adoptedChain(peer, top, raw) {
 // server's record, and a page is in when its own join frame says so — so this is
 // purely the role.
 export function startAuthSeed() {
-  if (state.authTimer) clearTimeout(state.authTimer);
-  state.authTimer = setTimeout(() => {
-    state.authTimer = null;
+  if (own.authTimer) clearTimeout(own.authTimer);
+  own.authTimer = setTimeout(() => {
+    own.authTimer = null;
     if (state.leaving || !state.self) return;
     if (state.auth.n >= 0) return;
     if (!isRootOwner(rootFingerprint(state.room))) return;
@@ -731,7 +735,7 @@ export function applySeat(of, right, inside) {
     // reads the flag and refused every track when the pair was prepared, so
     // without this a guest let in after its handshake stays silent and dark for
     // the whole call — the seat says inside and no track ever follows.
-    if (wasHeld && !seated.waiting && of !== state.self) admitPeer(of);
+    if (wasHeld && !seated.waiting && of !== state.self) up.host.admitPeer(of);
   }
   // The switch reads off the record: a room that is holding somebody is a room
   // whose door is shut, and nothing else says so. So the box follows the server
@@ -746,7 +750,7 @@ export function applySeat(of, right, inside) {
     // This page was inside and the switch held it again: it keeps its pairs and
     // stops being sent room news, which is what held means.
     state.waiting = true;
-    paintWaiting();
+    up.host.paintWaiting();
     paintHandQueue();
     return;
   }
@@ -754,11 +758,11 @@ export function applySeat(of, right, inside) {
     // The server let this page in. admitPeer hands over the media and the flags
     // that were held back, and says so on every pair — which is news, not a
     // permission: no page reads `in` as one.
-    admitPeer(state.self);
+    up.host.admitPeer(state.self);
     toSealed({ k: 'in' });
     return;
   }
-  paintWaiting();
+  up.host.paintWaiting();
 }
 
 // holdsDoor answers whether this page may admit anybody. It is the server's
@@ -888,7 +892,7 @@ export function sealedOnAdmit(peer) {
   if (!insideOf(state.self) && !state.waiting) {
     // The record holds this page out while a member says it is in: the two
     // disagree, and the record wins. Nothing is admitted here.
-    paintWaiting();
+    up.host.paintWaiting();
   }
 }
 
@@ -901,7 +905,7 @@ export function sealedOnIn(peer) {
   // claims to be inside while this page's record holds it out is a page whose
   // own record disagrees. It changes no seat — the server's frame is the only
   // writer of those — so nothing is admitted here.
-  if (insideOf(peer.id) !== !peer.waiting) paintWaiting();
+  if (insideOf(peer.id) !== !peer.waiting) up.host.paintWaiting();
 }
 
 // sealedKick removes one peer from every page, so a page that ignores the notice
@@ -919,8 +923,8 @@ export function sealedKick(id) {
   up.peers.dropPeer(id);
   state.admins.delete(id);
   resealOnLeave(id);
-  markAdmins();
-  paintWaiting();
+  up.host.markAdmins();
+  up.host.paintWaiting();
 }
 
 // sealedMute asks one page to turn its own microphone down. Only a page can
@@ -949,8 +953,8 @@ export function sealedOnKick(peer, obj) {
   up.peers.dropPeer(obj.of);
   state.admins.delete(obj.of);
   resealOnLeave(obj.of);
-  markAdmins();
-  paintWaiting();
+  up.host.markAdmins();
+  up.host.paintWaiting();
 }
 
 // padsOn tells the frame worker that this pair may round its frame sizes up.
@@ -1153,7 +1157,7 @@ export function sealedSetE2E(peer, status) {
 // refreshCodeCard redraws the sealed card of one host, a tile or a row, while
 // its menu is open: the code of a pair can arrive after it opened.
 export function refreshCodeCard(host, peer) {
-  const menu = hostMenu(host);
+  const menu = up.host.hostMenu(host);
   if (!menu || menu.hidden) return;
   if (menu.classList.contains('row-menu') && menu.dataset.peer !== (host.dataset.peer || ''))
     return;

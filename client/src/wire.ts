@@ -19,14 +19,14 @@
 import { up } from './hooks.js';
 import { refreshSelf, attach as devicesAttach, paintSelfCam } from './devices.js';
 import { handPlace, updateButtons } from './audio.js';
-import { isRouted } from './presence.js';
+import { hearsOnly, isRouted, reachesVoice, stageLayoutSoon } from './presence.js';
 import { paintWaiting, hostMenu, wireDots, wireAdmit, admitPeer, markAdmins } from './host.js';
 import { ownTile } from './tiles.js';
 import { lookRestart, lookStop, lookTrack } from './look.js';
 import { paintState, refreshCodeCard, sealedSetE2E } from './gate.js';
 import { sealedSend } from './sealed.js';
 import { sealedRestart, wipeKeys } from './handshake.js';
-import { dropPeer } from './peers.js';
+import { connectPeer, dropPeer, onCandidate, onDescription } from './peers.js';
 import { leave } from './room.js';
 import { cancelReconnect, connectWS, dropPeers } from './signaling.js';
 
@@ -42,6 +42,8 @@ export function wirePage(): void {
   up.audio.sealedSend = sealedSend;
 
   up.tiles.updateButtons = updateButtons;
+  up.tiles.wireAdmit = wireAdmit;
+  up.tiles.wireDots = wireDots;
 
   up.volume.handPlace = handPlace;
   up.volume.isRouted = isRouted;
@@ -52,6 +54,10 @@ export function wirePage(): void {
   up.devices.lookRestart = lookRestart;
   up.devices.lookStop = lookStop;
   up.devices.lookTrack = lookTrack;
+  up.devices.hearsOnly = hearsOnly;
+  up.devices.isRouted = isRouted;
+  up.devices.reachesVoice = reachesVoice;
+  up.devices.stageLayoutSoon = stageLayoutSoon;
 
   up.look.attach = devicesAttach;
   up.look.paintSelfCam = paintSelfCam;
@@ -59,6 +65,9 @@ export function wirePage(): void {
   up.screen.attach = devicesAttach;
 
   up.sealed.sealedSetE2E = sealedSetE2E;
+  up.sealed.connectPeer = connectPeer;
+  up.sealed.onCandidate = onCandidate;
+  up.sealed.onDescription = onDescription;
 
   up.host.admitPeer = admitPeer;
   up.host.hostMenu = hostMenu;
