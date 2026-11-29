@@ -72,23 +72,39 @@ import {
 
 // ------------------------------------------------------ sealed room control
 //
-// Role, waiting switch, let in, kick and mute are sealed commits, one per pair:
-// the server relays a blob and learns nothing. A role list and a switch carry a
-// counter: the highest wins, the lower peer id breaks a tie.
+// Role, waiting switch, kick and mute are sealed commits, one per pair: the
+// server relays a blob and learns nothing. Admission is not one of them any
+// more: the "let in" button asks the server, and the server's record decides
+// (the admission section below). The switch carries a counter, and the highest
+// wins with the lower peer id breaking a tie; a role list has no counter race at
+// all, because a step is only ever the next one, signed by an admin of the step
+// below.
 //
-// The claim wire format is `claim/2`. The 2 is the step-0 rule: a role list no
-// longer starts from whoever signs first. Steps 0 and 1 are both signed by the
-// identity of the page that holds the room, and that page is the one whose
-// fingerprint is in the room id:
+// The claim wire format is `claim/3`:
 //
-//   <32 base32 chars, the room creator's identity fingerprint>-<room name>
+//   stanze/claim/3|<room>|<n>|<root>|<by>|<admins,>|<fps,>|
+//
+// (claimchain.ts stepText, which this module's stepTextOf writes). `claim/2` is
+// the legacy step, the same text without the `fps` list: this build signs it
+// only for an identity with no public half to name in a chain, and accepts it
+// only as a frame with no chain over a proved pair (claimOf). The step-0 rule
+// rests on the `root` field (and the signer `by` beside it), which is what
+// claim/2 added over claim/1: a role list no longer starts from whoever signs
+// first. Steps 0 and 1 are both signed by the identity of the page that holds
+// the room, and that page is the one whose fingerprint is in the room id:
+//
+//   <20 base32 chars in five groups of four, the room creator's identity
+//   fingerprint>-<room name>
 //
 // A room named without that prefix (a typed name, a link from an older build)
-// has no root, so nobody in it is an admin until the room is handed its root:
-// the waiting-room switch and a passphrase change then need the passphrase
-// itself instead (see below). The 1 was the UNROOTED format: a claim/1 signed
-// by any proven member was adopted as step 0, which let a member of an open
-// room take the role. A claim/1 or claim/1 line is no longer signed and no
+// has no root in its id. A room this page made from the empty field gets one
+// recorded locally by boot.ts adoptThisRoot and read back at the join, so only
+// that browser seeds step 0; a typed name records nothing, and nobody in such a
+// room holds a role. Either way no other browser has an anchor in it: it joins
+// no chain and stays at n = -1 until the room is handed a root from a record on
+// the server (the limit joinsChain states). The 1 was the UNROOTED format: a
+// claim/1 signed by any proven member was adopted as step 0, which let a member
+// of an open room take the role. A claim/1 line is no longer signed and no
 // longer adopted.
 
 // ROOTED is the room id shape this build mints: a fingerprint, a dash, a name.
@@ -304,8 +320,8 @@ export async function issueClaim(n, admins) {
   if (!unique.length) return false;
   // Only a step beyond the claim this page holds is issued, and only by an
   // admin of that step. A room that has lost every admin can not mint one:
-  // that is a known limit of claim/2. Step 0 is the seed, and only the identity
-  // the room id names may seed it.
+  // that is a known limit of the role list, not of one version of its text.
+  // Step 0 is the seed, and only the identity the room id names may seed it.
   if (n === 0) {
     if (state.auth.n >= 0) return false;
     if (!isRootOwner(rootFingerprint(state.room))) return false;
