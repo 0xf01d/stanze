@@ -1,28 +1,30 @@
 /* The identity across a reload, in one real browser.
  *
  * Issue 63 (security review v2, M7). The headless half of the proof is
- * client/tools/identity-reload-test.mjs: it drives the real identity.ts over a
- * shimmed IndexedDB and takes two WebCrypto facts as its premise -- that a
- * non-extractable Ed25519 key cannot be exported, and that a WebCrypto key
- * generated with extractable false is what a reload loses. Neither premise can
- * be checked without a browser, and that is what this file is for.
+ * client/tools/identity-reload-test.mjs and client/tools/pin-reload-test.mjs:
+ * they drive the real identity.ts over a shimmed IndexedDB. What they cannot
+ * check is that a real browser clones the sealed record and its wrapping key
+ * across a tab close, and that the handle a load derives is really
+ * non-extractable. That is what this file is for.
  *
  * It opens one real Chromium, reads what the identity actually is on a real
  * `crypto.subtle`, reloads the page, and asserts:
  *
- *   1. The key really did not come back, so the shape in this browser is the
- *      page-only one and the premise the fix is written against holds.
- *   2. The page says so in its own words -- 'page only', not 'could not be
- *      reopened' and not an identity change.
- *   3. The record in IndexedDB holds no CryptoKey: the fix did not reintroduce
- *      the stored handle that stalled a second tab.
- *   4. A pin the page made before the reload does not silently become 'known'
- *      afterwards for the new key, and does not raise a false alarm about the
- *      old one either: it is simply a key that is not here any more.
+ *   1. The key came back: same fingerprint, so a pin on it still means the same
+ *      device and a reload is not an identity change.
+ *   2. The page says so in its own words -- 'kept' -- and not 'page only' and
+ *      not an identity change.
+ *   3. The record in IndexedDB holds no CryptoKey: the stored handle that
+ *      stalled a second tab is still gone, and the secret on disk is sealed.
+ *   4. The key the page signs with cannot be exported, so the shape is still the
+ *      non-extractable one the property was chosen for.
+ *   5. A pin the page made before the reload is still `known` afterwards, under
+ *      the same label, for the same fingerprint.
  *
- * Where WebCrypto Ed25519 is available the key is per page and checks 1-4 run
- * as written. Where it is not, the sealed shape comes back and the same script
- * asserts the opposite, which is the other half of the README's promise.
+ * Where WebCrypto Ed25519 is available the key is rebuilt from the sealed seed
+ * and checks 1-5 run as written. Where it is not, the sealed fallback comes back
+ * and the same script asserts the same continuity, which is the other half of
+ * the README's promise.
  *
  *   env: PW (path to playwright-core), ROOMSBASE, CHROME (optional)
  *   node tools/identity-e2e.js
@@ -109,31 +111,55 @@ function attach(page, errors) {
       first.kind,
     );
 
-    // The premise 1 rests on, read from the browser rather than assumed: can
-    // this page's private key be exported at all?
-    const exported = await page.evaluate(async () => {
+    // The property the WebCrypto shape was chosen for, read off the key the
+    // page actually signs with rather than a fresh one: a spy on subtle.sign
+    // hands over the handle the module keeps private, and it must refuse to be
+    // exported while still signing for the fingerprint the page publishes.
+    const handle = await page.evaluate(async () => {
+      const app = window.e2eApp;
+      if (!app || !app.state || !app.state.idKey) return { skip: 'no key' };
+      if (app.state.idKey.kind !== 'webcrypto') return { skip: 'sealed' };
+      let seen = null;
+      const real = crypto.subtle.sign.bind(crypto.subtle);
+      const sign = async (alg, use, data) => {
+        seen = use;
+        return real(alg, use, data);
+      };
+      Object.defineProperty(crypto.subtle, 'sign', { value: sign, configurable: true });
+      let sig = '';
       try {
-        const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
-        try {
-          await crypto.subtle.exportKey('pkcs8', pair.privateKey);
-          return 'exported';
-        } catch (err) {
-          return 'refused:' + (err && err.name);
-        }
-      } catch (err) {
-        return 'no-ed25519:' + (err && err.name);
+        sig = await app.state.idKey.sign(btoa('a transcript'));
+      } finally {
+        // put the real method back; a monkey patch left behind would poison
+        // every later seal in the run.
+        Reflect.deleteProperty(crypto.subtle, 'sign');
       }
+      let exported = 'no-handle';
+      if (seen) {
+        try {
+          await crypto.subtle.exportKey('pkcs8', seen);
+          exported = 'exported';
+        } catch (err) {
+          exported = 'refused:' + (err && err.name);
+        }
+      }
+      return { exported, signaled: !!sig, extractable: seen ? seen.extractable : null };
     });
     check(
-      'a browser that has Ed25519 cannot export the private key it makes',
-      first.kind !== 'webcrypto' || /^refused:/.test(exported),
-      exported,
+      'the key the page signs with cannot be exported',
+      handle.skip === 'sealed' || /^refused:/.test(handle.exported || ''),
+      handle,
+    );
+    check(
+      'and it is a non-extractable handle, not an extractable one',
+      handle.skip === 'sealed' || handle.extractable === false,
+      handle,
     );
 
     // What the record on disk actually is. A live CryptoKey here is the thing
     // that stalled a second tab, so it must not be back.
     const record = await page.evaluate(async () => {
-      const open = indexedDB.open('stanze-identity', 4);
+      const open = indexedDB.open('stanze-identity');
       const db = await new Promise((resolve, reject) => {
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
@@ -152,13 +178,23 @@ function attach(page, errors) {
         else if (typeof v === 'string') shape[k] = 'string:' + v.length;
         else shape[k] = typeof v;
       }
-      return { kind: back.kind, shape };
+      return { kind: back.kind, shapeName: back.shape || '', shape };
     });
     check('the identity record was written', !!record, record);
     check(
       'the identity record holds no live CryptoKey',
       !!record && !Object.values(record.shape).includes('CryptoKey'),
       record && record.shape,
+    );
+    check(
+      'the identity record is a sealed secret, not a public half',
+      !!record && record.kind === 'sealed' && !!record.shape.iv && !!record.shape.ct,
+      record && { kind: record.kind, shape: record.shapeName },
+    );
+    check(
+      'and it says which shape it will rebuild',
+      !first.kind || record.shapeName === first.kind,
+      { held: first.kind, written: record && record.shapeName },
     );
 
     // A pin this page made about a peer, so the reload has something to lose.
@@ -167,7 +203,7 @@ function attach(page, errors) {
     // What crosses the reload is the store, and that is the subject here.
     const pinnedFp = first.fp;
     await page.evaluate(async (fp) => {
-      const open = indexedDB.open('stanze-identity', 4);
+      const open = indexedDB.open('stanze-identity');
       const db = await new Promise((resolve, reject) => {
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
@@ -196,13 +232,13 @@ function attach(page, errors) {
     });
 
     if (first.kind === 'webcrypto') {
-      check('the WebCrypto key really did not come back', second.fp !== first.fp, {
+      check('the WebCrypto key came back across the reload', second.fp === first.fp, {
         before: first.fp,
         after: second.fp,
       });
-      check("the page calls that 'page only', not a failure", second.word === 'page only', second.word);
+      check("the page calls that 'kept'", second.word === 'kept', second.word);
       check('the page does not say a stored key could not be reopened', !/could not be reopened/.test(second.note), second.note);
-      check('the note tells a reader the key is per page', /page only/.test(second.note), second.note);
+      check('the note says the identity is kept', /kept in this browser/.test(second.note), second.note);
       check('the page does not call the new key an identity change', !/changed/i.test(second.literal), second.literal);
     } else {
       check('the sealed key did come back', second.fp === first.fp, { before: first.fp, after: second.fp });
@@ -210,28 +246,21 @@ function attach(page, errors) {
       check('the page does not claim a failure', !/could not be reopened/.test(second.note), second.note);
     }
 
-    // The pin half: the label is still there, and what it says about the new key
-    // is the honest thing, not an alarm.
+    // The pin half: the label is still there, and it still names the same key,
+    // because the key came back. This is what the pin is for.
     const pins = await page.evaluate(() => window.e2eApp.pins());
     check('the pin made before the reload is still stored', pins.some((r) => r.label === 'self-check'), pins);
-    if (first.kind === 'webcrypto') {
-      const keptPin = pins.find((r) => r.label === 'self-check');
-      check(
-        'the stored pin still names the key from before the reload',
-        !!keptPin && keptPin.fp === first.fp,
-        keptPin && keptPin.fp,
-      );
-      check(
-        'the pin is not silently re-pointed at the new key',
-        !!keptPin && keptPin.fp !== second.fp,
-        { pinned: keptPin && keptPin.fp, now: second.fp },
-      );
-      check(
-        "and the page already said why before anyone asked: 'page only'",
-        second.word === 'page only',
-        second.word,
-      );
-    }
+    const keptPin = pins.find((r) => r.label === 'self-check');
+    check(
+      'the stored pin still names the key from before the reload',
+      !!keptPin && keptPin.fp === first.fp,
+      keptPin && keptPin.fp,
+    );
+    check(
+      'and that key is the one the reloaded page holds, so the pin still means the same device',
+      !!keptPin && keptPin.fp === second.fp,
+      { pinned: keptPin && keptPin.fp, now: second.fp },
+    );
 
     check('no uncaught exception and no console error', errors.length === 0, errors);
   } catch (err) {

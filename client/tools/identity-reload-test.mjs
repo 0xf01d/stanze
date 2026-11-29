@@ -1,38 +1,33 @@
-/* The identity survives a reload in the shape that can, and says so in the shape
- * that cannot.
+/* The identity survives a reload in both shapes, and says plainly when it cannot.
  *
- * Issue 63 (security review v2, finding M7). The long-term identity has two
- * shapes. The preferred one is a non-extractable WebCrypto Ed25519 key: the
- * browser will not export it and this page refuses to write the live handle into
- * the record, because a record holding one stalls the read on a second tab. So
- * that key is a per-page key. The fallback is a 32 byte seed sealed under an
- * AES-GCM key, and that one a later page can reopen.
+ * Issue 63 (security review v2, finding M7), in two rounds. The first made the
+ * page honest about the shape it held: a non-extractable WebCrypto Ed25519 key
+ * cannot be reopened, the record held only its public half, and a reload said
+ * "could not be reopened" / 'page'. The second is the mechanism: the seed the
+ * handle is derived from is now sealed and kept, so the handle is rebuilt on the
+ * next load and the identity survives. The fallback, a 32 byte seed sealed under
+ * an AES-GCM key, always worked this way and still does.
  *
- * The bug this pins: the record written for the WebCrypto shape said nothing
- * about which shape it was, so `reopenIdentity` could only answer null for it,
- * and `ensureIdentity` read a null over a record as "the stored identity could
- * not be reopened" and reported `state.device = 'fresh'`. On an ordinary reload
- * that word reached the lobby and the stats panel, so a guest was told its own
- * device had failed to reopen when in fact the browser had never promised to
- * keep it. The peer side is worse and is the same sentence from the other end: a
- * pin records a fingerprint, and a page-only key mints a new fingerprint every
- * load, so a pinned device reads `new` again after a reload and a label asked to
- * hold the second key reads `changed` -- the word this UI reserves for an attack.
+ * What the first round got right and this one must not lose: what the page signs
+ * with is a non-extractable handle, the record holds no live CryptoKey (a record
+ * holding one stalled the read on a second tab), and a record that really did
+ * break keeps the alarm word rather than being smoothed into 'page'.
+ *
+ * The peer half is the point of the whole finding: a pin records a fingerprint,
+ * so a key that does not survive a reload makes a pinned device read `new` again
+ * and a label asked to hold the second key read `changed` -- the word this UI
+ * reserves for an attack, shown on an ordinary F5.
  *
  * What is proved here, headless, with the real modules:
  *
  *   1. A sealed record reopens across a load: same public key, same fingerprint,
- *      device 'kept', and the key really signs (provesKey checked it on the way
- *      in, and the check below signs and verifies through the module).
- *   2. A WebCrypto record does NOT reopen, and that is reported as 'page', not
- *      as 'fresh'. This is the check that fails on the code before the fix.
- *   3. A WebCrypto record that turns out to be broken -- a `sealed` record whose
- *      ciphertext will not decrypt -- is still reported as 'fresh', because that
- *      one really did fail to reopen. The fix must not swallow the real alarm.
- *   4. The peer half: a fingerprint pinned before a reload is still `known`
- *      afterwards on the sealed path, and on the WebCrypto path the same label
- *      asked to hold the new key is `changed` -- which is why the UI has to say
- *      the key is per page rather than let a user read 'changed' as an attack.
+ *      device 'kept', and the key really signs.
+ *   2. A WebCrypto record reopens too, with the same public half, and the key
+ *      the page signs with is still non-extractable.
+ *   3. A record that really did fail -- a sealed blob that will not decrypt --
+ *      is still 'fresh'. The fix must not swallow the real alarm.
+ *   4. The peer half: a fingerprint pinned before a reload is `known` after it,
+ *      in both shapes, and the reload is not reported as a change.
  *
  * The two shapes are driven through the real `ensureIdentity`, by giving the
  * module a `crypto.subtle` that answers Ed25519 the way a browser that has it
@@ -40,11 +35,10 @@
  * sealing, the database or the fingerprinting is faked: the AES-GCM wrap, the
  * seed signing, the fingerprints and the pin states are the shipped code.
  *
- * NOT PROVED HERE, and it needs a browser: that Chrome and Firefox actually
- * behave as the shim claims (a non-extractable CryptoKey cannot be exported, and
- * an Ed25519 key generated with extractable false is what a reload loses). The
- * unit test below takes those as the premise the fix is written against; the
- * browser half is tools/identity-e2e.js.
+ * NOT PROVED HERE, and it needs a browser: that Chrome and Firefox clone a
+ * sealed record and its wrapping key across a real tab. The unit test takes that
+ * as the premise the mechanism is written against; the browser half is
+ * tools/identity-e2e.js.
  *
  *   node client/tools/identity-reload-test.mjs
  *   PAIR_SRC=/path/to/old/client/src node client/tools/identity-reload-test.mjs
@@ -144,11 +138,11 @@ globalThis.RTCPeerConnection = function () {
 //
 // One map per object store, outside the page, so a "reload" is a second import
 // of the module over the same data. This is the shape identity.ts writes: it
-// opens 'stanze-identity' at version 4 and reads the six stores it names.
+// opens 'stanze-identity' at version 5 and reads the seven stores it names.
 class ShimIDB {
   constructor() {
     this.stores = new Map();
-    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget'])
+    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap'])
       this.stores.set(name, new Map());
   }
 
@@ -349,11 +343,14 @@ stubPQ();
   );
 }
 
-// ---- 2. the WebCrypto shape is per page, and says 'page' rather than 'fresh'
+// ---- 2. the WebCrypto shape reopens, and the property it was chosen for holds
 //
-// This is the check that fails on the code before the fix: there the record
-// carried only `{kind:'public', pub}`, reopen answered null, and the second load
-// called that 'fresh'.
+// This check used to assert the opposite: that the WebCrypto shape was per page
+// and reopened as `page`. Issue 63 is the follow up that made it durable, by
+// sealing the seed the handle is derived from, so the shape now survives a
+// reload like the fallback always did. What must NOT change is why the shape was
+// preferred: the key the page signs with is non-extractable, and the record is
+// still free of a live CryptoKey, so the second tab stall stays fixed.
 {
   db.reset();
   setSubtle(realSubtle);
@@ -368,28 +365,23 @@ stubPQ();
     !!rec && !('key' in rec),
     rec && Object.keys(rec || {}),
   );
-  check('the first WebCrypto load says the identity is per page', first.state.device === 'page', first.state.device);
+  check('the first WebCrypto load says the identity is kept', first.state.device === 'kept', first.state.device);
 
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
-  check('a WebCrypto key really does not reopen', keyB.pub !== keyA.pub, {
+  check('a WebCrypto key reopens with the same public half', keyB.pub === keyA.pub, {
     before: keyA.pub,
     after: keyB.pub,
   });
   check(
-    "a WebCrypto reload says 'page', not 'fresh' -- the bug this fixes",
-    second.state.device === 'page',
+    "a WebCrypto reload says 'kept', not 'page' and not 'fresh'",
+    second.state.device === 'kept',
     second.state.device,
   );
   check(
-    'and the note says the key is per page, not that a stored key failed',
-    /page only/.test(second.deviceNote()) && !/could not be reopened/.test(second.deviceNote()),
-    second.deviceNote(),
-  );
-  check(
-    'the note does not claim the browser keeps the identity',
-    !/is kept in this browser/.test(second.deviceNote()),
+    'and the note does not claim a stored key failed',
+    !/could not be reopened/.test(second.deviceNote()),
     second.deviceNote(),
   );
 }
@@ -398,9 +390,9 @@ stubPQ();
 //
 // The fix must not turn every unreadable record into 'page'. A sealed record
 // whose ciphertext will not decrypt is a genuine failure and keeps the alarm
-// word, and the old `public` kind -- what the tree before the fix wrote -- is a
-// record this build cannot use, so it is 'fresh' too rather than a silent
-// downgrade.
+// word. The old `public` kind -- what the tree before the first fix wrote -- is
+// a record with no secret in it, so it is named 'page': nothing went wrong and
+// nothing was there to reopen.
 {
   db.reset();
   setSubtle(realSubtle);
@@ -416,14 +408,15 @@ stubPQ();
 
   db.reset();
   setSubtle(realSubtle);
-  // The exact record the tree before the fix wrote for a WebCrypto key.
+  // The exact record the tree before the first fix wrote for a WebCrypto key:
+  // a public half and nothing else. Same fact as 'page' above.
   db.seed('id', 'self', { kind: 'public', pub: 'cHVi' });
   const legacy = await page();
   await legacy.ensureIdentity().catch(() => null);
   await settle();
   check(
-    "the old 'public' record is a broken record, not a page-only one",
-    legacy.state.device === 'fresh',
+    "the old 'public' record is a record with no secret, so it is 'page'",
+    legacy.state.device === 'page',
     legacy.state.device,
   );
 }
@@ -458,8 +451,9 @@ stubPQ();
     { before: keyA.fp, after: keyB.fp },
   );
 
-  // The WebCrypto path: the same label, the new key. This is the 'changed' a
-  // reload produces, and it is why the UI says the key is per page.
+  // The WebCrypto path, which is the half issue 63 is about: the same key comes
+  // back, so the same label holds the same fingerprint and nothing is 'changed'.
+  // A reload is not an attack, and this is the check that says so.
   db.reset();
   setSubtle(realSubtle);
   const webFirst = await page();
@@ -471,20 +465,18 @@ stubPQ();
   const webSecond = await page();
   const webB = await webSecond.ensureIdentity();
   await settle();
-  check('the WebCrypto key is a new key on the next load', webB.fp !== webA.fp, {
+  check('the WebCrypto key is the same key on the next load', webB.fp === webA.fp, {
     before: webA.fp,
     after: webB.fp,
   });
-  const changedPeer = { fp: webB.fp, name: 'peer', pin: '', pinLabel: '' };
+  const samePeer = { fp: webB.fp, name: 'peer', pin: '', pinLabel: '' };
   check(
-    "the label asked to hold the new key reads 'changed'",
-    webSecond.pinPeer(changedPeer, 'peer') === 'changed',
-    changedPeer.pin,
+    "the label asked to hold the reopened key still reads 'known', not 'changed'",
+    webSecond.pinPeer(samePeer, 'peer') === 'known',
+    samePeer.pin,
   );
-  // deviceWord is part of the fix; a tree without it is the tree before it, and
-  // that is a FAIL rather than a crash so the whole report still prints.
   const word = typeof webSecond.deviceWord === 'function' ? webSecond.deviceWord() : '<no deviceWord>';
-  check("and the page already said why, in its own device word: 'page only'", word === 'page only', word);
+  check('and the page says the key is kept, in its own device word', word === 'kept', word);
 }
 
 // ---- 5. the words themselves: the four device notes are four sentences
