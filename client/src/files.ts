@@ -580,7 +580,7 @@ function fileAcceptAuto(rec) {
     fileFinishIn(rec, 'gone');
     return;
   }
-  fileAcceptGo(rec, peer, false);
+  fileAcceptGo(rec, peer);
 }
 
 // A big file should not sit in the tab twice: with the File System Access API each
@@ -620,8 +620,7 @@ function fileDiskWrite(rec, bytes) {
     .then(() => writer.write(bytes))
     .catch(() => {
       fileDiskAbort(rec);
-      const peer = state.peers.get(rec.peerId);
-      if (peer && peer.keys) sealedSend(peer, { k: 'file', a: 'cancel', x: rec.x });
+      fileCancelBack(rec);
       fileFinishIn(rec, 'cancelled');
     });
 }
@@ -650,11 +649,11 @@ async function fileAccept(rec, button) {
     if (button) button.disabled = false;
     return;
   }
-  fileAcceptGo(rec, peer, ok);
+  fileAcceptGo(rec, peer);
 }
 
-function fileAcceptGo(rec, peer, disk) {
-  if (disk === null || !state.peers.has(peer.id) || !peer.keys) return;
+function fileAcceptGo(rec, peer) {
+  if (!state.peers.has(peer.id) || !peer.keys) return;
   rec.status = 'receiving';
   rec.got = 0;
   rec.expect = 0;
@@ -678,8 +677,7 @@ function fileRefuse(rec) {
 }
 
 function fileCancelIn(rec) {
-  const peer = state.peers.get(rec.peerId);
-  if (peer && peer.keys) sealedSend(peer, { k: 'file', a: 'cancel', x: rec.x });
+  fileCancelBack(rec);
   state.fileCancelled++;
   fileFinishIn(rec, 'cancelled');
 }
@@ -836,10 +834,18 @@ function fileArmIn(rec) {
   rec.timer = setTimeout(() => {
     rec.timer = 0;
     if (rec.status !== 'receiving') return;
-    const peer = state.peers.get(rec.peerId);
-    if (peer && peer.keys) sealedSend(peer, { k: 'file', a: 'cancel', x: rec.x });
+    fileCancelBack(rec);
     fileFinishIn(rec, 'cancelled');
   }, 20000);
+}
+
+// fileCancelBack tells the sender this page stopped the transfer: one sealed
+// cancel on the pair, and nothing when the pair has gone or has no keys yet. It
+// is the same word every abandoning path sends, so a cancel reads alike whether
+// a chunk would not seal, a disk write failed or the transfer went silent.
+function fileCancelBack(rec) {
+  const peer = state.peers.get(rec.peerId);
+  if (peer && peer.keys) sealedSend(peer, { k: 'file', a: 'cancel', x: rec.x });
 }
 
 // filePump sends one accepted offer to one peer: read a slice, seal it with the
