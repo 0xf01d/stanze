@@ -10,6 +10,7 @@
 */
 
 import { state } from './state.js';
+import { clamp } from './util.js';
 import { aadOf, b64d, b64e, fileAAD, fileHead, pqCall, pqModule, sealBatch } from './sealed.js';
 import { PART_MAX, posPartOf } from './part.js';
 import type { Point } from './proximity.js';
@@ -73,7 +74,7 @@ class OneEuro {
     // The step is clamped both ways: two draws in one millisecond are not a
     // divide by zero, and a tab hidden for a second is not a crawl the cutoff
     // should follow.
-    const dt = Math.max(0.001, Math.min(0.25, (now - this.at) / 1000));
+    const dt = clamp((now - this.at) / 1000, 0.001, 0.25);
     this.at = now;
     const rate = 1 / dt;
     const dx = (target - this.hat) * rate;
@@ -353,11 +354,11 @@ export function posFrame(
   part = '',
 ): PosFrame {
   const frame: PosFrame = {
-    x: Math.round(Math.max(0, Math.min(POS_MAX_POINT, x))),
-    y: Math.round(Math.max(0, Math.min(POS_MAX_POINT, y))),
+    x: Math.round(clamp(x, 0, POS_MAX_POINT)),
+    y: Math.round(clamp(y, 0, POS_MAX_POINT)),
     d: d === 1 || d === 2 || d === 3 ? d : 0,
-    a: Math.max(0, Math.min(POS_MAX_SHEET, Math.floor(Number(a) || 0))),
-    f: Math.max(0, Math.min(POS_MAX_FLAGS, Math.floor(Number(f) || 0))),
+    a: clamp(Math.floor(Number(a) || 0), 0, POS_MAX_SHEET),
+    f: clamp(Math.floor(Number(f) || 0), 0, POS_MAX_FLAGS),
     n: 0,
   };
   const at = typeof part === 'string' ? part.slice(0, PART_MAX) : '';

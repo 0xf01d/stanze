@@ -6,6 +6,11 @@
 type P2 = [number, number];
 type P3 = [number, number, number];
 
+// The band checks are the page's `clamp`, imported rather than spelled again: a
+// fit that hands a mask a scale or an angle out of its band is a bug, and one
+// spelling of the arithmetic is one place to look for it.
+import { clamp } from './util.js';
+
 // Model anchors. The eye centres are the fit; the rest is the drawing.
 const EYE_X = 0.152;
 const EYE_Y = 0.045;
@@ -39,6 +44,8 @@ const SHELL_DEPTH = 0.26;
 // The share of the frame size the shading sheet is drawn at.
 const SHEET_SCALE = 0.55;
 
+// The one clamp of an already bounded share: `clamp` in `util.ts` for a band
+// that is not zero to one, and this for the one that is.
 function clamp01(v: number) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -294,15 +301,15 @@ function fawkesFit(g): Fit | null {
   const down = -dot2([g.chin[0] - o[0], g.chin[1] - o[1]], ay);
   let sx = spanX > 1 ? spanX / (2 * EYE_X) : fw * 1.06;
   let sy = down > 1 ? down / (EYE_Y - FIT_CHIN_Y) : fh * 0.75;
-  sx = Math.min(Math.max(sx, fw * 0.9), fw * 1.14);
-  sy = Math.min(Math.max(sy, fh * 0.66), fh * 0.88);
+  sx = clamp(sx, fw * 0.9, fw * 1.14);
+  sy = clamp(sy, fh * 0.66, fh * 0.88);
 
   // The turn of the head, from the nose off the eye middle and from the two
   // outer eye corners: a turned head shows one side shorter than the other.
   const rel: P2 = [(g.nose ? g.nose[0] : o[0]) - o[0], (g.nose ? g.nose[1] : o[1]) - o[1]];
   const nxm = dot2(rel, ax) / sx;
   const nym = dot2(rel, ay) / sy;
-  const yawNose = Math.asin(Math.min(0.92, Math.max(-0.92, nxm / 0.3)));
+  const yawNose = Math.asin(clamp(nxm / 0.3, -0.92, 0.92));
   const oL: P2 = [g.eyeL[0][0] - o[0], g.eyeL[0][1] - o[1]];
   const oR: P2 = [g.eyeR[1][0] - o[0], g.eyeR[1][1] - o[1]];
   const oLx = dot2(oL, ax);
@@ -311,9 +318,9 @@ function fawkesFit(g): Fit | null {
   const dl = Math.abs(nAx - oLx),
     dr = Math.abs(oRx - nAx);
   const asym = dl + dr > 1 ? (dr - dl) / (dl + dr) : 0;
-  const yaw = Math.min(0.6, Math.max(-0.6, 0.55 * yawNose - 0.75 * asym));
+  const yaw = clamp(0.55 * yawNose - 0.75 * asym, -0.6, 0.6);
   // The tilt, from the nose sitting lower on the face when the head looks down.
-  const pitch = Math.min(0.3, Math.max(-0.3, (nym - NOSE_Y + 0.03) * 2.2));
+  const pitch = clamp((nym - NOSE_Y + 0.03) * 2.2, -0.3, 0.3);
 
   const f: Fit = { ox: o[0], oy: o[1], ax, ay, sx, sy, yaw, pitch, face: null, form: null };
   f.face = faceOf(f, g);
@@ -571,8 +578,8 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
   by = Math.max(-pad, Math.floor(by - pad));
   bx2 = Math.min(W + pad, Math.ceil(bx2 + pad));
   by2 = Math.min(H + pad, Math.ceil(by2 + pad));
-  const sw = Math.max(2, Math.min(1400, Math.round(bx2 - bx)));
-  const sh = Math.max(2, Math.min(1400, Math.round(by2 - by)));
+  const sw = clamp(Math.round(bx2 - bx), 2, 1400);
+  const sh = clamp(Math.round(by2 - by), 2, 1400);
 
   // The shell is shaded on a sheet at a share of the frame size and scaled up
   // with smoothing, so the fills cost less and no facet shows.
@@ -904,7 +911,7 @@ function holePath(c: CanvasRenderingContext2D, f: Fit, s: number, grow = 1) {
 // chin, so a long face and a short one both carry a mask that fits.
 function mouthSize(f: Fit) {
   const half = Math.abs(f.face.mouthR[0] - f.face.mouthL[0]) / 2;
-  return Math.min(Math.max(half || 0.24, 0.17), 0.34);
+  return clamp(half || 0.24, 0.17, 0.34);
 }
 
 function paintMask(c: CanvasRenderingContext2D, f: Fit) {

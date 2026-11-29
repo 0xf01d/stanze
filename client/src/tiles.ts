@@ -6,6 +6,8 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
+// A dragged box is held to its frame, and the band is the page's `clamp`.
+import { clamp } from './util.js';
 import { wireAdmit, wireDots } from './host.js';
 import { updateButtons } from './audio.js';
 import { remoteIdle } from './positions.js';
@@ -558,14 +560,8 @@ export function wirePipDrag() {
       box.style.bottom = 'auto';
     }
     const frame = drag.frame;
-    const x = Math.min(
-      Math.max(event.clientX - drag.grabX - frame.left, 0),
-      Math.max(0, frame.width - drag.w),
-    );
-    const y = Math.min(
-      Math.max(event.clientY - drag.grabY - frame.top, 0),
-      Math.max(0, frame.height - drag.h),
-    );
+    const x = clamp(event.clientX - drag.grabX - frame.left, 0, Math.max(0, frame.width - drag.w));
+    const y = clamp(event.clientY - drag.grabY - frame.top, 0, Math.max(0, frame.height - drag.h));
     box.style.left = `${x}px`;
     box.style.top = `${y}px`;
   });

@@ -4,7 +4,7 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
-import { disconnectQuietly, stopQuietly } from './util.js';
+import { disconnectQuietly, clamp, stopQuietly } from './util.js';
 import { newAudioCtx } from './audio.js';
 
 // ---------------------------------------------------------------- sound effects
@@ -117,7 +117,7 @@ export function playSfx(name, rate = 1) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = SFX_RATE * Math.max(0, Math.min(1, rate));
+    gain.gain.value = SFX_RATE * clamp(rate, 0, 1);
     src.connect(gain);
     gain.connect(ctx.destination);
     src.onended = () => {

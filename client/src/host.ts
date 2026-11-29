@@ -4,7 +4,7 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
-import { isAdmin } from './util.js';
+import { clamp, isAdmin } from './util.js';
 import { ownTile } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { attach } from './devices.js';
@@ -133,8 +133,7 @@ export function wireDots(host) {
       // The popup stays under its row and moves up when the screen has no room.
       const r = dots.getBoundingClientRect();
       const width = Math.min(300, window.innerWidth - 16);
-      menu.style.left =
-        Math.round(Math.max(4, Math.min(r.left, window.innerWidth - width - 4))) + 'px';
+      menu.style.left = Math.round(clamp(r.left, 4, window.innerWidth - width - 4)) + 'px';
       const below = r.bottom + 2;
       const height = menu.offsetHeight;
       const top =

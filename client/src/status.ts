@@ -32,6 +32,7 @@
 */
 
 import { state } from './state.js';
+import { clamp } from './util.js';
 
 // The four words of the wire. `silent` is a word another build may send about a
 // microphone it gated; this page never picks it and never derives it, but a word
@@ -191,7 +192,7 @@ export function statusIdleStep(now: number = Date.now()): boolean {
 // it follows `idleMs` so a test that shortens the window is not made to wait
 // five seconds for a check the page already knows the answer to.
 function idleEvery(): number {
-  return Math.max(100, Math.min(5000, Math.floor(Number(state.idleMs) / 4) || 100));
+  return clamp(Math.floor(Number(state.idleMs) / 4) || 100, 100, 5000);
 }
 
 // statusIdleStart arms the one timer of the derivation. It is started by the

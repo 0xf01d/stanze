@@ -10,6 +10,7 @@
 */
 
 import { ROOM_RE } from './config.js';
+import { clamp } from './util.js';
 import { mapStem, partMapPath } from './part.js';
 // The zone list and its point lookup are read through the namespace as well as
 // by name: the annotation of `zoneGrid` is the import type, so the rest of the
@@ -1124,7 +1125,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
 
   const paint = (target: CanvasRenderingContext2D, layer: any, data: number[]) => {
     const opacity = layer.opacity === undefined ? 1 : Number(layer.opacity);
-    const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
+    const alpha = Number.isFinite(opacity) ? clamp(opacity, 0, 1) : 1;
     const count = Math.min(data.length, width * height);
     for (let i = 0; i < count; i++) {
       const gid = gidOf(Number(data[i]) || 0);
@@ -1244,7 +1245,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
         sy: fsy,
         row(x: number, y: number) {
           if (!Number.isFinite(y)) return 0;
-          return Math.max(0, Math.min(height - 1, Math.floor(y / th)));
+          return clamp(Math.floor(y / th), 0, height - 1);
         },
         // The bottom of a guest is the lowest pixel it draws, which is the foot
         // line plus the rim of the halo under it. A sprite reaches h pixels up
@@ -1257,7 +1258,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
         cover(x: number, y: number, h: number, halo: number) {
           if (!Number.isFinite(y)) return 0;
           const bottom = Math.floor(y + Math.max(0, Math.round(halo)));
-          return Math.max(0, Math.min(height - 1, Math.floor(bottom / th)));
+          return clamp(Math.floor(bottom / th), 0, height - 1);
         },
       };
     }

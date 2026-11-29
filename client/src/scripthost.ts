@@ -129,6 +129,9 @@ import { ZONE_ID, ZONE_ID_MAX, ZONE_NAME_MAX } from './zones.js';
 // must not walk to either, and the frame's own copy is held to it by a Go test
 // for the same reason the zone alphabet is.
 import { ROOM_RE } from './config.js';
+// A script's place and its numbered fields are held to a band, and the band is
+// the page's `clamp`, imported rather than spelled again here.
+import { clamp } from './util.js';
 
 export { NPC_MAX };
 
@@ -574,12 +577,10 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // this tree walks at, so it can not be mistaken for one.
       const raw = Number(data.speed);
       const speed =
-        Number.isFinite(raw) && raw > 0
-          ? Math.min(Math.max(raw, PLAYER_SPEED_MIN), PLAYER_SPEED_MAX)
-          : 0;
+        Number.isFinite(raw) && raw > 0 ? clamp(raw, PLAYER_SPEED_MIN, PLAYER_SPEED_MAX) : 0;
       const spot = {
-        x: Math.round(Math.min(Math.max(x, 0), PLAYER_POS_MAX)),
-        y: Math.round(Math.min(Math.max(y, 0), PLAYER_POS_MAX)),
+        x: Math.round(clamp(x, 0, PLAYER_POS_MAX)),
+        y: Math.round(clamp(y, 0, PLAYER_POS_MAX)),
         speed,
       };
       moves.push(spot);
@@ -646,7 +647,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const raw = Number(data.ms);
       const ms =
         Number.isFinite(raw) && raw > 0
-          ? Math.min(Math.max(raw, CONTROLS_HOLD_MS_MIN), CONTROLS_HOLD_MS_MAX)
+          ? clamp(raw, CONTROLS_HOLD_MS_MIN, CONTROLS_HOLD_MS_MAX)
           : CONTROLS_HOLD_MS_DEFAULT;
       holdsAsked.push({ ms });
       if (holdsAsked.length > PLAYER_MOVES_KEPT) holdsAsked.shift();
@@ -868,8 +869,8 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const py = Number(y);
       if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
       const spot = {
-        x: Math.round(Math.min(Math.max(px, 0), PLAYER_POS_MAX)),
-        y: Math.round(Math.min(Math.max(py, 0), PLAYER_POS_MAX)),
+        x: Math.round(clamp(px, 0, PLAYER_POS_MAX)),
+        y: Math.round(clamp(py, 0, PLAYER_POS_MAX)),
       };
       const key = spot.x + ',' + spot.y;
       if (key === lastPos) return false;

@@ -40,6 +40,7 @@
 // and `npcCleanName` — are imported from the same file for the same reason: this
 // module used to keep a second copy and a comment saying the copies matched.
 import { NPC_MAX, npcCleanName, npcSlug } from './bounds.js';
+import { clamp } from './util.js';
 export { NPC_MAX, npcCleanName, npcSlug };
 
 // NPC_KEY is the prefix of every figure's avatar key. It holds a character no
@@ -97,8 +98,8 @@ export function npcSpots(
     const x = record.x;
     const y = record.y;
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    const px = Math.round(Math.max(0, Math.min(width, x)));
-    const py = Math.round(Math.max(0, Math.min(height, y)));
+    const px = Math.round(clamp(x, 0, width));
+    const py = Math.round(clamp(y, 0, height));
     const cell = npcCell(px, py);
     // Two figures on one square draw as one, and a square a guest holds is the
     // guest's: a script can not stand a figure on either.
