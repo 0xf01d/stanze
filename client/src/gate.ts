@@ -1067,23 +1067,29 @@ export function sealedSendCand(peer, cand) {
 // where it costs no sequence number and no pair restart.
 export const ENC_MAX = 96 * 1024 + 2;
 
-// sealedSend seals one object for one pair and writes it. A frame the relay
-// would refuse is stopped here: spending a sequence number on it would desync
-// both counters for the rest of the call, and the restart that follows would
-// report a link that keeps failing rather than a payload that is too large.
-// `padPayload` rounds a large payload up, so the check runs on the sealed
+// sealedPlain is the half of a seal that depends on the object alone: the
+// padding, the JSON text the padding leaves, and the base64 of its bytes. A
+// broadcast pays for it once and hands the same string to every pair, because
+// the plaintext of one broadcast is the same bytes for every guest.
+function sealedPlain(obj: any) {
+  return b64e(sealUtf8.encode(padPayload(obj)));
+}
+
+// sealedWrite seals one encoded plaintext for one pair and writes it. A frame
+// the relay would refuse is stopped here: spending a sequence number on it would
+// desync both counters for the rest of the call, and the restart that follows
+// would report a link that keeps failing rather than a payload that is too
+// large. `padPayload` rounds a large payload up, so the check runs on the sealed
 // result and not on the object it was made from.
-export function sealedSend(peer, obj) {
-  // The sink asks whether the blob can be sealed at all, not whether the room
-  // wants it sent: `admit` and `held` travel to a pair the room holds out, so
-  // this must stay the keys-only rule. The decision about room content belongs
-  // to the caller, which asks `reachable`.
-  if (!announceable(peer)) return;
+//
+// The key, the AAD and the sequence number are built here, per pair: they are
+// the only part of a frame that differs between the guests of one broadcast.
+function sealedWrite(peer: any, pt: string) {
   const seq = peer.seqOut + 1;
   const out = pqCall((json) => pqModule().seal(json), {
     key: b64e(peer.keys.sendChat),
     aad: b64e(chatAAD(peer.id, seq, state.idKey && state.idKey.pub, peer.pub && peer.pub.id)),
-    pt: b64e(sealUtf8.encode(padPayload(obj))),
+    pt,
   });
   if (!out || !out.b) return;
   if (out.b.length > ENC_MAX) {
@@ -1097,11 +1103,34 @@ export function sealedSend(peer, obj) {
   sealedSendOpaque(peer.id, { k: 'app', q: seq, b: out.b });
 }
 
+// sealedSend seals one object for one pair and writes it, for a caller that has
+// one recipient: a name, an SDP, a candidate, a file notice. A broadcast goes
+// through `toSealed`, which pays for the padding once.
+export function sealedSend(peer, obj) {
+  // The sink asks whether the blob can be sealed at all, not whether the room
+  // wants it sent: `admit` and `held` travel to a pair the room holds out, so
+  // this must stay the keys-only rule. The decision about room content belongs
+  // to the caller, which asks `reachable`.
+  if (!announceable(peer)) return;
+  sealedWrite(peer, sealedPlain(obj));
+}
+
 // toSealed sends one sealed message to every guest the room has let in. A guest
 // the room still holds out keeps its keys from the handshake, so this is the
 // second rule and not a missing key: news of the room is for the room.
+//
+// Only the pair half of a frame differs between guests. Padding and encoding
+// the payload inside the loop paid for the same 16 KiB of plaintext once per
+// recipient, so it is worked out on the first reachable pair and handed to the
+// rest. It stays lazy on purpose: a payload the padding refuses throws where it
+// threw before, on the first pair that would have been sent to, and never on a
+// broadcast that reaches nobody.
 export function toSealed(obj) {
-  forEachReachable(state.peers, (peer) => sealedSend(peer, obj));
+  let pt: string | null = null;
+  forEachReachable(state.peers, (peer) => {
+    if (pt === null) pt = sealedPlain(obj);
+    sealedWrite(peer, pt);
+  });
 }
 
 export function sendSealedChat() {
