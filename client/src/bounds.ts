@@ -387,17 +387,24 @@ export const ROOM_LOAD_MAX = 256;
 export const ROOM_LOADS_KEPT = 20;
 export const ROOM_TILES_KEPT = 20;
 
+// matched is the one shape every alphabet in this file is read by: the value
+// when it is a string the pattern accepts, and an empty string otherwise. It is
+// matched and never repaired, which is the rule a name off a frame is held to.
+function matched(raw: unknown, pattern: RegExp): string {
+  return typeof raw === 'string' && pattern.test(raw) ? raw : '';
+}
+
 // One cell a script asked to repaint, and one repaint request: a layer, which is
 // the empty string for "the map's own floor", and the cells. The cap on the list
 // is the host's and the cells are whole map cells by the time this type exists.
 export type RoomCell = { x: number; y: number; gid: number };
 export type RoomPaint = { layer: string; cells: RoomCell[] };
 
-// roomLayer answers the layer a repaint names, or an empty string. It is the
-// same rule as `uiId`: a name outside the alphabet is not repaired into one,
-// because a layer a page guessed at is a layer the map did not name.
-export function roomLayer(raw: unknown): string {
-  return typeof raw === 'string' && ROOM_LAYER.test(raw) ? raw : '';
+// roomLayer answers the layer a repaint names, or an empty string: a name
+// outside the alphabet is not repaired into one, because a layer a page guessed
+// at is a layer the map did not name.
+function roomLayer(raw: unknown): string {
+  return matched(raw, ROOM_LAYER);
 }
 
 // roomAsk answers the text a `WA.room.load` call may carry, or an empty string.
@@ -430,9 +437,10 @@ export function roomAsk(raw: unknown): string {
 // NaN, which is not a whole number, which is a refusal.
 export function roomTiles(raw: unknown, layer: unknown): RoomPaint | null {
   // A layer the script did not name is the map's own floor, which the page
-  // resolves; a layer it named must be inside the alphabet or nothing is sent.
-  if (layer !== undefined && layer !== null && layer !== '' && !roomLayer(layer)) return null;
+  // resolves; a layer it named must be inside the alphabet or nothing is sent,
+  // and one empty string and no layer at all both name the floor.
   const named = roomLayer(layer);
+  if (!named && layer !== undefined && layer !== null && layer !== '') return null;
   const list = Array.isArray(raw) ? raw : [];
   if (!list.length || list.length > ROOM_TILES_MAX) return null;
   const cells: RoomCell[] = [];
@@ -491,7 +499,7 @@ export function uiLabel(raw: unknown): string {
 // this page will not name, so a map that wants its row back has to spell it the
 // way the page reads it.
 export function uiId(raw: unknown): string {
-  return typeof raw === 'string' && UI_ID.test(raw) ? raw : '';
+  return matched(raw, UI_ID);
 }
 
 // uiClass answers the one class of a message box's button. WorkAdventure names
