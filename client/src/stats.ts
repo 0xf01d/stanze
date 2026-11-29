@@ -64,12 +64,20 @@ export function clearStatsPanel() {
 
 // bitrate turns two samples of one byte counter into kbit/s. The first sample of
 // a counter, and one that does not move the clock forward, yields 0.
-export function bitrate(last, report, field) {
-  const bytes = report[field] || 0;
-  const ts = report.timestamp || 0;
+// sample takes the last value of one counter and stores this report's, keyed by
+// the report and the field so one tick can read two fields of one entry. It
+// answers what the counter was, or undefined for a first sample.
+function sample(last, report, field, value) {
   const key = `${report.id || report.type + ':' + report.kind}:${field}`;
   const prev = last.get(key);
-  last.set(key, { bytes, ts });
+  last.set(key, { bytes: value, ts: report.timestamp || 0 });
+  return prev;
+}
+
+function bitrate(last, report, field) {
+  const bytes = report[field] || 0;
+  const ts = report.timestamp || 0;
+  const prev = sample(last, report, field, bytes);
   if (!prev || !(ts > prev.ts)) return 0;
   const kbit = ((bytes - prev.bytes) * 8) / (ts - prev.ts);
   return kbit > 0 ? Math.round(kbit) : 0;
@@ -84,9 +92,7 @@ function isDirectType(type) {
 function counterDelta(last, report, field) {
   const value = report[field];
   if (typeof value !== 'number') return null;
-  const key = `${report.id || report.type + ':' + report.kind}:${field}`;
-  const prev = last.get(key);
-  last.set(key, { bytes: value, ts: report.timestamp || 0 });
+  const prev = sample(last, report, field, value);
   return prev ? value - prev.bytes : null;
 }
 
