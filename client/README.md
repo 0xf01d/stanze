@@ -20,7 +20,7 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/boot.ts](src/boot.ts) | 1196 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
-| [src/follow.ts](src/follow.ts) | 351 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
+| [src/follow.ts](src/follow.ts) | 553 | Following another guest: the target kept, the path re-planned on a budget, the stop inside the pair's own earshot, and the word for a follow that ended. |
 | [src/megaphone.ts](src/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 192 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
 | [src/roomapi.ts](src/roomapi.ts) | 216 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
@@ -92,7 +92,7 @@ module in `src` has no row yet.
 | [src/path.ts](src/path.ts) | 407 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 273 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
-| [src/proximity.ts](src/proximity.ts) | 275 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
+| [src/proximity.ts](src/proximity.ts) | 315 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 | [src/positions.ts](src/positions.ts) | 606 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 980 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/playerapi.ts](src/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
@@ -103,7 +103,7 @@ module in `src` has no row yet.
 | [src/navapi.ts](src/navapi.ts) | 345 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/uiapi.ts](src/uiapi.ts) | 363 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/roomworld.ts](src/roomworld.ts) | 1969 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/roomworld.ts](src/roomworld.ts) | 1991 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/presence.ts](src/presence.ts) | 536 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/sidepanel.ts](src/sidepanel.ts) | 347 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/status.ts](src/status.ts) | 206 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
@@ -130,6 +130,7 @@ module in `src` has no row yet.
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
 | [tools/derive-room-test.mjs](tools/derive-room-test.mjs) | Pins the room key derivation: the call returns to the page at once while a worker derives, the worker answer equals the synchronous `roomW`, and a superseded derivation never installs its scalar. |
+| [tools/follow-earshot-test.mjs](tools/follow-earshot-test.mjs) | Pins issue #251: the radius the pair rule reports is the gap a follower parks at, a follower lands inside the area it followed into, and a follow that ends or stands out of earshot says so. |
 
 ## Checks
 

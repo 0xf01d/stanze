@@ -144,13 +144,47 @@ export type FollowOut = {
 //   far       still no route after four plans: a cut the walk can never reach
 //   foreign   a route this follow did not plan, or a place a script asked for
 //   hand      a walk key held: the guest at the keyboard is steering
-export type FollowEnd = '' | 'reach' | 'refused' | 'beyond' | 'blocked' | 'far' | 'foreign' | 'hand';
+export type FollowEnd =
+  '' | 'reach' | 'refused' | 'beyond' | 'blocked' | 'far' | 'foreign' | 'hand';
 
 // OUT_EPS_PX is how far past the pair's radius a follower may stand and still be
 // counted inside it. The rule hears a pair at or inside its radius, and a walk
 // lands within a pixel of any line drawn through the map, so a pixel over is read
 // as at the radius: a note that flickers at the boundary is worse than no note.
 const OUT_EPS_PX = 1;
+
+// END_NOTE is the sentence a page says for each end, and it is here beside the
+// words it explains rather than in the page that paints it: an end is this
+// module's fact, and a caller that had to spell seven sentences for it would be a
+// second reading of `FollowEnd`. `endNote` answers '' for a follow that has not
+// ended, which is how a caller tells "ended, and why" from "still on".
+const END_NOTE: { [end: string]: (label: string) => string } = {
+  hand: (label) => 'stopped following ' + label + ': your hands are on the keys',
+  reach: (label) => 'stopped following ' + label + ': too far behind to catch up',
+  beyond: (label) => 'stopped following ' + label + ': they left the room',
+  blocked: (label) => 'stopped following ' + label + ': no way through to them',
+  far: (label) => 'stopped following ' + label + ': no path that gets any closer',
+  foreign: (label) => 'stopped following ' + label + ': you walked somewhere else',
+  refused: (label) => 'stopped following ' + label + ': nothing to stand beside',
+};
+
+// endNote is the one sentence for one end of a follow, ready to be painted.
+export function endNote(end: FollowEnd, label: string): string {
+  const say = END_NOTE[end];
+  if (!say) return '';
+  return say(label || 'them');
+}
+
+// followNote is the line for a follow that is still on: whom this page walks
+// after, the tap that lets them go, and — when the pair rule says the two are too
+// far apart to hear each other — the fact that walking closer is what fixes it.
+// It is here with `endNote` so the whole vocabulary of the note line is one file's,
+// and so a page that adds a reason to stop does not have to find a second place to
+// spell it.
+export function followWord(label: string, out: boolean): string {
+  const word = 'following ' + (label || 'them') + ', tap them again to stop';
+  return out ? word + ' — out of earshot, walk closer' : word;
+}
 
 // parkGap is the distance this follow stops at, given the radius the pair rule
 // measured the two guests against (`proximity.ts` `Pair.reach`).
@@ -174,9 +208,11 @@ export function parkGap(reach: number): number {
 // inEarshot answers whether a follower standing `gap` from the guest is inside
 // the radius the pair is judged by. It is a comparison of the one number the
 // judge reported and not a second copy of the rule: a radius of 0 (silence, a
-// capped area) and an Infinity (a meeting room, the podium) are both read here,
-// and both are the judge's word for this pair.
+// capped area) is no earshot at any distance, an Infinity (a meeting room, the
+// podium) is earshot at every distance, and a number is a number. All three are
+// the judge's own word for this pair.
 export function inEarshot(gap: number, reach: number): boolean {
+  if (!(reach > 0)) return false;
   return gap <= reach + OUT_EPS_PX;
 }
 
@@ -255,6 +291,14 @@ export class Follow {
   private park = FOLLOW_GAP_PX;
   private reach = Infinity;
   out = false;
+  // retune is set when the pair's radius moved the gap under this follow: the
+  // plan the last budget made was cut for the old gap, so one plan is spent at
+  // once rather than waiting out a budget the follower can not afford to wait for
+  // (a guest that steps into a narrow area leaves the follower outside it, and
+  // five ticks of standing there is a pair that looks together and is not heard).
+  // A radius moves on a crossing of an area boundary, not per frame, so this is a
+  // plan per crossing and not a search loop.
+  private retune = false;
   // end is why the last follow stopped, and '' while one is on. It is written
   // once, on the tick that stops the follow, and cleared by `start`, so a line
   // painted on every tick after that still has the word.
@@ -287,6 +331,7 @@ export class Follow {
     this.park = FOLLOW_GAP_PX;
     this.reach = Infinity;
     this.out = false;
+    this.retune = false;
     this.end = '';
     return true;
   }
@@ -308,6 +353,7 @@ export class Follow {
     this.stuck = 0;
     this.from = null;
     this.out = false;
+    this.retune = false;
     this.end = '';
   }
 
@@ -389,11 +435,12 @@ export class Follow {
     // Nothing a second search could find, so none is run.
     if (tile === this.tile && walker.route.on) return this.answer('walking', gap);
     if (tile === this.tile && this.settled) return this.answer('waiting', gap);
-    const due = now - this.at >= FOLLOW_REPLAN_MS;
+    const due = now - this.at >= FOLLOW_REPLAN_MS || this.retune;
     // Inside the budget with no route to walk on: standing is the honest answer,
     // because a plan now is a plan the budget says this follow can not afford
-    // yet. A route still being walked is the `walking` above and needs no plan
-    // either.
+    // yet — unless the pair's radius just moved the gap, which is a plan the
+    // follower can not afford to put off. A route still being walked is the
+    // `walking` above and needs no plan either.
     if (!due) return this.answer(walker.route.on ? 'walking' : 'waiting', gap);
     // The give-up rule, judged before this plan overwrites the memory the last one
     // left. A plan that ran while the walker had not moved a pixel, toward a guest
@@ -412,6 +459,7 @@ export class Follow {
     this.tile = tile;
     this.plans++;
     this.settled = false;
+    this.retune = false;
     // No route at all: the guest is behind a wall this map has no way round, or
     // off a part of the map the router refuses. The follow ends, the walker is
     // stopped where it stands, and the note says why.
@@ -442,12 +490,24 @@ export class Follow {
   }
 
   // settle turns the pair's radius into the gap this follow parks at, and keeps
-  // it: `stopGap` is what the note line names and what the next tick's cut uses.
-  // A tick that ends the follow before planning still settles here, so a guest
-  // whose follow just failed still reads the distance the pair was given.
+  // it: `stopGap` is the distance this follow is standing off at, which the tests
+  // read, and `park` is what the next cut uses.
+  //
+  // A radius that changed the gap invalidates the plan the last settle left: the
+  // follower walked to a place that was close enough for the old gap and is not
+  // for the new one (a guest that stepped into a narrow area, or out of one), so
+  // the skip is dropped and the walk is re-planned instead of standing there. The
+  // route already under way is kept — `aim` is still this follow's own — so the
+  // plan is a re-cut and not a foreign route.
   private settle(reach: number): number {
-    this.park = parkGap(reach);
-    return this.park;
+    const park = parkGap(reach);
+    if (park !== this.park) {
+      this.settled = false;
+      this.tile = '';
+      this.retune = true;
+    }
+    this.park = park;
+    return park;
   }
 
   // answer is the tick's answer for a follow that is still on: the step, no end

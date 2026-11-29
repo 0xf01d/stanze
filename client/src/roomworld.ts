@@ -25,7 +25,7 @@ import {
 import { Guest, Point, Proximity } from './proximity.js';
 import { onPodium } from './megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
-import { Follow, FOLLOW_GAP_PX } from './follow.js';
+import { Follow, endNote, followWord } from './follow.js';
 import { Zone, ZoneGrid, ZoneWatch, audienceZone } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
@@ -335,46 +335,21 @@ function tapGuest(id: string): boolean {
 // key a guest has to know. A page that follows nobody paints the walking line
 // back and nothing else, which is the state every map starts and ends in.
 //
-// Two more sentences, both issue #251 and both about a silence a guest would
-// otherwise mistake for a broken microphone. A follow that has ended says why it
-// ended (`follow.ts` `FollowEnd`), because a follow that stops on a wall, on a
-// chase past FOLLOW_MAX_PX or on a hand on the keys leaves the pair exactly as far
-// apart as it was: the guest has to read that the walk stopped, not watch the
-// audio do the same thing. A follow that is still on but standing outside the
-// earshot the pair rule gives it says *that*, so a pair parked one pixel too far
-// is a sentence and not a mystery. Neither sentence is a routing decision: audio
-// is `proximity.ts`'s, and this line only names what it already decided.
+// Two sentences more follow the same line, both issue #251: a follow that has
+// ended says why (`follow.ts` `endNote`), and one still on but outside the earshot
+// the pair rule gives it says *that*. Audio is not routed here.
 //
 // One node and no new markup: the note is where a page already speaks about the
 // map, and a second line over it would fight it for the same corner.
 const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the presence line';
 
-// END_NOTE is the sentence for each end `follow.ts` can report. It is written out
-// here rather than in `follow.ts` because a word for a guest is this file's
-// business — the follow's is the camera-side fact of *why* — and because the
-// reason a follow ended is the reason a page says it, one sentence each.
-const END_NOTE: { [end: string]: (label: string) => string } = {
-  hand: (label) => 'stopped following ' + label + ': your hands are on the keys',
-  reach: (label) => 'stopped following ' + label + ': too far behind to catch up',
-  beyond: (label) => 'stopped following ' + label + ': they left the room',
-  blocked: (label) => 'stopped following ' + label + ': no way through to them',
-  far: (label) => 'stopped following ' + label + ': no path that gets any closer',
-  foreign: (label) => 'stopped following ' + label + ': you walked somewhere else',
-  refused: (label) => 'stopped following ' + label + ': nothing to stand beside',
-};
-
 // followLine answers the note line for one follow: the walking line when nobody
-// is followed, the end sentence when the last follow stopped, and otherwise whom
-// is followed, with the out-of-earshot word when that is true.
+// is followed, the sentence for the end when the last follow stopped, and the line
+// for a follow that is on. Both words are `follow.ts`'s (`endNote`, `followWord`),
+// so this file spells neither and a new reason to stop is one edit in one place.
 function followLine(label: string): string {
-  if (!follow.on) {
-    const end = END_NOTE[follow.end];
-    if (end) return end(label || 'them');
-    return WALK_NOTE;
-  }
-  const word = 'following ' + label + ', tap them again to stop';
-  if (!follow.out) return word;
-  return word + ' — out of earshot, walk closer';
+  if (!follow.on) return endNote(follow.end, label) || WALK_NOTE;
+  return followWord(label, follow.out);
 }
 
 function paintFollow() {
@@ -1162,13 +1137,10 @@ function tickHold(v: WorldView) {
 //
 // The radius the pair is judged by is read from `proximity` and handed in, never
 // worked out here or in `follow.ts` (issue #251): `reachOf` answers the number
-// `judge` measured the last pair against, so the place a follower stops at and
-// the reach that decides whether it hears are one rule read once. The judgement
-// of *this* tick runs a few lines below, so the number is one tick old — a fifth
-// of a second, during which a guest walking 200 px/s covers 40 px; the follow's
-// own gap carries that: `parkGap` takes the slack off the radius, and a radius
-// that appeared under the guest's feet is followed on the next tick, before the
-// follower has finished its route.
+// `judge` measured the last pair against, so where a follower stops and whether
+// it hears are one rule read once. That judgement runs a few lines below, so the
+// number is a tick old — a fifth of a second, 40 px of a walking guest — which
+// `parkGap`'s slack and the next tick's plan cover.
 function tickFollow(v: WorldView, w: Walker) {
   if (!follow.on) {
     paintFollow();
@@ -1800,16 +1772,16 @@ export function worldHook() {
       };
     },
     // follow is the follow of issue #18 as a browser test reads it: whom this
-    // page follows, how many routes the follow has planned, and whether it is on.
-    // The two writers are the same two a guest has: `follow` is the tap on a
-    // guest (the second tap on the same guest stops), and `unfollow` is the way
-    // out a guest has without hunting for the guest again.
+    // page follows, how many routes it has planned, and whether it is on. `gap` is
+    // the distance it is parking at — the pair's own, not a constant (#251) — and
+    // `out`/`end` are what the note line says. The two writers are the two a guest
+    // has: `follow` is the tap on a guest, and `unfollow` the way out.
     follow: () => ({
       id: follow.id,
       on: follow.on,
       plans: follow.plans,
       note: followNote,
-      gap: FOLLOW_GAP_PX,
+      gap: follow.stopGap,
     }),
     followGuest: (id: string) => tapGuest(String(id || '')),
     unfollow: () => {
