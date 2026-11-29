@@ -60,7 +60,8 @@ globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
     const { id, msg, sig } = JSON.parse(json);
     const priv = keys.get(id);
     try {
-      const ok = !!priv && nodeVerify(null, Buffer.from(msg, 'base64'), priv, Buffer.from(sig, 'base64'));
+      const ok =
+        !!priv && nodeVerify(null, Buffer.from(msg, 'base64'), priv, Buffer.from(sig, 'base64'));
       return JSON.stringify({ ok });
     } catch {
       return JSON.stringify({ ok: false });
@@ -123,13 +124,29 @@ function roomChain() {
   const seed = linkFor(0, [ROOT], [ROOT_FP], ROOT_PUB, ROOT);
   const one = linkFor(1, [ROOT, ADMIN], [ROOT_FP, ADMIN_FP], ROOT_PUB, ROOT);
   const two = linkFor(2, [ROOT, ADMIN, OTHER], [ROOT_FP, ADMIN_FP, ''], ADMIN_PUB, ADMIN);
-  const three = linkFor(3, [ROOT, ADMIN, OTHER, THIRD], [ROOT_FP, ADMIN_FP, '', ''], ADMIN_PUB, ADMIN);
+  const three = linkFor(
+    3,
+    [ROOT, ADMIN, OTHER, THIRD],
+    [ROOT_FP, ADMIN_FP, '', ''],
+    ADMIN_PUB,
+    ADMIN,
+  );
   return { seed, one, two, three };
 }
 
 function frameOf(top, links, extra = {}) {
   return Object.assign(
-    { k: 'claim', n: top.n, admins: top.admins, by: top.by, sig: top.sig, cn: top.n, ci: 0, ct: 1, c: links },
+    {
+      k: 'claim',
+      n: top.n,
+      admins: top.admins,
+      by: top.by,
+      sig: top.sig,
+      cn: top.n,
+      ci: 0,
+      ct: 1,
+      c: links,
+    },
     extra,
   );
 }
@@ -193,7 +210,9 @@ function adopt(peer, obj) {
   check(
     'the frame carries the run from the seed',
     !!claims[0] && Array.isArray(claims[0].c) && claims[0].c[0].n === 0,
-    claims[0] && Array.isArray(claims[0].c) ? { first: claims[0].c[0].n, links: claims[0].c.length } : null,
+    claims[0] && Array.isArray(claims[0].c)
+      ? { first: claims[0].c[0].n, links: claims[0].c.length }
+      : null,
   );
 
   // The newcomer, and only the follower's own frames.
@@ -312,8 +331,13 @@ function adopt(peer, obj) {
   );
   check(
     'and every slice it emits is inside its own cut',
-    slices.every((slice) => slice.length <= chain.CHAIN_SLICE && chain.sliceText(slice) <= chain.SLICE_BYTES),
-    { maxLinks: Math.max(...slices.map((s) => s.length)), maxBytes: Math.max(...slices.map(chain.sliceText)) },
+    slices.every(
+      (slice) => slice.length <= chain.CHAIN_SLICE && chain.sliceText(slice) <= chain.SLICE_BYTES,
+    ),
+    {
+      maxLinks: Math.max(...slices.map((s) => s.length)),
+      maxBytes: Math.max(...slices.map(chain.sliceText)),
+    },
   );
 
   // At a two-admin step the link is 323 bytes, so CHAIN_SLICE is what bites.

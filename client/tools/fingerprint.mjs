@@ -44,7 +44,9 @@ const clientDir = path.resolve(here, '..');
 // PAIR_SRC points at another copy of the sources, which is how a test is run
 // against the tree before a change: the table has to come from the same tree as
 // the code being checked.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 
 // config.ts is a constant table with no imports of its own, but it is
 // TypeScript, so node can not read it directly. esbuild is the client's own
@@ -55,7 +57,13 @@ const bundle = path.join(bundleDir, 'config.mjs');
 
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [path.join(srcDir, 'config.ts'), '--bundle', '--format=esm', '--log-level=error', '--outfile=' + bundle],
+  [
+    path.join(srcDir, 'config.ts'),
+    '--bundle',
+    '--format=esm',
+    '--log-level=error',
+    '--outfile=' + bundle,
+  ],
   { stdio: 'inherit' },
 );
 
@@ -75,7 +83,9 @@ process.on('exit', () => {
 // time through the page's alphabet, and the twenty letters are grouped for
 // reading aloud.
 export function fpOf(pub) {
-  const digest = createHash('sha256').update(Buffer.from(String(pub), 'base64')).digest();
+  const digest = createHash('sha256')
+    .update(Buffer.from(String(pub), 'base64'))
+    .digest();
   let bits = '';
   for (const byte of digest) bits += byte.toString(2).padStart(8, '0');
   let out = '';

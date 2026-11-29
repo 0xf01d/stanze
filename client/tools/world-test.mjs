@@ -90,7 +90,10 @@ const MINI = { width: 2, height: 3, tilewidth: 32, tileheight: 32, layers: [], t
 // The files the fake server holds. `office.tmj` is the shipped fallback, read
 // from disk so the fallback is judged against the bytes the tree ships.
 const FILES = new Map([
-  ['/world/maps/office.tmj', fs.readFileSync(path.join(clientDir, '../static/world/maps/office.tmj'), 'utf8')],
+  [
+    '/world/maps/office.tmj',
+    fs.readFileSync(path.join(clientDir, '../static/world/maps/office.tmj'), 'utf8'),
+  ],
   // One room that names a world beside it.
   ['/world/worlds/worlded.wam', JSON.stringify({ version: '1', mapUrl: './hall.tmj', areas: [] })],
   ['/world/worlds/hall.tmj', JSON.stringify(MINI)],
@@ -126,15 +129,37 @@ for (const how of ['warn', 'error']) {
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'world-test-'));
 const out = path.join(dir, 'map.mjs');
-execFileSync(ESBUILD, [path.join(clientDir, 'src/map.ts'), '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-  stdio: 'inherit',
-});
+execFileSync(
+  ESBUILD,
+  [
+    path.join(clientDir, 'src/map.ts'),
+    '--bundle',
+    '--format=esm',
+    '--log-level=error',
+    '--outfile=' + out,
+  ],
+  {
+    stdio: 'inherit',
+  },
+);
 const map = await import(pathToFileURL(out).href);
 
 // ------------------------------------------------------------- the one helper
-check('a room resolves to its world file', map.worldPath('worlded') === '/world/worlds/worlded.wam', map.worldPath('worlded'));
-check('a name that is not a room names no world', map.worldPath('../etc') === '', map.worldPath('../etc'));
-check('and neither does a room with a folder in it', map.worldPath('a/b') === '', map.worldPath('a/b'));
+check(
+  'a room resolves to its world file',
+  map.worldPath('worlded') === '/world/worlds/worlded.wam',
+  map.worldPath('worlded'),
+);
+check(
+  'a name that is not a room names no world',
+  map.worldPath('../etc') === '',
+  map.worldPath('../etc'),
+);
+check(
+  'and neither does a room with a folder in it',
+  map.worldPath('a/b') === '',
+  map.worldPath('a/b'),
+);
 
 // ------------------------------------------------------ a room with a world
 asked = [];
@@ -147,7 +172,11 @@ check(
   { map: withWorld.map, cols: withWorld.cols, rows: withWorld.rows },
 );
 check('the room id stays the room id', withWorld.room === 'worlded', withWorld.room);
-check('the world file is not asked for twice', asked.filter((one) => one.endsWith('.wam')).length === 1, asked);
+check(
+  'the world file is not asked for twice',
+  asked.filter((one) => one.endsWith('.wam')).length === 1,
+  asked,
+);
 check('a world loads without a word on the console', noise.length === 0, noise);
 
 // --------------------------------------------------- a room with no world
@@ -159,7 +188,11 @@ check(
   plain.map === '/world/maps/office.tmj' && plain.cols === 31,
   { map: plain.map, cols: plain.cols },
 );
-check('the fallback asks for the world file exactly once', asked[0] === '/world/worlds/plainroom.wam', asked);
+check(
+  'the fallback asks for the world file exactly once',
+  asked[0] === '/world/worlds/plainroom.wam',
+  asked,
+);
 check(
   'and the miss is silent: no console line of our own',
   noise.filter((one) => one.startsWith('warn') || one.startsWith('error')).length === 0,

@@ -237,7 +237,11 @@ for (const { name, drive } of SITES) {
       // says it should be, for the same peer in the same state. The oracle is
       // rebuilt here from `isRouted` alone, so a site that ignores the routing
       // fails even when its own arithmetic is right.
-      const oracle = presence.isRouted(peer.id) ? (name === 'routeAudio (element)' ? Math.min(talk(vol), 1) : talk(vol)) : 0;
+      const oracle = presence.isRouted(peer.id)
+        ? name === 'routeAudio (element)'
+          ? Math.min(talk(vol), 1)
+          : talk(vol)
+        : 0;
       must(
         name + ': agrees with isRouted at ' + vol + '%',
         Math.abs(gain - oracle) < 1e-9 && presence.isRouted(peer.id) === on,
@@ -299,19 +303,29 @@ for (const { name, drive } of SITES) {
   presence.setRouted(OTHER, true);
   peer.vol = 175;
   volume.paintVolume(peer);
-  must('a slider moved on a routed pair is heard at the new number', Math.abs(gainOf(peer) - talk(175)) < 1e-9, {
-    gain: gainOf(peer),
-    want: talk(175),
+  must(
+    'a slider moved on a routed pair is heard at the new number',
+    Math.abs(gainOf(peer) - talk(175)) < 1e-9,
+    {
+      gain: gainOf(peer),
+      want: talk(175),
+    },
+  );
+  must('the element carries the same number, capped', Math.abs(elOf(peer) - 1) < 1e-9, {
+    el: elOf(peer),
   });
-  must('the element carries the same number, capped', Math.abs(elOf(peer) - 1) < 1e-9, { el: elOf(peer) });
 
   presence.setRouted(OTHER, false);
   volume.paintVolume(peer);
-  must('the same slider on a pair out of earshot is silent on both outputs', gainOf(peer) === 0 && elOf(peer) === 0, {
-    gain: gainOf(peer),
-    el: elOf(peer),
-    routed: presence.isRouted(peer.id),
-  });
+  must(
+    'the same slider on a pair out of earshot is silent on both outputs',
+    gainOf(peer) === 0 && elOf(peer) === 0,
+    {
+      gain: gainOf(peer),
+      el: elOf(peer),
+      routed: presence.isRouted(peer.id),
+    },
+  );
 }
 
 // One peer of the two, in both states, so the rule is a function of the state
@@ -326,11 +340,15 @@ for (const { name, drive } of SITES) {
   const quiet = gainOf(peer);
   presence.setRouted(OTHER, true);
   volume.paintVolume(peer);
-  must('the same peer is loud, silent and loud again through the slider path', loud > 0 && quiet === 0 && gainOf(peer) === loud, {
-    loud,
-    quiet,
-    back: gainOf(peer),
-  });
+  must(
+    'the same peer is loud, silent and loud again through the slider path',
+    loud > 0 && quiet === 0 && gainOf(peer) === loud,
+    {
+      loud,
+      quiet,
+      back: gainOf(peer),
+    },
+  );
 }
 
 // ------------------------------------------- routing is not loudness, on the wire
@@ -362,7 +380,8 @@ for (const { name, drive } of SITES) {
   const wiredFor = (vol) => {
     const peer = peerFor(OTHER, vol);
     peer.tx = {};
-    for (const kind of ['audio', 'video', 'screen']) peer.tx[kind] = { sender: senderOf(peer, kind) };
+    for (const kind of ['audio', 'video', 'screen'])
+      peer.tx[kind] = { sender: senderOf(peer, kind) };
     peer.pass = { done: true, finished: true, peerOk: true };
     peer.waiting = false;
     peer.sealed = true;
@@ -377,14 +396,22 @@ for (const { name, drive } of SITES) {
   state.outStream = { getTracks: () => [voice], getVideoTracks: () => [] };
   presence.setRouted(OTHER, false);
   presence.setRouted(OTHER, true);
-  must('a routed pair at a zero slider still carries its voice on the sender', quiet.tx.audio.sender.track === voice, {
-    track: quiet.tx.audio.sender.track && quiet.tx.audio.sender.track.kind,
-    routed: presence.isRouted(OTHER),
-  });
-  must('and it is inaudible for the listener\'s own reason', gainOf(quiet) === 0 && elOf(quiet) === 0, {
-    gain: gainOf(quiet),
-    el: elOf(quiet),
-  });
+  must(
+    'a routed pair at a zero slider still carries its voice on the sender',
+    quiet.tx.audio.sender.track === voice,
+    {
+      track: quiet.tx.audio.sender.track && quiet.tx.audio.sender.track.kind,
+      routed: presence.isRouted(OTHER),
+    },
+  );
+  must(
+    "and it is inaudible for the listener's own reason",
+    gainOf(quiet) === 0 && elOf(quiet) === 0,
+    {
+      gain: gainOf(quiet),
+      el: elOf(quiet),
+    },
+  );
 
   // Routing off, slider at 175: the slider can not put a stream back on the wire,
   // and nothing else may leave one there. The pair is routed first and given its
@@ -395,14 +422,22 @@ for (const { name, drive } of SITES) {
   state.outStream = { getTracks: () => [voice], getVideoTracks: () => [] };
   presence.setRouted(OTHER, true);
   client.devices.attach(loud, 'audio');
-  must('a routed pair carries its voice, which is the state the walk starts in', loud.tx.audio.sender.track === voice, {
-    track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
-  });
+  must(
+    'a routed pair carries its voice, which is the state the walk starts in',
+    loud.tx.audio.sender.track === voice,
+    {
+      track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
+    },
+  );
   presence.setRouted(OTHER, false);
-  must('an un-routed pair at 175% has no voice on its sender', loud.tx.audio.sender.track === null, {
-    track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
-    routed: presence.isRouted(OTHER),
-  });
+  must(
+    'an un-routed pair at 175% has no voice on its sender',
+    loud.tx.audio.sender.track === null,
+    {
+      track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
+      routed: presence.isRouted(OTHER),
+    },
+  );
   must('and the slider is not what silenced it', loud.vol === 175 && gainOf(loud) === 0, {
     vol: loud.vol,
     gain: gainOf(loud),
@@ -410,10 +445,14 @@ for (const { name, drive } of SITES) {
 
   // The same pair back in the conversation, without a new negotiation.
   presence.setRouted(OTHER, true);
-  must('walking back into earshot puts the voice back on the same sender', loud.tx.audio.sender.track === voice && gainOf(loud) === talk(175), {
-    track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
-    gain: gainOf(loud),
-  });
+  must(
+    'walking back into earshot puts the voice back on the same sender',
+    loud.tx.audio.sender.track === voice && gainOf(loud) === talk(175),
+    {
+      track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
+      gain: gainOf(loud),
+    },
+  );
 }
 
 // ------------------------------------------------------------- one implementation

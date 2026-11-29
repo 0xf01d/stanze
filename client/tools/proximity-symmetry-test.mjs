@@ -51,7 +51,9 @@ import { check, report } from './pair-harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'symmetry-'));
@@ -217,12 +219,20 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const booth = [zone('talk', 'meeting', 96), zone('quiet', 'silent', 96)];
   const inRoom = guestOf(meeting, '', { x: 100, y: 100 });
   const inBooth = guestOf(booth, '', { x: 900, y: 900 });
-  check('a silent booth over a meeting room is closed where the booth is', !proximity.judge(inRoom, inBooth).on, {
-    answer: proximity.judge(inRoom, inBooth),
-  });
-  check('and closed from the booth, on the same word', proximity.judge(inBooth, inRoom).why === 'silent', {
-    answer: proximity.judge(inBooth, inRoom),
-  });
+  check(
+    'a silent booth over a meeting room is closed where the booth is',
+    !proximity.judge(inRoom, inBooth).on,
+    {
+      answer: proximity.judge(inRoom, inBooth),
+    },
+  );
+  check(
+    'and closed from the booth, on the same word',
+    proximity.judge(inBooth, inRoom).why === 'silent',
+    {
+      answer: proximity.judge(inBooth, inRoom),
+    },
+  );
   check(
     'while the same pair, both outside the booth, still meets',
     proximity.judge(inRoom, guestOf(meeting, '', { x: 4000, y: 4000 })).why === 'meeting',
@@ -240,9 +250,13 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const quiet = guestOf(booth, '', { x: 3000, y: 3000 });
   const forward = proximity.judge(plain, quiet);
   const backward = proximity.judge(quiet, plain);
-  check('case 1: the page that could not see the booth no longer talks', !forward.on && forward.why === 'silent', {
-    answer: forward,
-  });
+  check(
+    'case 1: the page that could not see the booth no longer talks',
+    !forward.on && forward.why === 'silent',
+    {
+      answer: forward,
+    },
+  );
   check('case 1: and the two ends agree', same(forward, backward), { forward, backward });
 }
 
@@ -261,17 +275,33 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   });
   // One area of 200 px is an author saying the room is 200 px wide, and 150 is
   // inside it whichever guest the area belongs to.
-  check('case 2: and the answer is the one the area asks for', forward.on && forward.why === 'near', {
-    answer: forward,
-  });
-  const past = proximity.judge(guestOf(area, '', { x: 0, y: 0 }), guestOf([], '', { x: 240, y: 0 }));
-  check('case 2: past the radius the pair is far, from either end', !past.on && past.why === 'far', {
-    answer: past,
-  });
+  check(
+    'case 2: and the answer is the one the area asks for',
+    forward.on && forward.why === 'near',
+    {
+      answer: forward,
+    },
+  );
+  const past = proximity.judge(
+    guestOf(area, '', { x: 0, y: 0 }),
+    guestOf([], '', { x: 240, y: 0 }),
+  );
+  check(
+    'case 2: past the radius the pair is far, from either end',
+    !past.on && past.why === 'far',
+    {
+      answer: past,
+    },
+  );
   check(
     'case 2: and equally from the other end',
-    same(past, proximity.judge(guestOf([], '', { x: 240, y: 0 }), guestOf(area, '', { x: 0, y: 0 }))),
-    { answer: proximity.judge(guestOf([], '', { x: 240, y: 0 }), guestOf(area, '', { x: 0, y: 0 })) },
+    same(
+      past,
+      proximity.judge(guestOf([], '', { x: 240, y: 0 }), guestOf(area, '', { x: 0, y: 0 })),
+    ),
+    {
+      answer: proximity.judge(guestOf([], '', { x: 240, y: 0 }), guestOf(area, '', { x: 0, y: 0 })),
+    },
   );
 }
 
@@ -296,16 +326,24 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const near40 = guestOf([], '', { x: 40, y: 0 });
   const wide = guestOf([zone('lobby', '', 200)], '', { x: 0, y: 0 });
   const narrow = guestOf([zone('nook', '', 20)], '', { x: 0, y: 0 });
-  check('open ground inside the bubble is the bubble', proximity.judge(open, near40).why === 'bubble', {
-    answer: proximity.judge(open, near40),
-  });
+  check(
+    'open ground inside the bubble is the bubble',
+    proximity.judge(open, near40).why === 'bubble',
+    {
+      answer: proximity.judge(open, near40),
+    },
+  );
   check('and the same from the other end', proximity.judge(near40, open).why === 'bubble');
   check('an area that covers the pair is near', proximity.judge(wide, near40).why === 'near', {
     answer: proximity.judge(wide, near40),
   });
-  check('an area too small to cover it leaves the bubble', proximity.judge(narrow, near40).why === 'bubble', {
-    answer: proximity.judge(narrow, near40),
-  });
+  check(
+    'an area too small to cover it leaves the bubble',
+    proximity.judge(narrow, near40).why === 'bubble',
+    {
+      answer: proximity.judge(narrow, near40),
+    },
+  );
   check(
     'and both ends give that same word',
     same(proximity.judge(narrow, near40), proximity.judge(near40, narrow)),
@@ -329,8 +367,8 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   check('and the stage answers the same pair with distance, as it always did', !hearsBack.on, {
     answer: hearsBack,
   });
-  check('hearsSpeaker is the listener\'s half', megaphone.hearsSpeaker(room, podium) === true);
-  check('speaksTo is the stage\'s half', megaphone.speaksTo(podium, room) === true);
+  check("hearsSpeaker is the listener's half", megaphone.hearsSpeaker(room, podium) === true);
+  check("speaksTo is the stage's half", megaphone.speaksTo(podium, room) === true);
   check('and the halves are one way round', megaphone.speaksTo(room, podium) === false);
 
   const quietStage = guestOf([...stage, zone('quiet', 'silent', 96)], '', { x: 0, y: 0 });
@@ -341,11 +379,15 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   );
   check(
     'a room in a silent area hears no megaphone',
-    proximity.judge(guestOf([...lobby, zone('quiet', 'silent', 96)], '', { x: 150, y: 0 }), podium).why === 'silent',
+    proximity.judge(guestOf([...lobby, zone('quiet', 'silent', 96)], '', { x: 150, y: 0 }), podium)
+      .why === 'silent',
   );
   check(
-    'and the stage\'s own half is silence too',
-    megaphone.speaksTo(podium, guestOf([...lobby, zone('quiet', 'silent', 96)], '', { x: 150, y: 0 })) === false,
+    "and the stage's own half is silence too",
+    megaphone.speaksTo(
+      podium,
+      guestOf([...lobby, zone('quiet', 'silent', 96)], '', { x: 150, y: 0 }),
+    ) === false,
   );
 }
 

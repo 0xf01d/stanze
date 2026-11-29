@@ -230,7 +230,13 @@ for (const fn of ['judgePairs', 'paintTick']) {
 // The same for the three this wave split: each entry point is a call to named
 // steps, and the steps are what the pins above are about. If a group of the
 // dispatcher is folded back into the entry point this fails by name.
-for (const fn of ['sealedAppPair', 'sealedAppSeat', 'sealedAppDoor', 'sealedAppHost', 'sealedAppRoom']) {
+for (const fn of [
+  'sealedAppPair',
+  'sealedAppSeat',
+  'sealedAppDoor',
+  'sealedAppHost',
+  'sealedAppRoom',
+]) {
   check('handshake.ts has ' + fn, !!measured.get('src/handshake.ts')?.get(fn));
 }
 for (const fn of ['posPlaceLegal', 'posFresh', 'posReadable', 'posRemember']) {

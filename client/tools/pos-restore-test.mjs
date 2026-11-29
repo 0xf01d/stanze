@@ -119,9 +119,13 @@ fs.writeFileSync(
 function bundle() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-restore-'));
   const out = path.join(dir, 'page.mjs');
-  execFileSync(ESBUILD, [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-    stdio: 'inherit',
-  });
+  execFileSync(
+    ESBUILD,
+    [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out],
+    {
+      stdio: 'inherit',
+    },
+  );
   return out;
 }
 
@@ -133,7 +137,9 @@ disk.clear();
 const OFFICE = { x: 416, y: 288 };
 
 prefs.placeSave('office', 'office', OFFICE.x, OFFICE.y);
-check('a place is stored under the rooms. prefix', disk.has('rooms.place.office.office'), [...disk.keys()]);
+check('a place is stored under the rooms. prefix', disk.has('rooms.place.office.office'), [
+  ...disk.keys(),
+]);
 check(
   'and it is two whole pixels, as one string',
   disk.get('rooms.place.office.office') === '416,288',
@@ -157,8 +163,14 @@ check(
   'and it did not overwrite the first map',
   JSON.stringify(prefs.placeRead('office', 'office')) === JSON.stringify(OFFICE),
 );
-check('a map this browser holds no place on reads as no place', prefs.placeRead('office', 'hall') === null);
-check('a room this browser holds no place in reads as no place', prefs.placeRead('lobby', 'office') === null);
+check(
+  'a map this browser holds no place on reads as no place',
+  prefs.placeRead('office', 'hall') === null,
+);
+check(
+  'a room this browser holds no place in reads as no place',
+  prefs.placeRead('lobby', 'office') === null,
+);
 
 // A key is a room and a map stem, both already matched upstream, and the spelling
 // is one thing so a caller can not invent a second.
@@ -192,7 +204,11 @@ for (const [raw, why] of [
 ]) {
   disk.clear();
   prefs.store('place.office.office', raw);
-  check('a stored place that is ' + why + ' is no place', prefs.placeRead('office', 'office') === null, raw);
+  check(
+    'a stored place that is ' + why + ' is no place',
+    prefs.placeRead('office', 'office') === null,
+    raw,
+  );
 }
 
 // A place is written only when it is a pixel pair on the map: a write that could
@@ -207,7 +223,11 @@ check('a place that is not two pixels writes nothing', !disk.has('rooms.place.of
   ...disk.keys(),
 ]);
 prefs.placeSave('office', 'office', 416.4, 288.6);
-check('a fractional place is stored as whole pixels', disk.get('rooms.place.office.office') === '416,289', disk.get('rooms.place.office.office'));
+check(
+  'a fractional place is stored as whole pixels',
+  disk.get('rooms.place.office.office') === '416,289',
+  disk.get('rooms.place.office.office'),
+);
 prefs.placeSave('office', 'office', 0, 0);
 check('the corner of the map is a place', disk.get('rooms.place.office.office') === '0,0');
 
@@ -245,7 +265,8 @@ check(
 );
 check(
   'a place off the map falls back to the spawn',
-  JSON.stringify(part.landingAt(nav, SPAWN, { x: 40 * CELL, y: 40 * CELL })) === JSON.stringify(SPAWN),
+  JSON.stringify(part.landingAt(nav, SPAWN, { x: 40 * CELL, y: 40 * CELL })) ===
+    JSON.stringify(SPAWN),
 );
 check(
   'a place on the far edge of the map is still on the map',
@@ -268,7 +289,8 @@ check(
 // the loader fills the grid at the body's foot line.
 check(
   'a saved place whose cell was walled by a hot reload is not restored',
-  JSON.stringify(part.landingAt(nav, SPAWN, { x: 4 * CELL + 31, y: 3 * CELL + 1 })) === JSON.stringify(SPAWN),
+  JSON.stringify(part.landingAt(nav, SPAWN, { x: 4 * CELL + 31, y: 3 * CELL + 1 })) ===
+    JSON.stringify(SPAWN),
 );
 
 // ------------------------------------------------- 4. a reload is a second page
@@ -278,7 +300,11 @@ disk.clear();
 prefs.placeSave('office', 'office', open.x, open.y);
 const second = await import(pathToFileURL(bundle()).href + '?reload=1');
 const readBack = second.prefs.placeRead('office', 'office');
-check('a reloaded page reads the place the last one left', JSON.stringify(readBack) === JSON.stringify(open), readBack);
+check(
+  'a reloaded page reads the place the last one left',
+  JSON.stringify(readBack) === JSON.stringify(open),
+  readBack,
+);
 check(
   'and lands on it, on a map that still allows it',
   JSON.stringify(second.part.landingAt(nav, SPAWN, readBack)) === JSON.stringify(open),
@@ -318,7 +344,8 @@ check(
 );
 check(
   'part.ts holds the landing rule and no storage',
-  /export function landingAt/.test(srcOf('part.ts')) && !/localStorage|prefs/.test(srcOf('part.ts')),
+  /export function landingAt/.test(srcOf('part.ts')) &&
+    !/localStorage|prefs/.test(srcOf('part.ts')),
 );
 check(
   'the place is stored in prefs.ts, which is the only module with the store',
@@ -334,7 +361,10 @@ prefs.placeSave('office', 'conference', 900, 700);
 prefs.placeSave('office2', 'office', 300, 300);
 prefs.placeSave('lobby', 'office', 10, 10);
 prefs.placeDropRoom('office');
-check('a room that was left keeps no place on its own map', prefs.placeRead('office', 'office') === null);
+check(
+  'a room that was left keeps no place on its own map',
+  prefs.placeRead('office', 'office') === null,
+);
 check('nor on any other map of it', prefs.placeRead('office', 'conference') === null);
 check(
   'a room whose id starts with the same prefix is untouched',
@@ -345,9 +375,11 @@ check(
   'and another room is untouched',
   JSON.stringify(prefs.placeRead('lobby', 'office')) === JSON.stringify({ x: 10, y: 10 }),
 );
-check('the keys left behind are the other rooms only', [...disk.keys()].sort().join(',') === 'rooms.place.lobby.office,rooms.place.office2.office', [
-  ...disk.keys(),
-]);
+check(
+  'the keys left behind are the other rooms only',
+  [...disk.keys()].sort().join(',') === 'rooms.place.lobby.office,rooms.place.office2.office',
+  [...disk.keys()],
+);
 
 // A door onto another part of the same room keeps the place of the map it steps
 // off, which is `placeDrop`'s one use: the map the guest walked out of, and never
@@ -356,7 +388,10 @@ disk.clear();
 prefs.placeSave('office', 'office', 416, 288);
 prefs.placeSave('office', 'conference', 900, 700);
 prefs.placeDrop('office', 'conference');
-check('a part a guest walked out of loses its place', prefs.placeRead('office', 'conference') === null);
+check(
+  'a part a guest walked out of loses its place',
+  prefs.placeRead('office', 'conference') === null,
+);
 check(
   'and the room it is still standing in keeps its own',
   JSON.stringify(prefs.placeRead('office', 'office')) === JSON.stringify(OFFICE),
@@ -364,7 +399,8 @@ check(
 
 // The stored place is never a part of the page's own name, its room or its keys:
 // one guest's place is that guest's, and no value under the store is a nickname.
-for (const key of [...disk.keys()]) check('the stored key ' + key + ' is a place and nothing else', /^rooms\.place\./.test(key));
+for (const key of [...disk.keys()])
+  check('the stored key ' + key + ' is a place and nothing else', /^rooms\.place\./.test(key));
 
 if (fails) {
   console.log('RESULT: FAIL (' + fails + ')');

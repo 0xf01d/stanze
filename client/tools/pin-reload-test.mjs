@@ -83,7 +83,9 @@ function check(name, ok, detail) {
 // bridge installed above: does this signature belong to this key?
 function verify(pub, msg, sig) {
   try {
-    return JSON.parse(globalThis.stanzePQ.idverify(JSON.stringify({ id: pub, msg, sig }))).ok === true;
+    return (
+      JSON.parse(globalThis.stanzePQ.idverify(JSON.stringify({ id: pub, msg, sig }))).ok === true
+    );
   } catch {
     return false;
   }
@@ -168,7 +170,13 @@ class ShimIDB {
   }
 
   open() {
-    const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    const req = {
+      result: null,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
     const store = (name) => {
       const held = this.stores.get(name);
       // An unknown store is the NotFoundError a browser throws, which
@@ -374,7 +382,11 @@ stubPQ();
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
-  check('a browser with WebCrypto Ed25519 gets the WebCrypto shape', keyA.kind === 'webcrypto', keyA.kind);
+  check(
+    'a browser with WebCrypto Ed25519 gets the WebCrypto shape',
+    keyA.kind === 'webcrypto',
+    keyA.kind,
+  );
   check('the first load reports the identity kept', first.own.device === 'kept', first.own.device);
 
   const rec = db.row('id', 'self');
@@ -387,7 +399,11 @@ stubPQ();
   );
   const wrap = db.row('idwrap', 'self');
   check('the wrapping key lives in its own store', wrap instanceof CryptoKey, typeof wrap);
-  check('and it is a non-extractable AES key', !!wrap && wrap.extractable === false, wrap && wrap.extractable);
+  check(
+    'and it is a non-extractable AES key',
+    !!wrap && wrap.extractable === false,
+    wrap && wrap.extractable,
+  );
 
   // The reload.
   const second = await page();
@@ -474,13 +490,19 @@ async function rawHandleOf(key) {
   const keyA = await first.ensureIdentity();
   await settle();
   const peerA = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
-  check('a first sighting of a peer is new', first.pinState(peerA) === 'new', first.pinState(peerA));
+  check(
+    'a first sighting of a peer is new',
+    first.pinState(peerA) === 'new',
+    first.pinState(peerA),
+  );
   check('pinning it makes it known', first.pinPeer(peerA, 'peer') === 'known');
 
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
-  check('the pin list survived the reload', second.own.pins.size === 1, [...second.own.pins.keys()]);
+  check('the pin list survived the reload', second.own.pins.size === 1, [
+    ...second.own.pins.keys(),
+  ]);
   const peerB = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
   check(
     'the pinned peer is still known after the reload, on a WebCrypto browser',
@@ -509,7 +531,11 @@ async function rawHandleOf(key) {
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
-  check('a browser without WebCrypto Ed25519 gets the sealed shape', keyA.kind === 'sealed', keyA.kind);
+  check(
+    'a browser without WebCrypto Ed25519 gets the sealed shape',
+    keyA.kind === 'sealed',
+    keyA.kind,
+  );
 
   const second = await page();
   const keyB = await second.ensureIdentity();
@@ -620,7 +646,11 @@ async function rawHandleOf(key) {
     new Set([kept, pageOnly, fresh, session]).size === 4,
   );
   check('the page note names the reload', /reload/.test(pageOnly), pageOnly);
-  check('the page note does not claim a failure', !/could not|failed|unusable/.test(pageOnly), pageOnly);
+  check(
+    'the page note does not claim a failure',
+    !/could not|failed|unusable/.test(pageOnly),
+    pageOnly,
+  );
   check('the fresh note keeps the failure', /could not be reopened/.test(fresh), fresh);
   check('the kept note claims the browser keeps it', /kept in this browser/.test(kept), kept);
 }
@@ -694,11 +724,7 @@ async function legacyRow() {
     wrapA instanceof CryptoKey && wrapA.extractable === false,
     { present: wrapA instanceof CryptoKey, extractable: wrapA && wrapA.extractable },
   );
-  check(
-    'and the row itself names no wrapping key',
-    !('wrap' in rowA),
-    Object.keys(rowA),
-  );
+  check('and the row itself names no wrapping key', !('wrap' in rowA), Object.keys(rowA));
 
   // The convergence is not a one-way door: the row it wrote must open.
   const after = await page();
@@ -758,7 +784,11 @@ async function legacyRow() {
     !Object.values(sealedRow).some((v) => v instanceof CryptoKey) &&
       sealedRow.shape === 'sealed' &&
       sealedKey.pub === sealedLegacy.pub,
-    { keys: Object.keys(sealedRow), shape: sealedRow.shape, same: sealedKey.pub === sealedLegacy.pub },
+    {
+      keys: Object.keys(sealedRow),
+      shape: sealedRow.shape,
+      same: sealedKey.pub === sealedLegacy.pub,
+    },
   );
 }
 

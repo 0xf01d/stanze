@@ -106,7 +106,11 @@ function stopCapture() {
   check('an empty object is not eligible', !eligible({}));
   // A pair whose proof is under way but not finished is not proved: the tag is
   // checked before `done` is set, so a half-exchange must never read as a proof.
-  const half = { id: '5', keys: KEYS, pass: { id: 'p', finished: true, peerOk: true, done: false } };
+  const half = {
+    id: '5',
+    keys: KEYS,
+    pass: { id: 'p', finished: true, peerOk: true, done: false },
+  };
   check('a half-finished proof is not proved', !proved(half));
   check('a half-finished proof is not eligible', !eligible(half));
   // A pair with a proof object but no keys can not be sealed to at all.
@@ -232,7 +236,11 @@ function stopCapture() {
         if (spelled.test(code)) offenders.push(name + ':' + (at + 1) + ' ' + code.trim());
       });
   }
-  check('no module spells the room proof by hand outside the exchange', offenders.length === 0, offenders);
+  check(
+    'no module spells the room proof by hand outside the exchange',
+    offenders.length === 0,
+    offenders,
+  );
 }
 
 report();

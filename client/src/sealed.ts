@@ -3,6 +3,7 @@
 */
 
 import { B32 } from './config.js';
+import { counters } from './metrics.js';
 import { state } from './state.js';
 import { up } from './hooks.js';
 import { send } from './menu.js';
@@ -595,7 +596,7 @@ function sealedWrite(peer: any, pt: string) {
 // next frame of this pair is still `seq` and nothing went on the socket.
 function sealedFits(blob: string): boolean {
   if (blob.length <= ENC_MAX) return true;
-  state.oversizeFrames++;
+  counters.oversizeFrames++;
   say('a sealed frame was too large to send; the link was not restarted');
   return false;
 }

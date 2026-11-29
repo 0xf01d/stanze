@@ -101,7 +101,10 @@ function fakeNode(tag = 'div', cls = '') {
       add: noop,
       remove: noop,
       toggle: noop,
-      contains: (one) => String(node.className || '').split(/\s+/).includes(one),
+      contains: (one) =>
+        String(node.className || '')
+          .split(/\s+/)
+          .includes(one),
     },
     setAttribute(name, value) {
       count.writes++;
@@ -535,7 +538,12 @@ function tagOf(id) {
 // oneTick is one world tick by hand, answering the writes it caused: the whole
 // DOM, and apart from it the writes that landed on a `.row-part` tag.
 function oneTick() {
-  const before = { writes: count.writes, noops: count.noops, part: count.part, partNoops: count.partNoops };
+  const before = {
+    writes: count.writes,
+    noops: count.noops,
+    part: count.part,
+    partNoops: count.partNoops,
+  };
   hook.step();
   return {
     writes: count.writes - before.writes,
@@ -565,7 +573,10 @@ oneTick();
   check(
     'and the whole tick writes nothing at all',
     ticks.every((tick) => tick.writes === 0),
-    { writesPerTick: ticks.map((tick) => tick.writes), noopsPerTick: ticks.map((tick) => tick.noops) },
+    {
+      writesPerTick: ticks.map((tick) => tick.writes),
+      noopsPerTick: ticks.map((tick) => tick.noops),
+    },
   );
   const tags = PEERS.map(tagOf);
   check(
@@ -582,12 +593,16 @@ const WALKER = PEERS[7];
   check('the frame of a guest on another part opens', !!frame && frame.p === 'conference', frame);
   const tick = oneTick();
   const tag = tagOf(WALKER);
+  check('the row of the guest that walked writes its part word once', tick.part === 3, {
+    partWrites: tick.part,
+    before: 3,
+    noops: tick.partNoops,
+  });
   check(
-    'the row of the guest that walked writes its part word once',
-    tick.part === 3,
-    { partWrites: tick.part, before: 3, noops: tick.partNoops },
+    'and the row carries the word',
+    !!tag && tag.textContent === 'in conference',
+    tag && tag.textContent,
   );
-  check('and the row carries the word', !!tag && tag.textContent === 'in conference', tag && tag.textContent);
   check('and the word is shown', !!tag && tag.hidden === false, tag && tag.hidden);
   check(
     'and the title says what it is',
@@ -632,7 +647,10 @@ const WALKER = PEERS[7];
   check('the frame of a guest back on this map opens', !!frame && frame.p === undefined, frame);
   const one = oneTick();
   const tag = tagOf(WALKER);
-  check('walking back writes the row once', one.part === 3, { partWrites: one.part, noops: one.partNoops });
+  check('walking back writes the row once', one.part === 3, {
+    partWrites: one.part,
+    noops: one.partNoops,
+  });
   check('and the word is gone', !!tag && tag.textContent === '', tag && tag.textContent);
   check('and the tag is hidden again', !!tag && tag.hidden === true, tag && tag.hidden);
   check('and the title is empty', !!tag && tag.title === '', tag && tag.title);

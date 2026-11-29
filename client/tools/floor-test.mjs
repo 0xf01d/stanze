@@ -76,14 +76,22 @@ const page = () => createFloor((id) => id === SELF);
   const tie = page();
   tie.raise(BIA, 'bia', 500);
   tie.raise(ANA, 'ana', 500);
-  assert.deepEqual(tie.queue().map((row) => row.id), [ANA, BIA], 'a tie goes to the lower id');
+  assert.deepEqual(
+    tie.queue().map((row) => row.id),
+    [ANA, BIA],
+    'a tie goes to the lower id',
+  );
 
   // A hand with no stamp yet goes last, never first: this page has not been told
   // when it went up, so it can not honestly put it at the head.
   const late = page();
   late.raise(ANA, 'ana', 700);
   late.raise(BIA, 'bia', 0);
-  assert.deepEqual(late.queue().map((row) => row.id), [ANA, BIA], 'an unstamped hand is last');
+  assert.deepEqual(
+    late.queue().map((row) => row.id),
+    [ANA, BIA],
+    'an unstamped hand is last',
+  );
 
   // A repeated raise does not restamp: a state frame that says the hand is
   // still up has not raised it again.
@@ -96,7 +104,11 @@ const page = () => createFloor((id) => id === SELF);
   forged.raise(ANA, 'ana', 100);
   forged.raise(BIA, 'bia', 200);
   forged.raise(CID, 'cid', 1);
-  assert.deepEqual(forged.queue().map((row) => row.id), [CID, ANA, BIA], 'a forged early stamp is first, and only first');
+  assert.deepEqual(
+    forged.queue().map((row) => row.id),
+    [CID, ANA, BIA],
+    'a forged early stamp is first, and only first',
+  );
   assert.equal(forged.place(ANA), 2, 'the honest hands keep their order behind it');
 }
 
@@ -110,7 +122,11 @@ const page = () => createFloor((id) => id === SELF);
   assert.equal(q.grant(SELF, ANA), true, 'the host gives the floor to the head');
   assert.equal(q.holder(), ANA);
   assert.equal(q.holderName(), 'ana');
-  assert.deepEqual(q.queue().map((row) => row.id), [BIA], 'the granted hand leaves the queue');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [BIA],
+    'the granted hand leaves the queue',
+  );
   assert.equal(q.head(), BIA, 'and the next hand is at the head');
   // The holder is out of the queue, so it has no place in it: the panel names it
   // as the floor instead of as the head of a queue it has already left.
@@ -129,7 +145,11 @@ const page = () => createFloor((id) => id === SELF);
   second.raise(BIA, 'bia', 200);
   assert.equal(second.grant(SELF, BIA), false, 'a grant to the middle of the queue is refused');
   assert.equal(second.holder(), '');
-  assert.deepEqual(second.queue().map((row) => row.id), [ANA, BIA], 'and nothing moved');
+  assert.deepEqual(
+    second.queue().map((row) => row.id),
+    [ANA, BIA],
+    'and nothing moved',
+  );
 }
 
 // ---- the refusal: a guest that is not a host grants nothing
@@ -139,7 +159,11 @@ const page = () => createFloor((id) => id === SELF);
   q.raise(BIA, 'bia', 200);
   assert.equal(q.grant(BIA, ANA), false, 'a guest may not give the floor, even to the head');
   assert.equal(q.holder(), '', 'no floor was taken');
-  assert.deepEqual(q.queue().map((row) => row.id), [ANA, BIA], 'and the queue is untouched');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [ANA, BIA],
+    'and the queue is untouched',
+  );
   assert.equal(q.head(), ANA);
 
   // The page's own id is not a host unless the page says it is, so a queue that
@@ -162,7 +186,11 @@ const page = () => createFloor((id) => id === SELF);
   q.raise(BIA, 'bia', 200);
   q.raise(CID, 'cid', 300);
   q.lower(BIA);
-  assert.deepEqual(q.queue().map((row) => row.id), [ANA, CID], 'the neighbours close up in order');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [ANA, CID],
+    'the neighbours close up in order',
+  );
   assert.equal(q.place(CID), 2, 'a hand behind the dropped one keeps its place');
 
   // The granted guest that lowers its own hand gives the floor back with it.
@@ -170,7 +198,10 @@ const page = () => createFloor((id) => id === SELF);
   assert.equal(q.holder(), ANA);
   q.lower(ANA);
   assert.equal(q.holder(), '', 'a holder that lowers its hand frees the floor');
-  assert.deepEqual(q.queue().map((row) => row.id), [CID]);
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [CID],
+  );
 
   // A hand that was granted is answered, so its own state frame coming back does
   // not put it in the queue again behind the hands it already passed.
@@ -179,7 +210,11 @@ const page = () => createFloor((id) => id === SELF);
   again.raise(BIA, 'bia', 200);
   again.grant(SELF, ANA);
   again.raise(ANA, 'ana', 100);
-  assert.deepEqual(again.queue().map((row) => row.id), [BIA], 'the holder is not re-queued by its own state frame');
+  assert.deepEqual(
+    again.queue().map((row) => row.id),
+    [BIA],
+    'the holder is not re-queued by its own state frame',
+  );
   assert.equal(again.head(), BIA, 'and the guest behind it is still next');
 }
 
@@ -191,7 +226,11 @@ const page = () => createFloor((id) => id === SELF);
     { id: BIA, name: 'bia', ts: 200 },
     { id: ANA, name: 'ana', ts: 100 },
   ]);
-  assert.deepEqual(q.queue().map((row) => row.id), [ANA, BIA], 'sync keeps raise order whatever the arrival order');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [ANA, BIA],
+    'sync keeps raise order whatever the arrival order',
+  );
 
   // The same facts delivered the other way round read exactly the same: this is
   // the property a repaint over a derived list has, and an accumulated one has
@@ -205,14 +244,22 @@ const page = () => createFloor((id) => id === SELF);
 
   // A hand that is no longer in the facts leaves the queue; the rest do not move.
   q.sync([{ id: BIA, name: 'bia', ts: 200 }]);
-  assert.deepEqual(q.queue().map((row) => row.id), [BIA], 'a hand gone from the facts is gone from the queue');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [BIA],
+    'a hand gone from the facts is gone from the queue',
+  );
 
   // A hand raised out of order after a sync still lands by its stamp.
   q.sync([
     { id: BIA, name: 'bia', ts: 200 },
     { id: CID, name: 'cid', ts: 50 },
   ]);
-  assert.deepEqual(q.queue().map((row) => row.id), [CID, BIA], 'a later fact sorts by its own stamp');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [CID, BIA],
+    'a later fact sorts by its own stamp',
+  );
 
   // The floor survives a sync that still names its holder, and goes with a
   // holder the facts have dropped: the floor is given, never inherited.
@@ -234,19 +281,29 @@ const page = () => createFloor((id) => id === SELF);
   q.raise(BIA, 'bia', 200);
   q.raise(CID, 'cid', 300);
   q.drop(ANA);
-  assert.deepEqual(q.queue().map((row) => row.id), [BIA, CID], 'the rest keep their order');
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [BIA, CID],
+    'the rest keep their order',
+  );
   assert.equal(q.head(), BIA);
 
   // A holder that leaves takes the floor with it, and nobody inherits it.
   q.grant(SELF, BIA);
   q.drop(BIA);
   assert.equal(q.holder(), '', 'a holder that leaves frees the floor');
-  assert.deepEqual(q.queue().map((row) => row.id), [CID]);
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [CID],
+  );
   assert.equal(q.place(CID), 1, 'and the next hand is at the head');
 
   // Dropping a guest that never raised a hand is a no-op.
   q.drop('eeeeeeeeeeee');
-  assert.deepEqual(q.queue().map((row) => row.id), [CID]);
+  assert.deepEqual(
+    q.queue().map((row) => row.id),
+    [CID],
+  );
 
   // reset is a leave of the room itself: no hand survives it.
   q.reset();
@@ -259,7 +316,10 @@ const page = () => createFloor((id) => id === SELF);
 {
   const src = readFileSync(join(srcDir, 'floor.ts'), 'utf8');
   assert.ok(!/Date\.now\s*\(/.test(src), 'floor.ts must not sample the wall clock');
-  assert.ok(!/performance\.now\s*\(/.test(src), 'floor.ts must not sample a monotonic clock either');
+  assert.ok(
+    !/performance\.now\s*\(/.test(src),
+    'floor.ts must not sample a monotonic clock either',
+  );
   assert.ok(!/from '\.\/audio\.js'/.test(src), 'floor.ts does not reach into audio.ts');
   assert.ok(!/from '\.\/peers\.js'/.test(src), 'floor.ts does not reach into peers.ts');
   assert.ok(!/from '\.\/gate\.js'/.test(src), 'floor.ts does not reach into the sealed channel');

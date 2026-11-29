@@ -93,7 +93,12 @@ function page(self, sidByte) {
     id,
     sid: Buffer.alloc(16, sidByte).toString('base64'),
     wire: [],
-    identity: { xpub: call.xpub, ek: call.ek, xsk: sealed.b64d(call.xsk), dk: sealed.b64d(call.dk) },
+    identity: {
+      xpub: call.xpub,
+      ek: call.ek,
+      xsk: sealed.b64d(call.xsk),
+      dk: sealed.b64d(call.dk),
+    },
     idKey: {
       pub: id.pub,
       kind: 'ed25519',
@@ -140,14 +145,26 @@ const BOB = page('999999999999', 2);
 
   check('the bundle is one enc frame with no target', !!frame && !frame.to, frame && frame.to);
   check('the bundle decodes to a JSON object', !!obj && obj.k === 'pub', obj && obj.k);
-  check('the bundle carries the two per-call halves', !!(obj && obj.x && obj.m), obj && Object.keys(obj));
-  check('the bundle carries no long-term identity', !!obj && !('id' in obj), obj && Object.keys(obj));
+  check(
+    'the bundle carries the two per-call halves',
+    !!(obj && obj.x && obj.m),
+    obj && Object.keys(obj),
+  );
+  check(
+    'the bundle carries no long-term identity',
+    !!obj && !('id' in obj),
+    obj && Object.keys(obj),
+  );
 
   // The issue's own measurement: one base64 decode of the blob the relay holds
   // must not yield the key. The payload is base64 of UTF-8 JSON, so the decoded
   // text is what a reader gets, and the key must not be in it in any form.
   const text = Buffer.from(frame.b, 'base64').toString('utf8');
-  check('the decoded payload is JSON this page can read', text.startsWith('{"k":"pub"'), text.slice(0, 24));
+  check(
+    'the decoded payload is JSON this page can read',
+    text.startsWith('{"k":"pub"'),
+    text.slice(0, 24),
+  );
   check('the long-term key is not in the decoded payload', !text.includes(ALICE.id.pub), {
     decodedBytes: text.length,
     keyChars: ALICE.id.pub.length,
@@ -180,9 +197,21 @@ const BOB = page('999999999999', 2);
   const bobBundle = bobOut.find((f) => f.obj && f.obj.k === 'pub') || null;
   const bobIdFrame = bobOut.find((f) => f.obj && f.obj.k === 'idv') || null;
 
-  check('the answer to a bundle is the page own bundle', !!bobBundle, bobOut.map((f) => f.obj && f.obj.k));
-  check('the answer carries no identity either', !!bobBundle && !('id' in bobBundle.obj), bobBundle && Object.keys(bobBundle.obj));
-  check('the identity travels as its own sealed frame', !!bobIdFrame, bobOut.map((f) => f.obj && f.obj.k));
+  check(
+    'the answer to a bundle is the page own bundle',
+    !!bobBundle,
+    bobOut.map((f) => f.obj && f.obj.k),
+  );
+  check(
+    'the answer carries no identity either',
+    !!bobBundle && !('id' in bobBundle.obj),
+    bobBundle && Object.keys(bobBundle.obj),
+  );
+  check(
+    'the identity travels as its own sealed frame',
+    !!bobIdFrame,
+    bobOut.map((f) => f.obj && f.obj.k),
+  );
 
   // The idv frame must be opaque: the key must not be readable off it.
   if (bobIdFrame) {
@@ -199,9 +228,13 @@ const BOB = page('999999999999', 2);
   if (bobIdFrame) handshake.sealedHandleOpaque(BOB.self, bobIdFrame.b);
   await new Promise((resolve) => setTimeout(resolve, 250));
   const held = state.peers.get(BOB.self);
-  check('the identity arrives sealed and is installed', !!held && held.pub && held.pub.id === BOB.id.pub, {
-    got: held && held.pub && held.pub.id ? 'set' : 'empty',
-  });
+  check(
+    'the identity arrives sealed and is installed',
+    !!held && held.pub && held.pub.id === BOB.id.pub,
+    {
+      got: held && held.pub && held.pub.id ? 'set' : 'empty',
+    },
+  );
 }
 
 // ------------------------------------------------------------ a page outside the pair
@@ -226,7 +259,10 @@ const BOB = page('999999999999', 2);
   state.peers.clear();
   // Eve gives Bob a bundle that names HER per-call half, but presents Bob's
   // frame: the curtain she derives is hers and Bob's, not Bob's and Alice's.
-  handshake.sealedHandleOpaque(BOB.self, sealed.encOpaque({ k: 'pub', x: EVE.call.xpub, m: EVE.call.ek, sid: EVE.sid }));
+  handshake.sealedHandleOpaque(
+    BOB.self,
+    sealed.encOpaque({ k: 'pub', x: EVE.call.xpub, m: EVE.call.ek, sid: EVE.sid }),
+  );
   await new Promise((resolve) => setTimeout(resolve, 120));
   const bobSeenByEve = state.peers.get(BOB.self);
   if (bobSeenByEve && bobIdFrame) {
@@ -259,9 +295,15 @@ const BOB = page('999999999999', 2);
     const noImport = {};
     const neither = null;
 
-    check('the probe refuses a subtle that rejects X25519', (await probeCurtain(rejects)) === false);
+    check(
+      'the probe refuses a subtle that rejects X25519',
+      (await probeCurtain(rejects)) === false,
+    );
     check('the probe refuses a subtle with no importKey', (await probeCurtain(noImport)) === false);
-    check('the probe refuses a page with no subtle at all', (await probeCurtain(neither)) === false);
+    check(
+      'the probe refuses a page with no subtle at all',
+      (await probeCurtain(neither)) === false,
+    );
     check(
       'the probe accepts the real WebCrypto, which is what this runtime has',
       (await probeCurtain(globalThis.crypto.subtle)) === true,
@@ -298,8 +340,16 @@ const BOB = page('999999999999', 2);
   const okA = aliceOut.find((f) => f.obj && f.obj.k === 'ok') || null;
 
   check('the lower id initiates after the identity arrives', !!hello, kinds);
-  check('the hello carries no identity in the clear', !!hello && !('id' in hello.obj), hello && Object.keys(hello.obj));
-  check('the ok carries no identity in the clear', !!okA && !('id' in okA.obj), okA && Object.keys(okA.obj));
+  check(
+    'the hello carries no identity in the clear',
+    !!hello && !('id' in hello.obj),
+    hello && Object.keys(hello.obj),
+  );
+  check(
+    'the ok carries no identity in the clear',
+    !!okA && !('id' in okA.obj),
+    okA && Object.keys(okA.obj),
+  );
   check(
     'neither handshake frame spells the long-term key',
     !aliceOut.some((f) => f.b && (f.b.includes(ALICE.id.pub) || f.b.includes(BOB.id.pub))),
@@ -315,7 +365,11 @@ const BOB = page('999999999999', 2);
   await new Promise((resolve) => setTimeout(resolve, 500));
   const bobFinal = drain(BOB);
   const okB = bobFinal.find((f) => f.obj && f.obj.k === 'ok') || null;
-  check('the higher id answers the hello', !!okB, bobFinal.map((f) => f.obj && f.obj.k));
+  check(
+    'the higher id answers the hello',
+    !!okB,
+    bobFinal.map((f) => f.obj && f.obj.k),
+  );
 
   const bobPeer = state.peers.get(ALICE.self);
   check('the responder installed its keys', !!(bobPeer && bobPeer.keys), {

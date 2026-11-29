@@ -150,9 +150,13 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   state.outStream = { getTracks: () => [state.camTrack], getVideoTracks: () => [state.camTrack] };
   // The real path a newly attached camera takes: adoptCam publishes it.
   devices.attach(peer, 'video');
-  check('a video track attached to a pair out of earshot is not sent', sent(peer, 'video') === 'none', {
-    sent: sent(peer, 'video'),
-  });
+  check(
+    'a video track attached to a pair out of earshot is not sent',
+    sent(peer, 'video') === 'none',
+    {
+      sent: sent(peer, 'video'),
+    },
+  );
 
   // The same track, the same pair, now in the conversation: the gate is what
   // makes the difference, so this is the control that proves the check above
@@ -298,9 +302,13 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   });
 
   routed(OTHER, false);
-  check('walking out of earshot takes the voice off the sender', peer.tx.audio.sender.track === null, {
-    track: peer.tx.audio.sender.track,
-  });
+  check(
+    'walking out of earshot takes the voice off the sender',
+    peer.tx.audio.sender.track === null,
+    {
+      track: peer.tx.audio.sender.track,
+    },
+  );
 
   routed(OTHER, true);
   await settle();
@@ -364,7 +372,11 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   check(
     'the same guest off the stage carries no kind at all',
     !after.has(OTHER) && sent(peer, 'audio') === 'none' && sent(peer, 'video') === 'none',
-    { audio: sent(peer, 'audio'), video: sent(peer, 'video'), routed: client.presence.isRouted(OTHER) },
+    {
+      audio: sent(peer, 'audio'),
+      video: sent(peer, 'video'),
+      routed: client.presence.isRouted(OTHER),
+    },
   );
 }
 
@@ -414,7 +426,14 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   // half is the stage, not a second route for everybody.
   const away = wired('333333333333');
   state.peers.set('333333333333', away);
-  const off = routeBy(MINE, new Map([[MINE, guestAt(PODIUM, [lobby])], ['333333333333', guestAt(ACROSS, [yard])]]), [away]);
+  const off = routeBy(
+    MINE,
+    new Map([
+      [MINE, guestAt(PODIUM, [lobby])],
+      ['333333333333', guestAt(ACROSS, [yard])],
+    ]),
+    [away],
+  );
   await settle();
   check(
     'off the stage the same page carries no voice to a stranger',
@@ -441,7 +460,14 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   };
   client.presence.setRouted(OTHER, false);
   // The stage's own page, with a listener at the far corner: nothing crosses.
-  const fromStage = routeBy(MINE, new Map([[MINE, guestAt(PODIUM, [stage])], [OTHER, guestAt(ACROSS, [lobby])]]), [peer]);
+  const fromStage = routeBy(
+    MINE,
+    new Map([
+      [MINE, guestAt(PODIUM, [stage])],
+      [OTHER, guestAt(ACROSS, [lobby])],
+    ]),
+    [peer],
+  );
   await settle();
   check(
     'a listener across the map is not on the stage pair (#188)',
@@ -453,7 +479,14 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   // routed and the microphone of the claimant does not cross.
   const claim = wired('444444444444');
   state.peers.set('444444444444', claim);
-  const heard = routeBy(MINE, new Map([[MINE, guestAt(ACROSS, [lobby])], ['444444444444', guestAt(PODIUM, [stage])]]), [claim]);
+  const heard = routeBy(
+    MINE,
+    new Map([
+      [MINE, guestAt(ACROSS, [lobby])],
+      ['444444444444', guestAt(PODIUM, [stage])],
+    ]),
+    [claim],
+  );
   await settle();
   check(
     'a stage claim across the map is not heard (#188)',

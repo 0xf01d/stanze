@@ -3,6 +3,7 @@
 */
 
 import { LOOKS, PERF, QUALITY, ROOM_RE } from './config.js';
+import { counters } from './metrics.js';
 import { $ } from './dom.js';
 import { paintBuildTag } from './buildtag.js';
 import { own as backdropOwn } from './backdrop.js';
@@ -239,26 +240,26 @@ win().e2eApp = {
     return peer ? pinState(peer) : 'no peer';
   },
   counters: () => ({
-    encryptFrames: state.encryptFrames,
-    decryptFrames: state.decryptFrames,
-    chatSent: state.chatSent,
-    chatRecv: state.chatRecv,
-    sideSent: state.sideSent,
-    sideRecv: state.sideRecv,
-    oversizeFrames: state.oversizeFrames,
-    fileOffers: state.fileOffers,
-    fileRecv: state.fileRecv,
-    fileChunksSent: state.fileChunksSent,
-    fileChunksRecv: state.fileChunksRecv,
-    fileRefused: state.fileRefused,
-    fileCancelled: state.fileCancelled,
-    replayDrops: state.replayDrops,
-    confirmFailures: state.confirmFailures,
-    identityFailures: state.identityFailures,
+    encryptFrames: counters.encryptFrames,
+    decryptFrames: counters.decryptFrames,
+    chatSent: counters.chatSent,
+    chatRecv: counters.chatRecv,
+    sideSent: counters.sideSent,
+    sideRecv: counters.sideRecv,
+    oversizeFrames: counters.oversizeFrames,
+    fileOffers: counters.fileOffers,
+    fileRecv: counters.fileRecv,
+    fileChunksSent: counters.fileChunksSent,
+    fileChunksRecv: counters.fileChunksRecv,
+    fileRefused: counters.fileRefused,
+    fileCancelled: counters.fileCancelled,
+    replayDrops: counters.replayDrops,
+    confirmFailures: counters.confirmFailures,
+    identityFailures: counters.identityFailures,
     workerErrors: state.workerErrors,
-    wireFrames: state.wireFrames,
+    wireFrames: counters.wireFrames,
     wireLeaks: state.wireLeaks,
-    clearSignaling: state.clearSignaling,
+    clearSignaling: counters.clearSignaling,
     samples: state.samples,
   }),
   selfTest: pqSelfTest,
@@ -271,13 +272,17 @@ win().e2eApp = {
   sealedSize: (bytes: number) => {
     const peer = [...state.peers.values()].find((one) => one.keys);
     if (!peer) return { error: 'no proved pair' };
-    if (state.oversizeFrames === undefined) state.oversizeFrames = 0;
-    const before = { seqOut: peer.seqOut, oversize: state.oversizeFrames, sent: state.wireFrames };
+    if (counters.oversizeFrames === undefined) counters.oversizeFrames = 0;
+    const before = {
+      seqOut: peer.seqOut,
+      oversize: counters.oversizeFrames,
+      sent: counters.wireFrames,
+    };
     const text = 'x'.repeat(clamp(bytes, 1, 400 * 1024));
     sealedSend(peer, { k: 'asr', n: 'c', x: text });
     return {
       bytes: text.length,
-      refused: state.oversizeFrames > before.oversize,
+      refused: counters.oversizeFrames > before.oversize,
       seqOut: peer.seqOut,
       seqBefore: before.seqOut,
     };

@@ -125,7 +125,8 @@ test('every field is cut to its cap, on the way in and on the way out', () => {
   assert.equal(long.x.length, CHAT_TEXT_MAX);
   // The book is chronological (oldest first), so the cap keeps the tail.
   const list = [];
-  for (let i = 0; i < CHAT_STORE_MAX + 20; i++) list.push(line('ada', 'line ' + i, NOW - 10_000 + i));
+  for (let i = 0; i < CHAT_STORE_MAX + 20; i++)
+    list.push(line('ada', 'line ' + i, NOW - 10_000 + i));
   const kept = chatStoreAppend(list, line('ada', 'last', NOW), NOW);
   assert.equal(kept.length, CHAT_STORE_MAX);
   assert.equal(kept[kept.length - 1].x, 'last');

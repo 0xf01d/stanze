@@ -21,6 +21,9 @@
 
 import { check, client, element, report, state, useState } from './pair-harness.mjs';
 
+// The counters of a call are one object in metrics.ts, not page state.
+const counters = client.metrics.counters;
+
 // The whisper moved out of chat.ts into whisper.ts, and every frame it can send
 // still goes through the same `side` frames: the test reads the module it lives
 // in now and asserts exactly what it asserted before the move.
@@ -95,7 +98,11 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
 {
   page(BETA);
   chat.sideOnFrame(state.peers.get(ALPHA), { k: 'side', o: 'open', w: ALPHA, m: [ALPHA, BETA] });
-  check('an invited guest joins on the open frame', members() === [ALPHA, BETA].sort().join(','), members());
+  check(
+    'an invited guest joins on the open frame',
+    members() === [ALPHA, BETA].sort().join(','),
+    members(),
+  );
 
   const before = element('side-log').children.length;
   chat.sideOnFrame(state.peers.get(GAMMA), { k: 'side', o: 'say', w: ALPHA, x: 'not for you' });
@@ -124,7 +131,12 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
   chat.sideOnFrame(state.peers.get(ALPHA), { k: 'side', o: 'open', w: ALPHA, m: [ALPHA, BETA] });
   // Gamma, never invited, claims to be speaking for the conversation Alpha
   // owns and writes itself into the list.
-  chat.sideOnFrame(state.peers.get(GAMMA), { k: 'side', o: 'open', w: ALPHA, m: [ALPHA, BETA, GAMMA] });
+  chat.sideOnFrame(state.peers.get(GAMMA), {
+    k: 'side',
+    o: 'open',
+    w: ALPHA,
+    m: [ALPHA, BETA, GAMMA],
+  });
   check(
     'a forged open from a stranger does not widen the membership',
     members() === [ALPHA, BETA].sort().join(','),
@@ -165,7 +177,12 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
 {
   page(BETA);
   chat.sideOnFrame(state.peers.get(ALPHA), { k: 'side', o: 'open', w: ALPHA, m: [ALPHA, BETA] });
-  chat.sideOnFrame(state.peers.get(ALPHA), { k: 'side', o: 'open', w: ALPHA, m: [ALPHA, BETA, GAMMA] });
+  chat.sideOnFrame(state.peers.get(ALPHA), {
+    k: 'side',
+    o: 'open',
+    w: ALPHA,
+    m: [ALPHA, BETA, GAMMA],
+  });
   check(
     'an open from the owner widens the conversation',
     members() === [ALPHA, BETA, GAMMA].sort().join(','),
@@ -176,7 +193,10 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
   chat.sideSend();
   check(
     'and the new member is sent the next line, as is the old one',
-    sent.map((one) => one.to).sort().join(',') === [ALPHA, GAMMA].sort().join(','),
+    sent
+      .map((one) => one.to)
+      .sort()
+      .join(',') === [ALPHA, GAMMA].sort().join(','),
     sent.map((one) => one.to),
   );
 }
@@ -184,9 +204,18 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
 // ---- the owner closing ends it, and a member leaving shrinks the list
 {
   page(BETA);
-  chat.sideOnFrame(state.peers.get(ALPHA), { k: 'side', o: 'open', w: ALPHA, m: [ALPHA, BETA, GAMMA] });
+  chat.sideOnFrame(state.peers.get(ALPHA), {
+    k: 'side',
+    o: 'open',
+    w: ALPHA,
+    m: [ALPHA, BETA, GAMMA],
+  });
   chat.sideOnFrame(state.peers.get(GAMMA), { k: 'side', o: 'leave', f: GAMMA, w: ALPHA });
-  check('a member that leaves is taken off the list', members() === [ALPHA, BETA].sort().join(','), members());
+  check(
+    'a member that leaves is taken off the list',
+    members() === [ALPHA, BETA].sort().join(','),
+    members(),
+  );
   check('the conversation is still on with one member left', chat.sideOn() === true);
   chat.sideOnFrame(state.peers.get(BETA), { k: 'side', o: 'leave', f: BETA, w: ALPHA });
   check('the last member leaving ends it', chat.sideOn() === false && members() === '', members());
@@ -201,7 +230,10 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
   chat.sideSend();
   check(
     'a whisper line goes to the member and to no one else',
-    sent.length === 1 && sent[0].to === BETA && sent[0].obj.o === 'say' && sent[0].obj.x === 'just us',
+    sent.length === 1 &&
+      sent[0].to === BETA &&
+      sent[0].obj.o === 'say' &&
+      sent[0].obj.x === 'just us',
     sent.map((one) => one.obj),
   );
   check(
@@ -209,7 +241,7 @@ for (const id of [ALPHA, BETA, GAMMA]) peers.ensurePeer(id);
     !element('chat-log').children.some((li) => li.textContent.includes('just us')),
     element('chat-log').children.map((li) => li.textContent),
   );
-  check('the member counted the line it sent', state.sideSent > 0, state.sideSent);
+  check('the member counted the line it sent', counters.sideSent > 0, counters.sideSent);
 }
 
 // ---- a whisper is not a conversation rule: a guest out of earshot still has a

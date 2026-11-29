@@ -22,7 +22,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // PAIR_SRC points the bundle at another copy of the sources, which is how a
 // test is run against the code before a change and shown to fail on it.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const noop = () => {};
@@ -117,7 +119,10 @@ function matchesAll(node, selector) {
     .split(',')
     .map((part) => part.trim())
     .some((part) => {
-      if (part.startsWith('.')) return String(node.className || '').split(/\s+/).includes(part.slice(1));
+      if (part.startsWith('.'))
+        return String(node.className || '')
+          .split(/\s+/)
+          .includes(part.slice(1));
       return node.tagName === part.toUpperCase();
     });
 }
@@ -300,6 +305,7 @@ const entries = [
   `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
   `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
   `export * as wire from ${JSON.stringify(srcFile('wire.ts'))};`,
+  `export * as metrics from ${JSON.stringify(srcFile('metrics.ts'))};`,
 ];
 
 // A module this harness knows about may not exist in the sources under test --
@@ -356,7 +362,10 @@ export function answerWith(obj) {
 }
 
 globalThis.stanzePQ = {
-  open: () => JSON.stringify({ pt: client.sealed.b64e(client.sealed.sealUtf8.encode(JSON.stringify(answer))) }),
+  open: () =>
+    JSON.stringify({
+      pt: client.sealed.b64e(client.sealed.sealUtf8.encode(JSON.stringify(answer))),
+    }),
   seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
   spakeverify: () => JSON.stringify({ ok: true }),
 };
@@ -402,7 +411,10 @@ export function pair(id) {
 // would, with a plaintext the stub answers.
 export function deliver(id, seq, obj) {
   answerWith(obj);
-  client.handshake.sealedHandleOpaque(id, client.sealed.encOpaque({ k: 'app', q: seq, b: 'c2VhbGVk' }));
+  client.handshake.sealedHandleOpaque(
+    id,
+    client.sealed.encOpaque({ k: 'app', q: seq, b: 'c2VhbGVk' }),
+  );
 }
 
 // lines reads the room log back the way a person does.

@@ -236,14 +236,23 @@ globalThis.RTCPeerConnection = function () {
       const tr = {
         direction: '',
         mid: String(trs.length),
-        sender: { track: null, replaceTrack: () => Promise.resolve(), getParameters: () => ({ encodings: [] }) },
+        sender: {
+          track: null,
+          replaceTrack: () => Promise.resolve(),
+          getParameters: () => ({ encodings: [] }),
+        },
         receiver: { track: { kind } },
       };
       trs.push(tr);
       return tr;
     },
     getSenders: () => [],
-    createDataChannel: () => ({ readyState: 'open', label: 'file', addEventListener: noop, close: noop }),
+    createDataChannel: () => ({
+      readyState: 'open',
+      label: 'file',
+      addEventListener: noop,
+      close: noop,
+    }),
     setConfiguration: noop,
     setLocalDescription: () => Promise.resolve(),
     setRemoteDescription: () => Promise.resolve(),
@@ -289,6 +298,7 @@ fs.writeFileSync(
     `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
     `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
     `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as metrics from ${JSON.stringify(srcFile('metrics.ts'))};`,
     `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
     `export * as splice from ${JSON.stringify(srcFile('wire.ts'))};`,
   ].join('\n'),
@@ -297,7 +307,14 @@ fs.writeFileSync(
 
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--platform=neutral', '--log-level=error', '--outfile=' + bundle],
+  [
+    entry,
+    '--bundle',
+    '--format=esm',
+    '--platform=neutral',
+    '--log-level=error',
+    '--outfile=' + bundle,
+  ],
   { stdio: 'inherit' },
 );
 
@@ -307,6 +324,7 @@ const client = await import(bundle);
 // fills them with.
 client.splice.wirePage();
 const { signaling, gate } = client;
+const counters = client.metrics.counters;
 const state = client.state.state;
 
 process.on('exit', () => {
@@ -389,7 +407,7 @@ function chat(text) {
   return {
     lines: element('chat-log').children.map((li) => li.textContent),
     wire: frames.filter((frame) => frame.t === 'enc'),
-    sent: state.chatSent || 0,
+    sent: counters.chatSent || 0,
   };
 }
 
@@ -401,7 +419,7 @@ function chat(text) {
 {
   reset();
   pair(MEMBER);
-  const before = state.chatSent || 0;
+  const before = counters.chatSent || 0;
   joined({ of: SELF, right: SELF, in: true });
 
   check('an open door leaves the page inside', gate.insideOf(SELF) === true, {
@@ -418,7 +436,11 @@ function chat(text) {
 
   const said = chat('hello room');
   check('an inside guest can send chat', said.sent === before + 1, said.sent);
-  check('and the line is in the log', said.lines.some((line) => line.includes('hello room')), said.lines);
+  check(
+    'and the line is in the log',
+    said.lines.some((line) => line.includes('hello room')),
+    said.lines,
+  );
   check('and it went out sealed to the pair', said.wire.length >= 1, said.wire.length);
 }
 
@@ -444,7 +466,7 @@ function chat(text) {
   check('this page does not hold that door', gate.holdsDoor() === false);
   check('the chat box is locked', element('chat-text').disabled === true);
 
-  const before = state.chatSent || 0;
+  const before = counters.chatSent || 0;
   frames.length = 0;
   const said = chat('let me in');
   check('a held guest sends no chat', said.sent === before, said.sent);
@@ -461,7 +483,11 @@ function chat(text) {
   gate.sealedOnHeld(held);
   await new Promise((done) => setTimeout(done, 2200));
   const knock = frames.filter((frame) => frame.t === 'enc');
-  check('a held page knocks at the door its seat named', knock.length === 1 && knock[0].to === DOOR, knock);
+  check(
+    'a held page knocks at the door its seat named',
+    knock.length === 1 && knock[0].to === DOOR,
+    knock,
+  );
 }
 
 // The same seat, held, on the page that holds the door: the last resort of a
@@ -478,10 +504,18 @@ function chat(text) {
   check('it is still held', state.waiting === true, { waiting: state.waiting });
   frames.length = 0;
   check('a held door holder may let itself in', gate.askAdmit(SELF) === true);
-  check('and the frame names this page', frames.some((f) => f.t === 'admit' && f.to === SELF), frames);
+  check(
+    'and the frame names this page',
+    frames.some((f) => f.t === 'admit' && f.to === SELF),
+    frames,
+  );
   frames.length = 0;
   check('and it may open the door for the room', gate.askHold(false) === true);
-  check('and the switch frame is a server frame', frames.some((f) => f.t === 'hold' && f.on === false), frames);
+  check(
+    'and the switch frame is a server frame',
+    frames.some((f) => f.t === 'hold' && f.on === false),
+    frames,
+  );
 }
 
 // --------------------------------------------------- no seat: the same word
@@ -491,7 +525,9 @@ function chat(text) {
 {
   reset();
   joined(undefined);
-  check('a join frame with no seat holds the page', state.waiting === true, { waiting: state.waiting });
+  check('a join frame with no seat holds the page', state.waiting === true, {
+    waiting: state.waiting,
+  });
   check('and it is outside by the record', gate.insideOf(SELF) === false);
   check('and it holds no door', gate.holdsDoor() === false, { door: gate.doorHolder() });
 }
@@ -512,10 +548,14 @@ function chat(text) {
   });
   check('and it stops reading as waiting', state.waiting === false, { waiting: state.waiting });
 
-  const before = state.chatSent || 0;
+  const before = counters.chatSent || 0;
   const said = chat('thanks');
   check('and chat goes out now', said.sent === before + 1, said.sent);
-  check('and the line is drawn', said.lines.some((line) => line.includes('thanks')), said.lines);
+  check(
+    'and the line is drawn',
+    said.lines.some((line) => line.includes('thanks')),
+    said.lines,
+  );
 }
 
 // ------------------------------------------------------------- one writer
@@ -534,7 +574,10 @@ function chat(text) {
   const held = src.indexOf('state.waiting = true', src.indexOf("case 'joined'"));
   check('the held default comes before the seat too', held > 0 && held < apply, { held, apply });
   const branch = src.slice(src.indexOf("case 'joined'"), src.indexOf("case 'peer-joined'"));
-  check('the branch never resets the record after the seat', branch.indexOf('resetAdmission()') < branch.indexOf('applySeat('));
+  check(
+    'the branch never resets the record after the seat',
+    branch.indexOf('resetAdmission()') < branch.indexOf('applySeat('),
+  );
 }
 
 if (fails) {

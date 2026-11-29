@@ -114,7 +114,16 @@ writeFileSync(file, out.outputFiles[0].text);
 
 const bundle = await import(pathToFileURL(file).href);
 const positions = bundle.positions;
-const { posAt, posForget, posOnMessage, posReset, posSend, posSeqCounts, remoteMoving, remotePoints } = positions;
+const {
+  posAt,
+  posForget,
+  posOnMessage,
+  posReset,
+  posSend,
+  posSeqCounts,
+  remoteMoving,
+  remotePoints,
+} = positions;
 // The page's own id: the leave path builds its outbound key from it, and the
 // module is loaded the way the page loads it, so the state is the one it reads.
 bundle.state.self = '111111111111';
@@ -382,7 +391,10 @@ test('the frame series is refused, not drawn, when it is not a legal one', () =>
   // would rewind an avatar on its second copy.
   answer = { k: 'pos', x: 500, y: 500, d: 3, a: 1, f: 0, n: seq - 1 };
   assert.equal(posOnMessage(peer(), { s: 'c2VhbGVk' }), null);
-  assert.deepEqual({ x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y }, { x: 100, y: Y });
+  assert.deepEqual(
+    { x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y },
+    { x: 100, y: Y },
+  );
 });
 
 // ------------------------------------------- the leave path, and a rejoin

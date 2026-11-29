@@ -113,7 +113,9 @@ function verify(pub, msg, sig) {
 function zeroedSignature(msg) {
   try {
     const out = JSON.parse(
-      globalThis.stanzePQ.idsign(JSON.stringify({ seed: Buffer.alloc(32).toString('base64'), msg })),
+      globalThis.stanzePQ.idsign(
+        JSON.stringify({ seed: Buffer.alloc(32).toString('base64'), msg }),
+      ),
     );
     return out && out.sig ? out.sig : '';
   } catch {
@@ -201,7 +203,13 @@ class ShimIDB {
   }
 
   open() {
-    const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    const req = {
+      result: null,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
     const store = (name) => {
       const held = this.stores.get(name);
       // An unknown store is the NotFoundError a browser throws, which
@@ -454,8 +462,16 @@ stubPQ();
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
-  check('a browser without WebCrypto Ed25519 gets the sealed shape', keyA.kind === 'sealed', keyA.kind);
-  check('the sealed record was written', db.row('id', 'self').kind === 'sealed', db.row('id', 'self').kind);
+  check(
+    'a browser without WebCrypto Ed25519 gets the sealed shape',
+    keyA.kind === 'sealed',
+    keyA.kind,
+  );
+  check(
+    'the sealed record was written',
+    db.row('id', 'self').kind === 'sealed',
+    db.row('id', 'self').kind,
+  );
   check('the first load reports the identity kept', first.own.device === 'kept', first.own.device);
   // The fresh page: a signature made now, after ensureIdentity has returned,
   // must be this key's signature.
@@ -477,7 +493,11 @@ stubPQ();
     before: keyA.fp,
     after: keyB.fp,
   });
-  check("a sealed reload says 'kept', not 'fresh'", second.own.device === 'kept', second.own.device);
+  check(
+    "a sealed reload says 'kept', not 'fresh'",
+    second.own.device === 'kept',
+    second.own.device,
+  );
   // The reload is the path that was worse than broken: the key was proved, the
   // seed was then emptied, and the page said 'kept'. Both halves are checked.
   check(
@@ -506,15 +526,27 @@ stubPQ();
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
-  check('a browser with WebCrypto Ed25519 gets the WebCrypto shape', keyA.kind === 'webcrypto', keyA.kind);
+  check(
+    'a browser with WebCrypto Ed25519 gets the WebCrypto shape',
+    keyA.kind === 'webcrypto',
+    keyA.kind,
+  );
   const rec = db.row('id', 'self');
-  check('the WebCrypto record does not carry the private key', !!rec && rec.kind !== 'webcrypto', rec && rec.kind);
+  check(
+    'the WebCrypto record does not carry the private key',
+    !!rec && rec.kind !== 'webcrypto',
+    rec && rec.kind,
+  );
   check(
     'the WebCrypto record writes no live CryptoKey',
     !!rec && !('key' in rec),
     rec && Object.keys(rec || {}),
   );
-  check('the first WebCrypto load says the identity is kept', first.own.device === 'kept', first.own.device);
+  check(
+    'the first WebCrypto load says the identity is kept',
+    first.own.device === 'kept',
+    first.own.device,
+  );
 
   const second = await page();
   const keyB = await second.ensureIdentity();
@@ -545,7 +577,13 @@ stubPQ();
 {
   db.reset();
   setSubtle(realSubtle);
-  db.seed('id', 'self', { kind: 'sealed', wrap: {}, iv: new Uint8Array(12), ct: new Uint8Array(32), pub: 'cHVi' });
+  db.seed('id', 'self', {
+    kind: 'sealed',
+    wrap: {},
+    iv: new Uint8Array(12),
+    ct: new Uint8Array(32),
+    pub: 'cHVi',
+  });
   const broken = await page();
   await broken.ensureIdentity().catch(() => null);
   await settle();
@@ -585,14 +623,20 @@ stubPQ();
   // A peer is a plain object with the fingerprint this page saw; the pin path
   // stores a label against it.
   const peerA = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
-  check('a first sighting of a peer is new', first.pinState(peerA) === 'new', first.pinState(peerA));
+  check(
+    'a first sighting of a peer is new',
+    first.pinState(peerA) === 'new',
+    first.pinState(peerA),
+  );
   check('pinning it makes it known', first.pinPeer(peerA, 'peer') === 'known');
 
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
   await new Promise((resolve) => setTimeout(resolve, 40));
-  check('the pin list survived the reload', second.own.pins.size === 1, [...second.own.pins.keys()]);
+  check('the pin list survived the reload', second.own.pins.size === 1, [
+    ...second.own.pins.keys(),
+  ]);
   const peerB = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
   check(
     'the sealed path comes back with the same key, so the pin is still known',
@@ -624,7 +668,8 @@ stubPQ();
     webSecond.pinPeer(samePeer, 'peer') === 'known',
     samePeer.pin,
   );
-  const word = typeof webSecond.deviceWord === 'function' ? webSecond.deviceWord() : '<no deviceWord>';
+  const word =
+    typeof webSecond.deviceWord === 'function' ? webSecond.deviceWord() : '<no deviceWord>';
   check('and the page says the key is kept, in its own device word', word === 'kept', word);
 }
 
@@ -639,7 +684,10 @@ stubPQ();
   const pageOnly = noteFor('page');
   const fresh = noteFor('fresh');
   const session = noteFor('session');
-  check('the four device notes are four different sentences', new Set([kept, pageOnly, fresh, session]).size === 4);
+  check(
+    'the four device notes are four different sentences',
+    new Set([kept, pageOnly, fresh, session]).size === 4,
+  );
   check('the page-only note names the reload', /reload/.test(pageOnly), pageOnly);
   check(
     'the page-only note does not claim a failure',
@@ -804,7 +852,11 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
   const keyA = await first.ensureIdentity();
   await settle();
   check('the real module draws the sealed identity', keyA.kind === 'sealed', keyA.kind);
-  check('the real fingerprint has the shape the module prints', /^[a-z2-7]{4}(-[a-z2-7]{4}){4}$/.test(keyA.fp), keyA.fp);
+  check(
+    'the real fingerprint has the shape the module prints',
+    /^[a-z2-7]{4}(-[a-z2-7]{4}){4}$/.test(keyA.fp),
+    keyA.fp,
+  );
   const freshSig = await keyA.sign(b64('pq-e2e v2 transcript'));
   check(
     'a fresh sealed identity signature verifies on the real module',
@@ -836,7 +888,10 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
     // must not verify under this page's key.
     !verify(keyB.pub, b64('pq-e2e v2 transcript'), zeroedSignature(b64('pq-e2e v2 transcript'))) &&
       verify(keyB.pub, b64('pq-e2e v2 transcript'), backSig),
-    { zeroed: zeroedSignature(b64('pq-e2e v2 transcript')).slice(0, 12) + '...', bytes: backSig.length },
+    {
+      zeroed: zeroedSignature(b64('pq-e2e v2 transcript')).slice(0, 12) + '...',
+      bytes: backSig.length,
+    },
   );
 } else {
   console.log(

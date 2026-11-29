@@ -70,7 +70,23 @@ const fresh = async () => import(pathToFileURL(bundle).href + '?n=' + ++generati
   // The spellings a "helpful" sanitiser would accept are refused here, and the
   // same list is what the server refuses a join for: `World`, a padded word, a
   // synonym and the strings a `<select>` might carry instead of a value.
-  for (const bad of ['World', 'CALL', ' world', 'world ', 'grid', 'map', '', '0', '1', null, undefined, 0, 1, {}, ['world']]) {
+  for (const bad of [
+    'World',
+    'CALL',
+    ' world',
+    'world ',
+    'grid',
+    'map',
+    '',
+    '0',
+    '1',
+    null,
+    undefined,
+    0,
+    1,
+    {},
+    ['world'],
+  ]) {
     assert.equal(m.legalRoomMode(bad), false, `${JSON.stringify(bad)} is not a mode`);
   }
 }

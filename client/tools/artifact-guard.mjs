@@ -42,7 +42,9 @@ export const present = (path) => existsSync(path);
 
 // What is missing, where it comes from, and what it costs: the whole message.
 export function skipNote(name) {
-  return 'skip: no ' + name + ' in this tree; run ./build.sh ' + target(name) + ' to enable this test';
+  return (
+    'skip: no ' + name + ' in this tree; run ./build.sh ' + target(name) + ' to enable this test'
+  );
 }
 
 // A check the artifact would have decided: printed by name, counted as neither a

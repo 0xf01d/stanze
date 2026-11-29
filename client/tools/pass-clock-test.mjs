@@ -56,7 +56,13 @@ class ShimIDB {
   }
 
   open() {
-    const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    const req = {
+      result: null,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
     req.result = {
       objectStoreNames: { contains: (store) => this.stores.has(store) },
       onversionchange: null,
@@ -224,15 +230,27 @@ const PASS_PAGE_TRIES = 24;
 
   begin(peerId(3));
   await settle();
-  check('a second pair begins its exchange in the same turn', started(peerId(3)), handshake.own.passTries);
+  check(
+    'a second pair begins its exchange in the same turn',
+    started(peerId(3)),
+    handshake.own.passTries,
+  );
 
   begin(peerId(4));
   await settle();
-  check('a third pair begins its exchange in the same turn', started(peerId(4)), handshake.own.passTries);
+  check(
+    'a third pair begins its exchange in the same turn',
+    started(peerId(4)),
+    handshake.own.passTries,
+  );
 
-  check('each pair got one frame of its own', [2, 3, 4].every((n) => framesTo(peerId(n)) === 1), {
-    wire: wire.length,
-  });
+  check(
+    'each pair got one frame of its own',
+    [2, 3, 4].every((n) => framesTo(peerId(n)) === 1),
+    {
+      wire: wire.length,
+    },
+  );
   // The serial clock queued a pair behind a window; nothing of this page's three
   // may be sitting on that queue, or the third guest is waiting for a timer and
   // not for its exchange.
@@ -251,12 +269,20 @@ const PASS_PAGE_TRIES = 24;
 
   begin(peerId(5), Date.now());
   await settle();
-  check('a pair that just spent its own window begins nothing', !started(peerId(5)), handshake.own.passTries);
+  check(
+    'a pair that just spent its own window begins nothing',
+    !started(peerId(5)),
+    handshake.own.passTries,
+  );
   check('and nothing left the page for it', framesTo(peerId(5)) === 0, wire.length);
 
   begin(peerId(6), 0);
   await settle();
-  check('a pair whose window is clear begins alongside it', started(peerId(6)), handshake.own.passTries);
+  check(
+    'a pair whose window is clear begins alongside it',
+    started(peerId(6)),
+    handshake.own.passTries,
+  );
   check('the held pair is still held and still unstarted', !started(peerId(5)), {
     five: framesTo(peerId(5)),
     six: framesTo(peerId(6)),
@@ -279,7 +305,11 @@ const PASS_PAGE_TRIES = 24;
     if (guess(peerId(100 + i)).allowed) allowed++;
   }
   check('the page spends the cap and stops there', allowed === PASS_PAGE_TRIES, allowed);
-  check('the page counter is the cap', handshake.own.passTries === PASS_PAGE_TRIES, handshake.own.passTries);
+  check(
+    'the page counter is the cap',
+    handshake.own.passTries === PASS_PAGE_TRIES,
+    handshake.own.passTries,
+  );
 
   // The refusal path, unchanged: a proof frame the page has no try for is
   // refused, counted, and closes the pair.
@@ -294,7 +324,11 @@ const PASS_PAGE_TRIES = 24;
   // And a page at the cap begins no exchange at all, however clear the window.
   begin(peerId(201), 0);
   await settle();
-  check('a pair of a page at the cap begins no exchange', !started(peerId(201)), handshake.own.passTries);
+  check(
+    'a pair of a page at the cap begins no exchange',
+    !started(peerId(201)),
+    handshake.own.passTries,
+  );
   check('and no frame left the page for it', framesTo(peerId(201)) === 0, wire.length);
   release();
 }

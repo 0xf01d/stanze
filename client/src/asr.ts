@@ -3,6 +3,7 @@
 */
 
 import { $ } from './dom.js';
+import { counters } from './metrics.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
 import { addChatLine } from './chat.js';
@@ -663,7 +664,7 @@ export function asrOnMessage(peer, obj) {
   if (!text) return;
   // The label is the guest as this tab knows it, never a name taken from the
   // message.
-  state.chatRecv++;
+  counters.chatRecv++;
   addChatLine(`transcript by ${name}`, `${who}: ${text}`, Date.now());
 }
 

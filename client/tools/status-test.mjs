@@ -64,7 +64,10 @@ function frame(over) {
     'a bit this tree does not draw reads as nothing',
     positions.statusWord(0x04) === '' && positions.statusWord(0) === '',
   );
-  check('the two bits are the contract numbers', positions.FLAG_DND === 1 && positions.FLAG_BACK_SOON === 2);
+  check(
+    'the two bits are the contract numbers',
+    positions.FLAG_DND === 1 && positions.FLAG_BACK_SOON === 2,
+  );
 }
 
 // ---- a frame from a peer lands the word, and only the two bits are read
@@ -80,16 +83,17 @@ function frame(over) {
   check('a later busy frame replaces it', positions.remoteStatus(peer.id) === 'busy');
   answerWith(frame({ f: 0x04, n: 2 }));
   positions.posOnMessage(peer, { s: 'sealed' });
-  check(
-    'a silent-mic bit is not an availability word',
-    positions.remoteStatus(peer.id) === '',
-    { word: positions.remoteStatus(peer.id) },
-  );
+  check('a silent-mic bit is not an availability word', positions.remoteStatus(peer.id) === '', {
+    word: positions.remoteStatus(peer.id),
+  });
   // A hostile page can put anything in the field. 999 is not a byte and is not
   // a right: it is dropped to zero and the guest simply has no word.
   answerWith(frame({ f: 999, n: 3 }));
   positions.posOnMessage(peer, { s: 'sealed' });
-  check('an out of range status is dropped and not trusted', positions.remoteStatus(peer.id) === '');
+  check(
+    'an out of range status is dropped and not trusted',
+    positions.remoteStatus(peer.id) === '',
+  );
   // ... and nothing about routing followed from any of it.
   check('a declared status routes nothing', presence.isRouted(peer.id) === false);
   positions.posForget(peer.id);
@@ -101,7 +105,10 @@ function frame(over) {
   const peer = pair(OTHER);
   answerWith(frame({ x: 10, y: 20, f: 0, n: 0 }));
   positions.posOnMessage(peer, { s: 'sealed' });
-  check('a guest that has just spoken is not idle', positions.remoteIdle(peer.id, performance.now()) === false);
+  check(
+    'a guest that has just spoken is not idle',
+    positions.remoteIdle(peer.id, performance.now()) === false,
+  );
   check(
     'the same guest reads idle once the still clock passes the threshold',
     positions.remoteIdle(peer.id, performance.now() + positions.IDLE_AFTER) === true,
@@ -137,10 +144,17 @@ function frame(over) {
 // ---- the guest's own word: masked, stored, and only three values
 {
   state.status = 0;
-  check('the choice sets the busy bit', presence.setStatus('busy') === 'busy' && state.status === 0x01, {
-    status: state.status,
-  });
-  check('the choice sets the away bit', presence.setStatus('away') === 'away' && state.status === 0x02);
+  check(
+    'the choice sets the busy bit',
+    presence.setStatus('busy') === 'busy' && state.status === 0x01,
+    {
+      status: state.status,
+    },
+  );
+  check(
+    'the choice sets the away bit',
+    presence.setStatus('away') === 'away' && state.status === 0x02,
+  );
   check('online clears the byte', presence.setStatus('online') === 'online' && state.status === 0);
   check(
     'a word this tree does not know is online and not a free byte',
@@ -167,7 +181,10 @@ function frame(over) {
   const peer = pair(OTHER);
   answerWith(frame({ x: 10, y: 20, f: 0x01, n: 0 }));
   positions.posOnMessage(peer, { s: 'sealed' });
-  check('a busy guest reads busy on the line', presence.statusLine(peer.id, performance.now()) === 'busy');
+  check(
+    'a busy guest reads busy on the line',
+    presence.statusLine(peer.id, performance.now()) === 'busy',
+  );
   answerWith(frame({ x: 10, y: 20, f: 0, n: 1 }));
   positions.posOnMessage(peer, { s: 'sealed' });
   check(

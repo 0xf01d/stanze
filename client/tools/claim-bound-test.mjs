@@ -79,7 +79,8 @@ globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
   },
 });
 
-const signWith = (pub, text) => nodeSign(null, Buffer.from(text, 'utf8'), keys.get(pub)).toString('base64');
+const signWith = (pub, text) =>
+  nodeSign(null, Buffer.from(text, 'utf8'), keys.get(pub)).toString('base64');
 
 const ROOT_PUB = mkid();
 const ROOT_FP = fpOf(ROOT_PUB);
@@ -101,7 +102,8 @@ const SLICE_BYTES = chain.SLICE_BYTES;
 const CHAIN_SLICE = chain.CHAIN_SLICE;
 const CHAIN_SLICES = chain.CHAIN_SLICES;
 const CHAIN_STEPS = chain.CHAIN_STEPS;
-const CHAIN_BYTES = chain.CHAIN_BYTES === undefined ? SLICE_BYTES * CHAIN_SLICES : chain.CHAIN_BYTES;
+const CHAIN_BYTES =
+  chain.CHAIN_BYTES === undefined ? SLICE_BYTES * CHAIN_SLICES : chain.CHAIN_BYTES;
 
 // ------------------------------------------------------------- the room and a page
 function coldPage() {
@@ -237,20 +239,25 @@ const FLOOD_TOP = { n: 4095, admins: [ROOT], by: ROOT, sig: 'A'.repeat(88) };
   );
   check(
     'every slice claimSlices emits is inside the sender cut',
-    slices.every((slice) => slice.length <= CHAIN_SLICE) &&
-      bytes.every((n) => n <= SLICE_BYTES),
+    slices.every((slice) => slice.length <= CHAIN_SLICE) && bytes.every((n) => n <= SLICE_BYTES),
     { maxLinks: Math.max(...slices.map((s) => s.length)), maxBytes: Math.max(...bytes) },
   );
 
   coldPage();
   const relay = proved(OTHER, '');
-  slices.forEach((slice, ci) => adopt(relay, frameOf(top, slice, { cn: top.n, ci, ct: slices.length })));
+  slices.forEach((slice, ci) =>
+    adopt(relay, frameOf(top, slice, { cn: top.n, ci, ct: slices.length })),
+  );
   check(
     'the widest honest chain still reassembles and is adopted',
     state.auth.n === top.n && state.auth.admins.join(',') === top.admins.join(','),
     { n: state.auth.n, want: top.n },
   );
-  check('and the page keeps the whole run it walked', chain.claimHeld().length === CHAIN_STEPS, chain.claimHeld().length);
+  check(
+    'and the page keeps the whole run it walked',
+    chain.claimHeld().length === CHAIN_STEPS,
+    chain.claimHeld().length,
+  );
 }
 
 // ------------------------------------------- 2. one oversized slice is not filed
@@ -308,11 +315,9 @@ const FLOOD_TOP = { n: 4095, admins: [ROOT], by: ROOT, sig: 'A'.repeat(88) };
   }
   const end = held(buf);
   console.log('      flood: held bytes at the peak ' + peak + ', at the first answer ' + end.bytes);
-  check(
-    'the 32-slice widest-link flood is refused on its first slice',
-    firstAnswer === 0,
-    { firstAnswer },
-  );
+  check('the 32-slice widest-link flood is refused on its first slice', firstAnswer === 0, {
+    firstAnswer,
+  });
   check(
     'and it leaves no link text held at all',
     peak === 0 && end.bytes === 0 && end.links === 0 && end.slices === 0,
@@ -332,7 +337,12 @@ const FLOOD_TOP = { n: 4095, admins: [ROOT], by: ROOT, sig: 'A'.repeat(88) };
     peakRelay = Math.max(peakRelay, now);
   }
   const after = held(relay.claimParts);
-  console.log('      relaid flood: held bytes per slice ' + perSlice.slice(0, 3).join(',') + ' ... ' + after.bytes);
+  console.log(
+    '      relaid flood: held bytes per slice ' +
+      perSlice.slice(0, 3).join(',') +
+      ' ... ' +
+      after.bytes,
+  );
   check(
     'a relaid flood never holds more than one honest chain and adopts nothing',
     peakRelay <= CHAIN_BYTES && after.bytes === 0 && state.auth.n === -1,
@@ -370,8 +380,12 @@ const FLOOD_TOP = { n: 4095, admins: [ROOT], by: ROOT, sig: 'A'.repeat(88) };
     }
   }
   console.log(
-    '      count bound: refused at slice ' + refusedAt + ', bytes held then ' +
-      (heldAtRefusal ? heldAtRefusal.bytes : 'n/a') + ', peak before ' + peak,
+    '      count bound: refused at slice ' +
+      refusedAt +
+      ', bytes held then ' +
+      (heldAtRefusal ? heldAtRefusal.bytes : 'n/a') +
+      ', peak before ' +
+      peak,
   );
   check(
     'a run over CHAIN_STEPS links is refused at the slice that crosses it',
@@ -423,9 +437,16 @@ const FLOOD_TOP = { n: 4095, admins: [ROOT], by: ROOT, sig: 'A'.repeat(88) };
     }
   }
   console.log(
-    '      byte bound: slice ' + threeBytes + ' B, refused at slice ' + refusedAt +
-      ' (bound crosses at ' + expectAt + '), bytes held before the refusal ' + bakedAt +
-      ', peak ' + peak,
+    '      byte bound: slice ' +
+      threeBytes +
+      ' B, refused at slice ' +
+      refusedAt +
+      ' (bound crosses at ' +
+      expectAt +
+      '), bytes held before the refusal ' +
+      bakedAt +
+      ', peak ' +
+      peak,
   );
   check(
     'a slice of three widest-shape links is inside both per-slice bounds',
@@ -468,11 +489,10 @@ const FLOOD_TOP = { n: 4095, admins: [ROOT], by: ROOT, sig: 'A'.repeat(88) };
   const floodSlice = [];
   for (let i = 0; i < CHAIN_STEPS; i++) floodSlice.push(SHAPE_MAX);
   adopt(relay, frameOf(FLOOD_TOP, floodSlice, { cn: FLOOD_TOP.n, ci: 0, ct: 1 }));
-  check(
-    'a single frame carrying a whole flood slice adopts nothing',
-    state.auth.n === -1,
-    { n: state.auth.n, links: floodSlice.length },
-  );
+  check('a single frame carrying a whole flood slice adopts nothing', state.auth.n === -1, {
+    n: state.auth.n,
+    links: floodSlice.length,
+  });
 
   // And the honest one-slice frame still works: a root seed is one slice of one
   // link, so the cut can never be the thing that refuses a real claim.

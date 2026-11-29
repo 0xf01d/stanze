@@ -165,8 +165,7 @@ function parseClamp(value, where) {
 }
 
 const width = (container, k) => {
-  const preferred =
-    k.pref.kind === 'pct' ? ((k.pref.n / 100) * container) : k.pref.n;
+  const preferred = k.pref.kind === 'pct' ? (k.pref.n / 100) * container : k.pref.n;
   return Math.max(k.lo.n, Math.min(preferred, k.hi.n));
 };
 
@@ -454,7 +453,11 @@ test('a guest with no camera never enters the strip', () => {
   const has = functionBody(tilesSrc, 'tileHasPicture');
   assert.match(has, /readyState === 'live'/);
   assert.match(has, /!track\.muted/);
-  assert.match(has, /camoff/, 'a tile whose camera is off still has a video element and no picture');
+  assert.match(
+    has,
+    /camoff/,
+    'a tile whose camera is off still has a video element and no picture',
+  );
 });
 
 // ---------------------------------------------------------------- the row

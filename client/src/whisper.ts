@@ -24,6 +24,7 @@
 */
 
 import { state } from './state.js';
+import { counters } from './metrics.js';
 import { say } from './util.js';
 import { peerName, shortPeer } from './sealed.js';
 import { playSfx } from './sfx.js';
@@ -209,7 +210,7 @@ export function sideSend() {
   if (input) input.value = '';
   canary(text);
   sideSay(state.name || 'you', text, Date.now());
-  state.sideSent++;
+  counters.sideSent++;
   // Every frame names the conversation it belongs to. A `say` without `w` is
   // dropped by the receiver, because it cannot tell which whisper it is for.
   const owner = side ? side.owner : '';
@@ -275,7 +276,7 @@ export function sideOnFrame(peer, obj) {
   if (obj.o === 'say') {
     const text = String(obj.x || '').slice(0, 500);
     if (!text) return;
-    state.sideRecv++;
+    counters.sideRecv++;
     sideSay(sideName(peer.id), text, Number(obj.ts) || Date.now());
   }
 }

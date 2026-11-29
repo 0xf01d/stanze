@@ -35,7 +35,11 @@ fs.copyFileSync(source, modulePath);
 // The script the frame is told to load: it says one line in the room, so the
 // frame reports `ready` at the end of its own body and the test knows the
 // bridge finished initialising.
-fs.writeFileSync(path.join(dir, 'map.mjs'), "parent.postMessage({ k: 'say', text: 'up' }, '*');\n", 'utf8');
+fs.writeFileSync(
+  path.join(dir, 'map.mjs'),
+  "parent.postMessage({ k: 'say', text: 'up' }, '*');\n",
+  'utf8',
+);
 
 // What the frame says to the page, oldest first.
 const said = [];
@@ -67,7 +71,10 @@ await import(modulePath);
 const WA = globalThis.WA;
 
 check('the bridge publishes WA', !!WA);
-check('the script ran and the frame said ready', take().some((one) => one.k === 'ready'));
+check(
+  'the script ran and the frame said ready',
+  take().some((one) => one.k === 'ready'),
+);
 check('the bridge publishes the shared table', !!(WA && WA.state));
 check('the bridge publishes the per-player table', !!(WA && WA.player && WA.player.state));
 
@@ -81,7 +88,10 @@ check('the bridge publishes the per-player table', !!(WA && WA.player && WA.play
   check('a shared write is an sv message', out.length === 3 && out.every((one) => one.k === 'sv'), {
     out,
   });
-  check('the key and value cross as they were written', out[0].name === 'score' && out[0].value === 3);
+  check(
+    'the key and value cross as they were written',
+    out[0].name === 'score' && out[0].value === 3,
+  );
   check('a boolean crosses as a boolean', out[1].value === true);
   check('a string crosses as a string', out[2].value === 'red');
 
@@ -98,8 +108,14 @@ check('the bridge publishes the per-player table', !!(WA && WA.player && WA.play
   check('every bound is enforced inside the frame', take().length === 0);
 
   check('a shared read is the value just written', WA.state.loadVariable('score') === 3);
-  check('a key that is not in the alphabet reads undefined', WA.state.loadVariable('bad key') === undefined);
-  check('a key that was never written reads undefined', WA.state.loadVariable('absent') === undefined);
+  check(
+    'a key that is not in the alphabet reads undefined',
+    WA.state.loadVariable('bad key') === undefined,
+  );
+  check(
+    'a key that was never written reads undefined',
+    WA.state.loadVariable('absent') === undefined,
+  );
 }
 
 // ---- the list form, which a ported map may use
@@ -118,16 +134,23 @@ check('the bridge publishes the per-player table', !!(WA && WA.player && WA.play
   WA.state.onVariableChange((value, previous, meta) => heard.push([meta.key, value, previous]));
   deliver({ k: 'state', n: 'score', v: 9 });
   check('an adopted value updates the table', WA.state.loadVariable('score') === 9);
-  check('the listener sees the value, the previous one and the key', heard.length === 1 && heard[0][0] === 'score', {
-    heard,
-  });
+  check(
+    'the listener sees the value, the previous one and the key',
+    heard.length === 1 && heard[0][0] === 'score',
+    {
+      heard,
+    },
+  );
   heard = [];
   // A page would never send these, but the frame does not trust that it did not.
   deliver({ k: 'state', n: 'not a key', v: 1 });
   deliver({ k: 'state', n: 'score', v: { a: 1 } });
   deliver({ k: 'state', n: 'score', v: 'x'.repeat(300) });
   deliver({ k: 'state', n: 'score', v: NaN });
-  check('a bad value from the page is dropped', WA.state.loadVariable('score') === 9 && heard.length === 0);
+  check(
+    'a bad value from the page is dropped',
+    WA.state.loadVariable('score') === 9 && heard.length === 0,
+  );
 
   // A message from a window that is not the page is dropped before the kind is
   // even read: the source is the check, because the origin is opaque.
@@ -141,15 +164,31 @@ check('the bridge publishes the per-player table', !!(WA && WA.player && WA.play
   WA.player.state.saveVariable('picked', 'blue');
   const out = take();
   check('a per-player write is a pv message', out.length === 1 && out[0].k === 'pv', { out });
-  check('a per-player read is the value just written', WA.player.state.loadVariable('picked') === 'blue');
+  check(
+    'a per-player read is the value just written',
+    WA.player.state.loadVariable('picked') === 'blue',
+  );
   check('a per-player value is not a shared one', WA.state.loadVariable('picked') === undefined);
 
   // The page hands the table back after a reload, in one message.
   let heard = 0;
   WA.player.state.onVariableChange(() => heard++);
-  deliver({ k: 'pstate', d: [{ n: 'picked', v: 'green' }, { n: 'bad key', v: 1 }, { n: 'x', v: [1] }] });
-  check('a seeded per-player value replaces the one held', WA.player.state.loadVariable('picked') === 'green');
-  check('a bad entry in a seed is dropped and the rest arrive', heard === 1 && WA.player.state.loadVariable('bad key') === undefined);
+  deliver({
+    k: 'pstate',
+    d: [
+      { n: 'picked', v: 'green' },
+      { n: 'bad key', v: 1 },
+      { n: 'x', v: [1] },
+    ],
+  });
+  check(
+    'a seeded per-player value replaces the one held',
+    WA.player.state.loadVariable('picked') === 'green',
+  );
+  check(
+    'a bad entry in a seed is dropped and the rest arrive',
+    heard === 1 && WA.player.state.loadVariable('bad key') === undefined,
+  );
 }
 
 // ---- the tables are capped at 64 keys, so a script cannot grow either

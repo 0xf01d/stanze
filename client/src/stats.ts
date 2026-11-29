@@ -3,6 +3,7 @@
 */
 
 import { feDrops, micLevelCells } from './audio.js';
+import { counters } from './metrics.js';
 import { $ } from './dom.js';
 import { clamp } from './util.js';
 import { state } from './state.js';
@@ -1014,40 +1015,42 @@ function sealedCards() {
   const counts = [
     [
       'frames ',
-      `out ${state.encryptFrames} in ${state.decryptFrames} refused ${refused}`,
+      `out ${counters.encryptFrames} in ${counters.decryptFrames} refused ${refused}`,
       refused === 0 && clean,
     ],
     [
       'wire ',
-      `frames ${state.wireFrames} leaks ${state.wireLeaks.length} clear ${state.clearSignaling}`,
-      state.wireLeaks.length === 0 && state.clearSignaling === 0,
+      `frames ${counters.wireFrames} leaks ${state.wireLeaks.length} clear ${counters.clearSignaling}`,
+      state.wireLeaks.length === 0 && counters.clearSignaling === 0,
     ],
   ];
   const files =
-    state.fileOffers +
-    state.fileRecv +
-    state.fileChunksRecv +
-    state.fileChunksSent +
-    state.fileRefused +
-    state.fileCancelled;
+    counters.fileOffers +
+    counters.fileRecv +
+    counters.fileChunksRecv +
+    counters.fileChunksSent +
+    counters.fileRefused +
+    counters.fileCancelled;
   if (files) {
     counts.push([
       'files ',
-      `offers ${state.fileOffers} saved ${state.fileRecv} in ${state.fileChunksRecv} out ${state.fileChunksSent} refused ${state.fileRefused} cancelled ${state.fileCancelled}`,
-      state.fileRefused === 0 && state.fileCancelled === 0,
+      `offers ${counters.fileOffers} saved ${counters.fileRecv} in ${counters.fileChunksRecv} out ${counters.fileChunksSent} refused ${counters.fileRefused} cancelled ${counters.fileCancelled}`,
+      counters.fileRefused === 0 && counters.fileCancelled === 0,
     ]);
   }
   const chat =
-    state.chatSent +
-    state.chatRecv +
-    state.replayDrops +
-    state.confirmFailures +
-    state.identityFailures;
+    counters.chatSent +
+    counters.chatRecv +
+    counters.replayDrops +
+    counters.confirmFailures +
+    counters.identityFailures;
   if (chat) {
     counts.push([
       'chat ',
-      `out ${state.chatSent} in ${state.chatRecv} replays ${state.replayDrops}`,
-      state.replayDrops === 0 && state.confirmFailures === 0 && state.identityFailures === 0,
+      `out ${counters.chatSent} in ${counters.chatRecv} replays ${counters.replayDrops}`,
+      counters.replayDrops === 0 &&
+        counters.confirmFailures === 0 &&
+        counters.identityFailures === 0,
     ]);
   }
   out.push(statsRow('counters', counts));

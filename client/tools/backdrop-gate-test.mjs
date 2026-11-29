@@ -140,9 +140,13 @@ const sent = (peer, kind) => {
   // setRouted is what the presence tick calls when the pair leaves the bubble.
   routed(OTHER, false);
   client.presence.setRouted(OTHER, false);
-  check('leaving earshot takes the processed picture off the sender', sent(peer, 'video') === null, {
-    sent: sent(peer, 'video') && sent(peer, 'video').kind,
-  });
+  check(
+    'leaving earshot takes the processed picture off the sender',
+    sent(peer, 'video') === null,
+    {
+      sent: sent(peer, 'video') && sent(peer, 'video').kind,
+    },
+  );
 }
 
 // ---- a parked tab sends the raw camera, and the rule still applies
@@ -167,9 +171,13 @@ const sent = (peer, kind) => {
   state.lookParked = false;
   routed(OTHER, false);
   await client.look.lookPark(true);
-  check('a parked tab sends the raw camera to a pair out of earshot: nothing', sent(peer, 'video') === null, {
-    sent: sent(peer, 'video') && sent(peer, 'video').kind,
-  });
+  check(
+    'a parked tab sends the raw camera to a pair out of earshot: nothing',
+    sent(peer, 'video') === null,
+    {
+      sent: sent(peer, 'video') && sent(peer, 'video').kind,
+    },
+  );
   routed(OTHER, true);
   await client.look.lookPublish(raw);
   check('a parked tab hands the raw camera back to a pair in earshot', sent(peer, 'video') === raw);
@@ -250,7 +258,8 @@ const sent = (peer, kind) => {
       if (name === 'backdrop.ts') continue;
       // state.ts, look.ts, boot.ts, dom.ts and index.html own the setting. A
       // frame builder that names it is the one thing not allowed.
-      if (/sealedSend|padPayload|encOpaque|frame\s*[:=(]/.test(line)) leaks.push(name + ': ' + line.trim());
+      if (/sealedSend|padPayload|encOpaque|frame\s*[:=(]/.test(line))
+        leaks.push(name + ': ' + line.trim());
     }
   }
   check('no sealed frame names the background', leaks.length === 0, { leaks });
@@ -276,9 +285,13 @@ void devices;
   // The one load of the segmenter task. It is the block that names the model and
   // the browser bundle, so it is the block that has to be wrapped.
   const open = text.slice(text.indexOf('function segOpen()'), text.indexOf('function segModel()'));
-  check('the segmenter imports the sink wrapper', /import\s*\{[^}]*withScriptSink[^}]*\}\s*from\s*'\.\/trust\.js'/.test(text), {
-    imported: /withScriptSink/.test(text),
-  });
+  check(
+    'the segmenter imports the sink wrapper',
+    /import\s*\{[^}]*withScriptSink[^}]*\}\s*from\s*'\.\/trust\.js'/.test(text),
+    {
+      imported: /withScriptSink/.test(text),
+    },
+  );
   check(
     'and runs its load inside it, the way the landmarker does',
     /segTask\s*=\s*withScriptSink\(/.test(open),

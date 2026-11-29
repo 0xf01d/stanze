@@ -94,15 +94,25 @@ check(
 
 function fmt(label, cells) {
   console.log('\n== ' + label);
-  console.log('kind'.padEnd(14) + 'clear'.padStart(7) + 'padded'.padStart(8) + 'socket'.padStart(8));
+  console.log(
+    'kind'.padEnd(14) + 'clear'.padStart(7) + 'padded'.padStart(8) + 'socket'.padStart(8),
+  );
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const c = cells[i];
-    console.log(r.name.padEnd(14) + String(r.clear).padStart(7) + String(c.padded).padStart(8) + String(c.socket).padStart(8));
+    console.log(
+      r.name.padEnd(14) +
+        String(r.clear).padStart(7) +
+        String(c.padded).padStart(8) +
+        String(c.socket).padStart(8),
+    );
   }
 }
 
-fmt('shipped ladder, measured through sealedSend', rows.map((r) => ({ padded: r.padded, socket: r.socket })));
+fmt(
+  'shipped ladder, measured through sealedSend',
+  rows.map((r) => ({ padded: r.padded, socket: r.socket })),
+);
 fmt('old 512 floor', ladder(rows, [512, 2048, 8192]));
 fmt('candidate A: 128/256/512/2048/8192', ladder(rows, [128, 256, 512, 2048, 8192]));
 fmt('candidate B: one 384 rung between the floor and 512', ladder(rows, [128, 384, 2048, 8192]));
@@ -121,10 +131,14 @@ function classesOf(cells) {
 
 function showClasses(label, cells) {
   console.log('\n-- classes on ' + label);
-  for (const [size, names] of classesOf(cells)) console.log(String(size).padStart(7) + '  ' + names.join(', '));
+  for (const [size, names] of classesOf(cells))
+    console.log(String(size).padStart(7) + '  ' + names.join(', '));
 }
 
-showClasses('the shipped ladder', rows.map((r) => ({ padded: r.padded })));
+showClasses(
+  'the shipped ladder',
+  rows.map((r) => ({ padded: r.padded })),
+);
 showClasses('the old 512 floor', ladder(rows, [512, 2048, 8192]));
 
 // ---- where a chat line crosses the smallest rung ---------------------
@@ -179,4 +193,8 @@ console.log(
     ' B if it went through the relay). It rides the data channel and never reaches ' +
     'the relay; pad-record-test.mjs asserts that path.',
 );
-console.log('\nsocketOf is the arithmetic this file and pad-record-test share: ' + socketOf(128) + ' for a 128 floor');
+console.log(
+  '\nsocketOf is the arithmetic this file and pad-record-test share: ' +
+    socketOf(128) +
+    ' for a 128 floor',
+);

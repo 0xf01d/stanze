@@ -83,19 +83,34 @@ check(
     (s) => s.key.startsWith(NPC_KEY) && s.key !== 'self' && s.key.length > NPC_KEY.length,
   ),
 );
-check('an id that slugs to nothing is dropped', npcSpots([one({ id: '!!!' })], MAP, NONE).length === 0);
+check(
+  'an id that slugs to nothing is dropped',
+  npcSpots([one({ id: '!!!' })], MAP, NONE).length === 0,
+);
 check('a missing id is dropped', npcSpots([one({ id: undefined })], MAP, NONE).length === 0);
 
 const twin = npcSpots([one({ x: 10 }), one({ x: 200 })], MAP, NONE);
 check('a second figure with the same id is not drawn', twin.length === 1 && twin[0].x === 10, twin);
 
 // Two figures on one square would draw as one. The first one asked for wins.
-const stacked = npcSpots([one({ id: 'a', x: 64, y: 64 }), one({ id: 'b', x: 64, y: 64 })], MAP, NONE);
-check('two figures on one square is one figure', stacked.length === 1 && stacked[0].id === 'a', stacked);
+const stacked = npcSpots(
+  [one({ id: 'a', x: 64, y: 64 }), one({ id: 'b', x: 64, y: 64 })],
+  MAP,
+  NONE,
+);
+check(
+  'two figures on one square is one figure',
+  stacked.length === 1 && stacked[0].id === 'a',
+  stacked,
+);
 
 // ---- the name is script text and is cleaned the way a chat line is
 const dirty = npcSpots([one({ name: '  the\u0000 gu\u0007ide  ' })], MAP, NONE)[0];
-check('a name has no control character in it', dirty.name === 'the guide', JSON.stringify(dirty.name));
+check(
+  'a name has no control character in it',
+  dirty.name === 'the guide',
+  JSON.stringify(dirty.name),
+);
 const long = npcSpots([one({ name: 'x'.repeat(400) })], MAP, NONE)[0];
 check('a name is cut to the host size', long.name.length === 24, long.name.length);
 const blank = npcSpots([one({ name: '   ' })], MAP, NONE)[0];
@@ -108,7 +123,11 @@ const held = new Set([npcCell(100, 100)]);
 const onGuest = npcSpots([one(), one({ id: 'other', x: 5, y: 5 })], MAP, held);
 check('a figure on a guest is not drawn', !at(onGuest, 'guide'), onGuest);
 check('the other figure is not touched', !!at(onGuest, 'other'), onGuest);
-check('the cell key is the rounded place', npcCell(100.4, 99.6) === '100,100', npcCell(100.4, 99.6));
+check(
+  'the cell key is the rounded place',
+  npcCell(100.4, 99.6) === '100,100',
+  npcCell(100.4, 99.6),
+);
 
 // A record that is not an object at all must not throw: the host checks the
 // message, and this runs again on what it recorded.
@@ -160,12 +179,16 @@ const wouldSlug = [
 if (hasRules) {
   for (const raw of wouldSlug) {
     const once = npcSlug(raw);
-    check('a slug is already a slug: ' + JSON.stringify(raw), npcSlug(once) === once, [once, npcSlug(once)]);
-    const name = npcCleanName(raw, once);
-    check('a clean name is already clean: ' + JSON.stringify(raw), npcCleanName(name, once) === name, [
-      name,
-      npcCleanName(name, once),
+    check('a slug is already a slug: ' + JSON.stringify(raw), npcSlug(once) === once, [
+      once,
+      npcSlug(once),
     ]);
+    const name = npcCleanName(raw, once);
+    check(
+      'a clean name is already clean: ' + JSON.stringify(raw),
+      npcCleanName(name, once) === name,
+      [name, npcCleanName(name, once)],
+    );
   }
   // And the two inputs that slug to one id are told apart only by the dash this
   // rule refuses to leave at the end of a cut: both are 23 `a`s plus a suffix, so

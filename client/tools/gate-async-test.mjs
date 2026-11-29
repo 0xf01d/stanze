@@ -75,7 +75,10 @@ const { roomW } = client.gate;
 // answer lands is under test, not the KDF.
 const STUB_MS = 150;
 
-const digest = (pass, salt) => createHash('sha256').update(pass + '\u0000' + salt).digest('hex');
+const digest = (pass, salt) =>
+  createHash('sha256')
+    .update(pass + '\u0000' + salt)
+    .digest('hex');
 
 const spin = (ms) => {
   const end = Date.now() + ms;
@@ -284,7 +287,11 @@ console.log(
   check('the derive call returns at once', insideCall < 20, insideCall + ' ms');
   check('nothing derived on this thread under the worker path', own.calls === 0, own.calls);
   check('the page kept painting while the key derived', ticks >= 5, ticks);
-  check('the scalar arrives with the derivation, not before', totalAfter >= blockedBefore * 0.8, totalAfter);
+  check(
+    'the scalar arrives with the derivation, not before',
+    totalAfter >= blockedBefore * 0.8,
+    totalAfter,
+  );
   check('one worker, torn down after its one answer', made.length === 1 && made[0].terminated, {
     made: made.length,
     terminated: made[0] && made[0].terminated,
@@ -298,7 +305,8 @@ console.log(
     afterScalar === beforeScalar,
     afterScalar.slice(0, 8),
   );
-  if (!realWasm) skipped("the scalar is the shipped module's answer, not a stub's", 'static/pq.wasm');
+  if (!realWasm)
+    skipped("the scalar is the shipped module's answer, not a stub's", 'static/pq.wasm');
   const built = made[0] || { url: '', sent: {}, terminated: false };
   check('the worker script is the derive worker', built.url === '/wasm-derive.js', built.url);
   check(
@@ -339,7 +347,11 @@ console.log(
 
   check('the socket reader kept reading during the derivation', midFrame >= 2, midFrame);
   check('the interrupted run was answered, not left hanging', supersededAnswer.superseded === true);
-  check('the newer gate is in force at once', state.gate.v === 'sala' && state.gate.n === 5, state.gate);
+  check(
+    'the newer gate is in force at once',
+    state.gate.v === 'sala' && state.gate.n === 5,
+    state.gate,
+  );
   const landed = await waitForScalar();
   check('and its own derivation lands', landed !== '', landed.slice(0, 8));
   check('the interrupted run cost one killed worker', made.length === 2, made.length);
@@ -369,14 +381,28 @@ console.log(
   clearInterval(ticker);
 
   const killed = made.filter((w) => w.terminated && !w.answered).length;
-  check('ten rapid gate changes hold this thread for a few ms', blockedBurst < 60, blockedBurst + ' ms');
+  check(
+    'ten rapid gate changes hold this thread for a few ms',
+    blockedBurst < 60,
+    blockedBurst + ' ms',
+  );
   check('the page kept painting through the burst', ticks >= 3, ticks);
   check('a burst of ten builds one worker, not ten', made.length === 1, made.length);
-  check('and its derivation is the one that lands', scalar !== '', { scalar: scalar.slice(0, 8), killed });
-  check('the gate in force is the tenth word', state.gate.v === 'gate-10' && state.gate.n === 10, state.gate);
+  check('and its derivation is the one that lands', scalar !== '', {
+    scalar: scalar.slice(0, 8),
+    killed,
+  });
+  check(
+    'the gate in force is the tenth word',
+    state.gate.v === 'gate-10' && state.gate.n === 10,
+    state.gate,
+  );
   if (!realWasm) check('the scalar is the tenth word, not an older one', scalar === want);
   check('nothing that was superseded answered instead', own.calls === 0, own.calls);
-  check('nothing is left running when the burst is over', made.every((w) => w.terminated));
+  check(
+    'nothing is left running when the burst is over',
+    made.every((w) => w.terminated),
+  );
 
   console.log(
     '\n  ten rapid gate changes:  this thread blocked ' +
@@ -415,12 +441,19 @@ console.log(
   const scalar = await waitForScalar();
   const killed = made.filter((w) => w.terminated && !w.answered).length;
 
-  check('ten changes across turns never block this thread', blockedChurn < 60, blockedChurn + ' ms');
+  check(
+    'ten changes across turns never block this thread',
+    blockedChurn < 60,
+    blockedChurn + ' ms',
+  );
   check('each of them built its own worker', made.length === 10, made.length);
   check('none of the superseded ones was left to answer', killed >= 9, killed);
   check('the last word is the one in force', state.gate.v === 'churn-10', state.gate.v);
   if (!realWasm) check('and its scalar is the last word', scalar === want, scalar.slice(0, 8));
-  check('every worker is torn down at the end', made.every((w) => w.terminated));
+  check(
+    'every worker is torn down at the end',
+    made.every((w) => w.terminated),
+  );
 
   console.log(
     '\n  ten changes across turns:  this thread blocked ' +

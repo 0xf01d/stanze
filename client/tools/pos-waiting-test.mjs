@@ -43,7 +43,6 @@ const { posOnMessage, posReset, posSend, posSeqCounts, remotePart, remotePoints 
 
 useState();
 
-
 // A pair as the room leaves it: keys installed, a data channel open, and the
 // record saying whether the door has let it in. `sent` is the channel, read
 // back frame by frame.
@@ -91,9 +90,13 @@ globalThis.stanzePQ.seal = (json) => {
     sent: held.sent.length,
     kind: held.sent[0] && held.sent[0].t,
   });
-  check('and its first frame is number zero, not one spent at the door', sealed.length === 1 && sealed[0].n === 0, {
-    counters: sealed.map((body) => body.n),
-  });
+  check(
+    'and its first frame is number zero, not one spent at the door',
+    sealed.length === 1 && sealed[0].n === 0,
+    {
+      counters: sealed.map((body) => body.n),
+    },
+  );
 }
 
 // ------------------------------------------------- 2. into a held guest
@@ -112,7 +115,11 @@ globalThis.stanzePQ.seal = (json) => {
     places: [...remotePoints().keys()],
   });
   check('and it leaves no part behind either', remotePart(held.id) === null, remotePart(held.id));
-  check('and it spends no inbound counter, so the stream is not frozen', posSeqCounts().in === 0, posSeqCounts());
+  check(
+    'and it spends no inbound counter, so the stream is not frozen',
+    posSeqCounts().in === 0,
+    posSeqCounts(),
+  );
 
   // Two frames of the same pair, one admitted and one not: the admitted place
   // stands and the held one can not move it, which is the difference between a
@@ -120,20 +127,38 @@ globalThis.stanzePQ.seal = (json) => {
   held.waiting = false;
   answerWith({ k: 'pos', x: 100, y: 200, d: 3, a: 0, f: 0, n: 0 });
   check('the seated pair is accepted from number zero', !!posOnMessage(held, { s: 'c2VhbGVk' }));
-  check('and its place is drawn', remotePoints().get(held.id)?.x === 100, remotePoints().get(held.id));
+  check(
+    'and its place is drawn',
+    remotePoints().get(held.id)?.x === 100,
+    remotePoints().get(held.id),
+  );
 
   held.waiting = true;
   answerWith({ k: 'pos', x: 4000, y: 5000, d: 3, a: 0, f: 0, n: 1 });
-  check('a frame that arrives while the pair is held is refused', posOnMessage(held, { s: 'c2VhbGVk' }) === null);
-  check('and the place does not move', remotePoints().get(held.id)?.x === 100, remotePoints().get(held.id));
+  check(
+    'a frame that arrives while the pair is held is refused',
+    posOnMessage(held, { s: 'c2VhbGVk' }) === null,
+  );
+  check(
+    'and the place does not move',
+    remotePoints().get(held.id)?.x === 100,
+    remotePoints().get(held.id),
+  );
 
   // Held again and then let back in: the refused frame spent no number, so the
   // frame the door releases is next and not the one after it. A hold is a gap
   // in the stream, never a wedge in it.
   answerWith({ k: 'pos', x: 300, y: 400, d: 3, a: 0, f: 0, n: 1 });
   held.waiting = false;
-  check('the stream resumes on the same number after a hold', !!posOnMessage(held, { s: 'c2VhbGVk' }));
-  check('and the place follows it', remotePoints().get(held.id)?.x === 300, remotePoints().get(held.id));
+  check(
+    'the stream resumes on the same number after a hold',
+    !!posOnMessage(held, { s: 'c2VhbGVk' }),
+  );
+  check(
+    'and the place follows it',
+    remotePoints().get(held.id)?.x === 300,
+    remotePoints().get(held.id),
+  );
 }
 
 // ------------------------------------------------- 3. the admitted room
@@ -146,19 +171,37 @@ globalThis.stanzePQ.seal = (json) => {
   const held = guest('222222222222', true);
   const inside = guest('444444444444', false);
   posSend([held, inside], frame(500, 600));
-  check('one held peer does not silence an admitted one', inside.sent.length === 1 && held.sent.length === 0, {
-    inside: inside.sent.length,
-    held: held.sent.length,
+  check(
+    'one held peer does not silence an admitted one',
+    inside.sent.length === 1 && held.sent.length === 0,
+    {
+      inside: inside.sent.length,
+      held: held.sent.length,
+    },
+  );
+  check('and the burst still seals one frame per admitted pair', sealed.length === 1, {
+    sealed: sealed.length,
   });
-  check('and the burst still seals one frame per admitted pair', sealed.length === 1, { sealed: sealed.length });
-  check('the admitted frame names the place and a counter', sealed[0]?.x === 500 && sealed[0]?.n === 0, sealed[0]);
+  check(
+    'the admitted frame names the place and a counter',
+    sealed[0]?.x === 500 && sealed[0]?.n === 0,
+    sealed[0],
+  );
 
   answerWith({ k: 'pos', x: 500, y: 600, d: 3, a: 1, f: 0, n: 0 });
   const drawn = posOnMessage(inside, { s: 'c2VhbGVk' });
-  check('an admitted pair is still drawn where it walked', !!drawn && drawn.x === 500 && drawn.y === 600, drawn);
-  check('and it holds the place the earshot judge reads', remotePoints().get(inside.id)?.x === 500, {
-    places: [...remotePoints().keys()],
-  });
+  check(
+    'an admitted pair is still drawn where it walked',
+    !!drawn && drawn.x === 500 && drawn.y === 600,
+    drawn,
+  );
+  check(
+    'and it holds the place the earshot judge reads',
+    remotePoints().get(inside.id)?.x === 500,
+    {
+      places: [...remotePoints().keys()],
+    },
+  );
 }
 
 // A page with no self never sends, however reachable its peers are: that is the

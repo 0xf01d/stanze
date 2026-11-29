@@ -3,6 +3,7 @@
 */
 
 import { state } from './state.js';
+import { counters } from './metrics.js';
 import { say } from './util.js';
 import { scriptURL } from './trust.js';
 
@@ -46,6 +47,6 @@ function paintFrameCounters() {
     if (st.dir === 'send') enc += st.ok || 0;
     else if (st.dir === 'recv') dec += st.ok || 0;
   }
-  state.encryptFrames = enc;
-  state.decryptFrames = dec;
+  counters.encryptFrames = enc;
+  counters.decryptFrames = dec;
 }

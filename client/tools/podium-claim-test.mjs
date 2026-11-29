@@ -42,7 +42,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // PAIR_SRC points the bundle at another copy of the sources, which is how this
 // file is run against the tree before the change and shown to fail on it.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'podiumclaim-'));
@@ -107,7 +109,11 @@ const plainMap = grid([{ id: 'lobby', name: 'Lobby', kind: '', x: 0, y: 0, w: 40
 // fed by the same `ZoneGrid.at` the tick uses. One area is counted as full when a
 // capacity is named, so the capped-stage case below is expressed the same way.
 function guestOf(at, map, full = '') {
-  const list = map ? map.at(at.x, at.y).map((zone) => ({ id: zone.id, kind: zone.kind, proximity: zone.proximity })) : [];
+  const list = map
+    ? map
+        .at(at.x, at.y)
+        .map((zone) => ({ id: zone.id, kind: zone.kind, proximity: zone.proximity }))
+    : [];
   return { at: { x: at.x, y: at.y }, zones: list, full };
 }
 
@@ -115,7 +121,13 @@ function guestOf(at, map, full = '') {
 // the word for the pair, which is what `roomworld.ts` `route` reads.
 function judge(mine, them) {
   const rule = new proximity.Proximity();
-  const ids = rule.build(MINE, new Map([[MINE, mine], [LIAR, them]]));
+  const ids = rule.build(
+    MINE,
+    new Map([
+      [MINE, mine],
+      [LIAR, them],
+    ]),
+  );
   return { on: ids.includes(LIAR), why: rule.reason(LIAR), voice: rule.voiceIds().includes(LIAR) };
 }
 
@@ -127,10 +139,15 @@ function judge(mine, them) {
 {
   let body = null;
   globalThis.stanzePQ = {
-    open: () => JSON.stringify({ pt: Buffer.from(JSON.stringify(body), 'utf8').toString('base64') }),
+    open: () =>
+      JSON.stringify({ pt: Buffer.from(JSON.stringify(body), 'utf8').toString('base64') }),
     seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
   };
-  const peer = { id: LIAR, keys: { recvChat: 'k', sendChat: 'k' }, pub: { id: 'peer-key', sid: 'sid-1' } };
+  const peer = {
+    id: LIAR,
+    keys: { recvChat: 'k', sendChat: 'k' },
+    pub: { id: 'peer-key', sid: 'sid-1' },
+  };
   positions.posReset();
   state.self = MINE;
 
@@ -140,7 +157,11 @@ function judge(mine, them) {
   const opened = positions.posOnMessage(peer, { s: 'sealed' });
   check('a sealed frame claiming the podium is a legal frame', !!opened, opened);
   const at = positions.remotePoints().get(LIAR);
-  check('and the place it carries is the place the rule will read', !!at && at.x === STAGE.x && at.y === STAGE.y, at);
+  check(
+    'and the place it carries is the place the rule will read',
+    !!at && at.x === STAGE.x && at.y === STAGE.y,
+    at,
+  );
 
   // The point of the file: the place is believed, so the rule must not believe it
   // for more than a room. The listener is at the far corner of the map.
@@ -153,7 +174,10 @@ function judge(mine, them) {
   // A frame is bounded to 65535 and not to the map, which is exactly why the
   // bound is not a bound on the frame: this one is legal and still a lie.
   body = { k: 'pos', x: 65000, y: 65000, d: 0, a: 1, f: 0, n: 1 };
-  check('a place outside any map is still a legal frame', !!positions.posOnMessage(peer, { s: 'sealed' }));
+  check(
+    'a place outside any map is still a legal frame',
+    !!positions.posOnMessage(peer, { s: 'sealed' }),
+  );
 }
 
 // ------------------------------------------------------ one distance, two ends
@@ -193,11 +217,19 @@ function judge(mine, them) {
 {
   const podium = guestOf(STAGE, podiumMap);
   const seated = guestOf(CORNER, seatsMap);
-  check('the seat is a place the loader gave the audience kind', seated.zones.some((one) => one.kind === 'audience'), {
-    zones: seated.zones,
-  });
+  check(
+    'the seat is a place the loader gave the audience kind',
+    seated.zones.some((one) => one.kind === 'audience'),
+    {
+      zones: seated.zones,
+    },
+  );
   const heard = judge(seated, podium);
-  check('a guest in the seats hears the stage from the far corner', heard.on && heard.why === 'speaker', heard);
+  check(
+    'a guest in the seats hears the stage from the far corner',
+    heard.on && heard.why === 'speaker',
+    heard,
+  );
 
   // The seats are not a stage: a guest sitting in them is no podium, whatever is
   // drawn under the rectangle (the §7.3 rule, read again from the bound's side).
@@ -216,16 +248,24 @@ function judge(mine, them) {
 
   presence.setRouted(LIAR, false);
   const farIds = roomworld.route([peer], [], () => 'far');
-  check('a pair the rule called far is not routed', farIds === false && presence.isRouted(LIAR) === false, {
-    changed: farIds,
-    routed: presence.isRouted(LIAR),
-  });
+  check(
+    'a pair the rule called far is not routed',
+    farIds === false && presence.isRouted(LIAR) === false,
+    {
+      changed: farIds,
+      routed: presence.isRouted(LIAR),
+    },
+  );
 
   roomworld.route([peer], [LIAR], () => 'speaker');
-  check('a pair the rule called speaker is routed as the audience', presence.isRouted(LIAR) && presence.hearsOnly(LIAR) === true, {
-    routed: presence.isRouted(LIAR),
-    hear: presence.hearsOnly(LIAR),
-  });
+  check(
+    'a pair the rule called speaker is routed as the audience',
+    presence.isRouted(LIAR) && presence.hearsOnly(LIAR) === true,
+    {
+      routed: presence.isRouted(LIAR),
+      hear: presence.hearsOnly(LIAR),
+    },
+  );
 
   roomworld.route([peer], [LIAR], () => 'bubble');
   check('and an ordinary pair keeps both directions', presence.hearsOnly(LIAR) === false, {
@@ -244,10 +284,15 @@ function judge(mine, them) {
 {
   let body = null;
   globalThis.stanzePQ = {
-    open: () => JSON.stringify({ pt: Buffer.from(JSON.stringify(body), 'utf8').toString('base64') }),
+    open: () =>
+      JSON.stringify({ pt: Buffer.from(JSON.stringify(body), 'utf8').toString('base64') }),
     seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
   };
-  const peer = { id: LIAR, keys: { recvChat: 'k', sendChat: 'k' }, pub: { id: 'peer-key', sid: 'sid-2' } };
+  const peer = {
+    id: LIAR,
+    keys: { recvChat: 'k', sendChat: 'k' },
+    pub: { id: 'peer-key', sid: 'sid-2' },
+  };
   positions.posReset();
   body = { k: 'pos', x: 0, y: 0, d: 0, a: 1, f: 0, n: 0 };
   check('the first frame of a pair is accepted', !!positions.posOnMessage(peer, { s: 'sealed' }));
@@ -258,7 +303,10 @@ function judge(mine, them) {
   );
   // ... and its reach is still the bound, which is the whole of the fix.
   const rewritten = positions.remotePoints().get(LIAR);
-  const heard = judge(guestOf(STAGE, plainMap), guestOf({ x: rewritten.x, y: rewritten.y }, podiumMap));
+  const heard = judge(
+    guestOf(STAGE, plainMap),
+    guestOf({ x: rewritten.x, y: rewritten.y }, podiumMap),
+  );
   check('and a place at the far corner is not a stage this page believes', !heard.on, heard);
 }
 
@@ -269,7 +317,10 @@ function judge(mine, them) {
 {
   const reach = megaphone.SPEAKER_REACH;
   check('the bound is a positive integer', Number.isSafeInteger(reach) && reach > 0, { reach });
-  check('and it is wider than a conversation bubble', reach > proximity.BUBBLE, { reach, bubble: proximity.BUBBLE });
+  check('and it is wider than a conversation bubble', reach > proximity.BUBBLE, {
+    reach,
+    bubble: proximity.BUBBLE,
+  });
 
   // The biggest map in the tree, at its own tile size, end to end: the bound has to
   // cover it or the fix would turn a talk off on a real map. Read off disk, so a

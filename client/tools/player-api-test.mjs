@@ -44,9 +44,13 @@ function check(name, ok, detail) {
 const bundleIn = (entry, name) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'playerapi-'));
   const out = path.join(dir, name);
-  execFileSync(ESBUILD, [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-    stdio: 'inherit',
-  });
+  execFileSync(
+    ESBUILD,
+    [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out],
+    {
+      stdio: 'inherit',
+    },
+  );
   return { dir, out };
 };
 
@@ -183,7 +187,11 @@ const host = startScript('/world/maps/player-fixture.js', {
 
 // The frame's own boot, the same file the server serves.
 await import(pathToFileURL(frameFile).href);
-check('the page made a frame and the script said ready', frames === 1 && host.phase() === 'ready', host.phase());
+check(
+  'the page made a frame and the script said ready',
+  frames === 1 && host.phase() === 'ready',
+  host.phase(),
+);
 
 const WA = globalThis.WA;
 check('the bridge publishes WA.player', !!(WA && WA.player));
@@ -210,7 +218,11 @@ check('the listener fired on the first place', globalThis.__seen.length === 1, g
 
 // A still guest: another tick of a walker that did not move is no news at all.
 tick();
-check('a still frame is not a position change', globalThis.__seen.length === 1, globalThis.__seen.length);
+check(
+  'a still frame is not a position change',
+  globalThis.__seen.length === 1,
+  globalThis.__seen.length,
+);
 
 // ------------------------------------------------------------ onPositionChange
 // A step is news: the walker moves, the tick hands it over, the listener runs.
@@ -230,7 +242,11 @@ check('the place advanced the way the walker did', walker.x > TILE, walker.x);
 // the spot has not moved as far as a script is concerned.
 walker.dir = 2;
 tick();
-check('a second tick of the same place fires nothing', globalThis.__seen.length === 1, globalThis.__seen.length);
+check(
+  'a second tick of the same place fires nothing',
+  globalThis.__seen.length === 1,
+  globalThis.__seen.length,
+);
 
 // ------------------------------------------------------------ moveTo: a walk
 // A goal on the near side of the wall, walked through the real collision.
@@ -239,7 +255,11 @@ check('a place is accepted', typeof walker.moveTo === 'function');
 api.moveTo(walker, map, WALL_X - 64, TILE, 200, now);
 for (let i = 0; i < 240; i++) walker.step(1000 / 60, new Set());
 check('a move is walked, not written', walker.x > from && walker.x <= WALL_X - 64, walker.x);
-check('and it stopped on the place it was asked for', Math.abs(walker.x - (WALL_X - 64)) <= 1, walker.x);
+check(
+  'and it stopped on the place it was asked for',
+  Math.abs(walker.x - (WALL_X - 64)) <= 1,
+  walker.x,
+);
 check('a walk that arrived has no goal left', walker.goalAt === null, walker.goalAt);
 
 // ------------------------------------------------------------ moveTo: a wall
@@ -278,7 +298,11 @@ check('and the guest is not on the far side of it', walker.x < WALL_X + 96);
 // A place past the far corner of the map lands on the corner and not outside it.
 api.moveTo(walker, map, 1e9, 1e9, 200, now + 20_000);
 const clamped = walker.goalAt;
-check('a huge place is clamped to the map', clamped.x === map.widthPx && clamped.y === map.heightPx, clamped);
+check(
+  'a huge place is clamped to the map',
+  clamped.x === map.widthPx && clamped.y === map.heightPx,
+  clamped,
+);
 
 // A place that is not a number never becomes a goal. The walker is stopped first,
 // so a move that was refused is measured as no goal at all rather than as the
@@ -287,16 +311,23 @@ walker.moveTo(walker.x, walker.y, WALK_SPEED);
 walker.step(1000 / 60, new Set());
 check('a refused move leaves no goal to start with', walker.goalAt === null, walker.goalAt);
 check('a NaN place is refused', api.moveTo(walker, map, NaN, 10, 200, now + 30_000) === false);
-check('an Infinity place is refused', api.moveTo(walker, map, 10, Infinity, 200, now + 30_000) === false);
+check(
+  'an Infinity place is refused',
+  api.moveTo(walker, map, 10, Infinity, 200, now + 30_000) === false,
+);
 const noGoal = walker.goalAt;
-check('a refused move leaves no goal', !noGoal || (noGoal.x === walker.x && noGoal.y === walker.y), noGoal);
+check(
+  'a refused move leaves no goal',
+  !noGoal || (noGoal.x === walker.x && noGoal.y === walker.y),
+  noGoal,
+);
 
 // A speed is this tree's walk and run: zero is the walk, a huge number is a run,
 // and this is the one place the number a script chose is bounded.
 check('no speed is the walk speed', api.speedOf(undefined) === WALK_SPEED, api.speedOf(undefined));
 check('a speed of zero is the walk', api.speedOf(0) === WALK_SPEED, api.speedOf(0));
 check('a negative speed is the walk', api.speedOf(-50) === WALK_SPEED, api.speedOf(-50));
-check('a huge speed is this tree\'s run', api.speedOf(1e9) === 500, api.speedOf(1e9));
+check("a huge speed is this tree's run", api.speedOf(1e9) === 500, api.speedOf(1e9));
 
 // ------------------------------------------------------------ moveTo: the rate
 // The page hands its walker a bounded number of goals a second. The window is
@@ -307,7 +338,10 @@ let allowed = 0;
 for (let i = 0; i < 20; i++) if (api.moveTo(walker, map, 40, 40, 200, now + 100_000)) allowed++;
 check('the move rate is enforced', allowed === bounds.PLAYER_MOVES_PER_SEC, allowed);
 check('a refused move is counted', api.playerStats.refused > 0, api.playerStats.refused);
-check('the window turns over after a second', api.moveTo(walker, map, 40, 40, 200, now + 101_001) === true);
+check(
+  'the window turns over after a second',
+  api.moveTo(walker, map, 40, 40, 200, now + 101_001) === true,
+);
 
 // And the host's own arm of it: a script that moves in a loop is walked at most
 // once per window, because the page calls the same `moveTo`.
@@ -328,10 +362,18 @@ check(
 const movesBefore = host.moves().length;
 speakTo(pageListeners, frameWindow, { k: 'mv', x: 'left', y: 10, speed: 200 });
 speakTo(pageListeners, frameWindow, { k: 'mv', x: NaN, y: 10, speed: 200 });
-check('a place that is not a number is dropped', host.moves().length === movesBefore, host.moves().length);
+check(
+  'a place that is not a number is dropped',
+  host.moves().length === movesBefore,
+  host.moves().length,
+);
 speakTo(pageListeners, frameWindow, { k: 'mv', x: 1e9, y: 1e9, speed: 1e9 });
 const far = host.moves().pop();
-check('a huge place and a huge speed are clamped', far.x === 65535 && far.y === 65535 && far.speed === 500, far);
+check(
+  'a huge place and a huge speed are clamped',
+  far.x === 65535 && far.y === 65535 && far.speed === 500,
+  far,
+);
 speakTo(pageListeners, frameWindow, { k: 'mv', x: 8, y: 8 });
 const plain = host.moves().pop();
 check('a move with no speed crosses as the page walk', plain.speed === 0, plain);
@@ -350,8 +392,16 @@ check('only the frame may move a guest, and only with a named kind', host.moves(
 const sentAt = frameSaid.length;
 WA.player.setProperty('score', 7);
 const pv = frameSaid.slice(sentAt).filter((one) => one.k === 'pv');
-check('setProperty writes through the per-player table', pv.length === 1 && pv[0].name === 'score', pv);
-check('and reads back through getProperty', WA.player.getProperty('score') === 7, WA.player.getProperty('score'));
+check(
+  'setProperty writes through the per-player table',
+  pv.length === 1 && pv[0].name === 'score',
+  pv,
+);
+check(
+  'and reads back through getProperty',
+  WA.player.getProperty('score') === 7,
+  WA.player.getProperty('score'),
+);
 check(
   'and through the other spelling of the same table',
   WA.player.state.loadVariable('score') === 7,
@@ -368,7 +418,11 @@ WA.player.setProperty('a'.repeat(33), 1);
 WA.player.setProperty('', 1);
 WA.player.setProperty('obj', { a: 1 });
 WA.player.setProperty('nan', NaN);
-check('a bad key or value is refused by setProperty', frameSaid.length === beforeBad, frameSaid.length);
+check(
+  'a bad key or value is refused by setProperty',
+  frameSaid.length === beforeBad,
+  frameSaid.length,
+);
 check('a bad key reads undefined', WA.player.getProperty('bad key') === undefined);
 check('a key never written reads undefined', WA.player.getProperty('absent') === undefined);
 
@@ -388,8 +442,16 @@ copied.push('self-made');
 check('the list a script gets is a copy', WA.player.tags.join(',') === 'admin', WA.player.tags);
 // The host bounds it: a list of junk does not become a list of tags.
 host.tags([7, null, 'x'.repeat(40), 'ok']);
-check('a tag that is not a string is dropped', WA.player.tags.join(',') !== 'self-made', WA.player.tags);
-check('a tag is cut to the frame size', WA.player.tags.every((one) => one.length <= 16), WA.player.tags);
+check(
+  'a tag that is not a string is dropped',
+  WA.player.tags.join(',') !== 'self-made',
+  WA.player.tags,
+);
+check(
+  'a tag is cut to the frame size',
+  WA.player.tags.every((one) => one.length <= 16),
+  WA.player.tags,
+);
 
 // ------------------------------------------------------- a map with no script
 // A page that names no script holds no frame and answers nothing: every member
@@ -407,7 +469,11 @@ check('it holds no moves', inert.moves().length === 0);
 host.close();
 check('a closed host refuses pos', host.pos(10, 10) === false);
 check('a closed host refuses tags', host.tags(['admin']) === false);
-check('a closed host forgot the moves of the old map', host.moves().length === 0, host.moves().length);
+check(
+  'a closed host forgot the moves of the old map',
+  host.moves().length === 0,
+  host.moves().length,
+);
 // A frame that is gone is a window this page no longer has: a message still in
 // flight from it is dropped before any field is read, so a script of the room
 // just left can not move the guest of the room just entered.

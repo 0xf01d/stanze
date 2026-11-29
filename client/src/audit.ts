@@ -3,6 +3,7 @@
 */
 
 import { state } from './state.js';
+import { counters } from './metrics.js';
 
 // ------------------------------------------------------------- wire audit
 // Checks every signaling frame in both directions for the passphrase, names,
@@ -15,12 +16,12 @@ export function canary(value) {
 
 export function auditWire(where, raw) {
   const text = typeof raw === 'string' ? raw : String(raw);
-  state.wireFrames++;
+  counters.wireFrames++;
   for (const c of state.canaries) {
     if (text.includes(c) && state.wireLeaks.length < 20) {
       state.wireLeaks.push({ where, canary: c });
     }
   }
   // Clear sdp or candidate markers; a base64 blob never contains them.
-  if (/"sdp"|"candidate"|v=0|a=fingerprint/.test(text)) state.clearSignaling++;
+  if (/"sdp"|"candidate"|v=0|a=fingerprint/.test(text)) counters.clearSignaling++;
 }

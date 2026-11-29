@@ -158,7 +158,14 @@ fs.writeFileSync(
 // out of the source that ships.
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--platform=neutral', '--log-level=error', '--outfile=' + bundle],
+  [
+    entry,
+    '--bundle',
+    '--format=esm',
+    '--platform=neutral',
+    '--log-level=error',
+    '--outfile=' + bundle,
+  ],
   { stdio: 'inherit' },
 );
 

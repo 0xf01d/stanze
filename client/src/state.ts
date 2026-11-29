@@ -85,34 +85,15 @@ export const state = {
   auth: { n: -1, admins: [], by: '', sig: '' }, // the signed role claim this page holds
   root: '', // the identity fingerprint that roots this room, '' while it is unknown
   passRefusals: 0, // pairs closed for exceeding that budget
-  seqGaps: 0, // sealed frames that arrived with a gap in their counter
   wait: { on: false, n: 0 }, // the sealed waiting-room switch, with a counter
   kickedFps: new Set(), // identities this page removed for good in this call
   banned: new Map(), // "room length:room fp" -> {fp, room, at, until, by, label}, bans kept across calls
-  identityFailures: 0, // a peer that sent no identity or could not prove one
   worker: null, // /e2e-transform.js, one per sealed call
   keyWait: new Map(), // pair -> {gen, resolve}, waiting for the worker to import keys
   frames: {} as Record<string, { pair?: string; dir?: string; ok?: number; fail?: number }>, // pair|dir|kind -> last counter message of the worker
-  encryptFrames: 0,
-  decryptFrames: 0,
-  chatSent: 0,
-  chatRecv: 0,
-  sideSent: 0, // whisper lines this guest sent
-  sideRecv: 0, // whisper lines this guest received
-  oversizeFrames: 0, // sealed frames refused here because the relay would drop them
-  replayDrops: 0, // a sealed app or file frame out of order or replayed
-  fileOffers: 0, // file offers this guest sent
-  fileRecv: 0, // file offers this guest received and saved
-  fileChunksSent: 0, // sealed chunks that went over a data channel
-  fileChunksRecv: 0,
-  fileRefused: 0,
-  fileCancelled: 0,
-  confirmFailures: 0,
   workerErrors: [], // a red row in the stats panel
   sealFault: '', // why this browser can not seal media
-  wireFrames: 0, // signaling frames inspected by the audit
   wireLeaks: [] as { where: string; canary: string }[], // a canary that appeared on the wire, must stay empty
-  clearSignaling: 0, // frames that still carried a clear sdp or candidate
   canaries: new Set<string>(), // the passphrase, names, chat lines and file names that must never leak
   samples: [], // a few frame samples, for the in-page lab proof
 };

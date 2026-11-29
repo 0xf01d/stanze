@@ -35,7 +35,14 @@ export const KINDS = {
   name: { k: 'name', n: 'alpha' },
   'name 24': { k: 'name', n: 'a'.repeat(24) },
   'asr s:on': { k: 'asr', s: 'on' },
-  'file offer': { k: 'file', a: 'offer', x: '0123456789abcdef', n: 'p.png', z: 4096, m: 'image/png' },
+  'file offer': {
+    k: 'file',
+    a: 'offer',
+    x: '0123456789abcdef',
+    n: 'p.png',
+    z: 4096,
+    m: 'image/png',
+  },
   'file accept': { k: 'file', a: 'accept', x: '0123456789abcdef' },
   'file cancel': { k: 'file', a: 'cancel', x: '0123456789abcdef' },
   st: { k: 'st', n: 'door', v: 1, c: 1 },
@@ -51,7 +58,11 @@ export const KINDS = {
   },
   'cand host': {
     k: 'cand',
-    c: { candidate: 'candidate:1 1 udp 2122260223 192.168.1.10 54321 typ host', sdpMid: '0', sdpMLineIndex: 0 },
+    c: {
+      candidate: 'candidate:1 1 udp 2122260223 192.168.1.10 54321 typ host',
+      sdpMid: '0',
+      sdpMLineIndex: 0,
+    },
   },
   'chat 20': { k: 'chat', n: 'alpha', x: 'a'.repeat(20), ts: NOW },
   'chat 40': { k: 'chat', n: 'alpha', x: 'a'.repeat(40), ts: NOW },
@@ -110,12 +121,18 @@ export function ladderOf(obj, buckets) {
   const bytes = Buffer.byteLength(JSON.stringify({ ...obj, p: '' }), 'utf8');
   let target = buckets.find((n) => n >= bytes);
   if (!target) target = Math.ceil(bytes / last) * last;
-  const plain = Buffer.byteLength(JSON.stringify({ ...obj, p: 'A'.repeat(Math.max(0, target - bytes)) }), 'utf8');
+  const plain = Buffer.byteLength(
+    JSON.stringify({ ...obj, p: 'A'.repeat(Math.max(0, target - bytes)) }),
+    'utf8',
+  );
   return { padded: plain, socket: socketOf(plain) };
 }
 
 // chatClear is the padded plaintext length of a chat line of `n` characters, so
 // the callers that look for the boundary do not each spell the shape.
 export function chatClear(n) {
-  return Buffer.byteLength(JSON.stringify({ k: 'chat', n: 'alpha', x: 'a'.repeat(n), ts: NOW, p: '' }), 'utf8');
+  return Buffer.byteLength(
+    JSON.stringify({ k: 'chat', n: 'alpha', x: 'a'.repeat(n), ts: NOW, p: '' }),
+    'utf8',
+  );
 }

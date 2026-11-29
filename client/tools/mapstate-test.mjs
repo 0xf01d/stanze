@@ -58,7 +58,10 @@ function from(id, frame) {
 {
   mapstate.stReset();
   check('a fresh page holds no keys', mapstate.stKeys() === 0 && mapstate.pvKeys() === 0);
-  check('an unbound page drops a peer frame', (from(OTHER, { n: 'a', v: 1, c: 1 }), mapstate.stKeys() === 0));
+  check(
+    'an unbound page drops a peer frame',
+    (from(OTHER, { n: 'a', v: 1, c: 1 }), mapstate.stKeys() === 0),
+  );
   check('an unset key reads undefined', mapstate.stRead('a') === undefined);
 }
 
@@ -77,7 +80,10 @@ function from(id, frame) {
     from(peer.id, { n: good, v: 1, c: 1 });
   }
   check('the whole alphabet is accepted', mapstate.stKeys() === 3, { keys: mapstate.stKeys() });
-  check('a key is not trimmed or folded', mapstate.stRead(' a') === undefined && mapstate.stRead('A') === undefined);
+  check(
+    'a key is not trimmed or folded',
+    mapstate.stRead(' a') === undefined && mapstate.stRead('A') === undefined,
+  );
 }
 
 // ---- a value is one scalar: no object graph, no NaN, no over-long string
@@ -103,9 +109,13 @@ function from(id, frame) {
     { v: 'x'.repeat(257), c: 2 },
   ];
   for (const value of bad) from(peer.id, { n: 'k', ...value });
-  check('no non-scalar value reaches the table', mapstate.stRead('k') === undefined && delivered === 0, {
-    delivered,
-  });
+  check(
+    'no non-scalar value reaches the table',
+    mapstate.stRead('k') === undefined && delivered === 0,
+    {
+      delivered,
+    },
+  );
   from(peer.id, { n: 'k', v: 'x'.repeat(256), c: 2 });
   check('a 256 character string is the largest value', mapstate.stRead('k') === 'x'.repeat(256));
   from(peer.id, { n: 'n', v: -1e9, c: 1 });
@@ -173,7 +183,9 @@ function from(id, frame) {
   // 64 frames in a second is well inside the read rate, so this measures the key
   // cap and not the limiter.
   for (let i = 0; i < 64; i++) from(peer.id, { n: 'k' + i, v: i, c: 1 });
-  check('a page holds the 64 keys it is given', mapstate.stKeys() === 64, { keys: mapstate.stKeys() });
+  check('a page holds the 64 keys it is given', mapstate.stKeys() === 64, {
+    keys: mapstate.stKeys(),
+  });
   from(peer.id, { n: 'k65', v: 65, c: 1 });
   check('a 65th key is refused', mapstate.stKeys() === 64 && mapstate.stRead('k65') === undefined);
   // An existing key still takes writes when the table is full: the map degrades
@@ -196,9 +208,13 @@ function from(id, frame) {
     if (mapstate.stRead('r' + (i % 64)) === i) accepted++;
     void before;
   }
-  check('the read rate stops a flood well short of the frames sent', accepted < 400 && accepted > 0, {
-    accepted,
-  });
+  check(
+    'the read rate stops a flood well short of the frames sent',
+    accepted < 400 && accepted > 0,
+    {
+      accepted,
+    },
+  );
 }
 
 // ---- this page's own write is bounded before it goes out, and per-player
@@ -218,7 +234,10 @@ function from(id, frame) {
   check('a bad key refuses the write', mapstate.stSet('bad key', 1) === false);
   check('an object refuses the write', mapstate.stSet('score', { a: 1 }) === false);
   check('a refused write does not move the value', mapstate.stRead('score') === 1);
-  check('an over-long string refuses the write', mapstate.stSet('score', 'x'.repeat(257)) === false);
+  check(
+    'an over-long string refuses the write',
+    mapstate.stSet('score', 'x'.repeat(257)) === false,
+  );
 
   const beforePlayer = sentTo(posted, peer.id);
   check('a per-player write is kept', mapstate.pvSet('picked', 'red') === true);
@@ -230,7 +249,9 @@ function from(id, frame) {
 
   // The per-player table holds 64 keys and its own bad values are refused.
   for (let i = 0; i < 100; i++) mapstate.pvSet('p' + i, i);
-  check('a per-player table holds at most 64 keys', mapstate.pvKeys() === 64, { keys: mapstate.pvKeys() });
+  check('a per-player table holds at most 64 keys', mapstate.pvKeys() === 64, {
+    keys: mapstate.pvKeys(),
+  });
   check('a per-player object is refused', mapstate.pvSet('picked2', [1]) === false);
   stopCapture();
 }
@@ -276,17 +297,23 @@ function from(id, frame) {
   player.length = 0;
   mapstate.stSeed();
   check('the seed hands the frame what the page holds', seen.join(',') === 'door=open', { seen });
-  check('the seed hands the frame the per-player table', player.join(',') === 'picked=blue', { player });
+  check('the seed hands the frame the per-player table', player.join(',') === 'picked=blue', {
+    player,
+  });
   check('the seed asks each pair for its table', sentTo(posted, peer.id) - beforeSeed >= 1, {
     frames: sentTo(posted, peer.id) - beforeSeed,
   });
   // An answer is one frame per key, to the asking pair alone.
   const beforeAnswer = sentTo(posted, peer.id);
   mapstate.stAnswer(state.peers.get(peer.id));
-  check('an answer is one frame per key', sentTo(posted, peer.id) - beforeAnswer === mapstate.stKeys(), {
-    frames: sentTo(posted, peer.id) - beforeAnswer,
-    keys: mapstate.stKeys(),
-  });
+  check(
+    'an answer is one frame per key',
+    sentTo(posted, peer.id) - beforeAnswer === mapstate.stKeys(),
+    {
+      frames: sentTo(posted, peer.id) - beforeAnswer,
+      keys: mapstate.stKeys(),
+    },
+  );
   stopCapture();
 }
 

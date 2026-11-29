@@ -40,7 +40,7 @@ const srcDir = resolve(here, '..', 'src');
 // change that lowers one lowers the pin here too.
 const PIN = {
   rings: 0, // modules in an import cycle
-  state: 88, // fields of the page state object
+  state: 69, // fields of the page state object
   restated: 0, // a function body repeated in another module
 };
 
@@ -138,11 +138,11 @@ const edges = new Map([...mods].map(([name, text]) => [name, edgesOf(name, text,
 // 1. the rings.
 const rings = sccs([...known], edges).filter((c) => c.length > 1);
 const inRings = rings.reduce((n, c) => n + c.length, 0);
-check(
-  'no module joins an import cycle that was not already in one',
-  inRings <= PIN.rings,
-  { modules: inRings, pin: PIN.rings, rings: rings.map((c) => c.length).sort((a, b) => b - a) },
-);
+check('no module joins an import cycle that was not already in one', inRings <= PIN.rings, {
+  modules: inRings,
+  pin: PIN.rings,
+  rings: rings.map((c) => c.length).sort((a, b) => b - a),
+});
 
 // 2. the page state.
 const stateText = mods.get('state');

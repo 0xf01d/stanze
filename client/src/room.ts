@@ -3,6 +3,7 @@
 */
 
 import { $ } from './dom.js';
+import { counters } from './metrics.js';
 import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
@@ -396,7 +397,7 @@ export function leave(message) {
   // they outlive the call, so a leave and a rejoin of the same room continue the
   // budget rather than reset it. Only a proof the room accepted resets it.
   state.passRefusals = 0;
-  state.seqGaps = 0;
+  counters.seqGaps = 0;
   state.gate = { v: null, n: 0 };
   state.auth = { n: -1, admins: [], by: '', sig: '' };
   if (gateOwn.authTimer) clearTimeout(gateOwn.authTimer);
@@ -407,24 +408,24 @@ export function leave(message) {
   // were written to this browser's database by a page that held the role to
   // remove a guest, and the next join of this room reads them back in banLoad.
   state.sid = '';
-  state.identityFailures = 0;
+  counters.identityFailures = 0;
   state.keyWait.clear();
   state.frames = {};
-  state.encryptFrames = 0;
-  state.decryptFrames = 0;
-  state.chatSent = 0;
-  state.chatRecv = 0;
-  state.sideSent = 0;
-  state.sideRecv = 0;
-  state.oversizeFrames = 0;
-  state.replayDrops = 0;
+  counters.encryptFrames = 0;
+  counters.decryptFrames = 0;
+  counters.chatSent = 0;
+  counters.chatRecv = 0;
+  counters.sideSent = 0;
+  counters.sideRecv = 0;
+  counters.oversizeFrames = 0;
+  counters.replayDrops = 0;
   fileClearAll();
-  state.confirmFailures = 0;
+  counters.confirmFailures = 0;
   state.workerErrors = [];
   state.sealFault = '';
-  state.wireFrames = 0;
+  counters.wireFrames = 0;
   state.wireLeaks = [];
-  state.clearSignaling = 0;
+  counters.clearSignaling = 0;
   state.canaries = new Set();
   state.samples = [];
   asrStop();

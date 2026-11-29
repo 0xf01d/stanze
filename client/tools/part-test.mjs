@@ -124,14 +124,16 @@ globalThis.cancelAnimationFrame = noop;
 globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, addListener: noop });
 globalThis.fetch = () => Promise.reject(new Error('no network in this test'));
 
-
-
 const bundleOf = (entry, name) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'partproof-'));
   const out = path.join(dir, name);
-  execFileSync(ESBUILD, [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-    stdio: 'inherit',
-  });
+  execFileSync(
+    ESBUILD,
+    [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out],
+    {
+      stdio: 'inherit',
+    },
+  );
   return { dir, out };
 };
 
@@ -173,7 +175,11 @@ const mapStateStats = mapstate.mapStateStats;
 const roomOfExit = roomworld.roomOfExit;
 
 const partDoor = part.doorTarget('part:conference', roomOfExit);
-check('a part door is classified as a part', partDoor.kind === 'part' && partDoor.part === 'conference', partDoor);
+check(
+  'a part door is classified as a part',
+  partDoor.kind === 'part' && partDoor.part === 'conference',
+  partDoor,
+);
 check('a part door is not a room', partDoor.kind !== 'room');
 check(
   'a part door with a start zone carries it',
@@ -189,7 +195,11 @@ for (const [exit, room] of [
   ['https://stanze.test/#r=conference', 'conference'],
 ]) {
   const got = part.doorTarget(exit, roomOfExit);
-  check('the room spelling ' + exit + ' is still a room', got.kind === 'room' && got.room === room, got);
+  check(
+    'the room spelling ' + exit + ' is still a room',
+    got.kind === 'room' && got.room === room,
+    got,
+  );
 }
 
 // A door naming a part that is not a part is a note and no move, and every one of
@@ -214,26 +224,38 @@ for (const exit of [
 }
 
 check('a door naming nothing is a note', part.doorTarget('', roomOfExit).kind === 'none');
-check('a door whose value is not a string is a note', part.doorTarget(null, roomOfExit).kind === 'none');
+check(
+  'a door whose value is not a string is a note',
+  part.doorTarget(null, roomOfExit).kind === 'none',
+);
 check(
   'a door to another host is still refused',
   part.doorTarget('https://other.test/#r=office', roomOfExit).kind === 'none',
 );
 
 // ------------------------------------------------------- 2. the part itself
-check('a part name is its own map file', part.partMapPath('conference') === '/world/maps/conference.tmj');
+check(
+  'a part name is its own map file',
+  part.partMapPath('conference') === '/world/maps/conference.tmj',
+);
 check('a part that is not a part names no file', part.partMapPath('../../x') === '');
 check('a part name never climbs', part.partName('a/b') === '' && part.partName('a\\b') === '');
 check('a map file answers to its stem', part.mapStem('/world/maps/office.tmj') === 'office');
 check('a bare stem answers to itself', part.mapStem('office') === 'office');
-check('the room map and the part are one name', part.mapStem('office.tmj') === part.mapStem('/world/maps/office.tmj'));
+check(
+  'the room map and the part are one name',
+  part.mapStem('office.tmj') === part.mapStem('/world/maps/office.tmj'),
+);
 
 // A door naming the part the guest already stands on moves nobody: it is one map.
 const same = part.partStep('office', 'office');
 check('a door onto the part already stood on does not move', same.move === false, same);
 check('and it says why', /already/.test(same.why), same.why);
 check('a door onto another part moves', part.partStep('conference', 'office').move === true);
-check('a door onto a name that is not a part does not move', part.partStep('../x', 'office').move === false);
+check(
+  'a door onto a name that is not a part does not move',
+  part.partStep('../x', 'office').move === false,
+);
 check(
   'the same map by its file name is the same part',
   part.partStep('office', '/world/maps/office.tmj').move === false,
@@ -244,8 +266,14 @@ check(
 const back = part.partStep('office', 'conference', 'office');
 check('a door back into the part just came from does not move', back.move === false, back);
 check('and it says why', /just came from/.test(back.why), back.why);
-check('with no landing part remembered the way back is open', part.partStep('office', 'conference').move === true);
-check('and a third part is never the way back', part.partStep('hall', 'conference', 'office').move === true);
+check(
+  'with no landing part remembered the way back is open',
+  part.partStep('office', 'conference').move === true,
+);
+check(
+  'and a third part is never the way back',
+  part.partStep('hall', 'conference', 'office').move === true,
+);
 
 // ------------------------------------------------------- 3. another part's guest
 // What a guest on part A draws for a guest now on part B: nothing, and the row
@@ -253,12 +281,27 @@ check('and a third part is never the way back', part.partStep('hall', 'conferenc
 // there is one place this rule can be wrong.
 const BASE = 'office'; // the map this call joined on
 check('a peer on this map is drawn', part.samePlace('office', 'office', BASE) === true);
-check('a peer on another part is not drawn', part.samePlace('office', 'conference', BASE) === false);
+check(
+  'a peer on another part is not drawn',
+  part.samePlace('office', 'conference', BASE) === false,
+);
 check('a peer that sent no part is on the base map', part.samePlace('office', '', BASE) === true);
-check('a peer that sent no part is not on another part', part.samePlace('conference', '', BASE) === false);
-check('a peer whose frame named junk matches nothing', part.samePlace('office', null, BASE) === false);
-check('a guest on the base map of its room draws its peers', part.samePlace('office', '', 'office') === true);
-check('two pages that arrived by different words agree', part.samePlace('office.tmj', 'office', BASE) === true);
+check(
+  'a peer that sent no part is not on another part',
+  part.samePlace('conference', '', BASE) === false,
+);
+check(
+  'a peer whose frame named junk matches nothing',
+  part.samePlace('office', null, BASE) === false,
+);
+check(
+  'a guest on the base map of its room draws its peers',
+  part.samePlace('office', '', 'office') === true,
+);
+check(
+  'two pages that arrived by different words agree',
+  part.samePlace('office.tmj', 'office', BASE) === true,
+);
 
 check('a frame with no part field is a base-map frame', part.posPartOf(undefined) === '');
 check('a frame with an empty part is a base-map frame', part.posPartOf('') === '');
@@ -266,9 +309,18 @@ check('a frame naming a part is understood', part.posPartOf('conference') === 'c
 check('a frame naming junk is refused', part.posPartOf('../../x') === null);
 check('a frame naming a non-string part is refused', part.posPartOf(7) === null);
 
-check('the row says which part a peer is in', part.acrossWord('office', 'conference', BASE) === 'in conference');
-check('the row says nothing for a peer on this map', part.acrossWord('office', 'office', BASE) === '');
-check('the row says nothing for a peer with no frame', part.acrossWord('office', null, BASE) === '');
+check(
+  'the row says which part a peer is in',
+  part.acrossWord('office', 'conference', BASE) === 'in conference',
+);
+check(
+  'the row says nothing for a peer on this map',
+  part.acrossWord('office', 'office', BASE) === '',
+);
+check(
+  'the row says nothing for a peer with no frame',
+  part.acrossWord('office', null, BASE) === '',
+);
 check(
   'the row says which part a base-map peer is on, from another part',
   part.acrossWord('conference', '', BASE) === 'in office',
@@ -299,18 +351,31 @@ check('and reads as the first sheet', avatarIndex() === 0);
 check('so its first join rolls', part.shouldRollAvatar(prefs.has('avatar'), true) === true);
 
 const rolled = rollAvatar();
-check('the roll stores the sheet it picked', prefs.has('avatar') === true && avatarIndex() === rolled, {
-  rolled,
-  read: avatarIndex(),
-});
-check('a stored choice is never rolled over again', part.shouldRollAvatar(prefs.has('avatar'), true) === false);
-check('a door over a stored choice does not roll', part.shouldRollAvatar(prefs.has('avatar'), false) === false);
+check(
+  'the roll stores the sheet it picked',
+  prefs.has('avatar') === true && avatarIndex() === rolled,
+  {
+    rolled,
+    read: avatarIndex(),
+  },
+);
+check(
+  'a stored choice is never rolled over again',
+  part.shouldRollAvatar(prefs.has('avatar'), true) === false,
+);
+check(
+  'a door over a stored choice does not roll',
+  part.shouldRollAvatar(prefs.has('avatar'), false) === false,
+);
 
 // A guest who picked sheet 0 by hand is a guest who picked, and the stored 0 is the
 // proof: the read is a presence test, which is the whole point of `has`.
 prefs.store('avatar', '0');
 check('a stored sheet 0 counts as a choice', prefs.has('avatar') === true);
-check('so the join is not rolled over it', part.shouldRollAvatar(prefs.has('avatar'), true) === false);
+check(
+  'so the join is not rolled over it',
+  part.shouldRollAvatar(prefs.has('avatar'), true) === false,
+);
 check('and the sheet is still 0', avatarIndex() === 0);
 
 // ------------------------------------------------------- 5. the receiver side
@@ -320,7 +385,8 @@ check('and the sheet is still 0', avatarIndex() === 0);
 // plaintext the real code would have decrypted.
 let answer = null;
 globalThis.stanzePQ = {
-  open: () => JSON.stringify({ pt: Buffer.from(JSON.stringify(answer), 'utf8').toString('base64') }),
+  open: () =>
+    JSON.stringify({ pt: Buffer.from(JSON.stringify(answer), 'utf8').toString('base64') }),
   seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
 };
 const peer = (id) => ({
@@ -343,9 +409,15 @@ positions.posReset();
   check('and reads as the base map', positions.remotePart(B) === '');
 
   answer = { k: 'pos', x: 10, y: 20, d: 0, a: 1, f: 0, n: 2, p: '../../x' };
-  check('a frame naming junk is still a legal frame', !!positions.posOnMessage(peer(A), { s: 'sealed' }));
+  check(
+    'a frame naming junk is still a legal frame',
+    !!positions.posOnMessage(peer(A), { s: 'sealed' }),
+  );
   check('but the part it named is refused', positions.remotePart(A) === null);
-  check('and a null part is drawn nowhere', part.samePlace('office', positions.remotePart(A), BASE) === false);
+  check(
+    'and a null part is drawn nowhere',
+    part.samePlace('office', positions.remotePart(A), BASE) === false,
+  );
 
   // The frame a page of this tree sends when it stands on its room's own map is
   // the frame it always sent: no field, no byte.
@@ -353,7 +425,10 @@ positions.posReset();
   check('a base-map frame carries no part field at all', !('p' in plain), plain);
   const moved = positions.posFrame(10, 20, 0, 1, 0, 'conference');
   check('a part frame carries the part', moved.p === 'conference', moved);
-  check('a part longer than the bound is cut', positions.posFrame(1, 2, 0, 0, 0, 'a'.repeat(200)).p.length === part.PART_MAX);
+  check(
+    'a part longer than the bound is cut',
+    positions.posFrame(1, 2, 0, 0, 0, 'a'.repeat(200)).p.length === part.PART_MAX,
+  );
 }
 
 // ------------------------------------------------------- 6. the shipped maps
@@ -368,7 +443,10 @@ const doorsOf = (doc) => {
     for (const layer of layers || []) {
       if (Array.isArray(layer.layers)) walk(layer.layers);
       for (const one of layer.objects || []) {
-        const props = (one.properties || []).reduce((all, p) => ({ ...all, [p.name]: p.value }), {});
+        const props = (one.properties || []).reduce(
+          (all, p) => ({ ...all, [p.name]: p.value }),
+          {},
+        );
         if (typeof props.exitUrl === 'string') out.push({ id: one.name, exit: props.exitUrl });
       }
     }
@@ -413,7 +491,11 @@ check(
   // A move between parts: the table is the room's and is kept.
   roomworld.worldLeave(true);
   check('a move between parts keeps WA.state', mapstate.stKeys() === 1, mapstate.stKeys());
-  check('and the value is the one that was written', mapstate.stRead('count') === 3, mapstate.stRead('count'));
+  check(
+    'and the value is the one that was written',
+    mapstate.stRead('count') === 3,
+    mapstate.stRead('count'),
+  );
 
   // Leaving the room: the table goes, exactly as #127 §5 says.
   roomworld.worldLeave();
@@ -475,18 +557,33 @@ check(
 
   const map = await import('file://' + bundleOf(path.join(clientDir, 'src/map.ts'), 'map.mjs').out);
   const plainWorld = await map.loadWorld('office');
-  check('a room with no part is its own map', map.partStemOf(plainWorld.map) === 'office', plainWorld.map);
+  check(
+    'a room with no part is its own map',
+    map.partStemOf(plainWorld.map) === 'office',
+    plainWorld.map,
+  );
   check('and the room id is still the room', plainWorld.room === 'office', plainWorld.room);
 
   seen.length = 0;
   const other = await map.loadWorld('office', undefined, 'conference');
-  check('a part of that room is the map it names', map.partStemOf(other.map) === 'conference', other.map);
-  check('and it was the file the part named, not a probe', seen.includes('world/maps/conference.tmj'), seen.slice(0, 4));
+  check(
+    'a part of that room is the map it names',
+    map.partStemOf(other.map) === 'conference',
+    other.map,
+  );
+  check(
+    'and it was the file the part named, not a probe',
+    seen.includes('world/maps/conference.tmj'),
+    seen.slice(0, 4),
+  );
   check('and the room id is still the room', other.room === 'office', other.room);
   check(
     'two parts of one room are different geometry',
     other.widthPx !== plainWorld.widthPx || other.heightPx !== plainWorld.heightPx,
-    { office: [plainWorld.widthPx, plainWorld.heightPx], conference: [other.widthPx, other.heightPx] },
+    {
+      office: [plainWorld.widthPx, plainWorld.heightPx],
+      conference: [other.widthPx, other.heightPx],
+    },
   );
   check(
     'a place on one part is not a place on the other',
@@ -519,7 +616,11 @@ check(
   );
   {
     const door = a.zones.find((one) => one.exit);
-    check('the first fixture part carries a door', !!door, a.zones.map((z) => z.id));
+    check(
+      'the first fixture part carries a door',
+      !!door,
+      a.zones.map((z) => z.id),
+    );
     const to = door ? part.doorTarget(door.exit, roomOfExit) : { kind: 'none' };
     check(
       'and that door names the other part, not a room',
@@ -535,7 +636,9 @@ check(
     check('and the part it names has the landing area it asked for', !!zone, to);
     check(
       'and that landing is inside the zone',
-      !!zone && !!at && zone.rects.some((r) => at.x >= r.x && at.x < r.x + r.w && at.y >= r.y && at.y < r.y + r.h),
+      !!zone &&
+        !!at &&
+        zone.rects.some((r) => at.x >= r.x && at.x < r.x + r.w && at.y >= r.y && at.y < r.y + r.h),
       { at, rects: zone && zone.rects },
     );
   }

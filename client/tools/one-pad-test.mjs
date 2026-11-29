@@ -137,10 +137,14 @@ function reset() {
   reset();
   sealed.toSealed(PAYLOAD);
   sealed.toSealed({ k: 'asr', n: 'c', x: 'w'.repeat(9000) });
-  check('two broadcasts pad and encode twice, so nothing is held across sends', encodes === 2 && b64s === 2, {
-    encodes,
-    b64s,
-  });
+  check(
+    'two broadcasts pad and encode twice, so nothing is held across sends',
+    encodes === 2 && b64s === 2,
+    {
+      encodes,
+      b64s,
+    },
+  );
 }
 
 // ---- a single frame still pads and encodes itself
@@ -163,7 +167,9 @@ function reset() {
   reset();
   sealed.toSealed(PAYLOAD);
   const aads = peers.map((peer) =>
-    sealed.b64e(sealed.chatAAD(peer.id, 1, state.idKey && state.idKey.pub, peer.pub && peer.pub.id)),
+    sealed.b64e(
+      sealed.chatAAD(peer.id, 1, state.idKey && state.idKey.pub, peer.pub && peer.pub.id),
+    ),
   );
   check(
     'each pair counts its own frames from one',

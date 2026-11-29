@@ -45,7 +45,9 @@ import { KINDS, NOW, SEALED_OVERHEAD, chatClear, ladderOf } from './pad-kinds.mj
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const treeDir = path.resolve(here, '..', '..');
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(here, '..', 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(here, '..', 'src');
 
 const { positions } = client;
 const sealed = client.sealed;
@@ -118,11 +120,16 @@ function measure(peer, obj) {
 
   handed = null;
   socketFrames = [];
-  for (let step = 0; step < 30; step += 1) posSend([walker], { x: 100 + step, y: 200, d: 3, a: 1, f: 0, n: 0 });
+  for (let step = 0; step < 30; step += 1)
+    posSend([walker], { x: 100 + step, y: 200, d: 3, a: 1, f: 0, n: 0 });
 
-  check('a walking guest sends a position frame on the pair data channel', onChannel.length === 30, {
-    frames: onChannel.length,
-  });
+  check(
+    'a walking guest sends a position frame on the pair data channel',
+    onChannel.length === 30,
+    {
+      frames: onChannel.length,
+    },
+  );
   check('and not one of them is written to the socket the relay reads', socketFrames.length === 0, {
     socket: socketFrames.length,
   });
@@ -132,29 +139,45 @@ function measure(peer, obj) {
     { kinds: [...new Set(onChannel.map((raw) => JSON.parse(raw).t))] },
   );
   const first = JSON.parse(onChannel[0]);
-  check('the channel carries the frame as its own kind', first.t === 'pos' && typeof first.s === 'string', {
-    keys: Object.keys(first),
-  });
+  check(
+    'the channel carries the frame as its own kind',
+    first.t === 'pos' && typeof first.s === 'string',
+    {
+      keys: Object.keys(first),
+    },
+  );
   const posBody = JSON.parse(handed.toString('utf8'));
-  check('and what was sealed for the pair is a `pos` body, never an app frame', posBody.k === 'pos', {
-    k: posBody.k,
-  });
+  check(
+    'and what was sealed for the pair is a `pos` body, never an app frame',
+    posBody.k === 'pos',
+    {
+      k: posBody.k,
+    },
+  );
 
   // The control: the relay path is live in this same run.
   socketFrames = [];
   sealed.sealedSend(walker, { k: 'chat', n: 'alpha', x: 'hello', ts: NOW });
-  check('the relay path is live for an ordinary sealed frame in the same run', socketFrames.length === 1, {
-    socket: socketFrames.length,
-  });
+  check(
+    'the relay path is live for an ordinary sealed frame in the same run',
+    socketFrames.length === 1,
+    {
+      socket: socketFrames.length,
+    },
+  );
   const relayed = socketFrames.length === 1 ? JSON.parse(socketFrames[0]) : null;
   check(
     'and the relay envelope names the target peer and the blob, as it always did',
     !!relayed && relayed.t === 'enc' && relayed.to === walker.id && typeof relayed.b === 'string',
     relayed ? Object.keys(relayed) : null,
   );
-  check('no source file both reaches the relay socket and builds a position body', relayPathCarriesPos().length === 0, {
-    files: relayPathCarriesPos(),
-  });
+  check(
+    'no source file both reaches the relay socket and builds a position body',
+    relayPathCarriesPos().length === 0,
+    {
+      files: relayPathCarriesPos(),
+    },
+  );
 }
 
 // relayPathCarriesPos is the static half: which source files both reach the
@@ -177,7 +200,9 @@ function relayPathCarriesPos() {
 // are read out of the source and compared with the run, so this assertion is
 // about the record and not about a copy of it.
 const reader = guest('333333333333');
-const measured = Object.fromEntries(Object.entries(KINDS).map(([name, obj]) => [name, measure(reader, obj)]));
+const measured = Object.fromEntries(
+  Object.entries(KINDS).map(([name, obj]) => [name, measure(reader, obj)]),
+);
 const onFloor = Object.entries(measured).filter(([, m]) => m.padded === 128);
 const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
 
@@ -191,18 +216,30 @@ const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
     found: counts ? counts.slice(1) : null,
   });
   if (counts) {
-    check('the comment counts the kinds the table measures', Number(counts[1]) === Object.keys(KINDS).length, {
-      comment: Number(counts[1]),
-      table: Object.keys(KINDS).length,
-    });
-    check('the short count in the comment is the count the ladder produces', Number(counts[2]) === onFloor.length, {
-      comment: Number(counts[2]),
-      measured: onFloor.length,
-    });
-    check('the long count in the comment is the count the ladder produces', Number(counts[3]) === aboveFloor.length, {
-      comment: Number(counts[3]),
-      measured: aboveFloor.length,
-    });
+    check(
+      'the comment counts the kinds the table measures',
+      Number(counts[1]) === Object.keys(KINDS).length,
+      {
+        comment: Number(counts[1]),
+        table: Object.keys(KINDS).length,
+      },
+    );
+    check(
+      'the short count in the comment is the count the ladder produces',
+      Number(counts[2]) === onFloor.length,
+      {
+        comment: Number(counts[2]),
+        measured: onFloor.length,
+      },
+    );
+    check(
+      'the long count in the comment is the count the ladder produces',
+      Number(counts[3]) === aboveFloor.length,
+      {
+        comment: Number(counts[3]),
+        measured: aboveFloor.length,
+      },
+    );
     check(
       'the two counts add up to the population, so no kind is unaccounted for',
       Number(counts[2]) + Number(counts[3]) === Number(counts[1]),
@@ -245,11 +282,23 @@ const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
     'talks 4',
     'chat 71',
   ];
-  const longNamed = ['cand srflx', 'state', 'talks 16', 'asr 400', 'chat 80', 'chat 200', 'chat 500'];
+  const longNamed = [
+    'cand srflx',
+    'state',
+    'talks 16',
+    'asr 400',
+    'chat 80',
+    'chat 200',
+    'chat 500',
+  ];
   const wrongShort = shortNamed.filter((name) => measured[name].padded !== 128);
   const wrongLong = longNamed.filter((name) => measured[name].padded <= 128);
-  check('every kind the comment places on the floor is on it', wrongShort.length === 0, { wrong: wrongShort });
-  check('every kind the comment places above it is above it', wrongLong.length === 0, { wrong: wrongLong });
+  check('every kind the comment places on the floor is on it', wrongShort.length === 0, {
+    wrong: wrongShort,
+  });
+  check('every kind the comment places above it is above it', wrongLong.length === 0, {
+    wrong: wrongLong,
+  });
   check(
     'and the named lists are the whole table, with nothing left out',
     shortNamed.length + longNamed.length === Object.keys(KINDS).length,
@@ -267,12 +316,19 @@ const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
   });
   const at72 = measure(reader, { k: 'chat', n: 'alpha', x: 'a'.repeat(72), ts: NOW });
   check('a 72-character chat line has left it', at72.padded === 512, { padded: at72.padded });
-  check('and the floor keeps a 40-character line at 354 bytes on the socket', measured['chat 40'].socket === 354, {
-    socket: measured['chat 40'].socket,
-  });
+  check(
+    'and the floor keeps a 40-character line at 354 bytes on the socket',
+    measured['chat 40'].socket === 354,
+    {
+      socket: measured['chat 40'].socket,
+    },
+  );
   const readme = fs.readFileSync(path.join(treeDir, 'README.md'), 'utf8').replace(/\s+/g, ' ');
   check('the README names the same boundary', /chat line up to 71 characters/.test(readme));
-  check('and the README says the split is accepted as the price', /accepted as the cost|accepted as the price/.test(readme));
+  check(
+    'and the README says the split is accepted as the price',
+    /accepted as the cost|accepted as the price/.test(readme),
+  );
   check(
     'and the README says the position channel never reaches the relay',
     /position frames ride each pair's own data channel and never reach the relay/.test(readme),
@@ -287,7 +343,9 @@ const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
 // both ladders and is not part of the trade. If that column ever held two sizes,
 // the trade the record describes would be a different trade.
 {
-  const fits = Object.entries(KINDS).filter(([, obj]) => ladderOf(obj, [512, 2048, 8192]).padded === 512);
+  const fits = Object.entries(KINDS).filter(
+    ([, obj]) => ladderOf(obj, [512, 2048, 8192]).padded === 512,
+  );
   const old = fits.map(([, obj]) => ladderOf(obj, [512, 2048, 8192]));
   const distinct = new Set(old.map((c) => c.padded));
   check('on the old 512 floor every kind that fits it left at one size', distinct.size === 1, {
@@ -301,9 +359,13 @@ const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
     { sizes: [...sockets] },
   );
   const on128 = new Set(fits.map(([name]) => measured[name].padded));
-  check('on the 128 floor those same kinds are two classes, which is the loss the record admits', on128.size === 2, {
-    sizes: [...on128],
-  });
+  check(
+    'on the 128 floor those same kinds are two classes, which is the loss the record admits',
+    on128.size === 2,
+    {
+      sizes: [...on128],
+    },
+  );
 }
 
 // ------------------------------------- 5. a merge is priced, not just refused
@@ -315,17 +377,27 @@ const aboveFloor = Object.entries(measured).filter(([, m]) => m.padded > 128);
 // pad-ladder-test.mjs pins for a 40-character line.
 const SOCKET_BUDGET = 400;
 const chat40 = { k: 'chat', n: 'alpha', x: 'a'.repeat(40), ts: NOW };
-const floorFor = (bytes) => [128, 144, 160, 176, 192, 204, 208, 224, 256, 384, 512].find((f) => f >= bytes);
+const floorFor = (bytes) =>
+  [128, 144, 160, 176, 192, 204, 208, 224, 256, 384, 512].find((f) => f >= bytes);
 
 {
-  check('a 40-character chat line on the shipped floor is 354 bytes', ladderOf(chat40, [128, 512, 2048, 8192]).socket === 354);
+  check(
+    'a 40-character chat line on the shipped floor is 354 bytes',
+    ladderOf(chat40, [128, 512, 2048, 8192]).socket === 354,
+  );
 
   // A server-reflexive candidate: the long kind the issue names first. A floor
   // must hold its plaintext plus the filler key, which is one `"p":""` long.
-  const candFloor = floorFor(Buffer.byteLength(JSON.stringify({ ...KINDS['cand srflx'], p: '' }), 'utf8'));
-  check('a server-reflexive candidate needs a 204-byte floor to join a hand raise', candFloor === 204, {
-    floor: candFloor,
-  });
+  const candFloor = floorFor(
+    Buffer.byteLength(JSON.stringify({ ...KINDS['cand srflx'], p: '' }), 'utf8'),
+  );
+  check(
+    'a server-reflexive candidate needs a 204-byte floor to join a hand raise',
+    candFloor === 204,
+    {
+      floor: candFloor,
+    },
+  );
   const chat40AtCand = ladderOf(chat40, [candFloor, 2048, 8192]).socket;
   check(
     'and on that floor a 40-character chat line costs 486 bytes, past the 400 budget',
@@ -335,7 +407,9 @@ const floorFor = (bytes) => [128, 144, 160, 176, 192, 204, 208, 224, 256, 384, 5
 
   // A long chat line: the cheapest long kind there is, and the one that fits.
   const chat80Floor = floorFor(chatClear(80));
-  check('an 80-character chat line does fit a 144-byte floor', chat80Floor === 144, { floor: chat80Floor });
+  check('an 80-character chat line does fit a 144-byte floor', chat80Floor === 144, {
+    floor: chat80Floor,
+  });
   const chat40At144 = ladderOf(chat40, [144, 2048, 8192]).socket;
   check(
     'and a 40-character line there costs 382 bytes, inside the budget',
@@ -353,7 +427,9 @@ const floorFor = (bytes) => [128, 144, 160, 176, 192, 204, 208, 224, 256, 384, 5
     longestOn144 === 87,
     { boundary: longestOn144 },
   );
-  check('and every short frame pays 28 bytes for it', chat40At144 - 354 === 28, { extra: chat40At144 - 354 });
+  check('and every short frame pays 28 bytes for it', chat40At144 - 354 === 28, {
+    extra: chat40At144 - 354,
+  });
 
   // A full merge is the old 512 floor: one size for the whole table, at 1038
   // bytes on every short frame, which is the three-times cost this rung removed.

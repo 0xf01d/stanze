@@ -96,18 +96,25 @@ function offer(id, size = 1024) {
   const N = 200;
   for (let i = 0; i < N; i++) offer(ALPHA);
   const mine = held(ALPHA);
-  check('N offers from one peer leave the per-peer cap held', mine.length === PEER_CAP, mine.length);
+  check(
+    'N offers from one peer leave the per-peer cap held',
+    mine.length === PEER_CAP,
+    mine.length,
+  );
   check(
     'the offers kept are the first ones, not the newest',
     mine.length === PEER_CAP && mine.every((rec) => rec.x <= 'x00000004'),
     mine.length > 8 ? mine.length + ' held' : mine.map((rec) => rec.x),
   );
-  check('the page holds no more than the cap in total', files.own.filesIn.size === PEER_CAP, files.own.filesIn.size);
   check(
-    'no row was added past the cap',
-    rows() === PEER_CAP,
-    { rows: rows(), held: files.own.filesIn.size },
+    'the page holds no more than the cap in total',
+    files.own.filesIn.size === PEER_CAP,
+    files.own.filesIn.size,
   );
+  check('no row was added past the cap', rows() === PEER_CAP, {
+    rows: rows(),
+    held: files.own.filesIn.size,
+  });
   check(
     'the refusals are counted and the count is the rest of the flood',
     refused() - before === N - PEER_CAP,
@@ -133,7 +140,10 @@ function offer(id, size = 1024) {
     !!rec && !!rec.el && rec.el.acts.children.length === 2,
     rec && rec.el && rec.el.acts.children.length,
   );
-  check('the first offer is still the one that was kept first', files.own.filesIn.has(BETA + '|' + first));
+  check(
+    'the first offer is still the one that was kept first',
+    files.own.filesIn.has(BETA + '|' + first),
+  );
 }
 
 // ---- many peers: the page cap, not the per-peer cap times the room
@@ -144,7 +154,11 @@ function offer(id, size = 1024) {
   for (let i = 0; i < 20; i++) offer(GAMMA);
   const total = files.own.filesIn.size;
   check('three peers in a loop do not walk past the page cap', total === ALL_CAP, total);
-  check('and each of them is held to its own share', held(ALPHA).length === PEER_CAP, held(ALPHA).length);
+  check(
+    'and each of them is held to its own share',
+    held(ALPHA).length === PEER_CAP,
+    held(ALPHA).length,
+  );
   check('the log carries one row per held offer and no more', rows() === ALL_CAP, rows());
 
   // The fourth peer is not starved by the three: the page cap is the page's, so
@@ -165,7 +179,11 @@ function offer(id, size = 1024) {
   check('the page is at the cap', files.own.filesIn.size === PEER_CAP, files.own.filesIn.size);
   const rec = held(ALPHA)[0];
   files.fileOnMessage(state.peers.get(ALPHA), { k: 'file', a: 'cancel', x: rec.x });
-  check('an offer the sender takes back is not held', files.own.filesIn.size === PEER_CAP - 1, files.own.filesIn.size);
+  check(
+    'an offer the sender takes back is not held',
+    files.own.filesIn.size === PEER_CAP - 1,
+    files.own.filesIn.size,
+  );
   const before = refused();
   const x = offer(ALPHA);
   check(

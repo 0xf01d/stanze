@@ -60,7 +60,9 @@ const clientDir = path.resolve(here, '..');
 const repoDir = path.resolve(clientDir, '..');
 // MESH_SRC points the bundle at another copy of the sources, which is how this
 // file is run against the code before the fix and shown to fail on it.
-const srcDir = process.env.MESH_SRC ? path.resolve(process.env.MESH_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.MESH_SRC
+  ? path.resolve(process.env.MESH_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 // In the page `/facemesh/vision_bundle.mjs` is a fetch from the static server on
@@ -263,21 +265,28 @@ process.on('exit', () => {
 // The bug, first: with no wrapper, an assignment throws. That is the measured
 // failure, and it is what everything below has to remove.
 
-check('the page really refuses a plain string at a script sink', (() => {
-  const el = globalThis.document.createElement('script');
-  try {
-    el.src = MESH_DIR + 'vision_wasm_internal.js';
-    return false;
-  } catch (e) {
-    return e instanceof TypeError;
-  }
-})());
+check(
+  'the page really refuses a plain string at a script sink',
+  (() => {
+    const el = globalThis.document.createElement('script');
+    try {
+      el.src = MESH_DIR + 'vision_wasm_internal.js';
+      return false;
+    } catch (e) {
+      return e instanceof TypeError;
+    }
+  })(),
+);
 
 // The policy is created once, under the name the CSP names.
-check('the trust module created exactly one policy, named stanze', policies === 1 && policyNames[0] === 'stanze', {
-  policies,
-  policyNames,
-});
+check(
+  'the trust module created exactly one policy, named stanze',
+  policies === 1 && policyNames[0] === 'stanze',
+  {
+    policies,
+    policyNames,
+  },
+);
 
 // The one call the fix adds. Everything below needs it, so a tree without it
 // reports here and the section says so instead of throwing.
@@ -290,17 +299,21 @@ if (sink) {
     el.src = MESH_DIR + 'vision_wasm_internal.js';
     return el.src;
   });
-  check('a script of this origin goes through the sink to the policy', got === MESH_DIR + 'vision_wasm_internal.js', got);
-  }
+  check(
+    'a script of this origin goes through the sink to the policy',
+    got === MESH_DIR + 'vision_wasm_internal.js',
+    got,
+  );
+}
 
-  // The rule is the existing one: this origin, or a blob of it. Off it is refused,
-  // and the refusal is a throw and not a silently rewritten address.
-  for (const [what, url] of [
+// The rule is the existing one: this origin, or a blob of it. Off it is refused,
+// and the refusal is a throw and not a silently rewritten address.
+for (const [what, url] of [
   ['another origin', 'https://cdn.example.com/vision_wasm_internal.js'],
   ['a protocol relative address off origin', '//evil.example/vision_wasm_internal.js'],
   ['a javascript: address', 'javascript:alert(1)'],
   ['a data: address', 'data:text/javascript,alert(1)'],
-  ]) {
+]) {
   let threw = null;
   let value = null;
   try {
@@ -312,26 +325,30 @@ if (sink) {
   } catch (e) {
     threw = e;
   }
-  check(`${what} is refused by the same policy`, !!sink && threw instanceof TypeError && value === null, {
-    threw: threw && threw.message,
-    value,
-  });
-  }
+  check(
+    `${what} is refused by the same policy`,
+    !!sink && threw instanceof TypeError && value === null,
+    {
+      threw: threw && threw.message,
+      value,
+    },
+  );
+}
 
-  // A blob of this origin is the other half of the rule trust.ts states, and it is
-  // the one address shape a worklet needs.
-  {
+// A blob of this origin is the other half of the rule trust.ts states, and it is
+// the one address shape a worklet needs.
+{
   const got = await sink(async () => {
     const el = globalThis.document.createElement('script');
     el.src = 'blob:' + ORIGIN + '/9a1f';
     return el.src;
   });
   check('a blob of this origin is admitted', got === 'blob:' + ORIGIN + '/9a1f', got);
-  }
+}
 
-  // A TrustedScriptURL is already a pass and must not be policed twice: the
-  // wrapper calls the native setter, which accepts it.
-  {
+// A TrustedScriptURL is already a pass and must not be policed twice: the
+// wrapper calls the native setter, which accepts it.
+{
   const trusted = trust.scriptURL('/facemesh/x.js');
   const got = await sink(async () => {
     const el = globalThis.document.createElement('script');
@@ -339,16 +356,22 @@ if (sink) {
     return el.src;
   });
   check('a TrustedScriptURL is passed through untouched', got === '/facemesh/x.js', got);
-  }
+}
 
-  // The install is for one call. A page that is not loading a model must hold the
-  // browser's own createElement, or the fix has widened the page for ever.
-  {
+// The install is for one call. A page that is not loading a model must hold the
+// browser's own createElement, or the fix has widened the page for ever.
+{
   const before = globalThis.document.createElement;
   await sink(async () => {
-    check('the sink is installed for the length of the call', globalThis.document.createElement !== before);
+    check(
+      'the sink is installed for the length of the call',
+      globalThis.document.createElement !== before,
+    );
   });
-  check("createElement is the browser's own again after the call", globalThis.document.createElement === before);
+  check(
+    "createElement is the browser's own again after the call",
+    globalThis.document.createElement === before,
+  );
   const el = globalThis.document.createElement('script');
   let threw = null;
   try {
@@ -356,11 +379,14 @@ if (sink) {
   } catch (e) {
     threw = e;
   }
-  check('and a plain string is refused again, so the policy was not loosened', threw instanceof TypeError);
-  }
+  check(
+    'and a plain string is refused again, so the policy was not loosened',
+    threw instanceof TypeError,
+  );
+}
 
-  // A load that throws still puts it back, and two overlapping loads share it.
-  {
+// A load that throws still puts it back, and two overlapping loads share it.
+{
   const before = globalThis.document.createElement;
   try {
     await sink(async () => {
@@ -377,18 +403,28 @@ if (sink) {
     return el.src;
   };
   const both = await Promise.all([sink(inner), sink(inner)]);
-  check('two loads at once both reach the policy', both.every((u) => u === '/facemesh/a.js'), both);
-  check('and the sink is put back once, when the last one ends', globalThis.document.createElement === before);
-  }
+  check(
+    'two loads at once both reach the policy',
+    both.every((u) => u === '/facemesh/a.js'),
+    both,
+  );
+  check(
+    'and the sink is put back once, when the last one ends',
+    globalThis.document.createElement === before,
+  );
+}
 
-  // A non-script element is not decorated: the wrapper has to leave it alone, or
-  // every div on the page grows an accessor for the length of the load.
-  {
+// A non-script element is not decorated: the wrapper has to leave it alone, or
+// every div on the page grows an accessor for the length of the load.
+{
   await sink(async () => {
     const div = globalThis.document.createElement('div');
-    check('a div comes back as the browser made it', !Object.prototype.hasOwnProperty.call(div, 'src'));
+    check(
+      'a div comes back as the browser made it',
+      !Object.prototype.hasOwnProperty.call(div, 'src'),
+    );
   });
-  }
+}
 
 // ---------------------------------------------------------------- 2. the load
 //
@@ -457,9 +493,13 @@ const note = typeof look.meshNoteForTest === 'function' ? look.meshNoteForTest :
   look.own.masks = ['big'];
   look.own.maskPlace = 'box';
   note();
-  check('the masks line says the mask is placed by a colour test', /colour test/.test(box.textContent), {
-    text: box.textContent,
-  });
+  check(
+    'the masks line says the mask is placed by a colour test',
+    /colour test/.test(box.textContent),
+    {
+      text: box.textContent,
+    },
+  );
   check('and the line is showing, so a guest can read it', box.hidden === false);
 }
 
@@ -475,7 +515,9 @@ const note = typeof look.meshNoteForTest === 'function' ? look.meshNoteForTest :
   note();
   const meshed = box.textContent;
   check('a ready landmarker on a colour box says so', /colour test/.test(boxed), { boxed });
-  check('a tracked mask says it follows the mesh', /mesh/.test(meshed) && meshed !== boxed, { meshed });
+  check('a tracked mask says it follows the mesh', /mesh/.test(meshed) && meshed !== boxed, {
+    meshed,
+  });
   check('the two lines a guest can read are different', boxed !== meshed);
 }
 
@@ -504,12 +546,25 @@ const PERIOD = 1000 / 30;
 const stride = typeof look.meshStrideFor === 'function' ? look.meshStrideFor : null;
 check('look.ts exposes the stride governor for a test', !!stride);
 check('a cheap detect serves every tick', !!stride && stride(2, PERIOD) === 1);
-check('a detect at half a period serves every second tick', !!stride && stride(PERIOD * 0.6, PERIOD) === 2);
-check('a detect most of a period long serves every third tick', !!stride && stride(PERIOD * 0.95, PERIOD) === 3);
-check('a detect longer than a period is still every third tick', !!stride && stride(PERIOD * 3, PERIOD) === 3, {
-  stride: stride ? stride(PERIOD * 3, PERIOD) : null,
-});
-check('the stride can never exceed MESH_STRIDE_MAX', !!stride && stride(1e6, PERIOD) === look.MESH_STRIDE_MAX);
+check(
+  'a detect at half a period serves every second tick',
+  !!stride && stride(PERIOD * 0.6, PERIOD) === 2,
+);
+check(
+  'a detect most of a period long serves every third tick',
+  !!stride && stride(PERIOD * 0.95, PERIOD) === 3,
+);
+check(
+  'a detect longer than a period is still every third tick',
+  !!stride && stride(PERIOD * 3, PERIOD) === 3,
+  {
+    stride: stride ? stride(PERIOD * 3, PERIOD) : null,
+  },
+);
+check(
+  'the stride can never exceed MESH_STRIDE_MAX',
+  !!stride && stride(1e6, PERIOD) === look.MESH_STRIDE_MAX,
+);
 check('and a period of nothing does not divide by it', !!stride && stride(5, 0) === 1);
 
 const due = typeof look.meshDue === 'function' ? look.meshDue : null;
@@ -593,30 +648,46 @@ const NONE = () => undefined;
   // A detect longer than a whole period is the machine, not the rule: the clock
   // can not run faster than the work. It still holds the same bound in ticks.
   const over = runLoop({ costMs: PERIOD * 2, markOf: ADVANCING });
-  check('a detect longer than a period holds the same three-tick bound', over.worstGap <= 3 * PERIOD + 0.5, {
-    perSec: +over.perSec.toFixed(1),
-  });
+  check(
+    'a detect longer than a period holds the same three-tick bound',
+    over.worstGap <= 3 * PERIOD + 0.5,
+    {
+      perSec: +over.perSec.toFixed(1),
+    },
+  );
 }
 
 // The fast paths must not be made slower by the bound.
 {
   const fast = runLoop({ costMs: 2, markOf: ADVANCING });
-  check('an advancing counter on a cheap detect detects every tick', Math.round(fast.perSec) === 30, {
-    perSec: +fast.perSec.toFixed(1),
-  });
+  check(
+    'an advancing counter on a cheap detect detects every tick',
+    Math.round(fast.perSec) === 30,
+    {
+      perSec: +fast.perSec.toFixed(1),
+    },
+  );
   check('and never skips', fast.worstGap === 0);
   const none = runLoop({ costMs: 2, markOf: NONE });
-  check('an engine with no frame counter at all detects every tick', Math.round(none.perSec) === 30, {
-    perSec: +none.perSec.toFixed(1),
-  });
+  check(
+    'an engine with no frame counter at all detects every tick',
+    Math.round(none.perSec) === 30,
+    {
+      perSec: +none.perSec.toFixed(1),
+    },
+  );
 }
 
 // A camera at 60 has the same rule in its own ticks, not fewer detections.
 {
   const sixty = runLoop({ fps: 60, costMs: 2, markOf: FROZEN });
-  check('at a camera at 60 the bound is still three ticks, so twenty a second', sixty.perSec >= 20, {
-    perSec: +sixty.perSec.toFixed(1),
-  });
+  check(
+    'at a camera at 60 the bound is still three ticks, so twenty a second',
+    sixty.perSec >= 20,
+    {
+      perSec: +sixty.perSec.toFixed(1),
+    },
+  );
 }
 
 // And the rule itself, directly: on a repeat the third tick measures.

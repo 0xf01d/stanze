@@ -3,6 +3,7 @@
 */
 
 import { $ } from './dom.js';
+import { counters } from './metrics.js';
 // The padding proof moved with the ladder; this file still re-exports it, so the
 // boot's self test keeps its one import.
 export { padRoundTripOk } from './sealed.js';
@@ -1130,7 +1131,7 @@ export function sendSealedChat() {
   input.value = '';
   canary(text);
   chatSay(state.name, text, Date.now());
-  state.chatSent++;
+  counters.chatSent++;
   toSealed({ k: 'chat', n: state.name, x: text, ts: Date.now() });
 }
 

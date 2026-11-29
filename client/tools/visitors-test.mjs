@@ -261,7 +261,12 @@ globalThis.RTCPeerConnection = function () {
       return tr;
     },
     getSenders: () => [],
-    createDataChannel: () => ({ readyState: 'open', label: 'file', addEventListener: noop, close: noop }),
+    createDataChannel: () => ({
+      readyState: 'open',
+      label: 'file',
+      addEventListener: noop,
+      close: noop,
+    }),
     setConfiguration: noop,
     setLocalDescription: () => Promise.resolve(),
     setRemoteDescription: () => Promise.resolve(),
@@ -314,7 +319,14 @@ fs.writeFileSync(
 
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--platform=neutral', '--log-level=error', '--outfile=' + bundle],
+  [
+    entry,
+    '--bundle',
+    '--format=esm',
+    '--platform=neutral',
+    '--log-level=error',
+    '--outfile=' + bundle,
+  ],
   { stdio: 'inherit' },
 );
 
@@ -542,7 +554,11 @@ const texts = () => rows().map((row) => row.text);
   check('a row is an id and a name, and carries no time', stamps.length === 0, rows());
 
   // Everything is held or gone: the list is this page, still inside.
-  check('a room with nobody left inside lists only this page', JSON.stringify(ids()) === JSON.stringify([SELF]), ids());
+  check(
+    'a room with nobody left inside lists only this page',
+    JSON.stringify(ids()) === JSON.stringify([SELF]),
+    ids(),
+  );
 }
 
 // ------------------------------------------------------------- 5. not a host
@@ -568,7 +584,11 @@ const texts = () => rows().map((row) => row.text);
   state.admins = new Set([SELF]);
   host.paintVisitors();
   check('the role shows the same list', element('visitors').hidden === false);
-  check('and the names are the room as it stands', ids().includes(ALPHA) && ids().includes(BETA), ids());
+  check(
+    'and the names are the room as it stands',
+    ids().includes(ALPHA) && ids().includes(BETA),
+    ids(),
+  );
 }
 
 // ------------------------------------------------------------- 6. a held page
@@ -586,7 +606,11 @@ const texts = () => rows().map((row) => row.text);
 
   check('a held page names nobody, not even itself', rows().length === 0, rows());
   check('and the box is hidden rather than drawn empty', element('visitors').hidden === true);
-  check('and it does not claim the room it can not see', host.visitorsHere().length === 0, host.visitorsHere());
+  check(
+    'and it does not claim the room it can not see',
+    host.visitorsHere().length === 0,
+    host.visitorsHere(),
+  );
 }
 
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');

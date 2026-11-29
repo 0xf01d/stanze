@@ -3,6 +3,7 @@
 */
 
 import { state } from './state.js';
+import { counters } from './metrics.js';
 
 // The page state only this module owns: the guesses this browser has spent in
 // this room, the derivation generation (newest answer wins), the tries already
@@ -196,7 +197,7 @@ function sealedMaybeInitiate(peer) {
 // would otherwise leave a working pair with no authentication.
 function sealedRefuse(peer, why) {
   if (!state.peers.has(peer.id)) return;
-  state.identityFailures++;
+  counters.identityFailures++;
   if (peer.pc) {
     peer.pc.close();
     peer.pc = null;
@@ -620,7 +621,7 @@ async function sealedOnProof(peer, msg) {
   if (!res || !res.ok) {
     const why = res && res.error ? res.error : 'the proof did not check out';
     if (/confirmation tag/.test(why)) {
-      state.confirmFailures++;
+      counters.confirmFailures++;
       sealedSetE2E(peer, 'failed');
       say('key confirmation failed for ' + shortPeer(peer.id) + ': keys do not match');
       return;
@@ -1034,7 +1035,7 @@ function sealedOnAppFrame(peer, msg) {
   // read is a replay or a reorder and is dropped before decryption.
   const seq = Number(msg.q);
   if (!Number.isSafeInteger(seq) || seq <= peer.seqIn) {
-    state.replayDrops++;
+    counters.replayDrops++;
     return;
   }
   // A gap is not a replay: one frame went missing on the way, and every later
@@ -1043,7 +1044,7 @@ function sealedOnAppFrame(peer, msg) {
   // the worker, a fresh handshake over the live socket), and this frame is
   // dropped with the generation it belongs to.
   if (seq !== peer.seqIn + 1) {
-    state.seqGaps++;
+    counters.seqGaps++;
     sealedGapReset(peer);
     return;
   }
@@ -1238,7 +1239,7 @@ function sealedAppHost(peer, obj) {
 // room holds out never reaches it at all.
 function sealedAppRoom(peer, obj) {
   if (obj.k === 'chat') {
-    state.chatRecv++;
+    counters.chatRecv++;
     // The one cue the room had no sound for: a line from another guest.
     playSfx('msg');
     // A line from another guest: drawn in the room log and handed to the map's

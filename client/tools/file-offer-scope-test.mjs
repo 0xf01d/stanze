@@ -134,7 +134,9 @@ const rows = () => element('chat-log').children.length;
   // Nothing routed: a page in no conversation offers to nobody. This is the shape
   // the issue names — "while this page is not in a conversation with it".
   files.fileOffer(file(1024));
-  check('an offer from a page in no conversation reaches no pair', offers().size === 0, [...offers()]);
+  check('an offer from a page in no conversation reaches no pair', offers().size === 0, [
+    ...offers(),
+  ]);
   check('and it leaves no offer of its own', files.own.files.size === 0, files.own.files.size);
 
   // The routed control: the same offer, one pair in earshot. A capture that
@@ -147,7 +149,11 @@ const rows = () => element('chat-log').children.length;
     offers().get(ALPHA) === 1,
     [...offers()],
   );
-  check('and it is kept as an offer this page sent', files.own.files.size === 1, files.own.files.size);
+  check(
+    'and it is kept as an offer this page sent',
+    files.own.files.size === 1,
+    files.own.files.size,
+  );
 
   // The arm proper: a pair the judge puts out of earshot. It is admitted, proved
   // and reachable, and it is still not in the conversation.
@@ -215,7 +221,11 @@ const rows = () => element('chat-log').children.length;
   fresh();
   route(ALPHA, true);
   files.fileOffer({ name: 'a.png', size: Infinity, type: 'image/png' });
-  check('an offer of no known size is still refused', files.own.files.size === 0, files.own.files.size);
+  check(
+    'an offer of no known size is still refused',
+    files.own.files.size === 0,
+    files.own.files.size,
+  );
 }
 
 // ---- the ceiling on the receiving side: refused before any bytes are booked

@@ -3,6 +3,7 @@
 */
 
 import { $ } from './dom.js';
+import { counters } from './metrics.js';
 import { state } from './state.js';
 
 // The state only this module owns: `state` is the page's, and these
@@ -409,7 +410,7 @@ export function fileOffer(file) {
     return;
   }
   canary(name);
-  state.fileOffers++;
+  counters.fileOffers++;
   own.files.set(x, out);
   out.el = addFileRow(state.name, name, size);
   if (out.el) out.el.acts.append(fileButton('cancel', () => fileCancelOut(out)));
@@ -469,7 +470,7 @@ const FILE_IN_MAX = 12;
 // other bound on this channel, and it adds no row: the count is the only trace
 // it leaves, so a flood of offers can not become a flood of lines. Nothing on
 // the page reads it yet - the stats panel would need a field beside
-// `state.fileRefused` - so the harness is the reader that keeps it honest.
+// `counters.fileRefused` - so the harness is the reader that keeps it honest.
 let fileInRefused = 0;
 
 // fileInRefusedCount answers how many offers this page has refused for want of
@@ -688,14 +689,14 @@ function fileRefuse(rec) {
 function fileCancelIn(rec) {
   const peer = state.peers.get(rec.peerId);
   if (peer && peer.keys) sealedSend(peer, { k: 'file', a: 'cancel', x: rec.x });
-  state.fileCancelled++;
+  counters.fileCancelled++;
   fileFinishIn(rec, 'cancelled');
 }
 
 function fileCancelOut(out, why = '') {
   if (!out || out.cancelled) return;
   out.cancelled = true;
-  state.fileCancelled++;
+  counters.fileCancelled++;
   for (const st of out.peers.values()) {
     // A cancelled pair keeps its word; only a live one is stopped here.
     if (st.status === 'done' || st.status === 'refused' || st.status === 'gone') continue;
@@ -739,7 +740,7 @@ function fileOnRefuse(peer, msg) {
   if (!st || st.status === 'refused') return;
   st.status = 'refused';
   fileStop(st);
-  state.fileRefused++;
+  counters.fileRefused++;
   filePaintOut(out);
   fileSettle(out);
 }
@@ -754,7 +755,7 @@ function fileOnCancel(peer, msg) {
     if (st && !FILE_DONE.has(st.status)) {
       st.status = 'cancelled';
       fileStop(st);
-      state.fileCancelled++;
+      counters.fileCancelled++;
       filePaintOut(out);
       fileSettle(out);
     }
@@ -806,7 +807,7 @@ function fileOnChunk(peer, frame) {
   // The channel is ordered, so only the next number can be current: a repeat, a
   // gap or a chunk of another transfer is dropped before it is opened.
   if (!Number.isSafeInteger(q) || q !== rec.expect) {
-    state.replayDrops++;
+    counters.replayDrops++;
     return;
   }
   const out = pqCall((json) => pqModule().open(json), {
@@ -817,7 +818,7 @@ function fileOnChunk(peer, frame) {
     b: frame.b,
   });
   if (!out || out.error) {
-    state.replayDrops++;
+    counters.replayDrops++;
     return;
   }
   const bytes = b64d(out.pt);
@@ -830,7 +831,7 @@ function fileOnChunk(peer, frame) {
   else rec.chunks.push(bytes);
   rec.got += bytes.length;
   rec.expect = q + 1;
-  state.fileChunksRecv++;
+  counters.fileChunksRecv++;
   fileMarkRate(rec, rec.got, performance.now());
   filePaintIn(rec);
   fileArmIn(rec);
@@ -901,7 +902,7 @@ async function filePump(out, st) {
       return;
     }
     st.sent = q + 1;
-    state.fileChunksSent++;
+    counters.fileChunksSent++;
     fileMarkRate(st, st.sent * FILE_CHUNK, performance.now());
     filePaintOut(out);
   }
@@ -1096,7 +1097,7 @@ function fileFinishDisk(rec) {
   pending
     .then(() => writer.close())
     .then(() => {
-      state.fileRecv++;
+      counters.fileRecv++;
       own.filesIn.delete(rec.key);
       if (rec.el) {
         rec.el.acts.replaceChildren();
@@ -1139,7 +1140,7 @@ function fileFinishIn(rec, status) {
     }
     rec.url = URL.createObjectURL(blob);
     own.fileLinks.add(rec.url);
-    state.fileRecv++;
+    counters.fileRecv++;
     if (rec.el) {
       const link = document.createElement('a');
       link.className = 'file-save';
@@ -1245,10 +1246,10 @@ export function fileClearAll() {
   own.filesIn.clear();
   for (const url of own.fileLinks) URL.revokeObjectURL(url);
   own.fileLinks.clear();
-  state.fileOffers = 0;
-  state.fileRecv = 0;
-  state.fileChunksSent = 0;
-  state.fileChunksRecv = 0;
-  state.fileRefused = 0;
-  state.fileCancelled = 0;
+  counters.fileOffers = 0;
+  counters.fileRecv = 0;
+  counters.fileChunksSent = 0;
+  counters.fileChunksRecv = 0;
+  counters.fileRefused = 0;
+  counters.fileCancelled = 0;
 }

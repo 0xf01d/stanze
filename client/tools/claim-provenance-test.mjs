@@ -80,7 +80,8 @@ globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
     const { id, msg, sig } = JSON.parse(json);
     const priv = keys.get(id);
     try {
-      const ok = !!priv && nodeVerify(null, Buffer.from(msg, 'base64'), priv, Buffer.from(sig, 'base64'));
+      const ok =
+        !!priv && nodeVerify(null, Buffer.from(msg, 'base64'), priv, Buffer.from(sig, 'base64'));
       return JSON.stringify({ ok });
     } catch {
       return JSON.stringify({ ok: false });
@@ -201,7 +202,17 @@ function handoverChain() {
 // claimFrames numbers it (ci of ct, one slice unless the caller says more).
 function frameOf(top, links, extra = {}) {
   return Object.assign(
-    { k: 'claim', n: top.n, admins: top.admins, by: top.by, sig: top.sig, cn: top.n, ci: 0, ct: 1, c: links },
+    {
+      k: 'claim',
+      n: top.n,
+      admins: top.admins,
+      by: top.by,
+      sig: top.sig,
+      cn: top.n,
+      ci: 0,
+      ct: 1,
+      c: links,
+    },
     extra,
   );
 }
@@ -239,13 +250,23 @@ function adopt(peer, obj) {
   adopt(relay, frameOf(top, links));
   check(
     'a step a delegated admin issued adopts a cold page through the chain',
-    state.auth.n === 2 && state.auth.by === ADMIN && state.auth.admins.join(',') === [ROOT, ADMIN, OTHER].join(','),
+    state.auth.n === 2 &&
+      state.auth.by === ADMIN &&
+      state.auth.admins.join(',') === [ROOT, ADMIN, OTHER].join(','),
     state.auth,
   );
-  check('the adopted list makes the named ids admins here', state.admins.has(ROOT) && state.admins.has(ADMIN), [...state.admins]);
+  check(
+    'the adopted list makes the named ids admins here',
+    state.admins.has(ROOT) && state.admins.has(ADMIN),
+    [...state.admins],
+  );
   // And the page can hand the same proof on, which is what makes a room of cold
   // joiners converge instead of each of them needing the issuer.
-  check('the page keeps the chain it walked, so it can pass it on', chain.claimHeld().length === 3, chain.claimHeld().length);
+  check(
+    'the page keeps the chain it walked, so it can pass it on',
+    chain.claimHeld().length === 3,
+    chain.claimHeld().length,
+  );
 }
 
 // ------------------------------------------- 3. a tampered link is refused
@@ -261,7 +282,9 @@ function adopt(peer, obj) {
   check('a chain with a tampered link is refused', state.auth.n === -1, state.auth);
 
   // A tampered signature is the same answer, and the one a relay would try.
-  const resig = links.map((link, i) => (i === 1 ? Object.assign({}, link, { sig: links[2].sig }) : link));
+  const resig = links.map((link, i) =>
+    i === 1 ? Object.assign({}, link, { sig: links[2].sig }) : link,
+  );
   coldPage();
   adopt(proved(OTHER), frameOf(top, resig));
   check('a chain with a link signed by the wrong key is refused', state.auth.n === -1, state.auth);
@@ -385,7 +408,9 @@ function adopt(peer, obj) {
   // half-adopted either.
   coldPage();
   const late = proved(OTHER);
-  slices.slice(0, -1).forEach((slice, ci) => adopt(late, frameOf(top, slice, { cn: top.n, ci, ct })));
+  slices
+    .slice(0, -1)
+    .forEach((slice, ci) => adopt(late, frameOf(top, slice, { cn: top.n, ci, ct })));
   check('a chain missing its last slice is refused', state.auth.n === -1, state.auth);
 }
 
@@ -413,8 +438,16 @@ function adopt(peer, obj) {
   void links;
 
   const issued = await gate.issueClaim(2, [ROOT, ADMIN, OTHER]);
-  check('a delegated admin issues the next step from its own page', issued === true && state.auth.n === 2, state.auth);
-  check('its page now holds a chain it can hand on', chain.claimHeld().length === 3, chain.claimHeld().length);
+  check(
+    'a delegated admin issues the next step from its own page',
+    issued === true && state.auth.n === 2,
+    state.auth,
+  );
+  check(
+    'its page now holds a chain it can hand on',
+    chain.claimHeld().length === 3,
+    chain.claimHeld().length,
+  );
 
   // What announceClaim actually puts on the wire, captured at the sealer.
   const frames = [];
@@ -431,18 +464,30 @@ function adopt(peer, obj) {
   globalThis.stanzePQ.seal = keep;
 
   const claims = frames.filter((f) => f && f.k === 'claim');
-  check('the announcement is a claim frame that carries the chain', !!claims[0] && Array.isArray(claims[0].c) && claims[0].c.length === 3, {
-    claims: claims.length,
-    keys: claims[0] ? Object.keys(claims[0]) : [],
-  });
-  check('the frame names the slice it is and how many there are', !!claims[0] && claims[0].ci === 0 && claims[0].ct === 1, claims[0] && { ci: claims[0].ci, ct: claims[0].ct });
+  check(
+    'the announcement is a claim frame that carries the chain',
+    !!claims[0] && Array.isArray(claims[0].c) && claims[0].c.length === 3,
+    {
+      claims: claims.length,
+      keys: claims[0] ? Object.keys(claims[0]) : [],
+    },
+  );
+  check(
+    'the frame names the slice it is and how many there are',
+    !!claims[0] && claims[0].ci === 0 && claims[0].ct === 1,
+    claims[0] && { ci: claims[0].ci, ct: claims[0].ct },
+  );
 
   // The cold page: nothing at all, and the same frame off a pair that signed
   // none of it.
   coldPage();
   const cold = proved(OTHER, '');
   claims.forEach((frame) => adopt(cold, frame));
-  check('the cold page adopts what the delegated page actually sent', state.auth.n === 2, state.auth);
+  check(
+    'the cold page adopts what the delegated page actually sent',
+    state.auth.n === 2,
+    state.auth,
+  );
   check(
     'and holds the same roster the issuer does',
     state.auth.admins.join(',') === [ROOT, ADMIN, OTHER].join(','),
@@ -461,7 +506,11 @@ function adopt(peer, obj) {
   const seed = linkFor(0, [ROOT], [fpOf(ROOT_PUB)], ROOT_PUB, ROOT);
   const typed = Object.assign({}, seed, { sig: signWith(ROOT_PUB, textOf(seed)) });
   adopt(proved(OTHER), frameOf(typed, [typed]));
-  check('an unrooted room still adopts nothing (part 2, untouched)', state.auth.n === -1, state.auth);
+  check(
+    'an unrooted room still adopts nothing (part 2, untouched)',
+    state.auth.n === -1,
+    state.auth,
+  );
 }
 
 report();

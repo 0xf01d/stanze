@@ -176,7 +176,10 @@ function buildNavGrid() {
 // and the foot line the body box fits on, which is where the loader filled the
 // grid. It is stated here rather than read off the router, so a change to the
 // aim shows up as a failure and not as a test that follows it.
-const aimOf = (cx, cy) => ({ x: cx * CELL + Math.floor(CELL / 2), y: cy * CELL + Math.floor(CELL / 2) + AIM_FOOT });
+const aimOf = (cx, cy) => ({
+  x: cx * CELL + Math.floor(CELL / 2),
+  y: cy * CELL + Math.floor(CELL / 2) + AIM_FOOT,
+});
 
 // ---------------------------------------------------------------- the canvas
 const ctx = {
@@ -347,8 +350,16 @@ function tap(canvas, x, y) {
     x: walker.x,
     y: walker.y,
   });
-  check('a route round the wall has more than one waypoint', walker.route.left > 1, walker.route.left);
-  check('the first waypoint is not the goal', !!walker.route.at() && walker.route.at().x !== goal.x, walker.route.at());
+  check(
+    'a route round the wall has more than one waypoint',
+    walker.route.left > 1,
+    walker.route.left,
+  );
+  check(
+    'the first waypoint is not the goal',
+    !!walker.route.at() && walker.route.at().x !== goal.x,
+    walker.route.at(),
+  );
   // The camera came back under the avatar, so a look taken before the tap does
   // not outlive the walk it asked for.
   check('the camera is under the avatar after a click', view.panX === 0 && view.panY === 0);
@@ -365,7 +376,10 @@ function tap(canvas, x, y) {
   let mostDrop = 0;
   for (let i = 0; i < 2000 && walker.route.on; i++) {
     const at = walker.route.at();
-    if (at && (!marks.length || marks[marks.length - 1].x !== at.x || marks[marks.length - 1].y !== at.y))
+    if (
+      at &&
+      (!marks.length || marks[marks.length - 1].x !== at.x || marks[marks.length - 1].y !== at.y)
+    )
       marks.push(at);
     clock += 16;
     frame(view, clock);
@@ -400,10 +414,14 @@ function tap(canvas, x, y) {
     clock += 16;
     frame(view, clock);
   }
-  check('a guest that clicked a wall stays where it stood', walker.x === from.x && walker.y === from.y, {
-    x: walker.x,
-    y: walker.y,
-  });
+  check(
+    'a guest that clicked a wall stays where it stood',
+    walker.x === from.x && walker.y === from.y,
+    {
+      x: walker.x,
+      y: walker.y,
+    },
+  );
   check('a guest that clicked a wall is not moving', walker.moving === false);
   // A click that lands in the wall keeps the route that was already running:
   // the press asked for nothing, so it can not cancel what it did not replace.
@@ -441,7 +459,10 @@ function tap(canvas, x, y) {
   // is not the tap's route.
   clock += 16;
   frame(view, clock);
-  check('the held key walks the guest by hand', walker.moving === true && walker.route.on === false);
+  check(
+    'the held key walks the guest by hand',
+    walker.moving === true && walker.route.on === false,
+  );
   check('the hand walked the guest down', walker.y > aimOf(1, 1).y, walker.y);
   // And a key of the run modifier is not a movement key: it must not cancel.
   view.keys.clear();
@@ -465,9 +486,11 @@ function tap(canvas, x, y) {
   check('the touch pad has a down arrow', !!arrow);
   if (arrow) arrow.fire('pointerdown', { pointerId: 1, preventDefault: noop });
   check('a pad press cancels the route at once', walker.route.on === false);
-  check('the pad press holds the key the keyboard would hold', view.keys.has('ArrowDown') === true, [
-    ...view.keys,
-  ]);
+  check(
+    'the pad press holds the key the keyboard would hold',
+    view.keys.has('ArrowDown') === true,
+    [...view.keys],
+  );
 }
 
 if (fails) {
