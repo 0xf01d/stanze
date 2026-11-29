@@ -91,9 +91,14 @@ import {
 // the id it needs to build the transcript.
 //
 // A page that cannot derive the curtain (no WebCrypto X25519) keeps the old
-// shape and puts `id` in its bundle, which the other side accepts as before: a
-// browser that would otherwise lose the handshake keeps it, and loses only the
-// fix.
+// shape and puts `id` in its bundle, in the clear: the relay and every guest in
+// the room read its long-term key, exactly as before #226. That page still
+// pairs with another such page. It does NOT pair with a page that can derive
+// the curtain: the fallback page sends no `idv` (it has no key to seal one
+// under), the curtain page finds an identity in the bundle and sends none of its
+// own, so the curtain page's hello reaches the fallback page with nothing to
+// check it against and is held there for good — no refusal, no notice, no
+// identity failure counted. Measured in client/tools/curtain-fallback-test.mjs.
 export async function sealedSendPub(peer) {
   if (!state.identity) return;
   // The fallback shape is decided before the bundle is built, not after: a page
@@ -107,8 +112,9 @@ export async function sealedSendPub(peer) {
     sid: state.sid,
   };
   // The fallback shape: a browser with no X25519 in WebCrypto cannot seal the
-  // identity to the one peer, so it sends it where it always did. Only that
-  // page is in the clear, and only because it has nowhere else to put it.
+  // identity to the one peer, so it sends it where it always did — in the clear,
+  // to the whole room. Only that page is in the clear, and only because it has
+  // nowhere else to put it.
   if (!curtain && state.idKey) bundle.id = state.idKey.pub;
   // The page may have joined, or left, while the probe resolved.
   if (!state.identity) return;
@@ -328,7 +334,13 @@ function sealedHoldPass(peer) {
 //
 // A bundle that DOES carry an identity is a page from before this change, or one
 // with no WebCrypto X25519. It is taken as it always was - the handshake runs on
-// it directly - so a mixed room still pairs.
+// it directly - and nothing is sent back to seal ours: the peer is left to check
+// the hello against the id it published. A pair across the change therefore does
+// NOT start: that page has no curtain to open our `idv` (we send none, since
+// `carried` is set) and no identity of ours to check the hello against, so it
+// holds the hello in `ctlPending` and says nothing. Two pages of the same build
+// pair either way; a mixed pair is the deadlock measured in
+// client/tools/curtain-fallback-test.mjs.
 function sealedOnPub(peer, msg) {
   if (peer.pub && peer.pub.sid && msg.sid && peer.pub.sid !== msg.sid) sealedRestart(peer, false);
   // A bundle with no session id cannot be placed: this page could not tell a
