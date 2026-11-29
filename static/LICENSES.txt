@@ -89,6 +89,10 @@ static/miku/wig.svg — the teal wig the miku mask draws on a face. CC0 1.0
 
 The other masks (the face draws, the joint and blob shapes) are own work: they are canvas drawing code in client/src/look.ts, not files, and there is nothing to license.
 
+static/world/avatars/clown.png — the clown walk sheet, own work: a 96 x 128
+  sprite drawn in the same 32 x 32 cell layout as the pipoya sheets. No
+  upstream file, no third-party art.
+
 
 WASM ENGINE AND WASI: tools/fewasm/engine/
 ------------------------------------------
