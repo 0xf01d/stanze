@@ -177,7 +177,12 @@ export function handle(msg) {
       // different kind (issue #160).
       roomMakingDone();
       roomBeenNote(state.room);
-      send({ t: 'ice' });
+      // No relay ask here. A credential is minted for one named pair, so the
+      // page asks once a pair has proved itself (handshake.ts sealedProved),
+      // and a join with nobody in the room has no pair to name. The mark is the
+      // socket's: a new socket is a new connection, and the server counts one
+      // credential per connection.
+      state.iceAsked = false;
       // Only the reconnect notice ends here. A device or sealing notice that
       // the join itself wrote stays up until the guest has read it.
       if (state.notice === 'connection lost, reconnecting') say('');

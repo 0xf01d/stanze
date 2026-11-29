@@ -24,7 +24,7 @@ module in `src` has no row yet.
 | [src/megaphone.ts](src/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 192 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
 | [src/roomapi.ts](src/roomapi.ts) | 216 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
-| [src/state.ts](src/state.ts) | 228 | The client state, one object per page. |
+| [src/state.ts](src/state.ts) | 232 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/bounds.ts](src/bounds.ts) | 504 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 67 | What the browser keeps between loads, under a `rooms.` prefix. |
@@ -38,9 +38,9 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/room.ts](src/room.ts) | 512 | Create, join, wait, leave, and the lobby that drives them. |
+| [src/room.ts](src/room.ts) | 513 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/signaling.ts](src/signaling.ts) | 248 | The websocket frames, both directions. |
+| [src/signaling.ts](src/signaling.ts) | 253 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 385 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 1415 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 442 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
@@ -68,7 +68,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1155 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1171 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 486 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |

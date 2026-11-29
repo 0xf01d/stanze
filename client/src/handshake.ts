@@ -274,6 +274,18 @@ function sealedProved(peer) {
   asrAnnounce(peer);
 }
 
+// askRelay asks the server for the one relay credential this connection may
+// have, named for the pair that just proved itself, and asks only once. The
+// server cannot see a proof (the handshake is sealed), so the frame carries the
+// one fact it can check: this peer's id in this room. A page that asked at the
+// join instead would be asking with nobody to name, and the server refuses that
+// frame now (issue #223).
+function askRelay(peer) {
+  if (state.iceAsked || !legalPeerId(peer.id)) return;
+  state.iceAsked = true;
+  send({ t: 'ice', to: peer.id });
+}
+
 // rememberInside keeps the waiting room from locking out a member whose link
 // dropped: a proven key that was inside is let in again without a member. Only
 // a key proof counts, never a name; a kicked key is refused, and the list ends
@@ -768,6 +780,10 @@ function sealedPassDone(peer) {
   // this one has not seen; asking every pair, rather than only the first that
   // answers, is what makes the table converge on the highest counter per key.
   stAsk(peer);
+  // And the one relay ask of this connection, named for this pair. It is the
+  // first moment there is an id worth naming: the server mints for a pair of
+  // this room and refuses a frame that names nobody (#223).
+  askRelay(peer);
   // A held guest says so on the pair: the room can not read the switch from the
   // server, so this is how a member learns to let it in. A guest already inside
   // says that instead, in case a member still holds it.

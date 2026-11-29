@@ -238,6 +238,10 @@ type joinedPeer struct {
 // join enters a room. It sends no passphrase, because the server has none to
 // check: the room secret proves itself between the guests, in the sealed
 // handshake, and a wrong one fails there and nowhere else.
+//
+// Nor does it ask for the relay: a credential is minted for a named pair of the
+// room, so the ask belongs where a pair exists (askIce, called by the mesh tests
+// that need one). An empty room has nobody to name and is told so.
 func join(room string) (*joinedPeer, error) {
 	c, err := dialSig()
 	if err != nil {
@@ -261,26 +265,21 @@ func join(room string) (*joinedPeer, error) {
 		return nil, fmt.Errorf("expected joined, got %q", m.T)
 	}
 	c.self = m.Self
-	// Relay credentials are not in the join any more: they are minted on
-	// request, after a pair of this connection proved itself. A probe that
-	// only needs a direct mesh asks for them here.
-	ice, err := c.askIce("")
-	if err != nil {
-		c.close()
-		return nil, err
-	}
-	c.ice = ice
-	return &joinedPeer{c: c, self: m.Self, ice: ice}, nil
+	// Relay credentials are not in the join: they are minted for a named pair
+	// of this room, once the page has proved that pair. A probe only needs
+	// them for the mesh tests (askIce), so the join asks for nothing.
+	return &joinedPeer{c: c, self: m.Self}, nil
 }
 
-// askIce asks the server for relay credentials and waits for the answer. An
-// error reply comes back as an error, so a probe says why it has no relay.
+// askIce asks the server for relay credentials for one named pair and waits for
+// the answer. The name is the peer the frame is for: the server mints only for
+// a live member of the same room, so an empty name is refused (relay-unnamed
+// before #223, sealed-only now) and this says so.
 func (c *sigClient) askIce(to string) ([]iceCfg, error) {
-	req := map[string]any{"t": "ice"}
-	if to != "" {
-		req["to"] = to
+	if to == "" {
+		return nil, errors.New("a relay credential is minted for a named pair, and this ask names none")
 	}
-	if err := c.send(req); err != nil {
+	if err := c.send(map[string]any{"t": "ice", "to": to}); err != nil {
 		return nil, err
 	}
 	m, err := c.wait("", 5*time.Second)
@@ -547,6 +546,26 @@ func testRelay() {
 		report("clear offer never reaches the peer", fmt.Errorf("%d messages reached the peer", len(extra)))
 	} else {
 		report("clear offer never reaches the peer", nil)
+	}
+
+	// A relay credential is minted for a named pair and nothing else: an
+	// unnamed ask from a joined socket is refused, so the cheapest frame in the
+	// protocol does not buy a portable relay (#223).
+	if err := a.c.send(map[string]any{"t": "ice"}); err != nil {
+		report("unnamed relay ask refused", err)
+	} else {
+		got, err := a.c.wait("", 3*time.Second)
+		report("unnamed relay ask refused", errOr(err,
+			got.T != "error", "the server answered "+got.T,
+			got.Code != "sealed-only", "code "+got.Code))
+	}
+	if err := b.c.send(map[string]any{"t": "ice", "to": "*"}); err != nil {
+		report("wildcard relay ask refused", err)
+	} else {
+		got, err := b.c.wait("", 3*time.Second)
+		report("wildcard relay ask refused", errOr(err,
+			got.T != "error", "the server answered "+got.T,
+			got.Code != "sealed-only", "code "+got.Code))
 	}
 
 	// The same description inside an enc frame does reach the peer, untouched.
