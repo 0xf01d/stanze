@@ -989,9 +989,10 @@ function sealedDispatchApp(peer, obj) {
   } else if (obj.k === 'evt') {
     // A map script of another guest broadcast an event. The sender proved this
     // room, but its script wrote the payload, so both fields are bounded again
-    // in events.ts before they reach the frame of this page's map. An event
-    // never carries a place and never reaches the position state.
-    eventIn(obj);
+    // in events.ts before they reach the frame of this page's map, and the
+    // waiting room is read there from the pair, as the variable channel reads
+    // it. An event never carries a place and never reaches the position state.
+    eventIn(peer, obj);
   } else if (obj.k === 'st') {
     // A shared variable another guest wrote. The sender proved this room, but
     // the key, the value and the counter are whatever its script wrote, so all
