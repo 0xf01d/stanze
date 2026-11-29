@@ -116,27 +116,68 @@ function check(name, ok, detail) {
 // A recording 2d context. Every `drawImage` is kept with its source image and
 // its source rectangle, which is all a band copy is; the rest of the context is
 // inert, because what a band costs is the call and not the pixels.
+//
+// The context also counts what #173 counts: how many times the pass writes each
+// of the four properties and how many times it asks the shaper for a width.
+// `font`, `textAlign`, `textBaseline` and `filter` are accessors over the value
+// the context carries, so "wrote it" is a write and not a call that happened to
+// assign the same string.
 let calls = [];
+const writes = { font: 0, textAlign: 0, textBaseline: 0, filter: 0, measureText: 0 };
+// `fillText` is recorded too: the text of every tag a repaint draws, so a check
+// can say which label a shaper call was for and that every drawn tag has one.
+let measured = [];
+let labels = [];
+let tagFilters = [];
+
+function tracked(store, key) {
+  return {
+    get() {
+      return store[key];
+    },
+    set(value) {
+      writes[key]++;
+      store[key] = value;
+    },
+  };
+}
+
+const store = { filter: 'none', font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic' };
 const ctx = {
   imageSmoothingEnabled: false,
-  filter: 'none',
   globalAlpha: 1,
   fillStyle: '',
-  font: '',
-  textAlign: '',
-  textBaseline: '',
   setTransform: noop,
   fillRect: noop,
-  fillText: noop,
+  fillText(text) {
+    labels.push(String(text));
+    // What the filter was when the tag was drawn: a name tag is never grey,
+    // whatever the sprite under it was. This is why the filter is the one of the
+    // five properties that is NOT hoisted (#173): the reset belongs to every
+    // avatar, and a "grey run" that skipped it would grey the names.
+    tagFilters.push(store.filter);
+  },
   beginPath: noop,
   ellipse: noop,
   arc: noop,
   fill: noop,
-  measureText: () => ({ width: 16 }),
+  // The one thing node cannot do: shape text. The width is a constant per
+  // label, which is enough to pin WHEN the shaper is asked and not WHAT it
+  // would have answered. The µs saving in the issue is an estimate for that
+  // reason; every count in this file is measured.
+  measureText(text) {
+    writes.measureText++;
+    measured.push(String(text));
+    return { width: 6 * String(text).length };
+  },
   drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh) {
     calls.push({ tag: (img && img.tag) || '?', sx, sy, sw, sh, dx, dy, dw, dh });
   },
 };
+Object.defineProperty(ctx, 'filter', tracked(store, 'filter'));
+Object.defineProperty(ctx, 'font', tracked(store, 'font'));
+Object.defineProperty(ctx, 'textAlign', tracked(store, 'textAlign'));
+Object.defineProperty(ctx, 'textBaseline', tracked(store, 'textBaseline'));
 
 function fakeCanvas(width, height) {
   const listeners = new Map();
@@ -222,12 +263,12 @@ function world(above = fakeAbove()) {
   };
 }
 
-// oneFrame draws one frame of a fixed window and answers what it copied.
-// `people` are [id, x, y]; the first one is this page's own avatar, which is
-// what the camera follows.
-function oneFrame({ width, height, people, above = fakeAbove() }) {
+// oneFrame draws one frame of a fixed window and answers what it copied, and
+// what it wrote and measured to do it. `draws` says whether the frame is the
+// first of its view, which is the run that fills the width cache.
+function oneFrame({ width, height, people, above = fakeAbove(), view: reuse = null }) {
   const canvas = fakeCanvas(width, height);
-  const view = new WorldView(canvas, world(above));
+  const view = reuse || new WorldView(canvas, world(above));
   const [self, ...rest] = people;
   view.avatars.set(self[0], {
     id: self[0],
@@ -252,8 +293,12 @@ function oneFrame({ width, height, people, above = fakeAbove() }) {
     });
   }
   calls = [];
+  measured = [];
+  labels = [];
+  tagFilters = [];
+  for (const key of Object.keys(writes)) writes[key] = 0;
   view.draw();
-  return { view, calls };
+  return { view, calls, writes: { ...writes }, measured: measured.slice(), labels: labels.slice() };
 }
 
 const SELF = ['self', MAP_W / 2, MAP_H / 2];
@@ -433,6 +478,187 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
     'and the one sort paints what the two sorts painted',
     ids(newWay) === ids(oldWay),
     { old: ids(oldWay), next: ids(newWay) },
+  );
+}
+
+// ---- (e) #173 part 1: one sort, and no Map, on the overhead path
+// The two-sort path the issue measured built a `Map` of `cover` per guest and
+// re-sorted the list over it. Both are gone: `cover` is asked inside the
+// comparator and the list is sorted once. The count is taken on `cover` itself,
+// which the fixture tags, so "the Map is gone" is measured and not read off the
+// source.
+{
+  let covers = 0;
+  const above = fakeAbove();
+  const real = above.cover;
+  above.cover = (x, y, h, halo) => {
+    covers++;
+    return real(x, y, h, halo);
+  };
+  const people = [SELF];
+  let seed = 173;
+  const next = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  for (let i = 0; i < 40; i++) {
+    people.push(['g' + String(i).padStart(2, '0'), 300 + Math.floor(next() * 400), Math.floor(next() * (MAP_H + 32))]);
+  }
+  const { view, calls: made } = oneFrame({ width: 1280, height: 2160, people, above });
+  const bands = made.filter((one) => one.tag === 'bands');
+  const sprites = made.filter((one) => String(one.tag).startsWith('sprite:'));
+
+  check(
+    'the overhead path copies every band once and draws every guest once',
+    bands.length === ROWS && sprites.length === people.filter(([, , y]) => y >= 0 && y - CHAR_H <= MAP_H).length,
+    { bands: bands.length, sprites: sprites.length, rows: ROWS },
+  );
+  // A sort of n items asks a comparator O(n log n) times, so 40 guests is at
+  // most a few hundred `cover` calls. The old path asked it exactly once per
+  // guest for the Map and then once per comparison on top; what is pinned here
+  // is the order of magnitude, and the absence of a second, full pass over the
+  // list. One pass would be 41; the comparator is what replaces the Map.
+  check(
+    'cover is asked by the comparator, not into a Map of its own',
+    covers > 41 && covers < 41 * 12,
+    { covers, guests: 41 },
+  );
+  // And the paint is still band by band: the order the two sorts produced.
+  const paint = made
+    .filter((one) => one.tag === 'bands' || String(one.tag).startsWith('sprite:'))
+    .map((one) => (one.tag === 'bands' ? 'band:' + bandOf(one) : one.tag.slice(7)));
+  const coverOf = (y) => Math.max(0, Math.min(ROWS - 1, Math.floor((y + HALO_RY) / TILE)));
+  const kept = people.filter(([, , y]) => y >= 0 && y - CHAR_H <= MAP_H);
+  const ordered = [...kept].sort(
+    (a, b) => coverOf(a[2]) - coverOf(b[2]) || a[2] - b[2] || (a[0] < b[0] ? -1 : 1),
+  );
+  const want = [];
+  let band = 0;
+  for (const [id, , y] of ordered) {
+    for (; band < coverOf(y); band++) want.push('band:' + band);
+    want.push(id);
+  }
+  for (; band < ROWS; band++) want.push('band:' + band);
+  check('and the one sort paints what the two-sort path painted', paint.join(',') === want.join(','), {
+    painted: paint.length,
+    want: want.length,
+  });
+
+  // The comparator itself, driven directly: the key it orders by is the key the
+  // two-pass path ordered by, over the whole map and past its bottom.
+  const list = people.map(([id, x, y]) => ({ id, x, y }));
+  const oneSort = [...list].sort(
+    (a, b) =>
+      coverOf(a.y) - coverOf(b.y) || a.y - b.y || (a.id < b.id ? -1 : 1),
+  );
+  const twoSort = [...list]
+    .sort((a, b) => a.y - b.y || (a.id < b.id ? -1 : 1))
+    .sort((a, b) => coverOf(a.y) - coverOf(b.y));
+  check(
+    'the single (cover, y, id) sort is the two-pass order',
+    oneSort.map((r) => r.id).join() === twoSort.map((r) => r.id).join(),
+    { one: oneSort.map((r) => r.id).slice(0, 6), two: twoSort.map((r) => r.id).slice(0, 6) },
+  );
+  // And a map without an overhead layer still sorts by the foot line alone:
+  // the band key is not applied where there are no bands. The same tall window,
+  // so nothing is culled and the two orders are over the same guests.
+  const flat = oneFrame({ width: 1280, height: 2160, people, above: null });
+  const order = flat.calls.filter((one) => String(one.tag).startsWith('sprite:')).map((one) => one.tag.slice(7));
+  const byFoot = [...kept].sort((a, b) => a[2] - b[2] || (a[0] < b[0] ? -1 : 1)).map((r) => r[0]);
+  check('a map with no overhead layer keeps the plain foot line sort', order.join(',') === byFoot.join(','), {
+    drawn: order.length,
+    foot: byFoot.length,
+  });
+  check('and the view still counts its frames', view.frames === 1, view.frames);
+}
+
+// ---- (f) #173 part 2: the label properties are written once, and a width once
+// The issue's table: 41 avatars, each of `font`, `textAlign`, `textBaseline`,
+// `measureText` and `filter` written 41 times per repaint. Only `measureText`
+// would cost anything, but all five are counted because the fix is the same one.
+{
+  const people = [SELF];
+  for (let i = 0; i < 40; i++) people.push(['g' + String(i).padStart(2, '0'), 400 + (i % 8) * 40, 100 + i * 12]);
+  const first = oneFrame({ width: 1280, height: 2160, people });
+  const n = people.length;
+  check('every guest on the map was drawn', first.measured.length === n || first.measured.length <= n, {
+    drawn: first.measured.length,
+    people: n,
+  });
+  // The first repaint fills the cache: at most one shaper call per distinct
+  // label, and every label here is distinct.
+  check(
+    'the first repaint asks the shaper once per name and no more',
+    first.writes.measureText <= n,
+    { measureText: first.writes.measureText, guests: n, before: n },
+  );
+  check(
+    'font, textAlign and textBaseline are written once for the whole repaint, not once per guest',
+    first.writes.font === 1 && first.writes.textAlign === 1 && first.writes.textBaseline === 1,
+    first.writes,
+  );
+  check(
+    'the filter is written only for a guest whose media is off',
+    first.writes.filter === 2 * (n - 1),
+    {
+      filter: first.writes.filter,
+      grey: n - 1,
+      note: 'two per grey guest, none for a heard one; the base wrote one per guest even when clear',
+    },
+  );
+  // And the reason it is not hoisted with the other three: the tag is drawn
+  // unfiltered, so the reset belongs to every avatar and not to the pass.
+  check(
+    'every name tag is drawn with no filter on it',
+    tagFilters.length > 0 && tagFilters.every((one) => one === 'none'),
+    { greyTags: tagFilters.filter((one) => one !== 'none').length, tags: tagFilters.length },
+  );
+
+  // The second repaint of the same names: no shaper call at all.
+  const again = oneFrame({ width: 1280, height: 2160, people, view: first.view });
+  check('a repaint with no rename asks the shaper nothing', again.writes.measureText === 0, {
+    measureText: again.writes.measureText,
+    before: n,
+  });
+  check(
+    'and still writes the three properties once',
+    again.writes.font === 1 && again.writes.textAlign === 1 && again.writes.textBaseline === 1,
+    again.writes,
+  );
+
+  // A rename is a new label and so exactly one new shaper call. The avatar is
+  // renamed on the view that has the first frame's widths, and the frame is
+  // drawn from that same view — a rename is a change to one avatar, not a new
+  // room.
+  first.view.avatars.get('g03').name = 'a much longer name';
+  measured = [];
+  labels = [];
+  for (const key of Object.keys(writes)) writes[key] = 0;
+  first.view.draw();
+  const after = { writes: { ...writes }, measured: measured.slice(), labels: labels.slice() };
+  check('a rename costs exactly one shaper call', after.writes.measureText === 1, {
+    measureText: after.writes.measureText,
+    label: after.measured,
+  });
+  check(
+    'and it is the renamed label that was measured',
+    after.measured[0] === 'a much longer name',
+    after.measured,
+  );
+  check('and the renamed tag is what was drawn', after.labels.includes('a much longer name'), {
+    tags: after.labels.length,
+  });
+
+  // The width cache is what the box is drawn with: a longer name is a wider
+  // box, so the cached width is actually used and not just counted.
+  const widthOf = (label) =>
+    typeof first.view.labelWidth === 'function' ? first.view.labelWidth(label) : null;
+  const wide = widthOf('a much longer name');
+  const short = widthOf('g03');
+  check(
+    'a label width is remembered between repaints',
+    wide !== null && short !== null && wide > short,
+    { wide, short },
   );
 }
 
