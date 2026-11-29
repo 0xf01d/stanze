@@ -571,11 +571,20 @@ state.deaf = false;
   );
 
   const worldText = fs.readFileSync(path.join(srcDir, 'roomworld.ts'), 'utf8');
+  // The place is read inside the one function that already hit-tests the walker
+  // this tick (`tickZones`), by the same `zones.at` call the walk made, and the
+  // predicate is named once. A second reading of it anywhere in the module is the
+  // drift this catches, whatever the function it sits in is called.
   check(
     'the place is read on the tick that already hit-tests it',
-    /setMicPlace\(!!zones && zones\.at\(walker\.x, walker\.y\)\.some\(\(zone\) => audienceZone\(zone\)\)\)/.test(
+    /setMicPlace\(!!zones && zones\.at\((?:walker|w)\.x, (?:walker|w)\.y\)\.some\(\s*\(zone\) => audienceZone\(zone\),?\s*\)\);/.test(
       worldText,
     ),
+  );
+  check(
+    'and it is the only audience hit test in the tick',
+    (worldText.match(/audienceZone\(/g) || []).length === 1,
+    (worldText.match(/audienceZone\(/g) || []).length,
   );
   check(
     'and a room that is left drops the hold',
@@ -584,12 +593,15 @@ state.deaf = false;
 
   // Neither parser in `map.ts` needs to know the word: both copy the author's
   // `kind` into the zone body, and `zoneFromObject` is what decides. That is why
-  // this change touches no parser, which the contract states.
+  // this change touches no parser, which the contract states. The two parsers are
+  // `zoneKindOf` (the object layer) and `wamZones` (the `.wam` areas), and the
+  // word is copied by each of them without a table of its own.
   const mapText = fs.readFileSync(path.join(srcDir, 'map.ts'), 'utf8');
   check(
     'the two zone parsers carry the kind word without naming it',
-    (mapText.match(/kind = String\(bag\['kind'\] \|\| ''\)/g) || []).length === 2 &&
+    (mapText.match(/String\(bag\['kind'\] \|\| ''\)/g) || []).length === 2 &&
       !/audience/i.test(mapText),
+    (mapText.match(/String\(bag\['kind'\] \|\| ''\)/g) || []).length,
   );
 }
 
