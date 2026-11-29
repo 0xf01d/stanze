@@ -34,6 +34,7 @@
 import { createHash, generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 
 import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
+import { PAD_BUCKETS, ladderOf, sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
 const sealed = client.sealed;
@@ -233,12 +234,12 @@ function adopt(peer, obj) {
 
   // ---------------------------------------- 4. the relay frame and the bound
   //
-  // Measured on the widest frame this shape produces: the whole run, padded to
-  // the sealer's bucket and base64'd, against the relay's own bound.
+  // Measured on the widest frame this shape produces: the whole run, priced on
+  // the shipped ladder, sealed and base64'd, against the relay's own bound. One
+  // ladder and one seal arithmetic, both imported: a second copy of either is
+  // what this test used to be.
   const widest = claims.reduce((big, frame) => {
-    const plain = JSON.stringify(frame).length;
-    const bucket = plain <= 8192 ? 8192 : Math.ceil(plain / 8192) * 8192;
-    const blob = Math.ceil((bucket + 28) / 3) * 4;
+    const blob = sealedLen(ladderOf(frame, PAD_BUCKETS).padded);
     return Math.max(big, blob);
   }, 0);
   check('the relay frame stays inside the relay bound', widest <= gate.ENC_MAX, {

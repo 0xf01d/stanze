@@ -15,6 +15,12 @@
 'use strict';
 
 export const SEALED_OVERHEAD = 1 + 12 + 16;
+// PAD_BUCKETS is the shipped ladder, `gate.ts` PAD_BUCKETS, in the one place a
+// tool can reach it: the tests that price a frame before the page seals it use
+// this rather than writing the ladder out again. `pad-record-test.mjs` proves
+// the counts it produces against the real `padPayload`.
+export const PAD_BUCKETS = [128, 512, 2048, 8192];
+
 export const NOW = 1750000000000;
 export const id = (n) => String(n).padStart(12, 'a');
 
@@ -85,6 +91,14 @@ export function socketOf(plain) {
   const appText = JSON.stringify({ k: 'app', q: 1, b: 'A'.repeat(b1) });
   const b2 = Math.ceil(Buffer.byteLength(appText, 'utf8') / 3) * 4;
   return Buffer.byteLength(JSON.stringify({ t: 'enc', to: id(2), b: 'A'.repeat(b2) }), 'utf8');
+}
+
+// sealedLen is the length of one sealed blob in the base64 the wire carries it
+// as: `padded` bytes of plaintext, plus the 29 fixed bytes, base64'd. It is the
+// string `sealedFits` measures against ENC_MAX, so a test that asks whether a
+// frame fits asks this and not a second copy of the arithmetic.
+export function sealedLen(padded) {
+  return Math.ceil((padded + SEALED_OVERHEAD) / 3) * 4;
 }
 
 // ladderOf is the bucket rule itself: the first rung at or above the padded
