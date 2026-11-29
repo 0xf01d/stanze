@@ -36,9 +36,8 @@ export function purgeNamedVolume() {
 // 0 is silence, 200 is +10 dB. The stored value is the position.
 const VOL_MAX = 200;
 
-// VOL_UNITY is the position that leaves a guest at their own loudness, and the
-// place a slider starts: the middle of the range, and the answer for a guest
-// this browser has never set.
+// VOL_UNITY is the position that leaves a guest at their own loudness: the
+// middle of the range, and the answer for a guest never set here.
 const VOL_UNITY = 100;
 
 const VOL_EXP = 5 / 3; // 2^(5/3) is 3.17, +10 dB

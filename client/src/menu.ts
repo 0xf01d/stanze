@@ -39,9 +39,8 @@ function fitMenu(list) {
   if (shift) list.style.left = Math.round(shift) + 'px';
 }
 
-// menuPanels is every menu bar entry as its button and its panel, skipping an
-// entry whose markup is missing. It is the one walk the bar, its close and its
-// wiring read, so they can not disagree about what the entries are.
+// menuPanels is every bar entry as its button and its panel, skipping an entry
+// whose markup is missing: the one walk the bar, its close and its wiring read.
 function menuPanels() {
   const out: { btn: HTMLElement; list: HTMLElement }[] = [];
   for (const [btnId, listId] of MENUS) {

@@ -97,9 +97,8 @@ export function placeKey(room: unknown, part: unknown): string {
   return PLACE_PREFIX + id + '.' + stem;
 }
 
-// placeLimit is the largest pixel a stored place may name: the bound a position
-// frame carries (bounds.ts PLAYER_POS_MAX), because a place is a position this
-// browser will hand a walker.
+// PLACE_MAX is the largest pixel a stored place may name: the bound a position
+// frame carries (bounds.ts PLAYER_POS_MAX), because a place is a position.
 const PLACE_MAX = 65535;
 
 // placeOf parses what `store` was handed: two whole, non-negative pixel
@@ -116,13 +115,9 @@ export function placeOf(raw: unknown): { x: number; y: number } | null {
   return { x, y };
 }
 
-// placeCell is the one bound a stored place obeys, in both directions: a whole,
-// non-negative pixel inside PLACE_MAX.
-function placeCell(x: unknown, y: unknown): boolean {
-  return (
-    Number.isInteger(x) && Number.isInteger(y) && (x as number) >= 0 && (y as number) >= 0 &&
-    (x as number) <= PLACE_MAX && (y as number) <= PLACE_MAX
-  );
+// placeCell is the one bound a stored place obeys, in both directions.
+function placeCell(x, y): boolean {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x <= PLACE_MAX && y <= PLACE_MAX;
 }
 
 // placeText is the other half: the one string `placeOf` reads back.

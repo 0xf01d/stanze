@@ -407,15 +407,12 @@ const CORNERS = ['tl', 'tr', 'bl', 'br'];
 export let cornerDropAt = 0; // when a drag ended, so its click is not a zoom
 
 // storedSelfCorner reads the kept place of the own preview, bottom right by
-// default, where the preview has always sat.
+// default, where the preview has always sat. It is the one check of the value:
+// the only writer derives it from the two halves it was dropped in, so the read
+// is where a torn or stale stored string is refused.
 function storedSelfCorner() {
   const raw = load('selfcorner');
   return CORNERS.includes(raw) ? raw : 'br';
-}
-
-function saveSelfCorner(corner) {
-  if (!CORNERS.includes(corner)) return;
-  store('selfcorner', corner);
 }
 
 // pairStage says whether the stage holds exactly the own picture and one guest
@@ -606,7 +603,7 @@ export function wirePipDrag() {
     const right = rect.left + rect.width / 2 > frame.left + frame.width / 2;
     const bottom = rect.top + rect.height / 2 > frame.top + frame.height / 2;
     const corner = `${bottom ? 'b' : 't'}${right ? 'r' : 'l'}`;
-    saveSelfCorner(corner);
+    store('selfcorner', corner);
     box.dataset['corner'] = corner;
     cornerDropAt = Date.now();
   };

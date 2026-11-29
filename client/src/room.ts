@@ -331,9 +331,9 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
   }
 }
 
-// whyText is the one reading of a thrown value: the message of it when it has
-// one, the value itself otherwise. A caught error reaches a guest's screen
-// through it, so the two paths that say "cannot open a sealed room" agree.
+// whyText is the one reading of a thrown value: its message when it has one, the
+// value itself otherwise. Both "cannot open a sealed room" paths say it through
+// here, so the two agree.
 function whyText(err) {
   return err && (err as Error).message ? (err as Error).message : String(err);
 }
