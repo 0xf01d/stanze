@@ -25,31 +25,24 @@ import { b64d, b64e, pairLabel } from './sealed.js';
 // scalar. A third page in the room derives something else from the same bytes.
 // The identity crosses under that, one small frame each way, before the hello.
 //
-// The fallback is not free, and the shape of it is the whole of the mistake this
-// file used to make in prose. A page whose WebCrypto has no X25519 cannot derive
+// The fallback is not free. A page whose WebCrypto has no X25519 cannot derive
 // `K`, so it has nowhere to put the identity but the bundle: it sends the
 // long-term Ed25519 key in base64, in the pre-#226 shape, and the relay reads it.
-// Its own call still runs against another such page - the old shape on both
-// sides is the old handshake - but a pair split across the change does not run
-// at all: the fallback page never sends `idv` and never learns an identity, so
-// the curtain page's hello is held for an identity that will not come, and
-// nothing refuses, speaks or counts. Measured in
+// Its own call still runs against another such page, but a pair split across the
+// change does not run at all: the fallback page never sends `idv` and never
+// learns an identity, so the curtain page's hello is held for an identity that
+// will not come, and nothing refuses, speaks or counts. Measured in
 // client/tools/curtain-fallback-test.mjs; the deadlock is filed, not fixed here.
 //
 // The scalar is a raw 32 byte X25519 private key. WebCrypto wants a PKCS8 DER,
-// and the wrapper is fixed, so it is written out once here.
-const X25519_PKCS8 = '302e020100300506032b656e04220420';
-
-function hexBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
+// and the wrapper is fixed: this is the sixteen header bytes of an X25519
+// PKCS8 key, and the scalar follows them.
+const X25519_PKCS8 = new Uint8Array([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 110, 4, 34, 4, 32]);
 
 // pkcs8FromScalar wraps one raw X25519 scalar for crypto.subtle.importKey.
 function pkcs8FromScalar(scalar: Uint8Array): Uint8Array {
   const der = new Uint8Array(16 + 32);
-  der.set(hexBytes(X25519_PKCS8));
+  der.set(X25519_PKCS8);
   der.set(scalar, 16);
   return der;
 }
