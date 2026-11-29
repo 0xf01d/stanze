@@ -132,7 +132,9 @@ async function joinPage(context, name, room) {
 // asrOn opens the transcribe menu, picks from the one picker and ticks the
 // switch, the way a guest does. The picker lists every language with its size
 // and, when the server lists it, the multilingual model; a menu with a single
-// entry hides the picker, so the listing decides which engine is in force.
+// entry hides the row, so the listing decides which engine is in force. The
+// `<select>` is the state carrier and is always hidden now — the row a guest
+// presses is the submenu wrapper around it, so that is what this reads.
 async function asrOn(page, engine, listed) {
   const offered = await page.evaluate(() => {
     const btn = document.getElementById('menu-asr-btn');
@@ -142,7 +144,8 @@ async function asrOn(page, engine, listed) {
   await page.evaluate(() => document.getElementById('menu-asr-btn').click());
   const picked = await page.evaluate((want) => {
     const sel = document.getElementById('asr-lang');
-    if (!sel || sel.hidden) return 'single';
+    const row = sel && sel.closest('.menu-subwrap');
+    if (!sel || (row && row.hidden)) return 'single';
     const o = [...sel.options].find((x) => (want === 'omni' ? x.value === 'omni' : x.value.startsWith('vosk:')));
     if (!o) return false;
     sel.value = o.value;
