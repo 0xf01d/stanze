@@ -1160,10 +1160,6 @@ function wireCallBar() {
     }
   });
 
-  // The form shows a picker before the first permission: the labels are hidden,
-  // so the options are numbered until a request has succeeded once.
-  refreshDevices();
-
   // The commit this bundle came from, so a deploy can be checked at a glance.
   paintBuildTag();
 }
