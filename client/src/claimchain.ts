@@ -65,6 +65,17 @@ export const CHAIN_STEPS = 128;
 // truncation.
 export const CHAIN_SLICES = 32;
 
+// CHAIN_BYTES is the most link text one assembly may hold: what the sender's own
+// cut can legitimately put on the wire, which is CHAIN_SLICES slices of
+// SLICE_BYTES. The two ends have to count the same bytes or the receiver is
+// bounded in a different quantity from the one the sender was bounded in, and
+// that gap is the whole of #219: a count bound on the receiver against a size
+// bound on the sender let 32 slices of 128 widest links park 11.8 MB of parsed
+// link text for 3 MB of relayed base64. 384 KiB is also what an honest chain at
+// its widest really costs (128 links at the longest legal roster is ~367 KB in
+// 32 slices), so this is the shape of the cut and not a tightening of it.
+export const CHAIN_BYTES = SLICE_BYTES * CHAIN_SLICES;
+
 // FW_FP is the shape of an identity fingerprint: 100 bits of the identity hash
 // in base32, five groups of four, which is what the room id carries too. It is
 // checked one character at a time rather than with a nested quantifier, which
@@ -342,10 +353,37 @@ export function claimSlices(links: Link[]): Link[][] {
 // anything, because a prefix of a chain is not a smaller chain. One buffer per
 // peer, keyed on the claim it belongs to, so a second claim arriving in the
 // middle replaces the first instead of interleaving with it.
-export type Parts = { top: Top; ct: number; parts: (Link[] | null)[] };
+//
+// The buffer is bounded in BOTH quantities its sender was bounded in: the link
+// count (CHAIN_STEPS, and CHAIN_SLICE per slice) and the link text (SLICE_BYTES
+// per slice, CHAIN_BYTES over the run). `bytes` is the running total of what the
+// buffer holds, charged as each slice is filed, so a flood is refused at the
+// slice that would break the bound rather than at the last slot with the whole
+// buffer thrown away afterwards -- the difference between holding a megabyte it
+// will never use and not allocating it (#219).
+export type Parts = { top: Top; ct: number; parts: (Link[] | null)[]; bytes: number; links: number };
 
 export function partsFor(top: Top, ct: number): Parts {
-  return { top, ct, parts: new Array(ct).fill(null) };
+  return { top, ct, parts: new Array(ct).fill(null), bytes: 0, links: 0 };
+}
+
+// sliceText is the link text of one slice, counted the way claimSlices counts
+// it while it cuts: the encoded link plus the separator after it. The receiver
+// and the sender have to measure the same string, or they are bounding
+// different quantities.
+export function sliceText(links: Link[]): number {
+  let bytes = 0;
+  for (const link of links) bytes += JSON.stringify(link).length + 1;
+  return bytes;
+}
+
+// sliceFits answers whether claimSlices could have emitted this slice: at most
+// CHAIN_SLICE links and SLICE_BYTES of link text, the two numbers the sender's
+// own cut already applies. Everything claimSlices emits passes; a slice built to
+// be as large as linkOf allows (128 links of the widest shape is ~470 KiB) does
+// not, and is refused before it is remembered.
+export function sliceFits(links: Link[]): boolean {
+  return links.length <= CHAIN_SLICE && sliceText(links) <= SLICE_BYTES;
 }
 
 // partsPut files one slice and answers the whole chain once the last slice is
@@ -353,17 +391,27 @@ export function partsFor(top: Top, ct: number): Parts {
 // already held is ignored; a slice with any bad link poisons the whole buffer,
 // which is what stops a chain with a dropped link from being walked as if the
 // drop were the end of it.
+//
+// A slice that claimSlices could not have produced is refused before it is
+// filed: over CHAIN_SLICE links, over SLICE_BYTES of link text, or one that
+// would take the run over CHAIN_STEPS links or CHAIN_BYTES of text. The answer
+// is the same empty chain as a poisoned assembly, and the buffer is dropped, so
+// an over-long run is refused rather than allocated and discarded at the end.
+// A legal widest chain is unaffected: claimSlices already cuts it at these two
+// numbers, so every slice it emits passes this check.
 export function partsPut(buf: Parts, ci: number, raw: unknown): { chain: Link[] } | null {
   if (!buf || ci < 0 || ci >= buf.ct) return null;
   if (buf.parts[ci]) return null;
   const links = linksOf(raw);
   if (!links) return { chain: [] };
+  if (!sliceFits(links)) return { chain: [] };
+  const bytes = sliceText(links);
+  if (buf.links + links.length > CHAIN_STEPS || buf.bytes + bytes > CHAIN_BYTES) return { chain: [] };
   buf.parts[ci] = links;
+  buf.links += links.length;
+  buf.bytes += bytes;
   if (buf.parts.some((one) => !one)) return null;
   const chain: Link[] = [];
-  for (const one of buf.parts as Link[][]) {
-    if (chain.length + one.length > CHAIN_STEPS) return { chain: [] };
-    chain.push(...one);
-  }
+  for (const one of buf.parts as Link[][]) chain.push(...one);
   return { chain };
 }
