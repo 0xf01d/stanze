@@ -25,7 +25,7 @@ import {
 import { Guest, Point, Proximity } from './proximity.js';
 import { onPodium } from './megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
-import { Follow, FOLLOW_GAP_PX } from './follow.js';
+import { Follow, noteLine } from './follow.js';
 import { Zone, ZoneGrid, ZoneWatch, audienceZone } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
@@ -340,14 +340,17 @@ function tapGuest(id: string): boolean {
 // key a guest has to know. A page that follows nobody paints the walking line
 // back and nothing else, which is the state every map starts and ends in.
 //
+// Both #251 sentences ride this line: a follow that ended says why, one out of
+// earshot says that. Audio is not routed here.
+//
 // One node and no new markup: the note is where a page already speaks about the
 // map, and a second line over it would fight it for the same corner.
 const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the presence line';
+
 function paintFollow() {
-  const who = follow.on ? follow.id : null;
-  const peer = who && state.peers ? state.peers.get(who) : null;
-  const label = peer ? peerName(peer) : who ? String(who).slice(0, 6) : '';
-  const word = who ? 'following ' + label + ', tap them again to stop' : WALK_NOTE;
+  const peer = follow.on && state.peers ? state.peers.get(String(follow.id)) : null;
+  const label = peer ? peerName(peer) : follow.on ? String(follow.id).slice(0, 6) : '';
+  const word = noteLine(follow, label, WALK_NOTE);
   if (word === followNote) return;
   followNote = word;
   const note = document.getElementById('world-note');
@@ -1141,6 +1144,13 @@ function tickHold(v: WorldView) {
 // The line is painted after the follow ran and after it may have ended, on every
 // tick: its own comparison keeps a still follow from writing the same text five
 // times a second, and puts the walking line back on the tick a follow ended.
+//
+// The radius the pair is judged by is read from `proximity` and handed in, never
+// worked out here or in `follow.ts` (issue #251): `reachOf` answers the number
+// `judge` measured the last pair against, so where a follower stops and whether
+// it hears are one rule read once. That judgement runs a few lines below, so the
+// number is a tick old — a fifth of a second, 40 px of a walking guest — which
+// `parkGap`'s slack and the next tick's plan cover.
 function tickFollow(v: WorldView, w: Walker) {
   if (!follow.on) {
     paintFollow();
@@ -1154,6 +1164,7 @@ function tickFollow(v: WorldView, w: Walker) {
     w,
     v.world.nav,
     v.keys.size > 0,
+    proximity ? proximity.reachOf(String(follow.id)) : Number.POSITIVE_INFINITY,
   );
   paintFollow();
 }
@@ -1771,16 +1782,16 @@ export function worldHook() {
       };
     },
     // follow is the follow of issue #18 as a browser test reads it: whom this
-    // page follows, how many routes the follow has planned, and whether it is on.
-    // The two writers are the same two a guest has: `follow` is the tap on a
-    // guest (the second tap on the same guest stops), and `unfollow` is the way
-    // out a guest has without hunting for the guest again.
+    // page follows, how many routes it has planned, and whether it is on. `gap` is
+    // the distance it is parking at — the pair's own, not a constant (#251) — and
+    // `out`/`end` are what the note line says. The two writers are the two a guest
+    // has: `follow` is the tap on a guest, and `unfollow` the way out.
     follow: () => ({
       id: follow.id,
       on: follow.on,
       plans: follow.plans,
       note: followNote,
-      gap: FOLLOW_GAP_PX,
+      gap: follow.stopGap,
     }),
     followGuest: (id: string) => tapGuest(String(id || '')),
     unfollow: () => {

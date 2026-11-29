@@ -73,7 +73,13 @@ const build = (entry, name) => {
   const out = path.join(dir, name);
   execFileSync(
     path.join(clientDir, 'node_modules/.bin/esbuild'),
-    [path.join(clientDir, entry), '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out],
+    [
+      path.join(clientDir, entry),
+      '--bundle',
+      '--format=esm',
+      '--log-level=error',
+      '--outfile=' + out,
+    ],
     { stdio: 'inherit' },
   );
   return import('file://' + out);
@@ -81,7 +87,8 @@ const build = (entry, name) => {
 
 const followMod = await build('src/follow.ts', 'follow.mjs');
 const worldMod = await build('src/world.ts', 'world.mjs');
-const { Follow, FOLLOW_GAP_PX, FOLLOW_MAX_PX, FOLLOW_REPLAN_MS, FOLLOW_SLACK_PX, stopShort } = followMod;
+const { Follow, FOLLOW_GAP_PX, FOLLOW_MAX_PX, FOLLOW_REPLAN_MS, FOLLOW_SLACK_PX, stopShort } =
+  followMod;
 const { Walker, buildNav } = worldMod;
 
 let fails = 0;
@@ -135,14 +142,21 @@ const aimOf = (cx, cy) => ({ x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2 + 
 
 const open = mapFrom([]);
 
+// REACH is the radius the pair rule reports for two guests with no area between
+// them: open ground, where only the bubble decides. `follow.ts` never works this
+// out — it is handed the number, exactly as `roomworld.ts` hands it the one
+// `proximity.ts` `reachOf` kept from the judgement — so this file names the bubble
+// once, where a caller would stand, and the follow reads it.
+const REACH = 96;
+
 // step drives one world tick at a fifth of a second: the walker first, at the
 // walk's own sub-steps, then the follow, which is the order `roomworld.ts` uses
 // and the only order that can not plan a route from a stale place.
-function stepAt(f, walker, nav, now, target, self, held = false) {
+function stepAt(f, walker, nav, now, target, self, held = false, reach = REACH) {
   // The walker's own step, in 16 ms frames, for the fifth of a second the tick
   // stands for: the walk is what it always is, and the follow only steers it.
   for (let i = 0; i < 12; i++) walker.step(16, new Set());
-  return f.tick(now, target, { x: walker.x, y: walker.y }, walker, nav, held);
+  return f.tick(now, target, { x: walker.x, y: walker.y }, walker, nav, held, reach).step;
 }
 
 // ---- (a) stopShort cuts the route at the gap and never sends a walker inside it
@@ -161,7 +175,11 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   // A route that already ends outside the gap is left alone: a guest that never
   // came inside the gap is walked all the way, and no point is invented.
   const far = stopShort({ x: 100, y: 100 }, [{ x: 200, y: 100 }], target, FOLLOW_GAP_PX);
-  check('a route that ends outside the gap is kept whole', far.length === 1 && far[0].x === 200, far);
+  check(
+    'a route that ends outside the gap is kept whole',
+    far.length === 1 && far[0].x === 200,
+    far,
+  );
   // A walker already inside the gap is told to stand: there is nothing left to
   // walk that would not be a step into the guest.
   const inside = stopShort({ x: 290, y: 100 }, route, target, FOLLOW_GAP_PX);
@@ -170,7 +188,11 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   // still guest is exactly that — and the walker still walks, to the cut between
   // where it stands and that waypoint.
   const near = stopShort({ x: 250, y: 100 }, [route[1]], target, FOLLOW_GAP_PX);
-  check('a route whose first waypoint is inside the gap is walked to the cut', near.length === 1, near);
+  check(
+    'a route whose first waypoint is inside the gap is walked to the cut',
+    near.length === 1,
+    near,
+  );
   if (near.length === 1) {
     const at = Math.hypot(near[0].x - target.x, near[0].y - target.y);
     check('and that cut stands at the gap', Math.abs(at - FOLLOW_GAP_PX) < 1e-3, { at });
@@ -182,7 +204,10 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   const f = new Follow();
   check('a follow of self is refused', f.start('self', 'abc123abc123') === false && f.on === false);
   check('a follow of the own id is refused', f.start('abc123abc123', 'abc123abc123') === false);
-  check('a follow of nothing is refused', f.start('', 'self') === false && f.start(null, 'self') === false);
+  check(
+    'a follow of nothing is refused',
+    f.start('', 'self') === false && f.start(null, 'self') === false,
+  );
   check('a follow of a guest is kept', f.start('abc123abc123', 'self') === true && f.on === true);
   check('a follow of a guest has planned nothing yet', f.plans === 0);
 }
@@ -192,7 +217,7 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   const f = new Follow();
   const walker = new Walker(open.world, aimOf(2, 5));
   const before = { x: walker.x, y: walker.y };
-  const out = f.tick(1000, aimOf(20, 5), before, walker, open.nav, false);
+  const out = f.tick(1000, aimOf(20, 5), before, walker, open.nav, false, REACH).step;
   check('a page with no follow answers none', out === 'none', out);
   check('a page with no follow plans nothing', f.plans === 0);
   check('a page with no follow routes nothing', walker.route.on === false);
@@ -214,7 +239,8 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   let everOn = false;
   let everMoved = false;
   for (let i = 0; i < 40; i++) {
-    if (i > 0 && i % 2 === 0 && target.x < aimOf(20, 5).x) target = { x: target.x + CELL, y: target.y };
+    if (i > 0 && i % 2 === 0 && target.x < aimOf(20, 5).x)
+      target = { x: target.x + CELL, y: target.y };
     now += 200;
     const out = stepAt(f, walker, nav, now, target, { x: walker.x, y: walker.y });
     if (walker.route.on) everOn = true;
@@ -253,7 +279,8 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
     now += 200;
     const out = stepAt(f, walker, nav, now, target, { x: walker.x, y: walker.y });
     const gap = Math.hypot(walker.x - target.x, walker.y - target.y);
-    if (out === 'waiting' && gap <= FOLLOW_GAP_PX + FOLLOW_SLACK_PX && !walker.route.on) settledAt = i;
+    if (out === 'waiting' && gap <= FOLLOW_GAP_PX + FOLLOW_SLACK_PX && !walker.route.on)
+      settledAt = i;
   }
   check('the follower stops beside a still guest', settledAt >= 0, { x: walker.x, y: walker.y });
   const plansWhenSettled = f.plans;
@@ -269,7 +296,10 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
     after: f.plans,
   });
   check('a still follow does not walk', walker.moving === false);
-  check('a still follow does not drift', Math.abs(walker.x - place.x) < 1e-6 && Math.abs(walker.y - place.y) < 1e-6);
+  check(
+    'a still follow does not drift',
+    Math.abs(walker.x - place.x) < 1e-6 && Math.abs(walker.y - place.y) < 1e-6,
+  );
   const gap = Math.hypot(walker.x - target.x, walker.y - target.y);
   check('a still follow stands outside the gap', gap >= FOLLOW_GAP_PX - 2, { gap });
   check('a still follow is not inside the guest', gap > 16, { gap });
@@ -296,7 +326,10 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   const again = stepAt(f, walker, nav, now, null, { x: walker.x, y: walker.y });
   check('a follow that ended stays ended', again === 'none');
   check('a follow that ended plans nothing', f.plans === plans);
-  check('a follow that ended leaves the walker still', walker.moving === false && walker.x === place.x);
+  check(
+    'a follow that ended leaves the walker still',
+    walker.moving === false && walker.x === place.x,
+  );
 }
 
 // ---- (g) a guest behind a wall this map has no way round ends the follow
@@ -313,7 +346,15 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   const walker = new Walker(sealed.world, aimOf(2, 2));
   f.start('dddddddddddd', 'self');
   const target = aimOf(12, 2);
-  const out = f.tick(1000, target, { x: walker.x, y: walker.y }, walker, sealed.nav, false);
+  const out = f.tick(
+    1000,
+    target,
+    { x: walker.x, y: walker.y },
+    walker,
+    sealed.nav,
+    false,
+    REACH,
+  ).step;
   check('a guest behind a wall ends the follow', out === 'ended', out);
   check('a guest behind a wall clears the follow', f.on === false);
   check('a guest behind a wall stops the route', walker.route.on === false);
@@ -328,14 +369,22 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   f.start('eeeeeeeeeeee', 'self');
   // A place a whole map away: past FOLLOW_MAX_PX, a chase and not a follow.
   const far = { x: world.widthPx + FOLLOW_MAX_PX, y: walker.y };
-  const out = f.tick(1000, far, { x: walker.x, y: walker.y }, walker, nav, false);
+  const out = f.tick(1000, far, { x: walker.x, y: walker.y }, walker, nav, false, REACH).step;
   check('a guest past the bound ends the follow', out === 'ended', out);
   check('a guest past the bound clears the follow', f.on === false);
   check('a guest past the bound plans nothing', f.plans === 0, f.plans);
   // And a place that is not a number is read the same way, because a frame this
   // page can not judge is not a place to walk to.
   f.start('eeeeeeeeeeee', 'self');
-  const nan = f.tick(2000, { x: NaN, y: 100 }, { x: walker.x, y: walker.y }, walker, nav, false);
+  const nan = f.tick(
+    2000,
+    { x: NaN, y: 100 },
+    { x: walker.x, y: walker.y },
+    walker,
+    nav,
+    false,
+    REACH,
+  ).step;
   check('a place that is not a number ends the follow', nan === 'ended', nan);
 }
 
@@ -347,7 +396,15 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   f.start('ffffffffffff', 'self');
   stepAt(f, walker, nav, 1000, aimOf(16, 5), { x: walker.x, y: walker.y });
   check('the follow is on before the key', walker.route.on === true && f.on === true);
-  const out = f.tick(1200, aimOf(17, 5), { x: walker.x, y: walker.y }, walker, nav, true);
+  const out = f.tick(
+    1200,
+    aimOf(17, 5),
+    { x: walker.x, y: walker.y },
+    walker,
+    nav,
+    true,
+    REACH,
+  ).step;
   check('a held key ends the follow', out === 'ended', out);
   check('a held key clears the follow', f.on === false);
 }
@@ -359,7 +416,15 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   const walker = new Walker(world, aimOf(1, 5));
   f.start('gggggggggggg', 'self');
   walker.moveTo(aimOf(20, 2).x, aimOf(20, 2).y, 200);
-  const out = f.tick(1000, aimOf(16, 5), { x: walker.x, y: walker.y }, walker, nav, false);
+  const out = f.tick(
+    1000,
+    aimOf(16, 5),
+    { x: walker.x, y: walker.y },
+    walker,
+    nav,
+    false,
+    REACH,
+  ).step;
   check("a script's place ends the follow", out === 'ended', out);
   check("a script's place clears the follow", f.on === false);
   // A tap is the same: a route this follow did not plan is the guest's own ask,
@@ -368,7 +433,7 @@ function stepAt(f, walker, nav, now, target, self, held = false) {
   const other = new Walker(world, aimOf(1, 5));
   g.start('gggggggggggg', 'self');
   check('a tap plans its own route', other.walkTo(aimOf(6, 8).x, aimOf(6, 8).y) === true);
-  const tap = g.tick(1000, aimOf(16, 5), { x: other.x, y: other.y }, other, nav, false);
+  const tap = g.tick(1000, aimOf(16, 5), { x: other.x, y: other.y }, other, nav, false, REACH).step;
   check('a tap wins over a follow', tap === 'ended', tap);
   check('a tap is left on its own route', other.route.on === true);
   check('a tap clears the follow', g.on === false);
