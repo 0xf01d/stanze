@@ -46,6 +46,9 @@ page, so nothing of a real room is in the pictures.
   seed in the clear. The page signs with a non-extractable WebCrypto handle that
   a load derives from the seed and then drops the seed, so the key on disk
   cannot be used without the wrapping key, and the key in use cannot be exported.
+  A browser with no WebCrypto Ed25519 signs in the sealed module instead, with
+  the same seed, which it keeps for as long as the page lives: that is the
+  signing secret, so it is never emptied while the page can still sign.
   A pin recognises a key, not a device: it is local, it proves nothing to the
   others, and it does not outlive the browser's storage. If a browser refuses
   that storage — private mode, an eviction, a profile that keeps nothing — the

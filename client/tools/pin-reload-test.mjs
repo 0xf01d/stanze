@@ -52,6 +52,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,6 +71,16 @@ function check(name, ok, detail) {
   if (!ok) fails++;
   const extra = detail === undefined ? '' : '  [' + JSON.stringify(detail) + ']';
   console.log((ok ? 'PASS  ' : 'FAIL  ') + name + extra);
+}
+
+// verify is the question a peer asks of a handshake signature, answered by the
+// bridge installed above: does this signature belong to this key?
+function verify(pub, msg, sig) {
+  try {
+    return JSON.parse(globalThis.stanzePQ.idverify(JSON.stringify({ id: pub, msg, sig }))).ok === true;
+  } catch {
+    return false;
+  }
 }
 
 // ------------------------------------------------------------------ the DOM
@@ -244,13 +255,33 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 // ------------------------------------------------------------- the wasm bridge
 //
-// The module calls the bridge for the fingerprint and for seed signing. The
+// The module calls the bridge for the fingerprint and for signing. The
 // fingerprint is a stable function of the public key, which is all a pin
-// compares; the seed signature is the module's own path, which the sealed shape
-// uses in a real browser too.
+// compares.
+//
+// Signing and verifying are the real arithmetic, not a constant: node has
+// Ed25519 synchronously and a raw 32 byte key is one fixed DER prefix away from
+// a KeyObject. This used to answer `sig: 'module-sig'` and `ok: true`, which is
+// why this file's own "the reopened sealed key still signs" check passed on a
+// seed the page had already filled with zeros (issue 222): the stub never read
+// the seed, so it could not tell a key from 32 bytes of nothing.
+const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
+const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
+
 function stubPQ() {
   globalThis.stanzePQ = {
-    idgen: () => JSON.stringify({ seed: 'c2VlZA==', pub: 'cHVi' }),
+    // A real key in the module's own encoding: the seed is the tail of the
+    // pkcs8, the public half is the raw 32 bytes of the spki.
+    idgen: () => {
+      const pair = nodeCrypto.generateKeyPairSync('ed25519');
+      const seed = Buffer.from(pair.privateKey.export({ format: 'der', type: 'pkcs8' })).subarray(
+        PKCS8_ED25519.length,
+      );
+      const pub = Buffer.from(pair.publicKey.export({ format: 'der', type: 'spki' })).subarray(
+        SPKI_ED25519.length,
+      );
+      return JSON.stringify({ seed: seed.toString('base64'), pub: pub.toString('base64') });
+    },
     idfp: (json) => {
       const { id } = JSON.parse(json);
       const digest = createHash('sha256').update(String(id)).digest();
@@ -260,8 +291,42 @@ function stubPQ() {
       const fp = [0, 4, 8, 12, 16].map((i) => out.slice(i, i + 4)).join('-');
       return JSON.stringify({ fp });
     },
-    idsign: () => JSON.stringify({ sig: 'bW9kdWxlLXNpZw==' }),
-    idverify: () => JSON.stringify({ ok: true }),
+    // The seed in, a signature out. A zeroed seed is a valid seed, so this
+    // answers with a signature that verifies under the key of 32 zero bytes and
+    // under nothing else -- which is what makes it useful as a check.
+    idsign: (json) => {
+      const { seed, msg } = JSON.parse(json);
+      const raw = Buffer.from(String(seed || ''), 'base64');
+      if (raw.length !== 32) return JSON.stringify({ error: 'bad seed' });
+      const key = nodeCrypto.createPrivateKey({
+        key: Buffer.concat([PKCS8_ED25519, raw]),
+        format: 'der',
+        type: 'pkcs8',
+      });
+      const sig = nodeCrypto.sign(null, Buffer.from(String(msg || ''), 'base64'), key);
+      return JSON.stringify({ sig: sig.toString('base64') });
+    },
+    idverify: (json) => {
+      const { id, msg, sig } = JSON.parse(json);
+      const raw = Buffer.from(String(id || ''), 'base64');
+      if (raw.length !== 32) return JSON.stringify({ ok: false, error: 'bad id' });
+      const key = nodeCrypto.createPublicKey({
+        key: Buffer.concat([SPKI_ED25519, raw]),
+        format: 'der',
+        type: 'spki',
+      });
+      try {
+        const ok = nodeCrypto.verify(
+          null,
+          Buffer.from(String(msg || ''), 'base64'),
+          key,
+          Buffer.from(String(sig || ''), 'base64'),
+        );
+        return JSON.stringify({ ok });
+      } catch {
+        return JSON.stringify({ ok: false });
+      }
+    },
   };
 }
 
@@ -448,9 +513,9 @@ async function rawHandleOf(key) {
     { before: keyA.fp, after: keyB.fp, device: second.state.device },
   );
   check(
-    'the reopened sealed key still signs',
-    keyB.kind === 'sealed' && (await keyB.sign('bXNn')) === 'bW9kdWxlLXNpZw==',
-    keyB.kind,
+    'the reopened sealed key still signs for its own public key',
+    keyB.kind === 'sealed' && verify(keyB.pub, 'bXNn', await keyB.sign('bXNn')),
+    { kind: keyB.kind, pub: keyB.pub },
   );
 }
 
