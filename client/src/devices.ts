@@ -627,6 +627,15 @@ function setVideoTrack(video, track) {
   }
 }
 
+// showPicture puts one live track on one tile's video element and marks the tile
+// playing, which is the one way a picture comes up in this module: a preview, a
+// guest and a share all go through it.
+function showPicture(tile, video, track) {
+  setVideoTrack(video, track);
+  tile.classList.add('playing');
+  video.play().catch(() => {});
+}
+
 // camSource is the own preview picture: the frozen still while the freeze is on,
 // else the drawn track, else the camera.
 function camSource() {
@@ -643,9 +652,7 @@ export function paintSelfCam(on) {
   const video = self.querySelector('video');
   const track = camSource();
   if (on && track) {
-    setVideoTrack(video, track);
-    self.classList.add('playing');
-    video.play().catch(() => {});
+    showPicture(self, video, track);
   } else {
     self.classList.remove('playing');
     detachMedia(video);
@@ -664,9 +671,7 @@ export function paintPeerVideo(peer) {
   const live =
     track && track.readyState === 'live' && !track.muted && peer.cam !== false && isRouted(peer.id);
   if (!state.deaf && live) {
-    setVideoTrack(video, track);
-    peer.tile.classList.add('playing');
-    video.play().catch(() => {});
+    showPicture(peer.tile, video, track);
   } else {
     dropPeerCamera(peer);
   }
@@ -716,10 +721,7 @@ export function paintPeerScreen(peer) {
     !track.muted
   ) {
     const tile = makeScreenTile(peer);
-    const video = tile.querySelector('video');
-    setVideoTrack(video, track);
-    tile.classList.add('playing');
-    video.play().catch(() => {});
+    showPicture(tile, tile.querySelector('video'), track);
   } else if (peer.screenTile) {
     const video = peer.screenTile.querySelector('video');
     peer.screenTile.classList.remove('playing');
