@@ -227,16 +227,12 @@ async function makeClaim(n, admins) {
   // signed this way is not one a cold page could ever walk: keep the old text so
   // the room still works, and send it without provenance.
   const fps = pub ? adminFps(admins) : admins.map(() => '');
-  const text = pub ? stepTextOf(n, admins, fps, state.self) : legacyClaimText(n, admins);
+  const text = pub
+    ? stepTextOf(n, admins, fps, state.self)
+    : legacyText(state.room, claimRoot(), n, admins, state.self);
   const sig = await botSign(text);
   if (!sig) return null;
   return { n, admins: admins.slice(), fps, by: state.self, sig, pub };
-}
-
-// legacyClaimText is the claim/2 text for this room: room and root are this
-// module's, the rest is the one spelling in claimchain.legacyText.
-function legacyClaimText(n, admins) {
-  return legacyText(state.room, claimRoot(), n, admins, state.self);
 }
 
 // adoptClaim installs a checked claim: the role list, its counter and the page
