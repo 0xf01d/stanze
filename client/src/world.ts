@@ -57,6 +57,7 @@ export type { MoveKeys } from './keys.js';
 import { load, store } from './prefs.js';
 import { loadImage } from './map.js';
 import { legalPeerId } from './config.js';
+import { clamp } from './util.js';
 import { cellAt, Follower, findPath, free } from './path.js';
 import { statusColour, statusLive } from './status.js';
 // The loader left this file for `map.js`, and every name it exported from here
@@ -141,7 +142,7 @@ export function avatarIndex(): number {
 }
 
 export function setAvatar(index: number) {
-  const n = Math.max(0, Math.min(AVATARS.length - 1, Math.floor(Number(index) || 0)));
+  const n = clamp(Math.floor(Number(index) || 0), 0, AVATARS.length - 1);
   store('avatar', String(n));
 }
 
@@ -190,10 +191,7 @@ export function sheetFor(id: string, sheets: CharSheet[], mine: boolean, index =
     for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
     index = Math.abs(h);
   }
-  const n = Math.max(
-    0,
-    Math.min(sheets.length - 1, Math.floor(Number(mine ? avatarIndex() : index) || 0)),
-  );
+  const n = clamp(Math.floor(Number(mine ? avatarIndex() : index) || 0), 0, sheets.length - 1);
   return sheets[n];
 }
 
@@ -341,7 +339,7 @@ export class Walker {
     // sprite does not flicker between two rows every frame.
     if (ax !== 0 && ay === 0) this.dir = ax < 0 ? 1 : 2;
     else if (ay !== 0 && ax === 0) this.dir = ay < 0 ? 3 : 0;
-    const ms = Math.min(Math.max(dt, 0), 100);
+    const ms = clamp(dt, 0, 100);
     const speed = this.goal ? this.goalSpeed : walkSpeed(this.running);
     const len = Math.hypot(ax, ay) || 1;
     let moveX = (ax / len) * speed * (ms / 1000);
@@ -508,8 +506,8 @@ export function panClamp(
   maxY: number,
 ): { x: number; y: number } {
   return {
-    x: Math.round(Math.max(-followX, Math.min(maxX - followX, panX))),
-    y: Math.round(Math.max(-followY, Math.min(maxY - followY, panY))),
+    x: Math.round(clamp(panX, -followX, maxX - followX)),
+    y: Math.round(clamp(panY, -followY, maxY - followY)),
   };
 }
 
@@ -937,8 +935,8 @@ export class WorldView {
     const wantX = local.x * this.scale - width / 2;
     const wantY = local.y * this.scale - height / 2;
     return {
-      x: Math.round(Math.max(0, Math.min(max.x, wantX))),
-      y: Math.round(Math.max(0, Math.min(max.y, wantY))),
+      x: Math.round(clamp(wantX, 0, max.x)),
+      y: Math.round(clamp(wantY, 0, max.y)),
     };
   }
 

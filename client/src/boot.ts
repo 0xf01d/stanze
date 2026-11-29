@@ -6,7 +6,7 @@ import { LOOKS, PERF, QUALITY, ROOM_RE } from './config.js';
 import { $ } from './dom.js';
 import { paintBuildTag } from './buildtag.js';
 import { state } from './state.js';
-import { isAdmin, newRoomID, say } from './util.js';
+import { clamp, isAdmin, newRoomID, say } from './util.js';
 import { rootFingerprint, setRoot } from './gate.js';
 import { adoptRoot, ensureIdentity } from './identity.js';
 import { load, store } from './prefs.js';
@@ -262,7 +262,7 @@ win().e2eApp = {
     if (!peer) return { error: 'no proved pair' };
     if (state.oversizeFrames === undefined) state.oversizeFrames = 0;
     const before = { seqOut: peer.seqOut, oversize: state.oversizeFrames, sent: state.wireFrames };
-    const text = 'x'.repeat(Math.max(1, Math.min(bytes, 400 * 1024)));
+    const text = 'x'.repeat(clamp(bytes, 1, 400 * 1024));
     sealedSend(peer, { k: 'asr', n: 'c', x: text });
     return {
       bytes: text.length,

@@ -81,6 +81,9 @@ import {
 } from './presence.js';
 import { sealedSend } from './gate.js';
 import { peerName, reachable } from './sealed.js';
+// A fed place is held to the map, and the band is the page's `clamp` in
+// `util.ts` rather than a second spelling of the arithmetic here.
+import { clamp } from './util.js';
 
 // The nodes of the world, built on demand and kept across a call: a view that
 // is torn down and rebuilt on every join would leave listeners behind.
@@ -1630,8 +1633,8 @@ export function worldHook() {
       // A teleport ends the walk that was planned to somewhere else: a route
       // that began before the jump is no longer a route from where the body is.
       walker.stop();
-      walker.x = Math.max(0, Math.min(view ? view.world.widthPx : x, Number(x) || 0));
-      walker.y = Math.max(0, Math.min(view ? view.world.heightPx : y, Number(y) || 0));
+      walker.x = clamp(Number(x) || 0, 0, view ? view.world.widthPx : x);
+      walker.y = clamp(Number(y) || 0, 0, view ? view.world.heightPx : y);
       view?.mark();
       return { x: Math.round(walker.x), y: Math.round(walker.y) };
     },

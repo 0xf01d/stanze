@@ -6,7 +6,7 @@
 import { PERF, QUALITY } from './config.js';
 import { state } from './state.js';
 import { store } from './prefs.js';
-import { say } from './util.js';
+import { clamp, say } from './util.js';
 import { lookResize, lookTrack } from './look.js';
 
 // ---------------------------------------------------------------- media
@@ -94,7 +94,7 @@ export function paintPerf() {
 // sliders and both words are repainted here, so a move on one slider is the
 // same state as the other one shows.
 export async function setPerf(index: number) {
-  const n = Math.min(Math.max(Math.round(index), 0), PERF.length - 1);
+  const n = clamp(Math.round(index), 0, PERF.length - 1);
   state.perf = PERF.length - 1 - n;
   store('perf', state.perf);
   paintPerf();
