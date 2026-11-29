@@ -1608,6 +1608,10 @@ export function worldHook() {
         mapFile: world.map,
         widthPx: world.widthPx,
         heightPx: world.heightPx,
+        // The map in cells, which is the grid a script's `WA.room.setTiles`
+        // coordinates are in and the one a repaint is bounded by.
+        cols: world.cols,
+        rows: world.rows,
         zones: world.zones.length,
         // The zone list itself, so a browser test can judge a place against
         // the rect a map draws.
