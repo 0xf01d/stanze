@@ -113,8 +113,8 @@ export const state = {
   statsBusy: false,
   notice: '', // the text on the status line now, so a later step can tell whose it is
   statHist: [], // one sample a second, for the graph in the stats panel
-  callStart: 0, // ms at the join, for the header timer
-  callTimer: null,
+  // The moment of the join and the timer that paints it are the call clock's
+  // own fields (clock.ts `CallClock`), not page state: one owner, one writer.
   sfxCtx: null,
   sfxSource: null,
   lostSource: null, // the loop that plays while the socket is down

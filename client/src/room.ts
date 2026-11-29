@@ -9,7 +9,7 @@ import { load, store } from './prefs.js';
 import { ROOM_RE } from './config.js';
 import { menuSet, setHash, suggestRoom } from './menu.js';
 import { setLocalTile } from './tiles.js';
-import { startCallClock, stopCallClock } from './clock.js';
+import { callClock } from './clock.js';
 import { paintWaiting } from './host.js';
 import { prepareLocal, requestLocal } from './devices.js';
 import {
@@ -287,7 +287,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
       chatRestore();
       updatePinCount();
       setHash(room);
-      startCallClock();
+      callClock.begin();
       startSpeaking();
 
       prepareLocal();
@@ -471,7 +471,7 @@ export function leave(message) {
   $('self-pip').hidden = true;
   $('stage-rail').replaceChildren();
   $('stage-rail').hidden = false;
-  stopCallClock();
+  callClock.end();
   menuSet(false);
   $('stage').hidden = true;
   $('lobby').hidden = false;

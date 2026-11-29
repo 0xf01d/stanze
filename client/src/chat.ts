@@ -188,94 +188,114 @@ export function chatSay(name, text, ts) {
 // A room with no log says nothing on disk, so a room that is only joined and
 // never used leaves no key behind.
 
-// chatBook is this page's copy of the log it is in, in order, already bounded.
-// It is what the next write leaves on disk; the box is the view and this is the
-// store, and the two hold the same lines.
-let chatBook: StoredLine[] = [];
-
-// chatRoom is the room `chatBook` belongs to. It is read once at the join, so a
-// write after a switch can not land the lines of one room under another's key.
-let chatRoom = '';
-
-// chatSweep drops the logs of other rooms when a browser holds more than
-// CHAT_ROOMS_MAX of them, least recently written first. It runs on the write
-// that would otherwise go over, and never on the read: a load must not delete
-// somebody else's room to show this one.
-function chatSweep(keep: string) {
-  const all = keys('chat.');
-  if (all.length <= CHAT_ROOMS_MAX) return;
-  const held = all
-    .map((key) => ({ key, at: key === keep ? Date.now() : chatStoreAt(load(key)) }))
-    .sort((a, b) => a.at - b.at);
-  for (const one of held.slice(0, held.length - CHAT_ROOMS_MAX)) {
-    if (one.key !== keep) drop(one.key);
-  }
-}
-
-// chatFlush writes this page's copy under the key of its room. A storage that
-// refuses the write (quota, private mode) is not an error the room hears about:
-// the log is a convenience and the call is the thing.
-function chatFlush() {
-  const key = chatStoreKey(chatRoom);
-  if (!key) return;
-  if (!chatBook.length) {
-    drop(key);
-    return;
-  }
-  store(key, chatStorePack(chatBook, chatRoom, Date.now()));
-  chatSweep(key);
-}
-
-// chatKeep adds one line to this page's copy and writes it. It is called from
-// `chatSay` only, which is the one function a chat line of the room goes
-// through, so every line the guest can see in the room's own talk is a line the
-// next load sees. A line with no room behind it (the lobby, before a join) is
-// only drawn: it is not this room's log and it never lands on disk.
-function chatKeep(name, text, ts) {
-  if (!chatRoom || !chatStoreKey(chatRoom)) return;
-  chatBook = chatStoreAppend(
-    chatBook,
-    { n: String(name || ''), x: String(text || ''), ts },
-    Date.now(),
-  );
-  // The box and the copy are held to the same cap, so the store never keeps a
-  // line the view dropped.
-  if (chatBook.length > CHAT_MAX) chatBook = chatBook.slice(chatBook.length - CHAT_MAX);
-  chatFlush();
-}
-
-// chatRestore reads this room's copy back into the box. Everything it reads is
-// input from the browser's storage and not from this page, so the rules in
-// chatstore.ts bound every field before it is used, and the row it lands in is
-// built by the same `chatRow` a live line uses: textContent and an anchor, never
-// innerHTML. A value that is not this build's document for this room draws no
-// line at all.
+// The stored copy of one room's log is a `ChatBook`: the room it belongs to and
+// the lines it holds, in order and already bounded. It is what the next write
+// leaves on disk, the box is the view, and the two hold the same lines.
 //
-// It is called once per join, after state.room is set and before any peer can
-// say anything, so a restored line is always older than a live one.
-export function chatRestore() {
-  const log = $('chat-log');
-  const room = String(state.room || '');
-  chatRoom = chatStoreKey(room) ? room : '';
-  chatBook = [];
-  const key = chatStoreKey(room);
-  if (!key) return;
-  const lines = chatStoreParse(load(key), room, Date.now());
-  if (!log || !lines.length) return;
-  for (const line of lines) {
-    addLine(log, line.n, line.x, line.ts);
-    chatBook.push(line);
+// The room is a field, and the two edges that open and close a copy — `restore`
+// and `forget` — are the only methods that assign it.
+export class ChatBook {
+  // The room this copy belongs to, '' when it belongs to none. Read once at the
+  // join, so a write after a switch can not land the lines of one room under
+  // another's key.
+  room = '';
+  // This page's copy of the log it is in, in order, already bounded.
+  lines: StoredLine[] = [];
+
+  // sweep drops the logs of other rooms when a browser holds more than
+  // CHAT_ROOMS_MAX of them, least recently written first. It runs on the write
+  // that would otherwise go over, and never on the read: a load must not delete
+  // somebody else's room to show this one.
+  private sweep(keep: string): void {
+    const all = keys('chat.');
+    if (all.length <= CHAT_ROOMS_MAX) return;
+    const held = all
+      .map((key) => ({ key, at: key === keep ? Date.now() : chatStoreAt(load(key)) }))
+      .sort((a, b) => a.at - b.at);
+    for (const one of held.slice(0, held.length - CHAT_ROOMS_MAX)) {
+      if (one.key !== keep) drop(one.key);
+    }
   }
-  chatEmpty(log);
+
+  // flush writes this page's copy under the key of its room. A storage that
+  // refuses the write (quota, private mode) is not an error the room hears
+  // about: the log is a convenience and the call is the thing.
+  private flush(): void {
+    const key = chatStoreKey(this.room);
+    if (!key) return;
+    if (!this.lines.length) {
+      drop(key);
+      return;
+    }
+    store(key, chatStorePack(this.lines, this.room, Date.now()));
+    this.sweep(key);
+  }
+
+  // keep adds one line to this page's copy and writes it. It is called from
+  // `chatSay` only, which is the one function a chat line of the room goes
+  // through, so every line the guest can see in the room's own talk is a line
+  // the next load sees. A line with no room behind it (the lobby, before a join)
+  // is only drawn: it is not this room's log and it never lands on disk.
+  keep(name: unknown, text: unknown, ts: number): void {
+    if (!this.room || !chatStoreKey(this.room)) return;
+    this.lines = chatStoreAppend(
+      this.lines,
+      { n: String(name || ''), x: String(text || ''), ts },
+      Date.now(),
+    );
+    // The box and the copy are held to the same cap, so the store never keeps a
+    // line the view dropped.
+    if (this.lines.length > CHAT_MAX) this.lines = this.lines.slice(this.lines.length - CHAT_MAX);
+    this.flush();
+  }
+
+  // restore reads one room's copy back into the box and makes this copy that
+  // room's. Everything it reads is input from the browser's storage and not from
+  // this page, so the rules in chatstore.ts bound every field before it is used,
+  // and the row it lands in is built by the same `chatRow` a live line uses:
+  // textContent and an anchor, never innerHTML. A value that is not this build's
+  // document for this room draws no line at all.
+  //
+  // It is called once per join, after state.room is set and before any peer can
+  // say anything, so a restored line is always older than a live one.
+  restore(room: unknown): void {
+    const id = String(room || '');
+    const log = $('chat-log');
+    this.room = chatStoreKey(id) ? id : '';
+    this.lines = [];
+    const key = chatStoreKey(id);
+    if (!key) return;
+    const lines = chatStoreParse(load(key), id, Date.now());
+    if (!log || !lines.length) return;
+    for (const line of lines) {
+      addLine(log, line.n, line.x, line.ts);
+      this.lines.push(line);
+    }
+    chatEmpty(log);
+  }
+
+  // forget takes this room's copy off the disk and out of the page. It is the
+  // write half of `clear`, and it is separate from `clearChat` because a call
+  // that ends for another reason (a refusal, a lost room) keeps nothing either.
+  forget(): void {
+    const key = chatStoreKey(this.room);
+    this.lines = [];
+    if (key) drop(key);
+  }
 }
 
-// chatForget takes this room's copy off the disk and out of the page. It is the
-// write half of `clear`, and it is separate from `clearChat` because a call that
-// ends for another reason (a refusal, a lost room) has nothing to keep either.
-function chatForget() {
-  const key = chatStoreKey(chatRoom);
-  chatBook = [];
-  if (key) drop(key);
+// The page's one copy of the log of the room it is in.
+const chatBook = new ChatBook();
+
+// chatKeep adds one line to this page's copy. The callers name it, so the page
+// keeps one entry point and the object stays a field.
+function chatKeep(name, text, ts) {
+  chatBook.keep(name, text, ts);
+}
+
+// chatRestore reads this room's copy back into the box; see `ChatBook.restore`.
+export function chatRestore() {
+  chatBook.restore(state.room);
 }
 
 // ------------------------------------------------------------------- the script feed
@@ -325,8 +345,7 @@ export function chatOnClear(fn: () => void) {
 // `chatKeep`, have no key to land the cleared lines under again.
 export function clearChat() {
   const log = $('chat-log');
-  chatForget();
-  chatRoom = '';
+  chatBook.forget();
   if (!log) return;
   log.replaceChildren();
   chatEmpty(log);

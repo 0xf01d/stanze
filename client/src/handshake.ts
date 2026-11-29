@@ -40,7 +40,7 @@ import {
   updatePinCount,
 } from './identity.js';
 import { banRead } from './bans.js';
-import { roomKey, roomKeyBusy, tookSuperseded } from './roomkey.js';
+import { roomKeys, tookSuperseded } from './roomkey.js';
 import { setTalks } from './presence.js';
 import { asrAnnounce, asrOnMessage } from './asr.js';
 import { eventIn } from './events.js';
@@ -803,7 +803,7 @@ function passMayStart(peer, now) {
 // cost a guest its seat.
 function sealedOfferPass(peer) {
   if (!state.w) {
-    if (roomKeyBusy() && !state.leaving) {
+    if (roomKeys.busy() && !state.leaving) {
       peer.passWant = true;
       return;
     }
@@ -1342,7 +1342,7 @@ function sealedDrainPassW() {
 // the one call site of roomkey.ts, so what the page derives and what a test
 // stubs are the same function.
 export function deriveRoomW(pass, room) {
-  return roomKey(pass, room);
+  return roomKeys.derive(pass, room);
 }
 
 // paintGate says whether the room has a passphrase now, and never the value.

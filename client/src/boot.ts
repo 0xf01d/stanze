@@ -98,7 +98,7 @@ import {
   sideWire,
 } from './whisper.js';
 import { runLab } from './lab.js';
-import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
+import { water } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook } from './roomworld.js';
 import { ROOM_MODE_DEFAULT, requestRoomMode, roomMode } from './roommode.js';
@@ -401,15 +401,15 @@ win().e2eApp = {
   // The water meter over the map, at a rate a test can shorten: the reading
   // the tick would paint for a stretch of the call, the press, and the rate in
   // force. A person only ever presses the button.
-  water: waterState,
-  waterReading: (ms: number) => waterReading(ms),
+  water: () => water.state(),
+  waterReading: (ms: number) => water.reading(ms),
   waterRate: (mlPerHour: number) => {
-    waterSetRate(mlPerHour);
-    return waterState();
+    water.setRate(mlPerHour);
+    return water.state();
   },
   waterDrink: () => {
-    waterDrink();
-    return waterState();
+    water.drink();
+    return water.state();
   },
 };
 
@@ -1175,7 +1175,7 @@ function init() {
   wirePanels();
   wireStage();
   wireCallBar();
-  waterWire();
+  water.wire();
 
   // The form shows a picker before the first permission: the labels are hidden,
   // so the options are numbered until a request has succeeded once.
