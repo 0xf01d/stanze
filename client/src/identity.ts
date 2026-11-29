@@ -316,6 +316,39 @@ function sealedRecord(shape, secret, pub) {
   }));
 }
 
+// convergeRow brings a record written before the envelope moved up to the shape
+// this build writes, and leaves a record written by this build alone.
+//
+// The build before 28cac59 kept the wrapping key in the row it wraps: the
+// AES-GCM CryptoKey was a field of the record. Reading that shape was the
+// migration, and opening it is why an upgrade keeps its identity; rewriting it
+// is this. A record holding a live CryptoKey is the record whose read stalled a
+// second tab (2633607), and 'id' is the record the lobby waits on, so a browser
+// that upgraded and only ever reopened kept that stall on the one row the whole
+// lobby waits for -- on every install that already had a record.
+//
+// Only a proved record is rewritten, and the bytes that go into the new envelope
+// are the bytes that just rebuilt and proved the key beside them, so this can
+// not turn a working identity into a row that will not open. The put writes a
+// whole fresh object rather than editing the old one, so the `wrap` field is
+// gone in the same write; openSecret keeps its soft read of that field for the
+// rows this has not reached yet, which is what lets the first load after the
+// upgrade open a record the previous build left.
+//
+// A browser that will not keep the new envelope leaves the old row where it is.
+// That row still opens, this load still signs, and the next one tries again: a
+// migration that did not land is not a broken device and must not be reported as
+// one. Nothing here runs on the alarm path, because nothing here was proved.
+async function convergeRow(rec, secret) {
+  if (!rec || !rec.wrap) return;
+  const shape = rec.shape === 'webcrypto' ? 'webcrypto' : 'sealed';
+  try {
+    await idbPut('id', 'self', await sealedRecord(shape, secret, rec.pub));
+  } catch {
+    /* no database, or one that refuses the write: the old row still opens */
+  }
+}
+
 // withDeadline gives up on a request that never answers. A read of a record a
 // browser will not clone is the one way this load can hang, and a hang here is
 // a lobby that never opens; giving up turns it into a stated miss instead.
@@ -478,7 +511,13 @@ async function reopenIdentity(rec) {
     // to assume: provesKey below is what says whether it is the right thing.
     key = seedIdentity(secret, rec.pub, 'sealed');
   }
-  return (await provesKey(rec.pub, key.sign)) ? { key, why: 'kept' } : { key: null, why: 'broken' };
+  if (!(await provesKey(rec.pub, key.sign))) return { key: null, why: 'broken' };
+  // The record opened and the key in hand signed for it, so the row is known
+  // good and this is the one moment it can be rewritten without risking an
+  // identity: a row that still carries its own wrapping key loses it here, and
+  // the seed moves to the standalone store beside it.
+  await convergeRow(rec, secret);
+  return { key, why: 'kept' };
 }
 
 // seedOf takes the 32 secret bytes out of a sealed pkcs8 blob. A record written

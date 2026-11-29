@@ -34,6 +34,12 @@
  *   6. A record that really did break -- a sealed blob that will not decrypt, or
  *      the old public-half-only record -- is still reported as such, and the
  *      real alarm is not swallowed by the new path.
+ *   7. Issue 224: the record the build before the envelope moved wrote -- a live
+ *      AES-GCM CryptoKey inside the row it wraps -- is not merely read, it is
+ *      rewritten: the row that a load leaves behind holds no CryptoKey, the
+ *      wrapping key has moved to the standalone store, and the row it wrote
+ *      still reopens. This is the property the earlier checks asserted on a
+ *      fresh row and which nothing tested on an upgraded one.
  *
  * The module is the shipped `identity.ts`, bundled by the client's own esbuild.
  * A "reload" is a second import of that bundle over the same database, so module
@@ -616,6 +622,143 @@ async function rawHandleOf(key) {
   check('the page note does not claim a failure', !/could not|failed|unusable/.test(pageOnly), pageOnly);
   check('the fresh note keeps the failure', /could not be reopened/.test(fresh), fresh);
   check('the kept note claims the browser keeps it', /kept in this browser/.test(kept), kept);
+}
+
+// ---- 7. an upgraded browser sheds the CryptoKey the old row carried
+//
+// Issue 224. The build before the envelope moved wrote the wrapping key *inside*
+// the record it wraps: `{kind:'sealed', wrap, iv, ct, pub}`, with `wrap` a live
+// AES-GCM CryptoKey. Reading that shape was the migration and it worked -- the
+// identity survives the upgrade. Nothing rewrote the row, so the property this
+// file asserts about a fresh record ("no live CryptoKey") was false on every
+// install that already had one, and the second-tab stall the envelope exists to
+// remove stayed on the row the lobby waits for.
+//
+// The record below is built the way the old build built it, with the real
+// WebCrypto AES-GCM key and the seed of a real Ed25519 pair, and then a load is
+// run over it. What is checked is the row that load leaves behind, not just the
+// key it hands back: no CryptoKey in the row, the wrapping key in its own store,
+// and the new row still reopening on the load after that.
+async function legacyRow() {
+  const pair = nodeCrypto.generateKeyPairSync('ed25519');
+  const seed = Buffer.from(pair.privateKey.export({ format: 'der', type: 'pkcs8' })).subarray(
+    PKCS8_ED25519.length,
+  );
+  const pub = Buffer.from(pair.publicKey.export({ format: 'der', type: 'spki' }))
+    .subarray(SPKI_ED25519.length)
+    .toString('base64');
+  const wrap = await realSubtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await realSubtle.encrypt({ name: 'AES-GCM', iv }, wrap, seed));
+  return { pub, rec: { kind: 'sealed', wrap, iv, ct, pub } };
+}
+
+{
+  db.reset();
+  setSubtle(realSubtle);
+  const legacy = await legacyRow();
+  db.seed('id', 'self', legacy.rec);
+  check(
+    'the seeded row is the shape the old build wrote, CryptoKey and all',
+    Object.values(db.row('id', 'self')).some((v) => v instanceof CryptoKey),
+    Object.keys(db.row('id', 'self')),
+  );
+
+  const upgraded = await page();
+  const keyA = await upgraded.ensureIdentity();
+  await settle();
+  check(
+    'an upgraded browser keeps the identity it had',
+    keyA.pub === legacy.pub && upgraded.state.device === 'kept',
+    { same: keyA.pub === legacy.pub, device: upgraded.state.device },
+  );
+
+  const rowA = db.row('id', 'self');
+  check(
+    'and the row it leaves behind holds no live CryptoKey -- the thing nothing rewrote',
+    !Object.values(rowA).some((v) => v instanceof CryptoKey),
+    Object.keys(rowA),
+  );
+  check(
+    'the row is the shape this build writes, so it was replaced and not patched',
+    rowA.kind === 'sealed' && typeof rowA.shape === 'string' && !!rowA.iv && !!rowA.ct,
+    rowA.shape,
+  );
+  const wrapA = db.row('idwrap', 'self');
+  check(
+    'the seed is sealed under the standalone idwrap key',
+    wrapA instanceof CryptoKey && wrapA.extractable === false,
+    { present: wrapA instanceof CryptoKey, extractable: wrapA && wrapA.extractable },
+  );
+  check(
+    'and the row itself names no wrapping key',
+    !('wrap' in rowA),
+    Object.keys(rowA),
+  );
+
+  // The convergence is not a one-way door: the row it wrote must open.
+  const after = await page();
+  const keyB = await after.ensureIdentity();
+  await settle();
+  check(
+    'the row the migration wrote reopens on the next load',
+    keyB.pub === keyA.pub && after.state.device === 'kept',
+    { before: keyA.pub, after: keyB.pub, device: after.state.device },
+  );
+  check(
+    'and that reopened key signs for its own public half',
+    verify(keyB.pub, 'bXNn', await keyB.sign('bXNn')),
+    { pub: keyB.pub },
+  );
+
+  // A row that will not open is not converged: it takes the pre-existing
+  // 'fresh' path, where the page mints a new key and says so. The point is that
+  // the migration never ran on an unproved blob -- a rewrite from a record that
+  // did not decrypt would be the one way this could destroy an identity.
+  db.reset();
+  setSubtle(realSubtle);
+  const broken = await legacyRow();
+  db.seed('id', 'self', { ...broken.rec, ct: new Uint8Array(32) });
+  const failed = await page();
+  const failedKey = await failed.ensureIdentity().catch(() => null);
+  await settle();
+  check(
+    'a legacy row that will not decrypt is still the alarm, not a quiet rewrite',
+    failed.state.device === 'fresh',
+    failed.state.device,
+  );
+  check(
+    'and the key it hands out is the new one it made, not the key of the blob',
+    !!failedKey && failedKey.pub !== broken.pub,
+    { was: broken.pub, now: failedKey && failedKey.pub },
+  );
+  check(
+    'while the row left behind is a whole one this build can keep',
+    db.row('id', 'self').kind === 'sealed' &&
+      !Object.values(db.row('id', 'self')).some((v) => v instanceof CryptoKey),
+    Object.keys(db.row('id', 'self')),
+  );
+
+  // The no-`shape` seal the old build wrote for a browser without WebCrypto
+  // Ed25519 is the other half of the same row shape and goes the same way.
+  db.reset();
+  setSubtle(subtleWithoutEd25519());
+  const sealedLegacy = await legacyRow();
+  db.seed('id', 'self', sealedLegacy.rec);
+  const sealedPage = await page();
+  const sealedKey = await sealedPage.ensureIdentity();
+  await settle();
+  const sealedRow = db.row('id', 'self');
+  check(
+    'a sealed-path legacy row is rewritten too, and keeps its shape',
+    !Object.values(sealedRow).some((v) => v instanceof CryptoKey) &&
+      sealedRow.shape === 'sealed' &&
+      sealedKey.pub === sealedLegacy.pub,
+    { keys: Object.keys(sealedRow), shape: sealedRow.shape, same: sealedKey.pub === sealedLegacy.pub },
+  );
 }
 
 try {
