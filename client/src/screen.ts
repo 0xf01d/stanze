@@ -25,15 +25,25 @@ function shareStep() {
 }
 
 // sharerCount is how many guests are sharing as far as this page can see,
-// itself included. The one bit of a pair's sealed state frame is the only news
-// a page gets, and one bit is enough: a guest shares one surface at a time, the
-// same rule WA has, so the flags are the count and no index and no count travel
-// on the wire. Two sharers reach the same number with no ordering between them,
-// because each reads the other's flag and its own.
+// itself included. It counts the one thing the receiver owns: a screen track the
+// media path actually delivered, live and unmuted. The sealed `screen` bit of a
+// pair is a number a peer writes, so it is news for the stage and never a bound —
+// a claim with no picture behind it moves nothing here. One share per guest, the
+// same rule WA has, so a count of tracks is a count of shares and no index and no
+// count travel on the wire.
 function sharerCount() {
   let n = state.screen ? 1 : 0;
-  for (const peer of state.peers.values()) if (peer.screenShared) n += 1;
+  for (const peer of state.peers.values()) if (screenLive(peer)) n += 1;
   return n;
+}
+
+// screenLive is whether one pair is carrying a share this page can see: a
+// received screen track that has not ended and is not muted. A share that stops
+// leaves its track in place and mutes it, and a track that ends says so, so both
+// endings are observable here without trusting a word.
+export function screenLive(peer) {
+  const track = peer && peer.screenTrack;
+  return !!track && track.readyState === 'live' && !track.muted;
 }
 
 // SHARE_CROWDED_MAX is the hardest ceiling a share may have when the room
@@ -45,7 +55,7 @@ const SHARE_CROWDED_MAX = QUALITY['1280x720@30'].max;
 // screenCeiling is what this page's screen senders may spend. One share in the
 // room gets the chosen step. Two or more step down one quality level and never
 // sit above SHARE_CROWDED_MAX, so two 1080p shares cost about what one did.
-// Every page works this out from the same flags, so the two sharers agree.
+// Every page works this out from the same rule, so two sharers agree.
 export function screenCeiling() {
   if (!state.screen) return 0;
   const step = shareStep();
@@ -57,12 +67,32 @@ export function screenCeiling() {
   return Math.min(below || step.max, SHARE_CROWDED_MAX);
 }
 
+// capScreenSoon marks one pass of capScreenSenders on the next frame, coalesced
+// the way stageLayoutSoon coalesces a layout. A share count that changes on a
+// peer's frame is worth one recompute, not one per frame: a peer that flips the
+// sealed bit back and forth would otherwise buy an encoder reconfiguration per
+// frame, on the thread that also carries the mesh.
+let capPending = false;
+
+export function capScreenSoon() {
+  if (capPending) return;
+  capPending = true;
+  const run = () => {
+    capPending = false;
+    capScreenSenders();
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 0);
+}
+
 // capScreenSenders puts the ceiling on the screen sender of every pair. It is
 // asked again whenever the count can have changed: a share that starts or ends
-// here, a pair whose sealed flag says otherwise, and a pair that has just
-// negotiated. The ceiling the sender carries is read back and compared, so a
-// repaint that changes nothing costs no setParameters call, and a sender that
-// was not negotiated when the ceiling was worked out is capped on the next ask.
+// here, a received screen track that arrives, ends or mutes, and a pair that has
+// just negotiated. A sealed `screen` bit never asks it: that bit is a peer's
+// number, and it does not decide this page's encoders.
+// The ceiling the sender carries is read back and compared, so a repaint that
+// changes nothing costs no setParameters call, and a sender that was not
+// negotiated when the ceiling was worked out is capped on the next ask.
 export function capScreenSenders() {
   const max = screenCeiling();
   if (!max) return;
