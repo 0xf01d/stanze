@@ -36,13 +36,18 @@ export function purgeNamedVolume() {
 // 0 is silence, 200 is +10 dB. The stored value is the position.
 const VOL_MAX = 200;
 
+// VOL_UNITY is the position that leaves a guest at their own loudness, and the
+// place a slider starts: the middle of the range, and the answer for a guest
+// this browser has never set.
+const VOL_UNITY = 100;
+
 const VOL_EXP = 5 / 3; // 2^(5/3) is 3.17, +10 dB
 
 // volGain turns a slider position (0 to 200) into the gain of the node.
 export function volGain(pos) {
   const n = Number(pos);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.pow(Math.min(n, VOL_MAX) / 100, VOL_EXP);
+  return Math.pow(Math.min(n, VOL_MAX) / VOL_UNITY, VOL_EXP);
 }
 
 // remoteGain is the one rule for how loud a remote guest is: zero unless this
@@ -80,8 +85,8 @@ export function applyGain(peer) {
 export function storedVolume(peer) {
   const raw = peer && peer.fp ? load(`vol.fp.${peer.fp}`) : '';
   const n = parseInt(raw || (peer ? volCall.get(peer.id) : ''), 10);
-  if (!Number.isFinite(n)) return 100;
-  return clamp(n, 0, 200);
+  if (!Number.isFinite(n)) return VOL_UNITY;
+  return clamp(n, 0, VOL_MAX);
 }
 
 // saveVolume keeps the percent of one peer: a proven guest by fingerprint on
@@ -124,7 +129,7 @@ export function wireVolume(peer) {
   for (const { range } of volumePairs(peer)) {
     range.addEventListener('input', () => {
       const n = parseInt(range.value, 10);
-      peer.vol = Number.isFinite(n) ? clamp(n, 0, 200) : 100;
+      peer.vol = Number.isFinite(n) ? clamp(n, 0, VOL_MAX) : VOL_UNITY;
       paintVolume(peer);
       saveVolume(peer);
     });
