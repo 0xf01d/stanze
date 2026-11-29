@@ -272,28 +272,28 @@ export function onDevicePicked(kind, id) {
   switchDevice(kind, id || '').catch(() => {});
 }
 
+// dropEnded drops one ended track and marks its device off, so the camera and the
+// microphone can not drift into two versions of one rule. Only the camera has a
+// preview to take down with it.
+function dropEnded(kind: 'cam' | 'mic', off?: () => void) {
+  const track = kind === 'cam' ? state.camTrack : state.micTrack;
+  if (!track || track.readyState !== 'ended') return;
+  if (kind === 'cam') state.camTrack = null;
+  else state.micTrack = null;
+  if (!state[kind]) return;
+  state[kind] = false;
+  if (off) off();
+  refreshSelf();
+  sendState();
+}
+
 // onDeviceChange reacts to a camera or a microphone that came or went. A live
 // track that ended is dropped and the call marks that device off.
 let devTimer = null;
 
 export function onDeviceChange() {
-  if (state.camTrack && state.camTrack.readyState === 'ended') {
-    state.camTrack = null;
-    if (state.cam) {
-      state.cam = false;
-      paintSelfCam(false);
-      refreshSelf();
-      sendState();
-    }
-  }
-  if (state.micTrack && state.micTrack.readyState === 'ended') {
-    state.micTrack = null;
-    if (state.mic) {
-      state.mic = false;
-      refreshSelf();
-      sendState();
-    }
-  }
+  dropEnded('cam', () => paintSelfCam(false));
+  dropEnded('mic');
   // Chrome fires several events for one plug, so the list is read once.
   if (devTimer) clearTimeout(devTimer);
   devTimer = setTimeout(() => {

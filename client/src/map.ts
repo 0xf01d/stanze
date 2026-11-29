@@ -176,6 +176,20 @@ function scrollOf(layer: any): { sx: number; sy: number } {
   };
 }
 
+// dirOf is the folder of a file's own path, with its trailing slash; the root
+// folder is its own answer.
+function dirOf(path: string): string {
+  return path.slice(0, path.lastIndexOf('/') + 1);
+}
+
+// beside resolves a path an author wrote against the folder of the file that
+// wrote it: an absolute path stays as it is, and one leading `./` is dropped so
+// the two halves join with one slash. It is the one spelling of that rule in
+// this file, so a tileset, a script and a `.wam`'s map all resolve alike.
+function beside(path: string, base: string): string {
+  return path.startsWith('/') ? path : base + path.replace(/^\.\//, '');
+}
+
 // animTable reads the animation of every tile of a tileset: Tiled writes it as
 // tiles[].animation, a list of {tileid, duration} inside the same tileset, so
 // the tile id is relative to the sheet's own firstgid and one table per sheet
@@ -629,7 +643,7 @@ function worldFileUrl(raw: unknown, base: string, ok: (path: string) => boolean)
   // A query or a fragment is not a file this tree serves, and a URL with a
   // scheme is another host: neither is a map's own script or a room's own map.
   if (/[:?#\\]/.test(text)) return '';
-  const path = text.startsWith('/') ? text : base + text.replace(/^\.\//, '');
+  const path = beside(text, base);
   if (!path.startsWith('/world/')) return '';
   // A segment of .. would read a file outside the folder the server lists.
   if (path.split('/').some((one) => one === '..')) return '';
@@ -680,8 +694,7 @@ export function worldPath(room: string): string {
 // Only a map is named: a `.wam` that pointed at another `.wam` would be a world
 // chain, and a chain is a loop waiting for an author to close it.
 function worldMapUrl(raw: unknown, worldAt: string): string {
-  const here = worldAt.slice(0, worldAt.lastIndexOf('/') + 1);
-  return worldFileUrl(raw, here, (path) => /\.(tmj|json)$/i.test(path));
+  return worldFileUrl(raw, dirOf(worldAt), (path) => /\.(tmj|json)$/i.test(path));
 }
 
 // mapPath is the one room to one map rule of §5: a room with a map of its own
@@ -1003,7 +1016,7 @@ function artLoader(signal?: AbortSignal): Art {
   const base = '/world/';
   const images = new Map<string, HTMLImageElement>();
   const image = async (path: string) => {
-    const src = path.startsWith('/') ? path : base + path.replace(/^\.\//, '');
+    const src = beside(path, base);
     let found = images.get(src);
     if (!found) {
       found = await loadImage(src, signal);
@@ -1048,13 +1061,12 @@ async function loadTilesets(map: any, roomBase: string, signal?: AbortSignal): P
   for (const raw of Array.isArray(map.tilesets) ? map.tilesets : []) {
     if (raw && raw.source) {
       const src = String(raw.source);
-      const path = src.startsWith('/') ? src : roomBase + src.replace(/^\.\//, '');
+      const path = beside(src, roomBase);
       const body = await loadJSON(path, signal, true);
       if (body && typeof body === 'object') {
         // The image of the file is a path beside it, never beside the map.
-        const here = path.slice(0, path.lastIndexOf('/') + 1);
         const pic = typeof body.image === 'string' ? body.image : '';
-        const abs = !pic ? '' : pic.startsWith('/') ? pic : here + pic.replace(/^\.\//, '');
+        const abs = !pic ? '' : beside(pic, dirOf(path));
         tilesets.push({ ...body, firstgid: raw.firstgid, image: abs });
       }
       continue;
@@ -1063,7 +1075,7 @@ async function loadTilesets(map: any, roomBase: string, signal?: AbortSignal): P
     // the map, never beside the world folder: resolving it against base asked
     // every sheet with a folder in its path at /world/tilesets/ and lost them.
     const pic = raw && typeof raw.image === 'string' ? raw.image : '';
-    const abs = !pic || pic.startsWith('/') ? pic : roomBase + pic.replace(/^\.\//, '');
+    const abs = !pic ? pic : beside(pic, roomBase);
     tilesets.push(raw && typeof raw === 'object' ? { ...raw, image: abs } : raw);
   }
   return tilesets;

@@ -53,7 +53,6 @@ export const asr = {
   on: false,
   abort: null,
   model: null,
-  ctx: null,
   timer: 0,
   recs: new Map(), // peer id -> { rec, proc, src, sink }
   lib: null,

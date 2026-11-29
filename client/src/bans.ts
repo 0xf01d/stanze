@@ -27,20 +27,20 @@ import type { BanRec } from './banlist.js';
 import { isAdmin } from './util.js';
 import { banStoreAll, banStoreDelete, banStorePut } from './identity.js';
 
-// banRead answers whether a fingerprint is banned in the room of this call. It
-// is the one question the handshake asks, and it reads the map this page loaded
-// at the join, so it never waits on the database inside a proof.
-export function banRead(fp) {
-  if (!fp || !state.room) return false;
-  const rec = state.banned.get(banKey(state.room, fp));
-  return !!rec && freshBan(rec, Date.now());
-}
-
-// banOf is the record a menu shows for one fingerprint, or null.
+// banOf is the live record this page holds for one fingerprint in the room of
+// this call, or null. It reads the map the page loaded at the join, so a proof
+// never waits on the database.
 export function banOf(fp) {
   if (!fp || !state.room) return null;
   const rec = state.banned.get(banKey(state.room, fp));
   return rec && freshBan(rec, Date.now()) ? rec : null;
+}
+
+// banRead answers whether a fingerprint is banned in the room of this call. It
+// is the one question the handshake asks, and it is the record's own liveness
+// and nothing else: a ban with no record, or a lapsed one, is not a ban.
+export function banRead(fp) {
+  return !!banOf(fp);
 }
 
 // sweepBans drops what lapsed and what is over a cap from the page's copy and
