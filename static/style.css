@@ -525,6 +525,42 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   flex: 1 1 100%;
   max-width: 100%;
 }
+/* A row that does something is a button under the label, but it is still a
+ * menu row: the bevel, the padding and the taller box of the big controls
+ * would push it off the tick column the other rows share. Taken off, the row
+ * keeps the height and the left edge of a row with a box in it. */
+button.menu-item {
+  width: 100%;
+  min-height: 21px;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 3px 20px 3px 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-smaller);
+  line-height: 16px;
+  text-align: left;
+}
+button.menu-item:hover,
+button.menu-item:focus-visible,
+button.menu-item[aria-expanded="true"] { background: var(--navy); color: #fff; }
+button.menu-item:active { padding: 3px 20px 3px 0; border: 0; box-shadow: none; }
+button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offset: -2px; }
+/* A state that sits at the end of a row stays on that row: the margin that
+ * sets a block note under the rows would wrap it, and half a word on a second
+ * line is the sort of break that reads as a layout bug. */
+.menu-item > .menu-note {
+  margin: 0 0 0 auto;
+  padding-left: 12px;
+  white-space: nowrap;
+}
+/* No row breaks in the middle: a label that runs long takes the width from
+ * the panel, not a second line. The settings panel is the widest because one
+ * row carries both a two word label and the state that belongs to it. */
+.menu-item > .menu-text { white-space: nowrap; }
+#menu-settings { min-width: 244px; }
 .menu-note {
   margin: 4px 6px 2px 21px;
   font-size: var(--fs-tiny);
