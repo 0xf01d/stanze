@@ -571,7 +571,7 @@ function openBox(url: string, sink: ScriptSink): Box {
   // by mapstate at the moment the script starts, which is before the frame has
   // run its body, so without this queue a joiner would read an empty table: one
   // entry per key, capped, and only the newest of one key survives.
-  const pendingState: { k: string; n?: string; v?: string | number | boolean; d?: unknown }[] = [];
+  const pendingState: Seed[] = [];
   // What a script asked for about this guest, as this page bounded it: the
   // places it asked to walk to. The list is this page's record for a test, not a
   // buffer a script writes into, and a request past PLAYER_MOVES_KEPT is walked
