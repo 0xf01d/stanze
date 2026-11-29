@@ -10,8 +10,7 @@
  that is load-bearing and stays, since an opaque origin can not import this
  module and a second artifact is one more thing to go stale. Everything on the
  page side is here, once. A bound declared in three files is a bound that can
- drift, and the three used to be proved equal by tests that read the TypeScript
- as text, which is a sign the source should not have been repeating itself.
+ drift.
 
  A rule a bound is applied by belongs here too, when two modules apply it to
  the same message: `npcSlug` and `npcCleanName` are exported below beside the
@@ -202,7 +201,7 @@ export const FRAMES_PER_SEC = 200;
 // A zone's bounds are not here: the loader owns them (`zones.ts` ZONE_ID,
 // ZONE_ID_MAX and ZONE_NAME_MAX), because a zone id names a hash fragment of the
 // room before it names a script handler. `scripthost.ts` imports them from there
-// rather than writing a third copy, which is what it used to do.
+// rather than keeping a third copy.
 
 // --------------------------------------------------- WA.nav and WA.controls
 // The bounds of the two members that point a guest somewhere: a link a map

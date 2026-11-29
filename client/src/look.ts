@@ -215,8 +215,8 @@ async function lookStart() {
   sample.width = 64;
   sample.height = 48;
   const sctx = sample.getContext('2d', { alpha: false, willReadFrequently: true });
-  // A second, bigger sample for the landmarker, at the shape of the camera, so
-  // a landmark x is a fraction of the frame the mask is drawn on.
+  // The bigger sample for the landmarker, at the shape of the camera, so a
+  // landmark x is a fraction of the frame the mask is drawn on.
   const meshCanvas = document.createElement('canvas');
   meshCanvas.width = MESH_W;
   meshCanvas.height = Math.min(
@@ -232,7 +232,6 @@ async function lookStart() {
     video,
     canvas,
     ctx,
-    sample,
     sctx,
     meshCanvas,
     meshCtx,
@@ -349,32 +348,26 @@ const FRAME_MARK_FRESH_MS = 300;
 
 // MESH_SKIP_MAX is how many ticks in a row may pass without a detection. It is
 // a count of ticks and not of milliseconds because a tick is one camera frame
-// of the clock, so the same rule holds at any camera rate.
-//
-// The bug this bound repairs is the repeat rule. A frame mark is a frame
-// counter, and a counter that never moves is not a promise that the picture did
-// not move: the repeat rule held a detection off until 300 ms of quiet had
-// lapsed, so an engine that reports a frozen count for a live srcObject stream
-// gave about three detections a second, and a mask that steps after the head.
-// Two skips and the third tick measures, whatever the counter says.
+// of the clock, so the same rule holds at any camera rate. A frame mark is a
+// frame counter, and a counter that never moves is not a promise that the
+// picture did not move, so the bound is what guarantees a detection even when a
+// browser reports a frozen count for a live stream. Two skips and the third
+// tick measures, whatever the counter says.
 export const MESH_SKIP_MAX = 2;
 
 // MESH_STRIDE_MAX is the stride the governor may reach, and it carries the same
 // bound as the skip rule on purpose: MESH_SKIP_MAX skips between detections is
 // one detection in three ticks, so the two rules can not add up to a longer
 // wait. At a camera at thirty that is about ten detections a second, which is
-// the floor this file promises. The governor's own thresholds are unchanged.
+// the floor this file promises.
 export const MESH_STRIDE_MAX = MESH_SKIP_MAX + 1;
 
 // meshStrideFor is how many ticks one detection serves, from what the last
-// detection cost against the frame period. The thresholds are the ones the
-// engine already had, and the cap is MESH_STRIDE_MAX: a detection that costs
-// most of a frame period holds most of the clock, and every third tick is the
-// right answer for it. Three was already the governor's cap, so the governor
-// never starved the detector on its own — the repeat rule did, and it is the
-// one that had no bound. The cap is written as MESH_STRIDE_MAX and not as the
-// number three, so a change to MESH_SKIP_MAX can not leave the stride bound
-// behind.
+// detection cost against the frame period. The cap is MESH_STRIDE_MAX: a
+// detection that costs most of a frame period holds most of the clock, and every
+// third tick is the right answer for it. It is written as MESH_STRIDE_MAX and not
+// as the number three, so a change to MESH_SKIP_MAX can not leave the stride
+// bound behind.
 export function meshStrideFor(cost, period) {
   if (!(period > 0) || !(cost > 0)) return 1;
   if (cost > period * 0.9) return MESH_STRIDE_MAX;
@@ -1220,11 +1213,6 @@ function lookPotion(p, a) {
   pinchFace(p, maskGeo(a, p.canvas.width, p.canvas.height), POTION_PINCH);
 }
 
-// custom reads the knobs of the custom effect from the state.
-function custom() {
-  return state.cust;
-}
-
 // ------------------------------------------------------------ custom effect
 //
 // The custom effect is one set of knobs for the whole face: the height and the
@@ -1341,7 +1329,7 @@ function featureMoves(p, moves) {
 // stands: the pinch or bulge, the head width, the head height. A knob at its
 // neutral value does nothing at all.
 function lookCustom(p, a) {
-  const cfg = custom();
+  const cfg = state.cust;
   const W = p.canvas.width,
     H = p.canvas.height;
   const es = cfg.eyes / 100,

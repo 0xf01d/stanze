@@ -36,9 +36,8 @@
 // NPC_NAME_MAX are the two strings each one carries. All three are the bounds of
 // the scripting channel, declared once in `bounds.ts`: the host records a request
 // and this module draws it, and a figure the host kept must not be one the draw
-// refuses without either side saying so. The two rules themselves — `npcSlug`
-// and `npcCleanName` — are imported from the same file for the same reason: this
-// module used to keep a second copy and a comment saying the copies matched.
+// refuses without either side saying so. `npcSlug` and `npcCleanName` are
+// imported from there for the same reason.
 import { NPC_MAX, npcCleanName, npcSlug } from './bounds.js';
 import { clamp } from './util.js';
 export { NPC_MAX, npcCleanName, npcSlug };
