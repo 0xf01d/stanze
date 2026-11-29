@@ -298,6 +298,7 @@ const entries = [
   `export * as status from ${JSON.stringify(srcFile('status.ts'))};`,
   `export * as files from ${JSON.stringify(srcFile('files.ts'))};`,
   `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
+  `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
 ];
 
 // A module this harness knows about may not exist in the sources under test --

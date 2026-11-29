@@ -288,6 +288,7 @@ One JSON object per WebSocket text frame. Client to server:
 | Message | Fields |
 | --- | --- |
 | `join` | `room`, `mode` (`world` or `call`, read only when this join makes the room; anything else is refused with `unavailable`. The passphrase is never on the wire; a `pass` field from an old client is ignored) |
+| `ice` | `to` (the peer the relay credential is for; a live member of the same room, not this page. `ice` is answered once per connection with the `ice` frame below, and a frame naming nobody is refused `sealed-only`) |
 | `enc` | `to` (empty or `*` for the room), `b` (sealed description, candidate, name, chat, file or toggle state) |
 | `state` | – (an old client's clear toggles; accepted and dropped, never echoed) |
 | `admit` | `to` (the guest to let in; a frame from any page but the room's first joiner is dropped whole) |
@@ -301,6 +302,7 @@ Server to client:
 | --- | --- |
 | `joined` | `self`, `mode` (the room's kind), `admit` (this page's own seat and who holds the door), `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list |
 | `peer-joined`, `peer-left` | `peer`, `from` |
+| `ice` | `ice[]`: the credential for the pair the request named. One per connection, in the TURN REST form |
 | `admit` | `admit`: `right` (the page that may admit), `of` (one guest), `in` (whether that guest may speak). One frame per seat and never a list, so the record reaches the guests without a roster |
 | `enc` | `from`, `b` (forwarded verbatim) |
 | `error`, `pong` | `code` / – |
@@ -308,6 +310,15 @@ Server to client:
 The guest receives one item in `ice[]` per connection: a fresh, time-limited
 TURN credential in the TURN REST form (`timestamp:tag` username, HMAC-SHA1 with
 the shared secret). Nothing else is handed out.
+
+The credential is a portable UDP relay, so it is not minted for a socket that
+merely joined. It is minted for a pair the page names — `{"t":"ice","to":<peer>}`
+where that id is another live member of the same room — once per connection,
+after the page has proved that pair. The handshake is sealed and this server
+forwards it without decoding it, so "the pair proved itself" is not something it
+can check; the name is. A frame with no target, `""` or `*`, names no pair and is
+refused `sealed-only`, which is also the answer an old page gets. A second ask is
+refused `relay-exhausted`.
 
 ## Testing
 
@@ -325,8 +336,9 @@ produce byte-identical errors, an old `pass` field is ignored, a clear
 description is refused and
 never relayed while the same description inside `enc` arrives intact,
 `peer-left` arrives, a freed id is a new room, the room cap holds, cross-room
-relaying is dropped, oversized messages close the connection, and two peers
-connect directly and through the embedded relay with the issued credentials.
+relaying is dropped, an unnamed or wildcard relay ask is refused, oversized
+messages close the connection, and two peers connect directly and through the
+embedded relay with the issued credentials.
 
 Browser suites in `tools/` (each needs a server and a `playwright-core`):
 

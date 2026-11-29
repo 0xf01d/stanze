@@ -24,6 +24,10 @@ export const state = {
   room: '',
   name: '',
   ice: [],
+  // iceAsked is the one relay ask of this connection. The credential is minted
+  // for a named pair, so the ask happens at the first proven pair and never
+  // again: a second frame would be answered relay-exhausted anyway.
+  iceAsked: false,
   peers: new Map(),
   admins: new Set(), // the role list of the sealed claim; empty until one arrives
   camTrack: null,

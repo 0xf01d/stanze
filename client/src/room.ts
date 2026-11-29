@@ -481,6 +481,7 @@ export function leave(message) {
   state.room = '';
   state.self = null;
   state.ice = [];
+  state.iceAsked = false;
   state.fatal = '';
   state.reconnectDelay = 500;
   state.mic = false;
