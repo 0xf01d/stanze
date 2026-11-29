@@ -306,8 +306,7 @@ function asrPick(lang) {
   asr.lang = model.lang;
   store('asr.lang', model.lang);
   asrPaintLangRow();
-  const btn = $('menu-asr-btn');
-  if (btn) asrPaintEntry();
+  asrPaintEntry();
 }
 
 // asrCacheKey is a request that is only ever used as a key: file name and stamp,
@@ -505,9 +504,7 @@ function syncTaps(engine, tap, untap) {
 
 // asrSync follows the room: a recognizer for each guest inside, none for a guest
 // who waits or left.
-function asrSync() {
-  syncTaps(asr, asrTap, asrUntap);
-}
+const asrSync = () => syncTaps(asr, asrTap, asrUntap);
 
 // asrRetire takes the running model out of service at once. Its worker stays
 // two seconds for the recognizers that are still draining, and the entry holds
@@ -870,11 +867,8 @@ function omniUntap(id) {
   untapVoice(omni.recs, id);
 }
 
-// omniSync follows the room: a tap for each guest inside, none for a guest who
-// waits or left.
-function omniSync() {
-  syncTaps(omni, omniTap, omniUntap);
-}
+// omniSync follows the room the same way, over the worker's taps.
+const omniSync = () => syncTaps(omni, omniTap, omniUntap);
 
 // omniDown brings one block to mono 16 kHz with a box filter; the engine needs
 // nothing finer.

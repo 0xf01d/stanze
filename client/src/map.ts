@@ -1205,14 +1205,15 @@ async function overheadPaint(
   const actx = rows.getContext('2d');
   if (!actx) return null;
   actx.imageSmoothingEnabled = false;
-  for (const layer of over) kit.paint(actx, layer, await layerData(layer));
   // An above layer carries the scroll factor of the widest of its layers:
   // the band canvas is one canvas by design (a band is a band), so a factor
   // on one above layer moves the whole overhead paint with it rather than
-  // letting it drift against the floor.
+  // letting it drift against the floor. The widest is taken on the paint's own
+  // walk, so the layers are read once.
   let fsx = 1;
   let fsy = 1;
   for (const layer of over) {
+    kit.paint(actx, layer, await layerData(layer));
     const one = scrollOf(layer);
     if (one.sx > fsx) fsx = one.sx;
     if (one.sy > fsy) fsy = one.sy;

@@ -330,6 +330,15 @@ function stateWrite(data: Inbound): { n: string; v: string | number | boolean } 
   return v === undefined ? null : { n: key, v };
 }
 
+// spotOf reads the `x`/`y` of one message, or null when either is not a finite
+// number: every place a script names (a move, a figure) is dropped whole rather
+// than guessed at.
+function spotOf(data: Inbound): { x: number; y: number } | null {
+  const x = Number(data['x']);
+  const y = Number(data['y']);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
 // stateEntries bounds one `state`/`pstate` list: a key that does not match the
 // alphabet and a value that is not a scalar are dropped one by one, so one bad
 // entry does not cost the frame the rest of the table.
@@ -710,9 +719,8 @@ function scriptWrites(box: Box): MessageHandlers {
       // is the only thing that decides where the guest ends up, and `pos` is the
       // only way a place goes back the other way. A field that is not a finite
       // number is a move this page drops rather than guesses at.
-      const x = Number(data['x']);
-      const y = Number(data['y']);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const at = spotOf(data);
+      if (!at) return;
       // A speed the script did not name crosses as 0 and means "the walk", which
       // is the one thing both ends can agree on without a shared module: a map
       // that calls `moveTo(x, y)` is asking for a walk, and 0 is not a speed
@@ -721,8 +729,8 @@ function scriptWrites(box: Box): MessageHandlers {
       const speed =
         Number.isFinite(raw) && raw > 0 ? clamp(raw, PLAYER_SPEED_MIN, PLAYER_SPEED_MAX) : 0;
       const spot = {
-        x: Math.round(clamp(x, 0, PLAYER_POS_MAX)),
-        y: Math.round(clamp(y, 0, PLAYER_POS_MAX)),
+        x: Math.round(clamp(at.x, 0, PLAYER_POS_MAX)),
+        y: Math.round(clamp(at.y, 0, PLAYER_POS_MAX)),
         speed,
       };
       moves.push(spot);
@@ -895,9 +903,8 @@ function scriptNpcs(box: Box): MessageHandlers {
   const { npcs } = box;
   return {
     npc(data) {
-      const x = Number(data['x']);
-      const y = Number(data['y']);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const where = spotOf(data);
+      if (!where) return;
       // The id is slugged and the name cleaned by the one rule in `bounds.ts`,
       // the same functions `npcs.ts` draws with: the record this page keeps is
       // the figure the map draws, with no second copy to agree by inspection.
@@ -910,7 +917,7 @@ function scriptNpcs(box: Box): MessageHandlers {
       // moving or being renamed, not a new figure: a script that steers one on a
       // timer must not spend the cap on the same name. The cap counts figures.
       const at = npcs.findIndex((one) => one.id === id);
-      const spot = { id, name: name || id, x: Math.round(x), y: Math.round(y) };
+      const spot = { id, name: name || id, x: Math.round(where.x), y: Math.round(where.y) };
       if (at >= 0) npcs[at] = spot;
       else if (npcs.length < NPC_MAX) npcs.push(spot);
     },
