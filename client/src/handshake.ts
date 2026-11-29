@@ -900,7 +900,57 @@ function sealedOnApp(peer, b, seq) {
   sealedDispatchApp(peer, obj);
 }
 
+// WAITING_OK is the set of kinds a guest the room is still holding out may
+// still be handed. The dispatcher's waiting-room guard is the rule and this
+// list is the exception it names, so a kind a later change adds is refused to a
+// held peer by default instead of falling through to a handler that answers it.
+//
+// Every entry is here because the door itself needs it, and none of them is
+// room content:
+//
+//   the handshake  spake, spakeok, sdp, cand, name — the pair proves, negotiates
+//                  and labels itself before anybody is admitted, so the media
+//                  path exists the moment the seat does;
+//   the seat       held, admit, in, wait — the held page says it is outside, is
+//                  told the switch and told when the record changes, which is
+//                  the news it paints and nothing more;
+//   the door       gate, claim, kick — the passphrase the room is behind, the
+//                  role list, and the removal. `claim` has to arrive or a held
+//                  page can not tell an admin's `gate` or `kick` from any other
+//                  peer's: both are gated on isAdmin, which reads that list.
+//
+// Everything else is room content and stops here: chat, file, state, asr,
+// talks, lower, mute, handover, side, evt, st and the two questions. The map
+// channels keep their own `peer.waiting` check as well (mapstate.ts,
+// events.ts): one comparison each, and one channel handing a peer to another is
+// how #170 came about.
+//
+// gateq and claimq are deliberately NOT here. Both are questions whose answers
+// are room state — the room passphrase and the role list — and a pair that has
+// not been let in has no business asking: it learns the passphrase once, at its
+// own proof (sealedPassDone, and only when it is not waiting), and it is told
+// the role when it is admitted, because the claim is announced on every proved
+// pair when one arrives (adoptClaim → announceClaimAll).
+const WAITING_OK = new Set([
+  'spake',
+  'spakeok',
+  'held',
+  'admit',
+  'in',
+  'wait',
+  'gate',
+  'claim',
+  'kick',
+  'sdp',
+  'cand',
+  'name',
+]);
+
 function sealedDispatchApp(peer, obj) {
+  // The waiting room, in one place: a guest the room holds out hears no room
+  // content, and WAITING_OK is the named exception the door needs. Every arm
+  // below may therefore assume the peer is inside unless its kind is listed.
+  if (peer.waiting && !WAITING_OK.has(obj.k)) return;
   if (obj.k === 'sdp') {
     // A sealed description is the only kind this client sends. It arrives after
     // the keys, so no clear offer is ever made or accepted from here.
@@ -920,10 +970,6 @@ function sealedDispatchApp(peer, obj) {
   if (obj.k === 'spake' || obj.k === 'spakeok') sealedOnPassFrame(peer, obj);
   if (obj.k === 'name') {
     sealedSetName(peer, obj.n);
-  } else if ((obj.k === 'chat' || obj.k === 'file') && peer.waiting) {
-    // The server can not read a sealed line, so the room keeps this rule here:
-    // a guest that waits outside says nothing in the room and offers no file.
-    return;
   } else if (obj.k === 'chat') {
     state.chatRecv++;
     // The one cue the room had no sound for: a line from another guest.
@@ -933,7 +979,9 @@ function sealedDispatchApp(peer, obj) {
     // other guests and never itself.
     chatHeard(peerName(peer), String(obj.x || ''), Date.now());
   } else if (obj.k === 'asr') {
-    if (!peer.waiting) asrOnMessage(peer, obj);
+    // The waiting room is the guard at the top of this function now: a held
+    // guest's recognizer output never reaches here at all.
+    asrOnMessage(peer, obj);
   } else if (obj.k === 'state') {
     sealedOnState(peer, obj);
   } else if (obj.k === 'talks') {

@@ -165,4 +165,172 @@ const OTHER = '222222222222';
   mapstate.stReset();
 }
 
+// ---- the waiting room is the dispatcher's rule, and the door is its exception
+//
+// #170 taught the two map channels to read `peer.waiting` themselves and left
+// the dispatcher's guard covering only chat and file, so three kinds fell
+// through to handlers that answer the sender: `state` (a held pair's flags were
+// painted), `gateq` (the room passphrase was sealed back) and `claimq` (the
+// role list was). The passphrase is the one secret a held guest is meant to
+// have had to prove before it is told anything, and the role list is room state
+// it has no business with before the room decides it may know anything.
+//
+// The fix is one guard, named as a rule: WAITING_OK in handshake.ts holds the
+// kinds the door itself needs, and everything else stops at the dispatcher. The
+// seat frames are checked here too, so the release path is not left untested.
+{
+  const OUT = '444444444444';
+  const sent = [];
+  const sealer = globalThis.stanzePQ.seal;
+  // The sealer is the one seam that sees the plaintext of an outgoing frame.
+  globalThis.stanzePQ = {
+    ...globalThis.stanzePQ,
+    seal(json) {
+      const input = JSON.parse(json);
+      try {
+        const obj = JSON.parse(new TextDecoder().decode(client.sealed.b64d(input.pt)));
+        sent.push(obj);
+      } catch {
+        sent.push(null);
+      }
+      return JSON.stringify({ b: 'c2VhbGVk' });
+    },
+  };
+  state.ws = { readyState: 1, send: () => {} };
+
+  const kinds = (frameKinds) => sent.filter((obj) => obj && frameKinds.includes(obj.k)).length;
+
+  // A held pair that has proved the room: the state the dispatcher sees for a
+  // guest the room has not let in yet.
+  const held = pair(OUT);
+  held.pass = { id: 'pass', mine: 'mine', peerOk: true, finished: true, done: true };
+  held.waiting = true;
+  held.cam = true;
+  state.gate = { v: 'the-word', n: 1 };
+  state.auth = { n: 0, admins: [state.self], by: state.self, sig: 'c2ln' };
+
+  deliver(held.id, 1, { k: 'state', cam: false, mic: false });
+  check('a held pair\'s state frame leaves its flags untouched', held.cam === true && held.mic === true, {
+    cam: held.cam,
+    mic: held.mic,
+  });
+  deliver(held.id, 2, { k: 'gateq' });
+  check('a held pair is handed no gate frame', kinds(['gate']) === 0, {
+    frames: sent.map((obj) => (obj && obj.k) || '?'),
+  });
+  deliver(held.id, 3, { k: 'claimq' });
+  check('a held pair is handed no claim frame', kinds(['claim']) === 0, {
+    frames: sent.map((obj) => (obj && obj.k) || '?'),
+  });
+  check('a held pair spends no frame on any of the three', sent.length === 0, {
+    frames: sent.map((obj) => (obj && obj.k) || '?'),
+  });
+
+  // The same three frames from the same pair once the room has let it in: each
+  // lands, which is what proves the drop above was the waiting room and not a
+  // frame that could never have worked.
+  held.waiting = false;
+  sent.length = 0;
+  deliver(held.id, 4, { k: 'state', cam: false, mic: false });
+  check('an admitted pair\'s state frame paints its flags', held.cam === false && held.mic === false, {
+    cam: held.cam,
+    mic: held.mic,
+  });
+  deliver(held.id, 5, { k: 'gateq' });
+  check('an admitted pair is answered with the gate value', kinds(['gate']) === 1, {
+    frames: sent.map((obj) => (obj && obj.k) || '?'),
+  });
+  deliver(held.id, 6, { k: 'claimq' });
+  check('an admitted pair is answered with the claim', kinds(['claim']) === 1, {
+    frames: sent.map((obj) => (obj && obj.k) || '?'),
+  });
+  const answered = sent.find((obj) => obj && obj.k === 'gate');
+  check('the gate answer is the value the room holds', !!answered && answered.v === 'the-word', answered);
+
+  state.ws = null;
+  globalThis.stanzePQ.seal = sealer;
+}
+
+// ---- and the door still works while the room holds a peer out
+//
+// The guard is only worth having if the exception beside it is real: a held
+// guest still negotiates, still gets a label, still learns the switch it sits
+// behind, still hears the passphrase change and the role list that lets it read
+// the admin-gated frames at all, and a removal still reaches every page. One
+// observable per kind, every one through the dispatcher.
+{
+  const OUT = '555555555555';
+  const GONE = '666666666666';
+  const sent = [];
+  const sealer = globalThis.stanzePQ.seal;
+  const verify = globalThis.stanzePQ.idverify;
+  globalThis.stanzePQ = {
+    ...globalThis.stanzePQ,
+    idverify: () => JSON.stringify({ ok: true }),
+    seal(json) {
+      const input = JSON.parse(json);
+      try {
+        sent.push(JSON.parse(new TextDecoder().decode(client.sealed.b64d(input.pt))));
+      } catch {
+        sent.push(null);
+      }
+      return JSON.stringify({ b: 'c2VhbGVk' });
+    },
+  };
+  state.ws = { readyState: 1, send: () => {} };
+
+  // This page is itself in the waiting room, which is the one state in which a
+  // held peer's note has anybody to go to.
+  state.waiting = true;
+  const held = pair(OUT);
+  held.pass = { id: 'pass', mine: 'mine', peerOk: true, finished: true, done: true };
+  held.proven = true;
+  held.waiting = true;
+  held.pc = null;
+  held.name = '';
+  const gone = pair(GONE);
+
+  deliver(held.id, 1, { k: 'cand', c: 'candidate:1 1 udp 1 10.0.0.1 5000 typ host' });
+  check('a held pair still queues its ice candidate', (held.candEarly || []).length === 1, {
+    candEarly: (held.candEarly || []).length,
+  });
+  deliver(held.id, 2, { k: 'name', n: 'beta' });
+  check('a held pair is still labelled', held.name === 'beta', { name: held.name });
+
+  // The rest are admin news, so this pair is made an admin first: the state a
+  // held guest is in while the room is mid-move.
+  state.admins = new Set([state.self, held.id]);
+  state.auth = { n: 1, admins: [state.self, held.id], by: state.self, sig: 'c2ln' };
+  state.wait = { on: false, n: 0 };
+  state.waitingRoom = false;
+  deliver(held.id, 3, { k: 'wait', on: true, n: 1 });
+  check('a held pair is still told the waiting switch', state.wait.on === true && state.wait.n === 1, {
+    wait: state.wait,
+  });
+  state.gate = { v: 'old', n: 0 };
+  deliver(held.id, 4, { k: 'gate', v: 'new', n: 1 });
+  check('a held pair still hears a passphrase change', state.gate.v === 'new' && state.gate.n === 1, {
+    gate: state.gate,
+  });
+  // One step beyond the list this page holds, signed by an admin of it: the only
+  // shape a step with no chain behind it may arrive in.
+  deliver(held.id, 5, { k: 'claim', n: 2, admins: [state.self, held.id, '777777777777'], by: held.id, sig: 'c2ln' });
+  check('a held pair still hears the role list', state.auth.n === 2, { auth: state.auth });
+  deliver(held.id, 6, { k: 'held' });
+  check('a held note still reaches its handler', (held.heldAsks || 0) >= 1, {
+    heldAsks: held.heldAsks,
+  });
+  deliver(held.id, 7, { k: 'kick', of: GONE });
+  check('a removal still lands while the sender waits', !state.peers.has(GONE), {
+    gone: gone.id,
+    left: [...state.peers.keys()],
+  });
+
+  for (const timer of held.heldTimers || []) clearTimeout(timer);
+  state.waiting = false;
+  state.ws = null;
+  globalThis.stanzePQ.seal = sealer;
+  globalThis.stanzePQ.idverify = verify;
+}
+
 report();
