@@ -296,10 +296,13 @@ export function sealedRestart(peer, resend) {
   peer.passHold = [];
   peer.ctlPending = [];
   fileDropPeer(peer);
-  if (peer.pc) {
-    peer.pc.close();
-    peer.pc = null;
-  }
+  if (peer.pc) peer.pc.close();
+  peer.pc = null;
+  // The transceivers and their state go with the connection they described:
+  // `preparePeer` returns early on a truthy `tx`, so a restart that kept it
+  // would make the next prepare a no-op and leave the new connection with no
+  // media on it.
+  Object.assign(peer, { tx: null, sealed: false, prepareHeld: false, askedKey: false });
   if (peer.tile) peer.tile.dataset.sas = '';
   sealedSetE2E(peer, 'new');
   if (resend) sealedSendPub(peer).catch(() => {});
