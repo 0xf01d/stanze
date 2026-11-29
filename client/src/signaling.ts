@@ -158,9 +158,18 @@ export function handle(msg) {
       // only thing that sets the mode, so the reconnect path lands in the same
       // app the first join did.
       adoptRoomMode(msg.mode);
-      // The join frame carries this page's own seat: whether the room lets it in
-      // and which page holds the door. It is the server's record and the only
-      // answer the page acts on, so it is applied before the first paint.
+      // A new socket is a new peer id, so the admission record of the last join
+      // says nothing about this one. The clear, and the held default beside it,
+      // are the state BEFORE this frame and never the answer to it: they are
+      // written here, in that order, so the frame below has the last word.
+      resetAdmission();
+      state.waiting = true;
+      // And then the frame answers, once. The seat it carries is the server's
+      // record of this page and the only writer of it: `in: true` is the room
+      // inside now, and `in: false` — or no seat at all, which leaves the two
+      // statements above standing — is held. The door inside that same seat is
+      // kept even when the page is held, because `doorId` is what lets a held
+      // page knock instead of waiting for a member to notice it (issue #182).
       if (msg.admit) applySeat(msg.admit.of, msg.admit.right, msg.admit.in);
       // The room is seated, so this page is no longer making one: a reconnect
       // asks for no kind at all. And this browser has now been inside it, which
@@ -174,14 +183,10 @@ export function handle(msg) {
       if (state.notice === 'connection lost, reconnecting') say('');
       // Every join is a new socket and a new peer id, so the role and the
       // switch start from nothing here: both are sealed commits that arrive
-      // over the pairs, and this page begins held outside the room.
+      // over the pairs. This page's own seat is not one of them, and it was
+      // written above from the frame itself.
       state.auth = { n: -1, admins: [], by: '', sig: '' };
       setAdmins([]);
-      // The admission record is the server's, and every join is a new socket, so
-      // the seats of the last one say nothing about this one: the page starts
-      // held outside and waits for the seat its own join frame carries.
-      resetAdmission();
-      state.waiting = true;
       asrProbe();
       omniProbe();
       // Discovery is the room's own and never the server's: one broadcast
