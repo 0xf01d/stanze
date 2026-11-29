@@ -486,6 +486,13 @@ function authorText(bag: Record<string, any>, name: string, lower: string): stri
   return typeof said === 'string' ? said.trim() : '';
 }
 
+// capacityOf is the cap an author put on an area, under the two spellings a map
+// may use for it, or `fallback` for one that names neither.
+function capacityOf(bag: Record<string, any>, fallback: any): any {
+  if (bag['maxUsers'] !== undefined) return bag['maxUsers'];
+  return bag['capacity'] !== undefined ? bag['capacity'] : fallback;
+}
+
 // zoneFromObject is one object of an object layer as a zone, or null for a
 // decoration. Every author word to runtime field mapping of §7 is here and
 // nowhere else; a property with no WorkAdventure equivalent is ignored.
@@ -513,7 +520,7 @@ function zoneFromObject(obj: any): any | null {
     // meeting room is a plain area that carries no talk.
     kind: zoneKindOf(bag, wa, personal),
     proximity: bag['proximity'],
-    capacity: bag['maxUsers'] !== undefined ? bag['maxUsers'] : bag['capacity'],
+    capacity: capacityOf(bag, undefined),
     rects: zoneRectsOf(obj),
     exit: authorText(bag, 'exitUrl', 'exiturl'),
     start: bag['start'] === true || bag['start'] === 'true',
@@ -745,27 +752,17 @@ function wamZones(doc: any): any[] {
       kind = 'meeting';
     const users = bag['maxUsersInAreaPropertyData'];
     // A `.wam` area carries the same web page an object layer does, and the
-    // same two author words: the URL, and when it opens. `zones.ts` applies the
+    // same two author words, read by the same helper. `zones.ts` applies the
     // allowlist, so a placeholder or a refused scheme is a zone with no page.
-    const website = bag['openWebsite'] !== undefined ? bag['openWebsite'] : bag['openwebsite'];
-    const websiteTrigger =
-      bag['openWebsiteTrigger'] !== undefined
-        ? bag['openWebsiteTrigger']
-        : bag['openwebsitetrigger'];
     out.push({
       id: area.id || area.name,
       name: bag['label'] || bag['name'] || area.name || area.id,
       kind,
       proximity: bag['proximity'],
-      capacity:
-        bag['maxUsers'] !== undefined
-          ? bag['maxUsers']
-          : bag['capacity'] !== undefined
-            ? bag['capacity']
-            : users && users.maxUsers,
+      capacity: capacityOf(bag, users && users.maxUsers),
       rects: [areaRect(area)],
-      page: typeof website === 'string' ? website.trim() : '',
-      pageTrigger: typeof websiteTrigger === 'string' ? websiteTrigger.trim() : '',
+      page: authorText(bag, 'openWebsite', 'openwebsite'),
+      pageTrigger: authorText(bag, 'openWebsiteTrigger', 'openwebsitetrigger'),
     });
   }
   return out;

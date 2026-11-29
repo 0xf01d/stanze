@@ -384,20 +384,15 @@ export class Follow {
     // this follow: both end it on the tick that sees it, so the walker is never
     // handed two plans.
     if (held || walker.goalAt) return this.endWith(held ? 'hand' : 'foreign', target, self);
-    if (!target) {
-      // The guest is gone. The walk that was following them goes with them, so a
-      // guest that walked out of the room does not drag a follower across the
-      // map to the last place it stood.
-      walker.stop();
-      return this.endWith('beyond', target, self);
-    }
+    // The guest is gone: the walk that was following them goes with them, so a
+    // guest that walked out of the room does not drag a follower across the map
+    // to the last place it stood.
+    if (!target) return this.giveUp('beyond', target, self, walker);
     const gap = Math.hypot(target.x - self.x, target.y - self.y);
     // A place that is not a number is a frame this page can not judge, and a
     // guest a whole map away is a chase and not a follow: see FOLLOW_MAX_PX.
-    if (!Number.isFinite(gap) || gap > FOLLOW_MAX_PX) {
-      walker.stop();
-      return this.endWith('reach', target, self);
-    }
+    if (!Number.isFinite(gap) || gap > FOLLOW_MAX_PX)
+      return this.giveUp('reach', target, self, walker);
     // A route this follow did not plan is somebody else's — a tap on the floor,
     // or a walk a person started — and it wins: the follow ends instead of
     // overwriting a place the guest at this page asked to walk to.
@@ -421,10 +416,7 @@ export class Follow {
     // right answer for a tap on a wall, which asks to walk as close as the map
     // allows, and the wrong one here: it would walk the follower to a wall and
     // stand it there for ever. So the follow ends instead.
-    if (!free(nav, at.cx, at.cy)) {
-      walker.stop();
-      return this.endWith('refused', target, self);
-    }
+    if (!free(nav, at.cx, at.cy)) return this.giveUp('refused', target, self, walker);
     const tile = at.cx + ',' + at.cy;
     // The skip: the guest has not left the tile the last plan was aimed at, and
     // that plan either left a route being walked or found nothing left to walk.
@@ -445,10 +437,7 @@ export class Follow {
     // to, and a follow of it would be a search every budget for ever. `Walker.step`
     // already re-plans a route it stalls on; this is the other half, for a cut the
     // walk can never reach. The follow ends, and says so on the note line.
-    if (this.stalled(self, tile, walker)) {
-      walker.stop();
-      return this.endWith('far', target, self);
-    }
+    if (this.stalled(self, tile, walker)) return this.giveUp('far', target, self, walker);
     this.from = { x: self.x, y: self.y };
     const points = findPath(nav, self, target);
     this.at = now;
@@ -459,17 +448,11 @@ export class Follow {
     // No route at all: the guest is behind a wall this map has no way round, or
     // off a part of the map the router refuses. The follow ends, the walker is
     // stopped where it stands, and the note says why.
-    if (!points) {
-      walker.stop();
-      return this.endWith('blocked', target, self);
-    }
+    if (!points) return this.giveUp('blocked', target, self, walker);
     // The give-up rule again, on the plan that did produce a route: a route from a
     // place the walker has not left, to a guest that has not moved tile, that the
     // walk still could not take, is a plan that failed.
-    if (this.stalled(self, tile, walker)) {
-      walker.stop();
-      return this.endWith('far', target, self);
-    }
+    if (this.stalled(self, tile, walker)) return this.giveUp('far', target, self, walker);
     const route = stopShort(self, points, target, park);
     if (!route.length) {
       // As close as a route can take it without walking into the guest: stand.
@@ -510,6 +493,14 @@ export class Follow {
     this.end = '';
     this.out = !inEarshot(gap, this.reach);
     return { step, end: '', out: this.out };
+  }
+
+  // giveUp ends the follow on one word and stops the walker where it stands:
+  // every end of a walk is these two, and a wall, an unreachable cut and a guest
+  // that is gone all end it the same way.
+  private giveUp(end: FollowEnd, target: Spot | null, self: Spot, walker: WalkTarget): FollowOut {
+    walker.stop();
+    return this.endWith(end, target, self);
   }
 
   // endWith stops the follow on the word given and answers the tick with it. The
