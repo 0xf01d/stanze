@@ -26,7 +26,7 @@ import { Guest, Point, Proximity } from './proximity.js';
 import { onPodium } from './megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
 import { Follow, FOLLOW_GAP_PX } from './follow.js';
-import { Zone, ZoneGrid, ZoneWatch } from './zones.js';
+import { Zone, ZoneGrid, ZoneWatch, audienceZone } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from './navapi.js';
@@ -63,6 +63,7 @@ import {
   statusFlags,
 } from './positions.js';
 import { layoutStage, ownTile, paintRowPart, paintStatusFor, rowOf } from './tiles.js';
+import { setMicPlace } from './devices.js';
 import { updateCount } from './host.js';
 import { statusMark, statusOf } from './status.js';
 import {
@@ -616,6 +617,11 @@ export function worldLeave(keep = false) {
   // The stage of the old map goes with it: a voice reachable there must not still
   // be reachable in the next room.
   forgetVoiceReach();
+  // A place that held the microphone is a place this page is no longer standing
+  // in, so the hold goes with the map: the guest's own choice is what is left.
+  // A move inside the room keeps the flag, because the guest is still a guest of
+  // the same room and the next tick judges the new map's areas from scratch.
+  if (!keep) setMicPlace(false);
   playerReset();
   // A hold and an offer belong to the map that took them: the keys come back and
   // the button goes away with the room, so a guest who walks out of a map is not
@@ -1098,6 +1104,12 @@ function step() {
   zonesToScript(walked.enter, walked.leave);
   const zoneIds = watch ? watch.ids() : [];
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
+  // The audience area's own half: a guest standing in one is listen-only, so the
+  // place holds its microphone off and gives it back when it walks out. It is
+  // read here, from the same hit test the walk just made, and not from a stored
+  // flag, because it is a place and not a preference — a map may be reloaded
+  // under the guest's feet and the next tick is the truth.
+  setMicPlace(!!zones && zones.at(walker.x, walker.y).some((zone) => audienceZone(zone)));
   const peers = [...state.peers.values()];
   // The judgement, on the exact places: this page and every remote at the
   // place its last frame named, with every area counted once. A peer on another

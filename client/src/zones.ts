@@ -29,16 +29,28 @@ export const ZONE_CLASS = 'zone';
 // judge knows meeting and silent and treats a desk like any other area), it is
 // here because a route pays to cross one (issue #17). A speaker zone is the
 // podium, and its rule is not a distance at all: a guest standing in one is
-// heard across the map, one way, which is the megaphone of `megaphone.ts`. A
-// kind the table does not know is a plain area.
+// heard across the map, one way, which is the megaphone of `megaphone.ts`. An
+// audience zone is the other half of that pair: a guest standing in one is
+// listen-only, it hears the podium from any distance and its own microphone is
+// not sent while it stands there. A kind the table does not know is a plain
+// area.
 export const SPEAKER_KIND = 'speaker';
-export const ZONE_KINDS = ['meeting', 'silent', 'desk', SPEAKER_KIND] as const;
+export const AUDIENCE_KIND = 'audience';
+export const ZONE_KINDS = ['meeting', 'silent', 'desk', SPEAKER_KIND, AUDIENCE_KIND] as const;
 
 // speakerZone is the one predicate the megaphone rule reads. It takes the kind
 // of a zone and not a word a page sent: the kind comes off the map, through
 // `map.ts`, and is checked against ZONE_KINDS above before it survives.
 export function speakerZone(zone: { kind: string }): boolean {
   return !!zone && zone.kind === SPEAKER_KIND;
+}
+
+// audienceZone is the same question for the other half of a podium: this zone
+// is a place whose guests listen and do not speak. The rule that reads it is
+// `megaphone.ts` `hearsAudience`; this file only says the word is a kind, so a
+// map can not reach either rule with a spelling the table does not carry.
+export function audienceZone(zone: { kind: string }): boolean {
+  return !!zone && zone.kind === AUDIENCE_KIND;
 }
 
 // DEFAULT_PROXIMITY is the bubble of a zone that names none: WorkAdventure's
