@@ -44,15 +44,9 @@ const SHELL_DEPTH = 0.26;
 // The share of the frame size the shading sheet is drawn at.
 const SHEET_SCALE = 0.55;
 
-// The one clamp of an already bounded share: `clamp` in `util.ts` for a band
-// that is not zero to one, and this for the one that is.
-function clamp01(v: number) {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
 // ramp is a smooth step from a to b, and it reads backwards when b is below a.
 function ramp(a: number, b: number, v: number) {
-  const t = clamp01((v - a) / (b - a));
+  const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 }
 
@@ -822,7 +816,7 @@ function shellColour(nx: number, ny: number, nz: number, a: number) {
   const diff = Math.max(0, ndl);
   const ndh = Math.max(0, nx * HX + ny * HY + nz * HZ);
   const spec = Math.pow(ndh, 60) * 0.55;
-  const rim = Math.pow(clamp01(1 - nz), 3) * 0.24;
+  const rim = Math.pow(clamp(1 - nz, 0, 1), 3) * 0.24;
   // The light is kept off the top of the scale, so the curve of the shell and
   // the ridge of the nose stay visible and the white does not clip.
   const lit = (0.17 + 0.9 * diff) * a;

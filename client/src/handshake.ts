@@ -187,15 +187,21 @@ function sealedMaybeInitiate(peer) {
   sealedInitiate(peer).catch(() => sealedRefuse(peer, 'handshake failed'));
 }
 
+// closePc drops a pair's connection. The four lines were spelled at every
+// refusal, and one of them forgotten is a pair that keeps a socket it was told
+// to lose.
+function closePc(peer) {
+  if (!peer.pc) return;
+  peer.pc.close();
+  peer.pc = null;
+}
+
 // sealedRefuse closes a pair for good: a relay that strips the identity fields
 // would otherwise leave a working pair with no authentication.
 function sealedRefuse(peer, why) {
   if (!state.peers.has(peer.id)) return;
   state.identityFailures++;
-  if (peer.pc) {
-    peer.pc.close();
-    peer.pc = null;
-  }
+  closePc(peer);
   wipeKeys(peer);
   sealedSetE2E(peer, 'failed');
   say(shortPeer(peer.id) + ' ' + why + '; the link stays closed');
@@ -217,10 +223,7 @@ function sealedGapReset(peer) {
     sealedRefuse(peer, 'keeps losing sealed frames');
     return;
   }
-  if (peer.pc) {
-    peer.pc.close();
-    peer.pc = null;
-  }
+  closePc(peer);
   sealedRestart(peer, true);
   say(shortPeer(peer.id) + ': one sealed frame went missing, so the link starts again');
 }
@@ -234,10 +237,7 @@ export function sealedRefusePass(peer) {
   // the identity pins, so it closes the pair without touching the pin count.
   if (!state.peers.has(peer.id)) return;
   peer.passFailed = true;
-  if (peer.pc) {
-    peer.pc.close();
-    peer.pc = null;
-  }
+  closePc(peer);
   wipeKeys(peer);
   sealedSetE2E(peer, 'failed');
   say(shortPeer(peer.id) + ' does not know the room passphrase; the link stays closed');
@@ -296,8 +296,7 @@ export function sealedRestart(peer, resend) {
   peer.passHold = [];
   peer.ctlPending = [];
   fileDropPeer(peer);
-  if (peer.pc) peer.pc.close();
-  peer.pc = null;
+  closePc(peer);
   // The transceivers and their state go with the connection they described:
   // `preparePeer` returns early on a truthy `tx`, so a restart that kept it
   // would make the next prepare a no-op and leave the new connection with no
