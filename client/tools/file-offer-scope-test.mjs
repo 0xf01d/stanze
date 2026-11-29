@@ -67,9 +67,6 @@ const OVER = 2 * 1024 * 1024 * 1024;
 // The socket, recorded. `send` is the one place a frame leaves the page
 // (`menu.ts`), and every frame is JSON, so the capture reads what the relay would.
 const frames = [];
-const capture = () => {
-  frames.length = 0;
-};
 const sent = () => frames.map((raw) => JSON.parse(raw));
 
 // Node has a WebSocket class of its own and its OPEN is read only, so the capture
@@ -197,6 +194,21 @@ const rows = () => element('chat-log').children.length;
   check('an offer over the ceiling writes no frame', offers().size === 0, [...offers()]);
   check('and no offer of this page exists', state.files.size === 0, state.files.size);
   check('and no row is drawn for it', rows() === 0, rows());
+
+  // The exact edge the issue names: FILE_MAX + 1 is refused before the transfer id
+  // exists, while exactly FILE_MAX is offered. Without the arm this is the pair of
+  // checks that separates "a million" from "unbounded".
+  files.fileOffer(file(CEILING + 1));
+  check('an offer of one byte over the ceiling writes no frame either', offers().size === 0, [
+    ...offers(),
+  ]);
+  check('and it leaves no offer of this page', state.files.size === 0, state.files.size);
+  files.fileOffer(file(CEILING));
+  check(
+    'an offer of exactly the ceiling is offered to the pair',
+    offers().get(ALPHA) === 1 && state.files.size === 1,
+    { frames: [...offers()], offers: state.files.size },
+  );
 
   // A stream is a file of no known size on the wire: `Number.isSafeInteger` already
   // refused it, and the ceiling must not turn that refusal into a record either.
