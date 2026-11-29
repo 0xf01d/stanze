@@ -21,12 +21,15 @@ import { paintState, refreshCodeCard } from './gate.js';
 // ------------------------------------------------------------- identity and pins
 //
 // The long-term identity is Ed25519 and signing only: never a KDF input, never
-// static ECDH, never a KEM. It never reaches localStorage or a cookie, and it
-// does not reach the server in the clear: a page from before issue #226 put its
-// public half in the key bundle, which is base64 and not sealed, so it went to
-// every guest in the room and to the relay. It now crosses under the pair's
-// curtain (curtain.ts), sealed to the one peer it belongs to, and the relay
-// reads none of it. Two shapes, and both outlive the page:
+// static ECDH, never a KEM. It never reaches localStorage or a cookie. A page
+// from before issue #226 put its public half in the key bundle, which is base64
+// and not sealed, so it went to every guest in the room and to the relay. It now
+// crosses under the pair's curtain (curtain.ts), sealed to the one peer it
+// belongs to, and the relay reads none of it — unless this page has no WebCrypto
+// X25519, in which case it cannot derive a curtain, has nowhere else to put the
+// key, and sends it in the bundle in base64 exactly as before #226: the relay
+// and the room read it, and a pair across that change never starts. Two shapes,
+// and both outlive the page:
 //
 //   webcrypto  the key the page signs with is a non-extractable WebCrypto
 //              handle, so no script can export it. A handle cannot be handed to

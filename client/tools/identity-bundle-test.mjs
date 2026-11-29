@@ -27,11 +27,14 @@
  * a frame one page sends is handed to the other exactly as the socket would.
  *
  * NOT PROVED HERE: that a browser's `crypto.subtle` X25519 agrees with this
- * runtime's (node uses the same OpenSSL). The mixed-room case is a deliberate
- * asymmetry, not an untested one: a page from before this change puts `id` in
- * its bundle and is answered on it, while an old page refuses a bundle that has
- * no identity, so a room pairs across the change only when both ends are new.
- * app.js is served under one build query, so that window is a reload.
+ * runtime's (node uses the same OpenSSL). The mixed-room case is a deadlock, not
+ * an untested fallback: a page from before this change - or with no WebCrypto
+ * X25519 - puts `id` in its bundle and is taken on it, but a page that derives
+ * the curtain finds that identity and sends none of its own, so the old page
+ * holds the hello for an identity that never comes and the pair stays unkeyed.
+ * `curtain-fallback-test.mjs` measures that; this file only shows that two pages
+ * of the same build pair. app.js is served under one build query, so the window
+ * in which the two shapes meet is a reload.
  *
  * Run against the tree before the change with PAIR_SRC, and the block that says
  * the bundle carries no identity fails first: that is the reading of the issue.
@@ -239,10 +242,12 @@ const BOB = page('999999999999', 2);
 // ------------------------------------------------------------ the fallback
 {
   // A browser with no WebCrypto X25519 keeps the old shape rather than losing
-  // its call. What decides that is the probe, and it has to be a real probe of
-  // the operation the curtain needs: a page that guessed "yes" would send a
-  // bundle with no identity and then fail to derive the key that carries it, and
-  // the pair would never start.
+  // its call against another such page. What decides that is the probe, and it
+  // has to be a real probe of the operation the curtain needs: a page that
+  // guessed "yes" would send a bundle with no identity and then fail to derive
+  // the key that carries it, and the pair would never start. The price of the
+  // old shape - the key in the clear bundle, and no pair across the change - is
+  // measured in curtain-fallback-test.mjs.
   const { probeCurtain } = client.curtain || {};
   if (!probeCurtain) {
     // The tree before the change has no curtain at all, which is the finding.

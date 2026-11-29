@@ -43,7 +43,7 @@ module in `src` has no row yet.
 | [src/signaling.ts](src/signaling.ts) | 261 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 400 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 1446 | The room gate: the passphrase, the member list and the sealed claims. |
-| [src/claimchain.ts](src/claimchain.ts) | 460 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
+| [src/claimchain.ts](src/claimchain.ts) | 490 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
@@ -68,13 +68,13 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1324 | The post-quantum handshake of a pair. |
-| [src/curtain.ts](src/curtain.ts) | 133 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
-| [src/curtain.ts](src/curtain.ts) | 133 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/handshake.ts](src/handshake.ts) | 1342 | The post-quantum handshake of a pair. |
+| [src/curtain.ts](src/curtain.ts) | 145 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/curtain.ts](src/curtain.ts) | 145 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
-| [src/identity.ts](src/identity.ts) | 800 | The pinned identity of a peer and its fingerprint rows. |
+| [src/identity.ts](src/identity.ts) | 803 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
 | [src/bans.ts](src/bans.ts) | 122 | The bans this browser holds, keyed by the fingerprint a peer proved, read before a pair is given keys. |
 | [src/wasm.ts](src/wasm.ts) | 247 | Loading the post-quantum module, and its self test. |

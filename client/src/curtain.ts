@@ -25,6 +25,17 @@ import { b64d, b64e } from './sealed.js';
 // scalar. A third page in the room derives something else from the same bytes.
 // The identity crosses under that, one small frame each way, before the hello.
 //
+// The fallback is not free, and the shape of it is the whole of the mistake this
+// file used to make in prose. A page whose WebCrypto has no X25519 cannot derive
+// `K`, so it has nowhere to put the identity but the bundle: it sends the
+// long-term Ed25519 key in base64, in the pre-#226 shape, and the relay reads it.
+// Its own call still runs against another such page - the old shape on both
+// sides is the old handshake - but a pair split across the change does not run
+// at all: the fallback page never sends `idv` and never learns an identity, so
+// the curtain page's hello is held for an identity that will not come, and
+// nothing refuses, speaks or counts. Measured in
+// client/tools/curtain-fallback-test.mjs; the deadlock is filed, not fixed here.
+//
 // The scalar is a raw 32 byte X25519 private key. WebCrypto wants a PKCS8 DER,
 // and the wrapper is fixed, so it is written out once here.
 const X25519_PKCS8 = '302e020100300506032b656e04220420';
@@ -53,9 +64,10 @@ function pkcs8FromScalar(scalar: Uint8Array): Uint8Array {
 // It is a promise, and `sealedSendPub` awaits it, for a reason that matters: a
 // page that guessed "yes" and was wrong would emit a bundle with no identity and
 // then fail to derive the key that carries it, and the pair would never start.
-// The trade is the one the issue asks for last — no browser loses its call over
-// this — so a page that cannot derive says so before it opens the bundle, and
-// falls back to the old shape instead.
+// A page that says "no" keeps its own call against another such page, at the
+// price named at the top of this file — the identity back in the clear bundle,
+// and no pair across the change at all. Neither answer loses a call between two
+// pages of the same build, and that is the whole of what the trade buys.
 let curtainProbe: Promise<boolean> | null = null;
 
 // probeCurtain is the question itself, as a function of a `subtle`: true when

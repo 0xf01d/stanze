@@ -40,9 +40,14 @@ import { legalPeerId } from './config.js';
 // 12 KiB is chosen from the relay's own arithmetic rather than guessed: a 12 KiB
 // plaintext pads to 16 KiB, AES-GCM adds 28 bytes, and base64 of that is about
 // 21.9 KiB -- a fifth of ENC_MAX, which leaves the rest of the frame (the step
-// repeated on top, the counters) and a whole slice of slack. At the longest
-// legal roster a link is ~2.1 KiB, so a slice still carries five of them, and at
-// a two-admin step it carries the 32-link cap instead.
+// repeated on top, the counters) and a whole slice of slack.
+//
+// What one slice carries is measured, not estimated. The widest legal link -- a
+// 64-id roster, 64 real 24-character fingerprints, an 88-character signature and
+// a 44-character key, which is what a real signer makes -- encodes to 2885
+// bytes, so a slice holds four of them (12288 / 2885 = 4.26) and not five, with
+// 748 bytes to spare. At a two-admin step a link is 323 bytes, so CHAIN_SLICE is
+// the cap that bites there rather than the bytes.
 export const SLICE_BYTES = 12 * 1024;
 
 // CHAIN_SLICE is the most links one slice carries, whatever their size, so the
@@ -57,12 +62,19 @@ export const CHAIN_STEPS = 128;
 
 // CHAIN_SLICES is the most slices one claim may be spread over, which is what
 // bounds the assembly buffer a single peer can open here. It is derived from the
-// two caps above rather than picked: 128 steps at 32 links a slice is four
-// slices at best, and at the longest roster five links a slice is 26, so 32
-// leaves room for a roster-heavy room without ever being the limit that hides a
-// chain. A chain that really would need more than 32 slices is longer than
-// CHAIN_STEPS and refused as too long, which is a stated limit and not a silent
-// truncation.
+// two caps above rather than picked, and the arithmetic is the measured one: 128
+// steps at four widest links a slice is exactly 32 slices (128 / 4 = 32), and at
+// a two-admin step the 32-link cap is what bites, so 128 steps are four slices
+// there. The widest honest chain therefore lands on the cap with no room to
+// spare, which is a fact about the shape of a 128-link run and not slack: the
+// cap is exactly the number of slices the longest chain the room allows needs.
+//
+// It is not a silent truncation. `claimSlices` cuts a list it can not fit into
+// CHAIN_SLICES slices and answers nothing at all, the same empty answer
+// `claimFor` gives, so `claimFrames` falls back to the step alone instead of
+// announcing a short run with a top the receiver can never reach. A chain is
+// only ever cut by this if it is longer than CHAIN_STEPS, which `claimNext` and
+// `linksOf` refuse before it gets here.
 export const CHAIN_SLICES = 32;
 
 // CHAIN_BYTES is the most link text one assembly may hold: what the sender's own
@@ -72,8 +84,9 @@ export const CHAIN_SLICES = 32;
 // that gap is the whole of #219: a count bound on the receiver against a size
 // bound on the sender let 32 slices of 128 widest links park 11.8 MB of parsed
 // link text for 3 MB of relayed base64. 384 KiB is also what an honest chain at
-// its widest really costs (128 links at the longest legal roster is ~367 KB in
-// 32 slices), so this is the shape of the cut and not a tightening of it.
+// its widest really costs (128 links at the longest legal roster measured
+// 369 426 bytes of link text in 32 slices), so this is the shape of the cut and
+// not a tightening of it.
 export const CHAIN_BYTES = SLICE_BYTES * CHAIN_SLICES;
 
 // FW_FP is the shape of an identity fingerprint: 100 bits of the identity hash
@@ -340,6 +353,19 @@ export function claimFor(top: Top): Link[] {
 // most SLICE_BYTES of plaintext and CHAIN_SLICE links. The cut is by measured
 // bytes on the encoded link, so a slice of long rosters is shorter than one of
 // two-admin steps and both fit the same frame budget.
+//
+// It refuses rather than truncates. A list that does not fit in CHAIN_SLICES
+// slices answers nothing at all -- the same empty answer claimFor gives -- so a
+// caller can not send a prefix of a run and announce a top the receiver will
+// never reach: `chainWalk` anchors on link 0 and needs the run whole, so a cut
+// run is not a shorter chain, it is a frame every receiver throws away while the
+// room sits still. `claimFrames` turns the empty answer into the step-alone
+// frame, which is what the page can actually vouch for.
+//
+// No honest chain reaches that refusal: CHAIN_STEPS links at the widest legal
+// link are exactly CHAIN_SLICES slices, and `claimNext`/`linksOf` refuse a run
+// over CHAIN_STEPS before it is ever cut. The refusal exists so that the cap can
+// not become a silent drop if either of those numbers moves.
 export function claimSlices(links: Link[]): Link[][] {
   const out: Link[][] = [];
   if (!Array.isArray(links) || !links.length) return out;
@@ -356,7 +382,11 @@ export function claimSlices(links: Link[]): Link[][] {
     }
     out.push(slice);
   }
-  return out;
+  // Every link in the list has to be in some slice. A single link larger than
+  // SLICE_BYTES is put in a slice of its own by the loop above (the byte check
+  // only breaks a slice that already holds one), so a short answer here can only
+  // mean the list ran out of slices, and that is the cut this refuses.
+  return at === links.length ? out : [];
 }
 
 // ------------------------------------------------------------- an assembly

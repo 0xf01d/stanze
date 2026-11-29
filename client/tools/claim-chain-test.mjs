@@ -271,4 +271,111 @@ function adopt(peer, obj) {
   check('an unrooted room still has no anchor (part 2)', state.auth.n === -1, state.auth.n);
 }
 
+// --------------------------- 7. the slice arithmetic, measured, and the cut
+//
+// The two comments on SLICE_BYTES/CHAIN_SLICES say a widest legal link is 2885
+// bytes, that a slice holds four of them and that 128 such links are exactly 32
+// slices -- not the "five links, room to spare" they used to claim. Those are
+// measurements of this code and not of a note, so they are asserted here: if a
+// link grows a field, the comment is wrong before this test is.
+//
+// The second half is the refusal. `claimSlices` used to stop at CHAIN_SLICES and
+// answer what it had, which is a prefix of a run: unverifiable at every receiver
+// and announced as a whole one. It answers nothing now, and the gate falls back
+// to the step-alone frame.
+{
+  const poolIds = [];
+  const poolFps = [];
+  for (let i = 0; i < 61; i++) {
+    poolIds.push((0x100000 + i).toString(16).padStart(12, '0'));
+    poolFps.push(fpOf(mkid()));
+  }
+  // The widest link a real signer makes: 64 ids, 64 real 24-character
+  // fingerprints, a real 88-character signature over a real 44-character key.
+  const widestFor = (n) =>
+    linkFor(
+      n,
+      [ROOT, ADMIN, (0x200000 + n).toString(16).padStart(12, '0'), ...poolIds],
+      [ROOT_FP, ADMIN_FP, fpOf(mkid()), ...poolFps],
+      ADMIN_PUB,
+      ADMIN,
+    );
+
+  const one = widestFor(1);
+  const linkBytes = JSON.stringify(one).length + 1;
+  check('a 64-roster link with real fingerprints is legal', chain.linkOf(one) !== null, linkBytes);
+  check('the widest legal link measures 2885 bytes', linkBytes === 2885, linkBytes);
+  check(
+    'so one slice holds four of them and not five',
+    Math.floor(chain.SLICE_BYTES / linkBytes) === 4,
+    { sliceBytes: chain.SLICE_BYTES, linkBytes, exact: chain.SLICE_BYTES / linkBytes },
+  );
+
+  const run = [];
+  for (let n = 0; n < chain.CHAIN_STEPS; n++) run.push(widestFor(n));
+  const slices = chain.claimSlices(run);
+  check(
+    '128 widest links are exactly CHAIN_SLICES slices, with no room to spare',
+    slices.length === chain.CHAIN_SLICES && chain.CHAIN_STEPS / 4 === chain.CHAIN_SLICES,
+    { slices: slices.length, cap: chain.CHAIN_SLICES },
+  );
+  check(
+    'and every link of that run is carried',
+    slices.reduce((n, slice) => n + slice.length, 0) === chain.CHAIN_STEPS,
+    slices.map((slice) => slice.length),
+  );
+  check(
+    'and every slice it emits is inside its own cut',
+    slices.every((slice) => slice.length <= chain.CHAIN_SLICE && chain.sliceText(slice) <= chain.SLICE_BYTES),
+    { maxLinks: Math.max(...slices.map((s) => s.length)), maxBytes: Math.max(...slices.map(chain.sliceText)) },
+  );
+
+  // At a two-admin step the link is 323 bytes, so CHAIN_SLICE is what bites.
+  const twoAdmin = [];
+  for (let n = 0; n < chain.CHAIN_STEPS; n++) {
+    twoAdmin.push(linkFor(n, [ROOT, ADMIN], [ROOT_FP, ADMIN_FP], ADMIN_PUB, ADMIN));
+  }
+  const twoSlices = chain.claimSlices(twoAdmin);
+  check(
+    'a two-admin run is cut by the link cap, four slices of 32',
+    twoSlices.length === 4 && twoSlices.every((slice) => slice.length === chain.CHAIN_SLICE),
+    { slices: twoSlices.length, links: twoSlices.map((s) => s.length) },
+  );
+
+  // One step past the longest chain a room may have: a 33rd slice, which the
+  // cap can not give. The answer must be nothing, not the first 32 slices.
+  const over = run.concat([widestFor(chain.CHAIN_STEPS)]);
+  check(
+    'a run that would need a 33rd slice is refused and not truncated',
+    chain.claimSlices(over).length === 0,
+    { links: over.length, cap: chain.CHAIN_SLICES },
+  );
+
+  // And through the gate: the refusal is the step-alone frame, never a short
+  // run announced with a top no receiver can reach.
+  coldPage();
+  const top = over[over.length - 1];
+  state.auth = { n: top.n, admins: top.admins.slice(), by: top.by, sig: top.sig };
+  chain.claimSet(over);
+  const frames = [];
+  const keep = globalThis.stanzePQ.seal;
+  globalThis.stanzePQ.seal = (json) => {
+    try {
+      frames.push(JSON.parse(new TextDecoder().decode(sealed.b64d(JSON.parse(json).pt))));
+    } catch {
+      // Not one of ours.
+    }
+    return keep(json);
+  };
+  gate.announceClaim(proved(OTHER));
+  globalThis.stanzePQ.seal = keep;
+  const claims = frames.filter((f) => f && f.k === 'claim');
+  check(
+    'a chain the cut can not fit travels as the step alone, with no slice at all',
+    claims.length === 1 && claims[0].c === undefined && claims[0].n === top.n,
+    claims.map((f) => ({ n: f.n, c: f.c === undefined ? null : f.c.length, ct: f.ct })),
+  );
+  chain.claimSet(null);
+}
+
 report();
