@@ -36,10 +36,12 @@ import { pageClose, pageCloseAll, pageOpen, pageWire, pageZoneIds } from './side
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
-import { has } from './prefs.js';
+import { has, placeDropRoom, placeKey, placeRead, placeSave } from './prefs.js';
+import { cellAt } from './path.js';
 import {
   acrossWord,
   doorTarget,
+  landingAt,
   mapStem,
   partMapPath,
   partStep,
@@ -158,6 +160,16 @@ let lastPosFlags = 0;
 // clock, so it has to be seen on the tick it happens.
 let lastOwnX = Number.NaN;
 let lastOwnY = Number.NaN;
+// placeX and placeY are the place this browser last wrote for the room and map
+// under the guest's feet, and placeKeyOn is which one it wrote. A place is written
+// on a step and only when the cell changed: a walk is 30 frames a second and a
+// write per frame would be a storage write per frame, while a guest that crosses a
+// tile is a guest whose reload has something new to land on. The key is remembered
+// rather than recomputed because the room it belongs to is `state.room`, which the
+// leave clears after the last write is owed.
+let placeX = Number.NaN;
+let placeY = Number.NaN;
+let placeKeyOn = '';
 let generation = 0;
 // The conversation set as the last tick judged it, for the test hook and for
 // the change detection that keeps a still room from repainting.
@@ -425,7 +437,17 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // followed, is this file's (`tapGuest`), because the follow itself is
     // `follow.ts`'s and is driven from the world tick beside the zone test.
     view.onTapGuest = (id) => tapGuest(id);
-    walker = new Walker(world, world.startPoint(start));
+    // The place the guest lands. The map's own spawn is the answer for a browser
+    // that holds no place here; a door that named a start area lands the guest in
+    // that area and not where it once stood, because the author said where, so the
+    // stored place is not even read for that landing.
+    const landed = world.startPoint(start);
+    walker = new Walker(world, landingAt(world.nav, landed, start ? null : placeRead(room, partOn)));
+    // Where the walker was built is a place this browser now holds: a guest that
+    // lands on the spawn and reloads without stepping is the same guest in the same
+    // corner, and a place that fell back because a wall was drawn over it is
+    // replaced by the one the map does allow.
+    placeSave(room, partOn, walker.x, walker.y);
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);
     watch = new ZoneWatch(zones);
@@ -697,6 +719,16 @@ export function worldLeave(keep = false) {
   posReset();
   lastOwnX = Number.NaN;
   lastOwnY = Number.NaN;
+  // The place this browser holds for the room goes with the room, on every map of
+  // it, and only when the guest is really leaving: a door that names another part
+  // of the same room keeps the place of the map it steps off, so a guest that walks
+  // back the way it came lands where it stood rather than at that map's door. The
+  // room id is read before `room.ts` clears it, and the key of the last write is
+  // forgotten either way, so the first step on the next map writes its own.
+  if (!keep) placeDropRoom(state.room);
+  placeKeyOn = '';
+  placeX = Number.NaN;
+  placeY = Number.NaN;
   sheets = [];
   // A door id belongs to the map that drew it: the zone that fired is on the map
   // being left, and a second map may name its own door the same word. Forgetting
@@ -1095,7 +1127,32 @@ function syncOwn(v: WorldView, w: Walker) {
   if (x === lastOwnX && y === lastOwnY) return;
   lastOwnX = x;
   lastOwnY = y;
+  placeKeep(x, y);
   statusMark();
+}
+
+// placeKeep writes the place of the guest into this browser's store, for the room
+// and the map it is standing on. It is called on a step and never on a frame: the
+// comparison is against the place last written, so a guest standing still writes
+// nothing at all, and a guest that crosses a cell writes the one place a reload
+// would land it on.
+//
+// The tick is five a second and a walker's position is a pixel count, so the test
+// is the cell and not the pixel: the walk that keeps a place correct is the walk
+// that crosses a tile, and a write per pixel would be a storage write five times a
+// second in a browser that has better uses for the main thread. A place is in the
+// cell the guest is in, which is the cell `landingAt` judges with `free`.
+function placeKeep(x: number, y: number) {
+  const world = view ? view.world : null;
+  if (!world || !state.room || !partOn) return;
+  const at = cellAt(world.nav, x, y);
+  const key = placeKey(String(state.room), partOn);
+  if (!key) return;
+  if (key === placeKeyOn && at.cx === placeX && at.cy === placeY) return;
+  placeKeyOn = key;
+  placeX = at.cx;
+  placeY = at.cy;
+  placeSave(state.room, partOn, x, y);
 }
 
 // tickHold counts a hold the map took down from the view's clock, once per tick,
