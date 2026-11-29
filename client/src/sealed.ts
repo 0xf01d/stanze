@@ -150,7 +150,10 @@ export function pairLabel(peerId) {
 //
 // `waiting` means the pair is routed but not yet admitted. A frame of room
 // content to a waiting guest is a frame whose recipient the room rule has not
-// cleared, so a broadcast uses reachable and never its own spelling of it.
+// cleared, so a broadcast uses reachable and never its own spelling of it. The
+// data channel is the one wire the dispatcher does not stand on: a position
+// frame is written straight onto it in both directions, so `positions.ts` asks
+// this same rule on both ends rather than answering the door itself (#228).
 //
 // The proof is deliberately NOT part of `reachable`, and that is the one place
 // this file reads as a weaker rule than it looks. A receiver holds every
