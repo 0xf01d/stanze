@@ -492,6 +492,15 @@ type Seed = {
   y?: number;
 };
 
+// keep adds one record to a capped list and drops the oldest past the cap, so a
+// script in a loop costs the cap and no more. It is the one spelling of every
+// bound on the records below: a new one is a call and not a second copy of the
+// push-and-shift pair.
+function keep<T>(list: T[], one: T, cap: number): void {
+  list.push(one);
+  if (list.length > cap) list.shift();
+}
+
 // seedHold keeps a message for the moment the frame says hello: the newest of
 // one key wins the slot it already holds, and the queue is capped, so a page
 // that seeds in a loop costs the cap and no more. `same` is the kind, and for a
@@ -522,8 +531,7 @@ function postSeed(box: Box, msg: Seed, same: (one: Seed) => boolean): boolean {
 // has said hello takes it now. False means there is no frame to deliver to.
 function holdNews(box: Box, msg: Held): boolean {
   if (box.phase !== 'ready') {
-    box.pending.push(msg);
-    if (box.pending.length > CHAT_QUEUE_MAX) box.pending.shift();
+    keep(box.pending, msg, CHAT_QUEUE_MAX);
     return false;
   }
   if (!box.frame.contentWindow) return false;
@@ -683,9 +691,8 @@ function scriptWrites(box: Box): MessageHandlers {
       const text =
         typeof data['text'] === 'string' ? data['text'].slice(0, CHAT_TEXT_MAX).trim() : '';
       if (!text) return;
-      said.push(text);
       // A script that keeps talking is bounded: the oldest line goes.
-      if (said.length > SAYS_KEPT) said.shift();
+      keep(said, text, SAYS_KEPT);
       if (onSay) onSay(text);
     },
     emit(data) {
@@ -733,8 +740,7 @@ function scriptWrites(box: Box): MessageHandlers {
         y: Math.round(clamp(at.y, 0, PLAYER_POS_MAX)),
         speed,
       };
-      moves.push(spot);
-      if (moves.length > PLAYER_MOVES_KEPT) moves.shift();
+      keep(moves, spot, PLAYER_MOVES_KEPT);
       if (onMove) onMove(spot.x, spot.y, spot.speed);
     },
   };
@@ -764,8 +770,7 @@ function scriptAsks(box: Box): MessageHandlers {
       // page is the end that opens a window.
       const url = navUrl(data['url']);
       if (!url) return;
-      offers.push({ url });
-      if (offers.length > PLAYER_MOVES_KEPT) offers.shift();
+      keep(offers, { url }, PLAYER_MOVES_KEPT);
       if (onTab) onTab(url);
     },
     room(data) {
@@ -775,8 +780,7 @@ function scriptAsks(box: Box): MessageHandlers {
       // did not name. The page matches it again, because the door is its call.
       const id = typeof data['id'] === 'string' ? data['id'] : '';
       if (!ROOM_RE.test(id)) return;
-      roomsAsked.push({ id });
-      if (roomsAsked.length > PLAYER_MOVES_KEPT) roomsAsked.shift();
+      keep(roomsAsked, { id }, PLAYER_MOVES_KEPT);
       if (onRoom) onRoom(id);
     },
     rdl(data) {
@@ -789,8 +793,7 @@ function scriptAsks(box: Box): MessageHandlers {
       // second router that could disagree with the door's.
       const text = roomAsk(data['room']);
       if (!text) return;
-      roomLoadsAsked.push({ room: text });
-      if (roomLoadsAsked.length > ROOM_LOADS_KEPT) roomLoadsAsked.shift();
+      keep(roomLoadsAsked, { room: text }, ROOM_LOADS_KEPT);
       if (onLoad) onLoad(text);
     },
     rtl(data) {
@@ -803,8 +806,7 @@ function scriptAsks(box: Box): MessageHandlers {
       // keeps the newest few.
       const paint = roomTiles(data['cells'], data['layer']);
       if (!paint) return;
-      roomPaintsAsked.push({ layer: paint.layer, cells: paint.cells });
-      if (roomPaintsAsked.length > ROOM_TILES_KEPT) roomPaintsAsked.shift();
+      keep(roomPaintsAsked, { layer: paint.layer, cells: paint.cells }, ROOM_TILES_KEPT);
       if (onTiles) onTiles(paint.layer, paint.cells);
     },
     hold(data) {
@@ -817,8 +819,7 @@ function scriptAsks(box: Box): MessageHandlers {
         Number.isFinite(raw) && raw > 0
           ? clamp(raw, CONTROLS_HOLD_MS_MIN, CONTROLS_HOLD_MS_MAX)
           : CONTROLS_HOLD_MS_DEFAULT;
-      holdsAsked.push({ ms });
-      if (holdsAsked.length > PLAYER_MOVES_KEPT) holdsAsked.shift();
+      keep(holdsAsked, { ms }, PLAYER_MOVES_KEPT);
       if (onHold) onHold(ms);
     },
     pri() {
@@ -993,8 +994,7 @@ function portEvent(box: Box): Pick<ScriptHost, 'event'> {
       } catch {
         return false;
       }
-      events.push({ name, data });
-      if (events.length > EVENTS_KEPT) events.shift();
+      keep(events, { name, data }, EVENTS_KEPT);
       win.postMessage({ k: 'event', name, data: payload }, '*');
       return true;
     },
@@ -1094,8 +1094,7 @@ function portNews(box: Box): Pick<ScriptHost, 'zone' | 'chat'> {
       const clean =
         typeof name === 'string' ? name.replace(/\p{C}/gu, '').slice(0, ZONE_NAME_MAX).trim() : '';
       const shown = clean || zoneId;
-      zonesSent.push({ side: dir, id: zoneId, name: shown });
-      if (zonesSent.length > ZONES_KEPT) zonesSent.shift();
+      keep(zonesSent, { side: dir, id: zoneId, name: shown }, ZONES_KEPT);
       return holdNews(box, { k: 'zone', side: dir, id: zoneId, name: shown });
     },
     chat(name: string, text: string) {
@@ -1121,8 +1120,7 @@ function portGuest(box: Box, pump: Pump): Pick<ScriptHost, 'pick' | 'close'> {
       const at = uiId(id);
       const which = typeof button === 'string' ? uiId(button) : '';
       if (!at) return false;
-      picksHeld.push({ id: at, button: which });
-      if (picksHeld.length > PLAYER_MOVES_KEPT) picksHeld.shift();
+      keep(picksHeld, { id: at, button: which }, PLAYER_MOVES_KEPT);
       const win = frame.contentWindow;
       if (!win) return false;
       win.postMessage({ k: 'pick', id: at, b: which }, '*');
