@@ -198,6 +198,17 @@ export function stepText(room: string, root: string, link: Link): string {
 // legacyText is claim/2: the same step without the fingerprint list. This build
 // still signs and checks that text on a live pair, which is what keeps a room
 // with an older page in it behaving the way it did before the change.
+//
+// It is the only spelling of claim/2 in the tree: gate.ts signs a legacy step
+// with it and checks one with it, so the two sides can not disagree on a
+// separator, a space or the '-' an unrooted room writes.
+//
+// The room id binds the claim to this room (salt is the whole id), the counter
+// orders two admins that act at once, and the root binds a step to the identity
+// that made the room, so a claim signed for a rooted room can never be replayed
+// into another one. The signer is inside the text as well as in the signature,
+// so a step names who signed it even after that page is gone. The text is UTF-8
+// and the signature is over base64 of exactly these bytes, on both sides.
 export function legacyText(
   room: string,
   root: string,

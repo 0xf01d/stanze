@@ -3,7 +3,7 @@
 */
 
 import { state } from './state.js';
-import { b64d, b64e } from './sealed.js';
+import { b64d, b64e, pairLabel } from './sealed.js';
 
 // ------------------------------------------------------------- the curtain
 //
@@ -101,12 +101,13 @@ export function curtainReady(): Promise<boolean> {
 
 // curtainAAD names the pair and both session ids, so a frame recorded in one
 // call cannot be opened in another, and one peer's frame cannot be re-pointed
-// at another peer. The two session ids are ordered by the same rule the pair
-// label uses, because each side builds this string from its own point of view:
-// written in arrival order the two sides would never agree on it.
+// at another peer. The pair half is pairLabel, the one both this string and the
+// sealed channel's AAD are built from, so the two cannot drift apart. The two
+// session ids are ordered, because each side builds this string from its own
+// point of view: written in arrival order the two sides would never agree.
 export function curtainAAD(peer: any): string {
   const sids = [String(state.sid || ''), String((peer.pub && peer.pub.sid) || '')].sort().join(' ');
-  return 'stanze curtain v1 id ' + [state.self, peer.id].sort().join('|') + ' ' + sids;
+  return 'stanze curtain v1 id ' + pairLabel(peer.id) + ' ' + sids;
 }
 
 // curtainKey derives the pair's curtain key, or '' when this page or the peer

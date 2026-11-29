@@ -31,9 +31,11 @@
  */
 'use strict';
 
-import { createHash, generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
+import { generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 
+import { fpOf } from './fingerprint.mjs';
 import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
+import { PAD_BUCKETS, ladderOf, sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
 const sealed = client.sealed;
@@ -50,22 +52,6 @@ function mkid() {
   const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
   keys.set(pub, privateKey);
   return pub;
-}
-
-// fpOf is pq.Fingerprint's shape: 100 bits of SHA-256 over the public key, in
-// lower case base32, five groups of four.
-const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
-
-function fpOf(pub) {
-  const raw = Buffer.from(String(pub), 'base64');
-  const digest = createHash('sha256').update(raw).digest();
-  let bits = '';
-  for (const byte of digest) bits += byte.toString(2).padStart(8, '0');
-  let out = '';
-  for (let i = 0; i < 100; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
-  return (
-    out.slice(0, 4) + '-' + out.slice(4, 8) + '-' + out.slice(8, 12) + '-' + out.slice(12, 16) + '-' + out.slice(16, 20)
-  );
 }
 
 globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
@@ -233,12 +219,12 @@ function adopt(peer, obj) {
 
   // ---------------------------------------- 4. the relay frame and the bound
   //
-  // Measured on the widest frame this shape produces: the whole run, padded to
-  // the sealer's bucket and base64'd, against the relay's own bound.
+  // Measured on the widest frame this shape produces: the whole run, priced on
+  // the shipped ladder, sealed and base64'd, against the relay's own bound. One
+  // ladder and one seal arithmetic, both imported: a second copy of either is
+  // what this test used to be.
   const widest = claims.reduce((big, frame) => {
-    const plain = JSON.stringify(frame).length;
-    const bucket = plain <= 8192 ? 8192 : Math.ceil(plain / 8192) * 8192;
-    const blob = Math.ceil((bucket + 28) / 3) * 4;
+    const blob = sealedLen(ladderOf(frame, PAD_BUCKETS).padded);
     return Math.max(big, blob);
   }, 0);
   check('the relay frame stays inside the relay bound', widest <= gate.ENC_MAX, {

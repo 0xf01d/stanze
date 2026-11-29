@@ -46,9 +46,11 @@
  */
 'use strict';
 
-import { createHash, generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
+import { generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 
+import { fpOf } from './fingerprint.mjs';
 import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
+import { PAD_BUCKETS, ladderOf, sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
 const sealed = client.sealed;
@@ -67,22 +69,6 @@ function mkid() {
   const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
   keys.set(pub, privateKey);
   return pub;
-}
-
-// fpOf is pq.Fingerprint's shape: 100 bits of SHA-256 over the public key, in
-// lower case base32, in five groups of four. The real one is in the module; the
-// page only ever compares the string, and the harness needs the same string the
-// page will compute, so it is derived the same way.
-const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
-
-function fpOf(pub) {
-  const raw = Buffer.from(String(pub), 'base64');
-  const digest = createHash('sha256').update(raw).digest();
-  let bits = '';
-  for (const byte of digest) bits += byte.toString(2).padStart(8, '0');
-  let out = '';
-  for (let i = 0; i < 100; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
-  return out.slice(0, 4) + '-' + out.slice(4, 8) + '-' + out.slice(8, 12) + '-' + out.slice(12, 16) + '-' + out.slice(16, 20);
 }
 
 globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
@@ -370,16 +356,12 @@ function adopt(peer, obj) {
     slices.length > 1,
     slices.map((s) => s.length),
   );
-  // The real bound: the plaintext of one frame, padded to a bucket, sealed, then
-  // base64. The page refuses a blob over ENC_MAX before it reaches the socket,
-  // so the assertion is that the encoder's own bound is never met.
+  // The real bound: the plaintext of one frame, priced on the shipped ladder,
+  // sealed, then base64. The page refuses a blob over ENC_MAX before it reaches
+  // the socket, so the assertion is that the encoder's own bound is never met.
   const worst = slices.reduce((big, slice) => {
     const frame = frameOf(top, slice, { cn: top.n, ci: 0, ct: slices.length });
-    const padded = JSON.stringify(Object.assign({}, frame, { p: '' })).length;
-    const bucket = padded <= 8192 ? 8192 : Math.ceil(padded / 8192) * 8192;
-    // AES-GCM: 12 byte nonce, 16 byte tag; the wire is base64 of that.
-    const blob = Math.ceil((bucket + 28) / 3) * 4;
-    return Math.max(big, blob);
+    return Math.max(big, sealedLen(ladderOf(frame, PAD_BUCKETS).padded));
   }, 0);
   check(
     'a sliced frame stays inside the relay bound on one sealed blob',

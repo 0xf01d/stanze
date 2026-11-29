@@ -42,8 +42,8 @@ module in `src` has no row yet.
 | [src/roommode.ts](src/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 261 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 400 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 1462 | The room gate: the passphrase, the member list and the sealed claims. |
-| [src/claimchain.ts](src/claimchain.ts) | 490 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
+| [src/gate.ts](src/gate.ts) | 1448 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/claimchain.ts](src/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
@@ -69,8 +69,8 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/handshake.ts](src/handshake.ts) | 1342 | The post-quantum handshake of a pair. |
-| [src/curtain.ts](src/curtain.ts) | 145 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
-| [src/curtain.ts](src/curtain.ts) | 145 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
@@ -126,6 +126,7 @@ module in `src` has no row yet.
 | [package.json](package.json) | The dev dependencies, all pinned to exact versions, and the build, check, lint, format and outdated scripts. |
 | [.npmrc](.npmrc) | `save-exact`, so the next installed version is written as a pin. |
 | [tools/overview.mjs](tools/overview.mjs) | Rewrites the counts in this file and names a module that has no row yet. |
+| [tools/fingerprint.mjs](tools/fingerprint.mjs) | The 100-bit identity fingerprint the claim tests mint for a key they made: one derivation, on the page's own `B32` from `config.ts`. |
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
 | [tools/derive-room-test.mjs](tools/derive-room-test.mjs) | Pins the room key derivation: the call returns to the page at once while a worker derives, the worker answer equals the synchronous `roomW`, and a superseded derivation never installs its scalar. |

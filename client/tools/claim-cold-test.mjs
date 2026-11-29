@@ -44,9 +44,11 @@
  */
 'use strict';
 
-import { createHash, generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
+import { generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 
+import { fpOf } from './fingerprint.mjs';
 import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
+import { sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
 const sealed = client.sealed;
@@ -64,19 +66,6 @@ function mkid() {
   const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
   keys.set(pub, privateKey);
   return pub;
-}
-
-// fpOf is pq.Fingerprint's shape: 100 bits of SHA-256 over the public key, in
-// lower case base32, five groups of four.
-const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
-
-function fpOf(pub) {
-  const digest = createHash('sha256').update(Buffer.from(String(pub), 'base64')).digest();
-  let bits = '';
-  for (const byte of digest) bits += byte.toString(2).padStart(8, '0');
-  let out = '';
-  for (let i = 0; i < 100; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
-  return out.slice(0, 4) + '-' + out.slice(4, 8) + '-' + out.slice(8, 12) + '-' + out.slice(12, 16) + '-' + out.slice(16, 20);
 }
 
 globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
@@ -398,7 +387,7 @@ function roomChain() {
 // Measured through the real announce path: a page that holds a run of 1, 3 or 6
 // links is asked to announce, and every plaintext it seals is read back. The
 // padded length is the page's own padding, so the blob the relay sees is that
-// plus the 28 bytes of the AEAD tag, in base64.
+// plus the 29 fixed bytes of the seal (version, nonce, tag), in base64.
 // A run of n links, every step after the handover issued by the delegated admin
 // (the shape the issue is about). Each step names `roster` admins and changes
 // the roster, which is what makes it a step: the last slot holds one id on one
@@ -454,10 +443,10 @@ function measure(links) {
   globalThis.stanzePQ.seal = keep;
 
   const claims = frames.filter((f) => f && f.obj.k === 'claim');
-  // The relay's bound is on one sealed blob: padded plaintext, plus the tag, in
-  // base64 — exactly the string sealedFits measures before it spends a sequence
-  // number on it.
-  const blobs = claims.map((f) => Math.ceil((f.padded + 28) / 3) * 4);
+  // The relay's bound is on one sealed blob: padded plaintext, plus the 29 fixed
+  // bytes of the seal, in base64 — exactly the string sealedFits measures before
+  // it spends a sequence number on it.
+  const blobs = claims.map((f) => sealedLen(f.padded));
   return {
     links: links.length,
     frames: claims.length,
