@@ -669,15 +669,19 @@ export function resetAdmission() {
 // doing it.
 //
 // It is also the one place the record reaches the flag beside it. `peer.waiting`
-// is seeded at the knock (peers.ts, off the switch) and used to mean "held" for
+// is seeded at the knock (peers.ts, `heldOutside`) and used to mean "held" for
 // the whole call, because the only clearing path was admitPeer(state.self):
 // a guest the server had let in kept the flag, so on every other page it stayed
 // mute and invisible — no track (devices.ts, attach), "not in this room" in the
 // presence line, not reachable for sealed news, dropped by a whisper. The two
 // answers must not disagree, and where they do the record decides, so the flag
 // is derived from the seat here: peer.waiting = !inside on the peer the frame
-// names. The two `of === state.self` branches below are left as they are: this
-// page's own admission is more than the flag, and admitPeer already clears it.
+// names. The flag is not the whole seat, either: a pair prepared while held has
+// no track on any of its senders, so the seat that lets a remote guest in hands
+// the media over through `admitPeer` in the same frame, and the fingerprint is
+// remembered for the re-admit after a link drop. The two `of === state.self`
+// branches below are left as they are: this page's own admission is more than
+// the flag, and admitPeer already clears it.
 export function applySeat(of, right, inside) {
   if (typeof right === 'string') doorId = right;
   if (!of) return;
@@ -687,7 +691,16 @@ export function applySeat(of, right, inside) {
   // flag, so a stale flag can never re-seat anybody, and no frame can arrive
   // with the flag as its evidence.
   const seated = state.peers.get(of);
-  if (seated) seated.waiting = !inside;
+  if (seated) {
+    const wasHeld = !!seated.waiting;
+    seated.waiting = !inside;
+    // The other half of a seat: a pair the room held is handed the media the
+    // room was holding back, in the same frame that clears the flag. `attach`
+    // reads the flag and refused every track when the pair was prepared, so
+    // without this a guest let in after its handshake stays silent and dark for
+    // the whole call — the seat says inside and no track ever follows.
+    if (wasHeld && !seated.waiting && of !== state.self) admitPeer(of);
+  }
   // The switch reads off the record: a room that is holding somebody is a room
   // whose door is shut, and nothing else says so. So the box follows the server
   // and not the click that asked for it.
@@ -732,6 +745,20 @@ export function doorHolder() {
 // inside: silence is not a yes.
 export function insideOf(id) {
   return seats.get(id) === true;
+}
+
+// heldOutside is what a pair starts as, and the only answer the knock has. The
+// record wins wherever it has already spoken: a seat can arrive before the knock
+// that makes the pair (the server fans the decision out to the room, and this
+// page's pair for that guest may still be a handshake away), and a pair born off
+// the switch alone would then read held while `insideOf` reads inside — the two
+// answers to one question, disagreeing for the whole call. With no seat the
+// switch is the best guess a knock has: a room whose door is shut holds the
+// guest that knocks on it, and the frame that follows corrects it.
+export function heldOutside(id) {
+  const seat = seats.get(id);
+  if (seat !== undefined) return !seat;
+  return !!state.waitingRoom && !state.waiting;
 }
 
 // askAdmit asks the server to let one guest in. It is the whole of the admit

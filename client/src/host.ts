@@ -197,7 +197,10 @@ export function paintWaiting() {
 }
 
 // admitPeer runs when a guest is inside now and hands it the media that was
-// held back.
+// held back. The gated path is `applySeat`: one frame off the server's record
+// both clears the flag beside the seat and hands over the tracks, so a guest
+// the room lets in goes from unreachable to reachable and from dark and silent
+// to carried in the same frame. Nothing else calls this with a remote id.
 export function admitPeer(id) {
   if (id === state.self) {
     const wasWaiting = state.waiting;
