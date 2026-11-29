@@ -48,6 +48,7 @@ import {
 import { addChatLine, chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
 import { roomIsCall, roomModeSettled } from './roommode.js';
+import { roomLink } from './menu.js';
 import {
   posAt,
   posFrame,
@@ -896,7 +897,11 @@ function door(enter: Zone[], leave: Zone[]) {
   worldStats.doors++;
   worldStats.lastDoor = to.room;
   if (!leaveRoom) {
-    location.hash = 'r=' + encodeURIComponent(to.room);
+    // The room flow is not wired (a map drawn on its own), so the move is the
+    // link itself. It carries the target room and the kind that room has: a door
+    // onto a call lands in a grid, and the link builder is the same one the copy
+    // button and the fragment use, so the two can not disagree.
+    location.hash = roomLink(to.room).replace(/^#/, '');
     return;
   }
   // The passphrase of the room being left opens the room being entered. It is

@@ -13,7 +13,8 @@ import { load, store } from './prefs.js';
 import {
   menuClose,
   normalizeRoom,
-  roomFromHash,
+  roomFromLink,
+  roomLink,
   suggestRoom,
   wireMenuBar,
   wireSubmenus,
@@ -99,7 +100,7 @@ import { runLab } from './lab.js';
 import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook } from './roomworld.js';
-import { ROOM_MODE_DEFAULT, roomMode } from './roommode.js';
+import { ROOM_MODE_DEFAULT, requestRoomMode, roomMode } from './roommode.js';
 import { isRouted, setStatus, statusRestore } from './presence.js';
 import {
   statusAwake,
@@ -440,17 +441,54 @@ function showTouchHint() {
   document.addEventListener('pointerdown', done, true);
 }
 
+// paintLinkMode is what a join link does to the lobby: the kind it carries is the
+// room's, so the pick stops being an offer and becomes a statement. The select is
+// disabled and reads the link's word, and the hint says the link decided it — a
+// guest who wants the other app needs another link, not a click here.
+//
+// A page whose link fixes no kind is untouched: no word, no disabled pick, and the
+// lobby picks the kind of a room this click makes, which is today's behaviour. The
+// hint's own words come from the markup, read once before this first writes over
+// them, so the copy lives in `index.html` and nowhere twice.
+//
+// It reads the link itself rather than an argument, and it is called again on every
+// join: a page that has left a room has had its fragment cleared, so the lock ends
+// with the link that made it instead of outliving it into the next room.
+let modeHintHome = '';
+export function paintLinkMode() {
+  const pick = $('room-mode');
+  const hint = document.getElementById('room-mode-hint');
+  if (!pick || !hint) return '';
+  if (!modeHintHome) modeHintHome = hint.textContent || '';
+  const mode = roomFromLink().mode;
+  if (!mode) {
+    pick.disabled = false;
+    hint.textContent = modeHintHome;
+    return '';
+  }
+  pick.value = mode;
+  pick.disabled = true;
+  hint.textContent = `this link is a ${mode} room: the kind is the room's, not a choice here`;
+  return mode;
+}
+
 // restorePrefs the stored choices and the last room come back before any listener is wired.
 function restorePrefs() {
   // A volume kept under a guest name is a list of the people who used this
   // machine, so the purge goes before anything else reads it.
   purgeNamedVolume();
-  const fromHash = roomFromHash();
+  // A link decides the room and, when it carries one, the room's kind: `#call/`
+  // asks for a new room of that kind, `#world/<room>` or `#r=<room>` for a world.
+  // The kind is taken before the field is filled, so the lobby already shows the
+  // answer a guest would otherwise be asked to pick again.
+  const link = roomFromLink();
+  if (link.mode) requestRoomMode(link.mode);
+  paintLinkMode();
   const last = load('room');
   // The first visit leaves the room field empty: an empty field is a new room,
   // and the join names it once and shows the name. A room from a link or the
   // last room comes back as it did before.
-  if (fromHash) $('room').value = fromHash;
+  if (link.room) $('room').value = link.room;
   else if (last && ROOM_RE.test(last)) $('room').value = last;
   const lastName = load('name');
   if (lastName) $('name').value = lastName;
@@ -530,6 +568,12 @@ function wireJoinCard() {
     // suspended context and the room stays silent while the video plays.
     ensurePlayback();
     const box = $('room');
+    // The kind this click sends is the link's when the link fixed one, and the
+    // lobby's pick otherwise. A link's word is not a suggestion: it is the room
+    // the invitation names, so it is taken again here — the fragment is rewritten
+    // by every join and a page that left one room arrives at the next with none.
+    const pinned = paintLinkMode();
+    if (pinned) requestRoomMode(pinned);
     // An empty field is a room this click names. A typed name is a room this
     // page is making too, unless this browser has been inside it already: that
     // is the test, and not whether the field was empty (issue #160).
@@ -1082,7 +1126,10 @@ function wireCallBar() {
   });
 
   $('copy-btn').addEventListener('click', async () => {
-    const link = `${location.origin}/#r=${encodeURIComponent(state.room)}`;
+    // The link carries the room's own kind, so whoever opens it lands in the app
+    // this room has instead of the default. `roomLink` is the one builder of it,
+    // and it reads the room and not a pick.
+    const link = location.origin + '/' + roomLink(state.room);
     const status = document.getElementById('copy-status');
     const tell = (text: string) => {
       if (status) status.textContent = text;
