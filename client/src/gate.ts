@@ -51,6 +51,20 @@ import { setChrome } from './phone.js';
 import { setGuestFlags } from './presence.js';
 import { statusOfText } from './status.js';
 import { legalPeerId } from './config.js';
+import {
+  CHAIN_SLICES,
+  claimFor,
+  claimNext,
+  claimProof,
+  claimSet,
+  claimSlices,
+  legacyText,
+  linkOf,
+  partsFor,
+  partsPut,
+  stepText,
+  topOf,
+} from './claimchain.js';
 
 // ------------------------------------------------------ sealed room control
 //
@@ -114,6 +128,45 @@ export function claimText(n, admins, by = '') {
   return `stanze/claim/2|${state.room}|${n}|${root}|${who}|${admins.join(',')}|`;
 }
 
+// stepTextOf is the byte string a claim/3 step signs: claim/2 plus the
+// fingerprint list the step endorses for the admins that may sign the next one.
+// It is the shape claimchain.ts walks, written here because the room id and the
+// root it binds to are this module's.
+export function stepTextOf(n, admins, fps, by) {
+  return stepText(state.room, rootFingerprint(state.room) || '-', {
+    n,
+    admins,
+    fps,
+    by,
+    sig: '',
+    pub: '',
+  });
+}
+
+// keyFp is the fingerprint of one base64 identity key, or '' when the module
+// can not answer for it. The fingerprint of a *public* key is a function, so a
+// page learns every admin's from the key each link carries; that is what makes
+// a chain checkable by a page that holds no key but the root's.
+export function keyFp(pub) {
+  if (!pub) return '';
+  const out = pqCall((json) => pqModule().idfp(json), { id: pub });
+  return out && typeof out.fp === 'string' ? out.fp : '';
+}
+
+// keyVerify checks one step over its exact text against the key the link
+// carries, and then that the key hashes to the fingerprint that link claims.
+// The second half is what stops a relay from swapping in a key of its own: the
+// fingerprint is already pinned by the step below.
+export function keyVerify(pub, msg, sig) {
+  if (!pub || !sig) return false;
+  const res = pqCall((json) => pqModule().idverify(json), {
+    id: pub,
+    msg: b64e(sealUtf8.encode(String(msg || ''))),
+    sig,
+  });
+  return !!(res && res.ok);
+}
+
 // botSign signs one message for the long-term identity and hands back base64.
 // The only encoding is here, once: a WebCrypto identity signs the decoded
 // bytes, a seed identity signs through the module, and both answer base64 of
@@ -150,37 +203,71 @@ export function isRootOwner(root) {
 }
 
 // makeClaim signs one role list with the identity this page announced in the
-// handshake, so every page that holds that key can check it.
+// handshake, so every page that holds that key can check it. The step also
+// names, for every admin in it, the fingerprint of the key that admin signs the
+// next step with, when this page knows it: that list is what lets a page which
+// never saw the step being signed walk it anyway (claimchain.ts).
+function adminFps(admins) {
+  return admins.map((id) => {
+    if (id === state.self) return (state.idKey && state.idKey.fp) || '';
+    const peer = state.peers.get(id);
+    return (peer && peer.proven && peer.fp) || '';
+  });
+}
+
 async function makeClaim(n, admins) {
   if (!state.idKey) return null;
-  const sig = await botSign(claimText(n, admins, state.self));
+  const pub = state.idKey.pub || '';
+  // An identity with no public half can not be named in a chain, and a step
+  // signed this way is not one a cold page could ever walk: keep the old text so
+  // the room still works, and send it without provenance.
+  const fps = pub ? adminFps(admins) : admins.map(() => '');
+  const text = pub ? stepTextOf(n, admins, fps, state.self) : claimText(n, admins, state.self);
+  const sig = await botSign(text);
   if (!sig) return null;
-  return { n, admins: admins.slice(), by: state.self, sig };
+  return { n, admins: admins.slice(), fps, by: state.self, sig, pub };
 }
 
 // adoptClaim installs a checked claim: the role list, its counter and the page
 // that signed it. A page that learns a claim says so on every pair at once: the
 // page that asked may have asked before the answer existed, and nothing asks
 // again, so arrival is the only moment the news can travel.
-function adoptClaim(claim) {
+//
+// `chain` is the provenance the claim came with, and only a caller that walked
+// it passes one. That is what makes this page able to hand a cold joiner the
+// proof it was handed: without it a page keeps the step and says so, which is
+// the old frame and the old dead end.
+function adoptClaim(claim, chain) {
   state.auth = { n: claim.n, admins: claim.admins.slice(), by: claim.by, sig: claim.sig };
+  claimSet(Array.isArray(chain) && chain.length ? chain : []);
   setAdmins(claim.admins);
   markAdmins();
   paintWaiting();
   announceClaimAll();
 }
 
-// claimFrame is the claim this page holds in its wire form, or null. A page
-// with no claim of its own holds nothing to say.
-function claimFrame() {
-  if (state.auth.n < 0) return null;
-  return {
-    k: 'claim',
+// claimFrames is the claim this page holds in its wire form. A page with no
+// claim of its own holds nothing to say.
+//
+// The frame carries the chain, not only the step, because a cold joiner holds no
+// key but the root's: a step a delegated admin signed is unverifiable on its own
+// and such a page stays at n = -1. `c` is that provenance; `cn` is the counter of
+// the step on top of it, `ci` numbers the slice and `ct` says how many there are,
+// so a receiver knows when it has the whole run. A chain is never cut short: a
+// room that has changed admins often enough sends more slices, and a receiver
+// that can not get them all adopts nothing.
+function claimFrames() {
+  if (state.auth.n < 0) return [];
+  const top = {
     n: state.auth.n,
     admins: state.auth.admins,
     by: state.auth.by,
     sig: state.auth.sig,
   };
+  const base = Object.assign({ k: 'claim' }, top);
+  const slices = claimSlices(claimFor(top));
+  if (!slices.length) return [base];
+  return slices.map((slice, ci) => Object.assign({}, base, { cn: top.n, ci, ct: slices.length, c: slice }));
 }
 
 // announceClaim sends the claim this page holds on one pair. The pair must have
@@ -190,8 +277,7 @@ function claimFrame() {
 // overtakes its pair is delivered late rather than dropped.
 export function announceClaim(peer) {
   if (!proved(peer)) return;
-  const frame = claimFrame();
-  if (frame) sealedSend(peer, frame);
+  for (const frame of claimFrames()) sealedSend(peer, frame);
 }
 
 // announceClaimAll repeats that on every pair that proved the room, which is
@@ -221,7 +307,16 @@ export async function issueClaim(n, admins) {
   }
   const claim = await makeClaim(n, unique);
   if (!claim || state.leaving) return false;
-  adoptClaim(claim);
+  // The step this page just signed goes on top of the chain it holds, when that
+  // chain ends at the step below. A link of a broken chain is no provenance at
+  // all, so chainNext answers nothing for it and the step travels alone.
+  const link =
+    claim.pub && claim.fps.length
+      ? linkOf({ n: claim.n, admins: claim.admins, fps: claim.fps, by: claim.by, sig: claim.sig, pub: claim.pub })
+      : null;
+  const chain = link ? claimNext(link) : [];
+  if (!chain.length) return false;
+  adoptClaim(claim, chain);
   return true;
 }
 
@@ -272,85 +367,173 @@ export function onHandover(peer) {
 }
 
 // claimOf is the shape of one claim, checked the same way wherever it lands: the
-// counter and the list are in bounds, every entry is a peer id, the sender is
-// the signer and names itself in the list, and the signature holds over the text
-// that binds this room, this step, the root and this list. Null for anything
-// that does not. The sender is the signer, so a claim never arrives second hand:
-// a frame copied off another pair is refused whatever its signature says.
+// counter and the list are in bounds, every entry is a peer id, the signature is
+// base64, and a legacy (claim/2) step must come from the pair that signed it.
+// Null for anything that does not.
 function claimOf(peer, obj) {
-  const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return null;
-  if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return null;
-  if (obj.admins.some((id) => !legalPeerId(id))) return null;
+  const top = topOf(obj);
+  if (!top) return null;
+  if (obj.c !== undefined) {
+    // A frame that carries a chain is checked by walking it, not here: the
+    // sender of a chain need not be its signer, which is the whole point of
+    // the change. Nothing about the top is trusted until chainProof walks it.
+    return { top, chained: true, raw: obj.c };
+  }
+  // A step with no chain behind it is the old frame. It is still taken, but
+  // only from the page that signed it over a proved pair — a claim that
+  // arrives with a chain is one a relay could have carried, and this one is not.
+  if (obj.by !== peer.id || !top.admins.includes(peer.id)) return null;
   if (typeof obj.sig !== 'string' || !obj.sig) return null;
-  // A page signs only for its own identity, so a claim in another's name is
-  // refused whatever its bytes say.
-  if (obj.by !== peer.id || !obj.admins.includes(peer.id)) return null;
   // The signed text names the signer too, so a signature made over another
   // step cannot be lifted into this one.
-  if (!botVerify(peer.pub.id, claimText(n, obj.admins, obj.by), obj.sig)) return null;
-  return { n, admins: obj.admins.slice(), by: obj.by, sig: obj.sig };
+  if (!botVerify(peer.pub.id, legacyText(state.room, claimRoot(), top.n, top.admins, top.by), obj.sig))
+    return null;
+  return { top, chained: false, raw: null };
+}
+
+// claimRoot is the root the claim text binds to: the fingerprint the room id
+// names, or the '-' an unrooted room writes. It is what rootFingerprint answers,
+// spelled once for the text builders.
+function claimRoot() {
+  return rootFingerprint(state.room) || '-';
+}
+
+// claimWalk is the facts a chain is checked against, all of them this page's
+// own: the room, the anchor its id names, and the identity module's verify and
+// fingerprint. Nothing here comes off the wire.
+function claimWalk() {
+  return {
+    room: state.room,
+    root: rootFingerprint(state.room),
+    verify: (pub, msg, sig) => keyVerify(pub, msg, sig),
+    fpOf: (pub) => keyFp(pub),
+  };
 }
 
 // joinsChain answers whether a page that holds no step yet may take this one,
 // which is where a guest joins the chain. Such a page has no list to follow and
-// no step to take next, so the one thing it can check is the anchor the room id
-// itself carries: the sender's own identity must be the fingerprint the room id
-// names. peer.fp is that fingerprint and it means nothing before the pair proved
-// the room, which is why the caller checks peer.proven first. The signature then
-// says this step was signed by that identity, and followsStep carries the page
-// forward one step at a time against the list it just adopted.
+// no step to take next, so the one anchor it has is the fingerprint the room id
+// carries: the sender's own identity must be that fingerprint, and the step must
+// be signed by it. peer.fp means nothing before the pair proved the room, which
+// is why the caller checks peer.proven first.
 //
-// That is adoption, and not authorship. Adopting needs a delivered claim signed
-// by the room's own identity; issueClaim still refuses step 0 and step 1 to
-// anything but that identity, and any later step to anything but an admin of the
-// step it follows, so a guest page can hold a role and can never mint one.
-// A step 0 is the seed: it names its signer and nobody else.
+// That is the whole of what a single step can prove, and it is why a delegated
+// admin's step is not reachable this way: nothing in it names the room.
+// sealedOnClaim takes that case through the chain in the frame instead.
 //
 // The limit, stated rather than papered over: a room named without a root in its
 // id (a typed name, a link from an older build) keeps its root in the local
 // record of the browser that made it, and no other browser holds that record. A
-// guest of such a room has no anchor, joins no chain and stays at n = -1, so the
-// role there still only exists on the creator's page.
-function joinsChain(peer, claim, root) {
+// guest of such a room has no anchor at all, joins no chain and stays at n = -1:
+// the anchor is a fact of the room id, and part 2 of the issue needs a record on
+// the server to give such a room one.
+function joinsChain(peer, top, root) {
   if (!root || peer.fp !== root) return false;
-  if (claim.n !== 0) return true;
-  return claim.admins.length === 1 && claim.admins[0] === claim.by;
+  if (top.n !== 0) return true;
+  return top.admins.length === 1 && top.admins[0] === top.by;
 }
 
 // followsStep is the rule for a page that already holds a claim: the next step
 // and no other, signed by an admin of the step it holds, naming a list that is
 // not the one that step names. A page never takes a foreign claim in place of
 // the one it holds, so a second step at the same counter cannot overwrite it.
-function followsStep(peer, claim) {
-  if (claim.n !== state.auth.n + 1) return false;
+function followsStep(peer, top) {
+  if (top.n !== state.auth.n + 1) return false;
   if (!state.admins.has(peer.id)) return false;
-  return claim.admins.join(',') !== state.auth.admins.join(',');
+  return top.admins.join(',') !== state.auth.admins.join(',');
 }
 
-// sealedOnClaim checks one claim and, if it holds up, adopts it. Every claim is
-// a signature by one identity over the claim text, and the sender must be that
-// identity; what follows is who may adopt which step:
-//   a page that holds no step yet joins the chain at a claim signed by the
-//     identity the room id names (joinsChain), which is how a guest in a rooted
-//     room learns the role at all: the root delivers step 0 and every step after
-//     it, and refusing them is what left a guest at n = -1 for the whole call;
-//   a page that holds a step takes the next one, signed by an admin of the step
-//     it holds (followsStep).
+// sealedOnClaim checks one claim and, if it holds up, adopts it. Two shapes
+// arrive here, and they are checked by different facts:
+//
+//   a frame with a chain (`c`) is walked from the anchor the room id names to the
+//     step on top of it (claimchain.ts). That is the only thing a cold joiner can
+//     do: it holds no key but the root's, so a step a delegated admin signed has
+//     nothing in it to check on its own, and refusing those is what left such a
+//     page at n = -1 for the whole call. The walk needs no trust in the sender:
+//     the sender of a chain need not be its signer.
+//   a frame with no chain is the old shape, one step signed by the page that
+//     sent it. It is taken only from that page, over a proved pair, and only
+//     when it lands where followsStep/joinsChain say it may.
+//
 // The role list is the room's own on every page in it, which is what makes an
 // admin-gated frame mean the same thing on a guest page as on the root's:
-// isAdmin reads this list, and the waiting switch, the lowered hand, the mute
-// and the passphrase change all read it in turn.
+// isAdmin reads this list, and the waiting switch, the lowered hand, the mute and
+// the passphrase change all read it in turn.
 export function sealedOnClaim(peer, obj) {
   if (!peer.proven || !peer.pub || !peer.pub.id) return;
-  const claim = claimOf(peer, obj);
-  if (!claim) return;
+  const got = claimOf(peer, obj);
+  if (!got) return;
+  if (got.chained) return chainedClaim(peer, obj, got.top);
   if (state.auth.n < 0) {
-    if (!joinsChain(peer, claim, rootFingerprint(state.room))) return;
-  } else if (!followsStep(peer, claim)) {
+    if (!joinsChain(peer, got.top, rootFingerprint(state.room))) return;
+  } else if (!followsStep(peer, got.top)) {
     return;
   }
-  adoptClaim(claim);
+  adoptClaim(got.top, null);
+}
+
+// chainedClaim is the receive path of a frame that carries provenance. A chain
+// that fits one slice is walked and adopted at once; one spread over several is
+// assembled first, because a prefix of a chain is not a shorter chain and half a
+// repair is worse than none. Nothing is adopted until the whole run is in and the
+// walk holds, and the buffer is per peer and per claim, so two claims arriving
+// interleaved never mix.
+function chainedClaim(peer, obj, top) {
+  const ct = Number(obj.ct);
+  if (!Number.isSafeInteger(ct) || ct < 1 || ct > CHAIN_SLICES) return;
+  const cn = Number(obj.cn);
+  if (!Number.isSafeInteger(cn) || cn !== top.n) return;
+  if (ct === 1) {
+    const ci = Number(obj.ci);
+    if (ci !== 0) return;
+    adoptedChain(peer, top, obj.c);
+    return;
+  }
+  const buf = chainBuffer(peer, top, ct);
+  if (!buf) return;
+  const whole = partsPut(buf, Number(obj.ci), obj.c);
+  if (!whole) return;
+  // A poisoned assembly answers an empty chain: the run had a link that does not
+  // hold, which is a dropped or malformed link and not a chain to walk.
+  if (!whole.chain.length) {
+    peer.claimParts = null;
+    return;
+  }
+  peer.claimParts = null;
+  adoptedChain(peer, top, whole.chain);
+}
+
+// chainBuffer hands back the assembly this frame belongs to, making it when it
+// opens one and discarding it when the frame is about a different claim: a
+// second claim arriving mid-assembly replaces the first rather than interleaving
+// with it, which is the only way two chains can be confused for one.
+function chainBuffer(peer, top, ct) {
+  const buf = peer.claimParts;
+  if (buf && buf.ct === ct && buf.top.n === top.n && buf.top.sig === top.sig) return buf;
+  const fresh = partsFor(top, ct);
+  peer.claimParts = fresh;
+  return fresh;
+}
+
+// adoptedChain is the one place a walked chain becomes this page's claim. It
+// checks the chain, then who may adopt the step on top of it, then takes it. A
+// page that already holds a step must find its own step inside the chain: a
+// chain from a different history proves nothing about this one.
+function adoptedChain(peer, top, raw) {
+  const red = state.auth.n < 0 ? { n: -1, admins: [], by: '', sig: '' } : state.auth;
+  const proof = claimProof(raw, claimWalk(), top, red);
+  if (!proof) return;
+  if (state.auth.n < 0) {
+    if (!isRootOwner(rootFingerprint(state.room))) return;
+  } else if (!isAdmin(peer.id) && peer.id !== top.by) {
+    // The step is checkable from the chain alone, so this is not the old "the
+    // sender must be its signer" rule: a page may relay a step another admin
+    // signed. It is still only a page this room made an admin that may move the
+    // list forward, so an ordinary guest can not hand the room a chain it made.
+    return;
+  }
+  adoptClaim(proof.claim, proof.chain);
 }
 
 // startAuthSeed gives a rooted room a first admin before anyone else joins: the
