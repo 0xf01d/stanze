@@ -51,7 +51,18 @@ const PINS = {
   // it is already at its floor — a pin may only fall, and this one cannot fall
   // without red on arrival.
   'src/roomworld.ts': { lines: 1175, fn: 255, complexity: 35 },
-  'src/asr.ts': { lines: 1090, fn: 320 },
+  // #209 split `omniWorker` from 302 lines into the ordering plus its steps:
+  // `omniStoreSteps` (38), `omniCacheSteps` (38), `omniFetchSteps` (48),
+  // `omniPhraseSteps` (96) and `omniEngineSteps` (59). The function pin it was
+  // costing falls with it — nothing here is over 120 lines now, so that metric
+  // retires instead of being inherited. Complexity needs no pin at all: the worst
+  // in the module is `omniOnWorker` at 20, which is the target and not over it.
+  // The line pin is unchanged at 1090 because the measurement did not fall: the
+  // file measures 1088 with skipBlankLines and skipComments — two lines of room,
+  // which is the floor this pin has, since a pin may only fall and this one
+  // cannot fall without red on arrival. The growth from 1037 is the split's own
+  // cost: the steps are declarations that used to be nested in one body.
+  'src/asr.ts': { lines: 1090 },
   // The split took `loadWorld` from complexity 100 in 343 lines to 17 in 74, and
   // the function pin went with it: nothing in map.ts is over 120 lines now (the
   // worst is 42), so that metric is retired rather than inherited. Complexity
