@@ -134,9 +134,12 @@ func TestJoinAndKnockCarryNoRoomState(t *testing.T) {
 	}
 }
 
-// The clear room commands are gone. A page that still sends one gets nothing
-// back: no frame of any kind reaches it or the room, so a role, a waiting flag,
-// a mute and a kick can only travel sealed.
+// The clear room commands are gone, with one exception that is the waiting room.
+// A page that still sends a role, a mute or a kick gets nothing back: no frame
+// of any kind reaches it or the room, so those can only travel sealed. The
+// waiting room is the server's record now, so its switch is answered — but only
+// from the page that holds the room's admit right, and an admit is answered
+// only for a guest this server actually let in.
 func TestClearRoomCommandsAreIgnored(t *testing.T) {
 	cfg := &Config{MaxPeers: 8, MaxRooms: 50, MaxMsgBytes: 1 << 18}
 	srv := newServer(cfg, newHub(cfg), slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -155,12 +158,20 @@ func TestClearRoomCommandsAreIgnored(t *testing.T) {
 		{"t": "mod", "to": b.self, "action": "admin"},
 		{"t": "mod", "to": b.self, "action": "mute"},
 		{"t": "mod", "to": b.self, "action": "kick"},
-		{"t": "admit", "to": b.self},
 	} {
 		a.send(cmd)
 		if m, ok := b.next("", 300*time.Millisecond); ok {
 			t.Fatalf("%v produced a frame: %v", cmd, m)
 		}
+		if m, ok := a.next("", 0); ok {
+			t.Fatalf("%v produced a frame: %v", cmd, m)
+		}
+	}
+	// The page that does not hold the door cannot admit anybody with a clear
+	// frame either, and it learns nothing about the attempt.
+	b.send(map[string]any{"t": "admit", "to": a.self})
+	if m, ok := a.next("", 300*time.Millisecond); ok {
+		t.Fatalf("an admit from a peer without the right produced a frame: %v", m)
 	}
 	// The sockets are still in the room and still relay.
 	a.send(map[string]any{"t": "enc", "to": b.self, "b": `"AAAA"`})

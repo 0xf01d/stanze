@@ -6,6 +6,7 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { say, setAdmins, stopQuietly, stopTracks } from './util.js';
 import { load, store } from './prefs.js';
+import { ROOM_RE } from './config.js';
 import { menuSet, setHash, suggestRoom } from './menu.js';
 import { setLocalTile } from './tiles.js';
 import { startCallClock, stopCallClock } from './clock.js';
@@ -35,13 +36,132 @@ import { canary } from './audit.js';
 import { roomW } from './gate.js';
 import { applyImmersive } from './phone.js';
 import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
-import { requestRoomMode, roomModeReset } from './roommode.js';
+import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
 import { clearChat, chatRestore } from './chat.js';
 
 // worldStart is the start area the next join of a room lands on. It comes from
 // the link of a door, never from a stored value, so it cannot outlive the step
 // that set it.
 let worldStart = '';
+
+// ------------------------------------------------------- a room, or its kind
+// Which room field value means "the guest is making a room": an empty field, or
+// a name this browser has never been inside. Every other name is a room that
+// exists, whose kind was decided when it was made and must not be asked for
+// again.
+//
+// This is issue #160. The client used to ask whether the FIELD was empty, so a
+// room named by typing it was treated as a room that already existed, and the
+// kind picked in the lobby was dropped on the one path that makes a room by
+// hand: the room came up a world whatever the lobby said. The question the kind
+// depends on is not "was the field empty" but "is this a room I am making", and
+// the two answers disagree exactly where the bug lived.
+//
+// What the client cannot know is a room somebody else made and this browser has
+// never entered: a name typed for one of those reads as new here, and the pick
+// travels with the join. That is safe because the server is the authority — a
+// join that arrives at a room already in the map is seated whatever its mode
+// field said (`hub.joinMode`) — so the only thing this predicate can get wrong
+// is a mode sent for a room that ignores it. A room this browser has been in is
+// recorded, so the kind of a room that exists is never re-picked from here.
+
+// BEEN_MAX is how many rooms this browser remembers entering. It is a list of
+// ids, and an id is not a secret, but it is also not worth keeping forever: the
+// kind of a room nobody has visited in forty rooms' time is the server's answer
+// anyway.
+const BEEN_MAX = 40;
+
+/**
+ * roomMadeNow answers whether this submit is making the room. An empty field is
+ * a room this click names; a typed name is one unless this browser has been
+ * inside it before. False means the kind picked in the lobby is not sent: a room
+ * that exists keeps the kind it was made with.
+ *
+ * The one case this reads wrong is a room the server has since dropped for being
+ * idle: the id is still on the list, so the join sends no kind and the server
+ * makes the room again as the default, which is the world it would have made for
+ * a name nobody had ever entered. The record is gone with the room, so there is
+ * no kind to keep, and the alternative — trusting a kind this browser stored —
+ * is the per-visitor switch issue #52 removed.
+ */
+export function roomMadeNow(typed: string, been: readonly string[]): boolean {
+  if (!typed) return true;
+  return !been.includes(typed);
+}
+
+/**
+ * roomModeFor is the kind the join frame asks for: the lobby's pick when this
+ * page is making the room, and nothing at all when it is stepping into a room
+ * that exists. A pick that is not one of the two words asks for nothing either,
+ * which is what an empty `<select>` value would be.
+ */
+export function roomModeFor(typed: string, pick: string, been: readonly string[]): string {
+  if (!roomMadeNow(typed, been)) return '';
+  return legalRoomMode(pick) ? pick : '';
+}
+
+// been is the rooms this browser has entered, most recent first, read from the
+// one stored list. A storage that throws, or holds something that is not a list
+// of room ids, is an empty list: a guest who has been nowhere reads every name
+// as new, which is the behaviour this file had before the list existed.
+function beenRead(): string[] {
+  const raw = load('been');
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list.filter((id) => typeof id === 'string' && ROOM_RE.test(id)).slice(0, BEEN_MAX);
+  } catch {
+    return [];
+  }
+}
+
+/** roomsBeen is the rooms this browser has entered, most recent first. */
+export function roomsBeen(): string[] {
+  return beenRead();
+}
+
+/**
+ * roomBeenNote records that this browser is inside `room`. It is written on the
+ * `joined` frame and not on the submit, so a join the server refused is not a
+ * room this browser has been in: a guest who mistypes and retries still makes
+ * the room and still gets the kind they picked.
+ */
+export function roomBeenNote(room: string) {
+  const id = String(room || '');
+  if (!ROOM_RE.test(id)) return;
+  const list = [id, ...beenRead().filter((one) => one !== id)].slice(0, BEEN_MAX);
+  store('been', JSON.stringify(list));
+}
+
+// making is the room this page is making, '' when this join is a join of a room
+// that already exists. The join frame reads it through `roomJoinMode`.
+let making = '';
+
+/**
+ * noteRoomMaking is enterRoom's record of the room it is about to make. An empty
+ * mode is a join of a room that exists, and it records nothing: only a page
+ * about to make a room has a lobby pick to pass.
+ */
+export function noteRoomMaking(room: string, mode: string) {
+  making = mode ? String(room || '') : '';
+}
+
+/** roomMakingDone is the `joined` frame's note: the room is seated, not made. */
+export function roomMakingDone() {
+  making = '';
+}
+
+/**
+ * roomJoinMode is what the join frame carries as the room's kind: the lobby's
+ * pick while this page is making the room, and nothing at all for a join of a
+ * room that exists. An empty string is the server's "no mode asked for", which
+ * `modeOrDefault` answers with the default, and `hub.joinMode` ignores outright
+ * for a room already in the map.
+ */
+export function roomJoinMode(): string {
+  return making ? roomModeWanted() : '';
+}
 
 // ---------------------------------------------------------------- room flow
 // enterRoom joins a room. `mode` is what the lobby picked for a room this page
@@ -60,6 +180,10 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     // room's kind is stored, so a second room cannot inherit the first one's.
     roomModeReset();
     requestRoomMode(mode);
+    // A join that carries a kind is a page making the room; a join without one
+    // is a page stepping into a room that exists, and the join frame it sends
+    // says nothing about what that room is.
+    noteRoomMaking(room, mode);
     ensureSfx();
     preloadSfx();
     cancelReconnect();
@@ -93,7 +217,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
         await ensureReady();
         $('sealed-note').textContent = 'pq-e2e ready, ' + deviceNote();
       } catch (err) {
-        const why = err && err.message ? err.message : String(err);
+        const why = err && (err as Error).message ? (err as Error).message : String(err);
         $('sealed-note').textContent = 'the sealed client did not start: ' + why;
         // No silent fallback to an unsealed room: the lobby says what failed.
         state.room = '';
@@ -195,7 +319,10 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     } catch (err) {
       leave('');
       state.leaving = false;
-      say('cannot open a sealed room: ' + (err && err.message ? err.message : String(err)));
+      say(
+        'cannot open a sealed room: ' +
+          (err && (err as Error).message ? (err as Error).message : String(err)),
+      );
     } finally {
       state.entering = false;
       const button = $('enter-btn');
@@ -368,6 +495,8 @@ export function leave(message) {
   // first frame of the wait, and a page that is back in the lobby is holding no
   // room's answer at all.
   roomModeReset();
+  // Nor is the page making anything any more: the next join is what says so.
+  noteRoomMaking('', '');
   // The room field keeps the last room, so another try needs no retyping.
   if (was) $('room').value = was;
   else suggestRoom();

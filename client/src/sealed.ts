@@ -79,7 +79,7 @@ export function b64e(bytes) {
   if ('toBase64' in view) return (view as any).toBase64();
   let raw = '';
   for (let i = 0; i < view.length; i += 0x8000)
-    raw += String.fromCharCode.apply(null, view.subarray(i, i + 0x8000));
+    raw += String.fromCharCode.apply(null, Array.from(view.subarray(i, i + 0x8000)));
   return btoa(raw);
 }
 

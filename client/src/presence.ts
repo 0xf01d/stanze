@@ -17,7 +17,7 @@ import { load, store } from './prefs.js';
 import { applyFlags, applyGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { addChatLine } from './chat.js';
-import { layoutStage, ownTile, paintStatusFor } from './tiles.js';
+import { layoutStage, ownTile, paintStatusFor, rowOf } from './tiles.js';
 import { peerName, shortPeer } from './sealed.js';
 import { FLAG_BACK_SOON, FLAG_DND, remoteIdle, remoteStatus, statusWord } from './positions.js';
 import { statusChip, statusOfId, statusPush, statusReads } from './status.js';
@@ -29,7 +29,21 @@ import { statusChip, statusOfId, statusPush, statusReads } from './status.js';
 // there is what keeps them runnable without a page.
 statusReads((id: string) => remoteStatus(id));
 
+// A route is opened in one of two directions, and the difference is what the
+// room's stage is for. `both` is the ordinary pair: two neighbours, each in the
+// other's conversation, exchanging a picture and a voice the way they always do.
+// `hear` is a pair this page opened to listen to a speaker on a podium it is not
+// beside: it plays and draws that pair and offers nothing back on it, so the
+// audience gains the speaker and the speaker gains no audience. Which one a pair
+// is comes from the judge alone (`megaphone.ts` `onPodium`, read by
+// `proximity.ts` `judge`), so no page can make itself the speaker's equal by
+// sending anything.
+export type RouteDir = 'both' | 'hear';
+
 const routed = new Map<string, boolean>();
+// Which half of a pair this page opened: the answer `setRouted` is given, kept
+// beside the route so every site that asks can be told.
+const routeDir = new Map<string, RouteDir>();
 // The pair this page is on, as the guest on the other side reported it. It names
 // peer ids, and the line turns them into names for a guest this page can see.
 const talks = new Map<string, string[]>();
@@ -80,24 +94,45 @@ export function stageLayoutSoon() {
   else setTimeout(run, 0);
 }
 
-// setRouted turns the audio and the pictures of one pair on or off. It is the
-// only place a remote stream reaches its output, so a guest out of the
-// conversation has a silent gain and no picture. The senders are the other half
-// and the more important one: `attach` puts the camera and the screen on the
-// wire only for a pair in the conversation, so an out of earshot guest is never
-// handed a frame to drop and nothing of the picture crosses the relay for it.
-// `paintPeerScreen` tests `isRouted` itself, so the one call here also stops a
-// share that was already playing when the guest walked away.
-export function setRouted(peerId: string, on: boolean) {
-  if (routed.get(peerId) === on) return;
+// setRouted turns the audio and the pictures of one pair on or off, and says
+// which half of the pair this page opens. It is the only place a remote stream
+// reaches its output, so a guest out of the conversation has a silent gain and no
+// picture. The senders are the other half and the more important one: `attach`
+// puts the camera and the screen on the wire only for a pair in the conversation,
+// so an out of earshot guest is never handed a frame to drop and nothing of the
+// picture crosses the relay for it. `paintPeerScreen` tests `isRouted` itself, so
+// the one call here also stops a share that was already playing when the guest
+// walked away.
+//
+// `dir` is the direction and it defaults to `both`, because every caller that
+// knows only "in the conversation or not" is an ordinary pair and must keep
+// behaving as one. `hear` is the podium's: the outputs of this page are opened and
+// the senders are emptied, so a guest listening to a speaker across the room is
+// given that speaker's voice and gives nothing back — not a picture, not a
+// screen. It is the same pair, the same gain rule and the same audio path; what
+// changes is that one half of it is never attached.
+export function setRouted(peerId: string, on: boolean, dir: RouteDir = 'both') {
+  const was = routed.get(peerId) === true;
+  const direction = on ? dir : 'both';
+  if (was === on && routeDir.get(peerId) === direction) return;
   routed.set(peerId, on);
+  if (on) routeDir.set(peerId, direction);
+  else routeDir.delete(peerId);
   const peer = state.peers.get(peerId);
-  presenceDebug('route ' + shortPeer(peerId) + ' ' + (on ? 'on' : 'off') + where(peer));
+  presenceDebug(
+    'route ' +
+      shortPeer(peerId) +
+      ' ' +
+      (on ? 'on' : 'off') +
+      (on && direction === 'hear' ? ' (hearing only)' : '') +
+      where(peer),
+  );
   if (!peer) return;
   applyGain(peer);
   // The same one path the senders use: on gives the pair what it may have, off
   // takes the picture away. Audio is left to its gain.
-  for (const kind of ['video', 'screen']) attach(peer, kind, on ? undefined : null);
+  const send = on && direction === 'both';
+  for (const kind of ['video', 'screen']) attach(peer, kind, send ? undefined : null);
   paintPeerVideo(peer);
   paintPeerScreen(peer);
   stageLayoutSoon();
@@ -105,6 +140,134 @@ export function setRouted(peerId: string, on: boolean) {
 
 export function isRouted(peerId: string): boolean {
   return routed.get(peerId) === true;
+}
+
+// hearsOnly is the direction of one pair this page opened: true for a pair this
+// page listens to and offers nothing back on. The senders ask it through
+// `attach`, so a track that arrives while the pair is already routed is never put
+// on it.
+export function hearsOnly(peerId: string): boolean {
+  return isRouted(peerId) && routeDir.get(peerId) === 'hear';
+}
+
+// ------------------------------------------------------------- the podium mark
+// Who is on the stage, as the judge found it: the guest ids `megaphone.ts`
+// `onPodium` answered for in the tick that just ran. This module does not work
+// it out — `roomworld.ts` hands it the answer, because the answer is read off the
+// zones of the map and the places of the guests, and this module has neither. The
+// set is the *display* half of the megaphone and nothing else: no pair is routed
+// from it, no gain is read from it, and a page that never calls `setPodium` shows
+// no podium at all.
+const podium = new Set<string>();
+
+export function isPodium(peerId: string): boolean {
+  return podium.has(String(peerId || ''));
+}
+
+export function podiumIds(): string[] {
+  return [...podium].sort();
+}
+
+// podiumLine is the one sentence the raised-hands panel gives the stage. It is a
+// function of names and nothing else, so it can be read without a document, and
+// an empty list is no line at all rather than an empty word.
+export const PODIUM_MAX_NAMES = 2;
+export function podiumLine(names: string[]): string {
+  const list = (Array.isArray(names) ? names : []).filter((one) => !!one);
+  if (!list.length) return '';
+  const shown = list.slice(0, PODIUM_MAX_NAMES);
+  const rest = list.length - shown.length;
+  return 'podium: ' + shown.join(', ') + (rest > 0 ? ' +' + rest : '');
+}
+
+// setPodium takes the ids the judge found on a speaker zone and marks them where
+// a guest reads them: the line in the raised-hands panel, the tile and the rail
+// row of each holder. It paints the marks only when the answer changed, so a
+// still room pays one comparison per guest on the world tick; the panel's
+// visibility is asked on every tick, because the queue and the floor paint the
+// same panel and either may have closed it on a room where nobody raised a hand.
+export function setPodium(ids: unknown) {
+  const next = new Set<string>(
+    (Array.isArray(ids) ? ids : []).filter((one) => typeof one === 'string' && !!one),
+  );
+  let changed = next.size !== podium.size;
+  if (!changed) for (const one of next) if (!podium.has(one)) changed = true;
+  if (changed) {
+    podium.clear();
+    for (const one of next) podium.add(one);
+    paintPodium();
+  }
+  if (!podium.size) return;
+  const panel = $('hand-queue') as HTMLElement | null;
+  if (panel) panel.hidden = false;
+}
+
+// paintPodium writes the one line and the two marks. A tile and a row are the
+// markup `tiles.ts` builds and are owned by it; this writes one class on each of
+// them and the stylesheet draws the word, so the stage never grows a panel of its
+// own and a guest with no tile (a call room, a held guest) is silently skipped.
+export function paintPodium() {
+  const names: string[] = [];
+  for (const id of podiumIds()) {
+    const peer = state.peers.get(id);
+    // The id of this page has no peer entry: it is named by `state.name`, the
+    // word its own join carries, so the stage names its own holder too.
+    names.push(id === state.self ? state.name || 'you' : peer ? peerName(peer) : shortPeer(id));
+  }
+  const panel = $('hand-queue') as HTMLElement | null;
+  const list = $('hand-queue-list') as HTMLElement | null;
+  const line = podiumLineEl(panel, list);
+  if (line) {
+    line.textContent = podiumLine(names);
+    line.hidden = !names.length;
+    line.title = 'heard across the room by standing on the speaker zone';
+  }
+  // The panel shows while somebody is on the stage, the way it shows while a
+  // floor is held, so a podium with no hands up is still a named stage.
+  if (panel && names.length) panel.hidden = false;
+  markQueueRows(list, names);
+  markTiles();
+}
+
+// The line is created here rather than in the markup, so a page of an older
+// build and a build that never saw a podium carry the same document.
+function podiumLineEl(panel: HTMLElement | null, list: HTMLElement | null): HTMLElement | null {
+  const found = $('hq-podium') as HTMLElement | null;
+  if (found || !panel || !list) return found;
+  const line = document.createElement('div');
+  line.id = 'hq-podium';
+  line.className = 'hq-podium';
+  panel.insertBefore(line, list);
+  return line;
+}
+
+function markQueueRows(list: HTMLElement | null, names: string[]) {
+  if (!list) return;
+  // The queue's rows carry the name they were drawn with and no id, so the mark
+  // is matched on the label the panel writes: the guest's own row is the only
+  // one that ends in " (you)".
+  const labels = new Set<string>();
+  for (const name of names) {
+    labels.add(name);
+    labels.add(name + ' (you)');
+  }
+  for (const row of Array.from(list.children || [])) {
+    const label = row.querySelector ? row.querySelector('.hq-name') : null;
+    const text = label ? String(label.textContent || '') : '';
+    if (row.classList) row.classList.toggle('hq-podium-row', labels.has(text));
+  }
+}
+
+function markTiles() {
+  const self = ownTile();
+  if (self) self.classList.toggle('podium', podium.has(String(state.self || '')));
+  for (const peer of state.peers.values()) {
+    if (!peer || !peer.tile) continue;
+    const on = podium.has(String(peer.id));
+    peer.tile.classList.toggle('podium', on);
+    const row = rowOf.get(peer.tile);
+    if (row) row.classList.toggle('podium', on);
+  }
 }
 
 // What `isRouted` answers is *whether* a pair's media is exchanged, and it is
@@ -150,6 +313,7 @@ export function routeNow(peer: any) {
 
 export function forgetRoute(peerId: string) {
   routed.delete(peerId);
+  routeDir.delete(peerId);
   talks.delete(peerId);
 }
 
@@ -278,7 +442,12 @@ export function paintPresence() {
     // that already says whether a guest can be heard also says whether it asked
     // to be left alone or has stood still.
     const mark = statusLine(id, performance.now());
-    mine.push(name + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + ']');
+    // The podium rides the same word. A pair this page only listens to is marked
+    // as such, because a name in the line and a pair this page offers nothing
+    // back on are two different things and the line is where a guest reads which
+    // one it is.
+    const course = hearsOnly(id) ? ', podium' : '';
+    mine.push(name + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + course + ']');
     const list: string[] = [];
     for (const other of talks.get(id) || []) {
       if (other === state.self) continue;

@@ -17,7 +17,7 @@ import {
 } from './tiles.js';
 import { applyFlags, paintVolume } from './volume.js';
 import { SPEAK_FFT } from './audio.js';
-import { isRouted, stageLayoutSoon } from './presence.js';
+import { hearsOnly, isRouted, stageLayoutSoon } from './presence.js';
 import { paintWaiting } from './host.js';
 import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.js';
 import {
@@ -231,7 +231,8 @@ async function askKind(kind, pick) {
   if (first.stream || !pick) return first;
   if (
     !first.err ||
-    (first.err.name !== 'OverconstrainedError' && first.err.name !== 'NotFoundError')
+    ((first.err as Error).name !== 'OverconstrainedError' &&
+      (first.err as Error).name !== 'NotFoundError')
   )
     return first;
   if (pick === chosenDevice(kind)) {
@@ -258,7 +259,7 @@ async function switchDevice(kind, id) {
       : got.stream.getAudioTracks()[0]
     : null;
   if (!track) {
-    const refused = got.err && got.err.name === 'NotAllowedError';
+    const refused = got.err && (got.err as Error).name === 'NotAllowedError';
     say(
       refused
         ? `the ${DEVICE_NOUN[kind]} was refused`
@@ -357,7 +358,8 @@ export async function requestLocal() {
       await adoptCam(both.stream.getVideoTracks()[0]);
     } else if (
       both.err &&
-      (both.err.name === 'NotAllowedError' || both.err.name === 'SecurityError')
+      ((both.err as Error).name === 'NotAllowedError' ||
+        (both.err as Error).name === 'SecurityError')
     ) {
       // The visitor said no to the prompt; asking again would not prompt.
       refused.push('camera and microphone');
@@ -499,6 +501,13 @@ function liveTrack(kind: string) {
 //                nothing crosses the relay for it. The receiver would still be
 //                getting the bytes if the rule were only a mute.
 //
+// The earshot has a direction. A pair this page opened to *hear* a speaker on a
+// podium (`presence.ts` `hearsOnly`) is in the conversation and gives nothing
+// back: the audience gains the speaker, and the speaker gains no audience. So the
+// picture and the screen are held off that pair exactly as they are held off a
+// pair out of earshot, on every path that attaches one — a camera that comes on
+// later, a publish, an admission — and not only at the moment the pair was made.
+//
 // Audio is not gated by earshot: its gain is what silences it, and its
 // transceiver has to stay live so the return is one gain change.
 //
@@ -514,7 +523,7 @@ export function attach(peer, kind: string, track = liveTrack(kind)) {
   }
   if (track && (peer.sealed === false || peer.waiting)) return;
   if (track && (!peer.pass || !peer.pass.done)) return;
-  if (track && kind !== 'audio' && !isRouted(peer.id)) return;
+  if (track && kind !== 'audio' && (!isRouted(peer.id) || hearsOnly(peer.id))) return;
   if (track && isAttached(peer, kind, track)) return;
   if (!track && !tr.sender.track) return;
   tr.sender.replaceTrack(track).catch(() => {});
@@ -788,7 +797,7 @@ async function openInput(kind) {
   const track = got.stream ? got.stream.getTracks()[0] : null;
   if (!track) {
     say(
-      got.err && got.err.name === 'NotAllowedError'
+      got.err && (got.err as Error).name === 'NotAllowedError'
         ? `the ${DEVICE_NOUN[kind]} was refused`
         : `the ${DEVICE_NOUN[kind]} is not available`,
     );

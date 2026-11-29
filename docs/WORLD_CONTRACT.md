@@ -361,3 +361,123 @@ A small, honest subset of WorkAdventure's call: repaint up to
 - No access to the sealed pair channel, to position frames, or to the audio
   routing. The two members above are all that `roomSink` offers, and a test
   (`client/tools/room-api-test.mjs`) asserts that shape.
+
+---
+
+## §7.3 A podium: the stage the audience listens to, one way
+
+Extends #127 §7 (`Zone`, the authoring words, the hit test) and #127 §2 (the
+status byte) by finishing what §7.1 started: §7.1 made a speaker zone a place the
+room **hears**; this section makes the stage a place the room listens to **and
+sees**, without giving the room back to the speaker.
+
+No new authoring word. A podium is the `speaker` zone of §7.1 and nothing else:
+the map is the only thing that can put a guest on a stage, and a page still cannot
+claim one by sending a frame. What changes is what the route to a stage means.
+
+### The direction of a pair
+
+§7.1 left one thing open on purpose: `setRouted` opened both streams of a pair at
+once, so a guest listening to a podium also offered its camera on that pair. That
+is now a field of the route, and it is the whole of this change on the media path:
+
+```
+RouteDir := "both" | "hear"
+```
+
+- `both` is an ordinary pair: two neighbours in each other's conversation,
+  exchanging a picture and a voice as they always did. It is the **default**, so
+  every caller that knows only "in the conversation or not" behaves exactly as
+  before, and a room with no speaker zone routes as it did.
+- `hear` is the **audience's** half of a podium pair: this page plays and draws
+  that pair and offers nothing back on it. Not a picture, not a screen. Audio is
+  still carried — that is the point of the pair — and its loudness is unchanged.
+
+The direction is set from one place and read from one place:
+
+- `client/src/presence.ts` — `setRouted(peerId, on, dir = 'both')` stores it,
+  `hearsOnly(peerId)` is the question the senders ask. `isRouted` is untouched: it
+  still answers *whether*, and nothing about loudness or direction.
+- `client/src/devices.ts` — `attach` is the one place a track reaches a sender, so
+  the one test there
+  (`kind !== 'audio' && (!isRouted(id) || hearsOnly(id))`) holds a picture off a
+  listening pair on **every** path: a camera that comes on later, a publish, an
+  admission. A mute would not do; the track is never attached, so nothing is
+  encoded, sealed or relayed for the speaker on the audience's own pair.
+
+The direction is the judge's, not the page's. `proximity.ts` `judge` reports
+`why: 'speaker'` for a mega-phone pair (§7.1), and `roomworld.ts` `route` reads
+that one word: `why === 'speaker' ? 'hear' : 'both'`. There is no second copy of
+the rule and no frame carries the direction, so a page cannot make itself two-way
+with a speaker, nor make a neighbour one-way.
+
+### The gain stays the listener's
+
+Routing is **whether** a stream is exchanged; loudness is **the listener's**, and
+a podium does not reach it. A `hear` pair carries the slider that listener set
+(`peer.vol`, read by `remoteGain` in `client/src/volume.ts`) exactly as any routed
+pair does, and:
+
+- the listener's own **0** is silence on a routed stage pair;
+- the listener's own **deaf** toggle is silence on it, and the pair stays routed,
+  so undeafen needs no walk and no re-judgement;
+- the speaker's place on the map never raises, lowers, caps or unmutes anything.
+
+`volume.ts` deliberately does **not** read `hearsOnly`: a gain chosen by somebody
+else's place on the map is the one thing §7.1's "routing is not gain" sentence
+exists to forbid.
+
+### Silence wins, still
+
+§7.1's order is unchanged and is read first on both sides of every pair: a
+listener in a `silent` zone hears no podium, and a guest in a `silent` zone is no
+podium however the rectangles overlap. The deaf toggle adds a second silence that
+needs no place at all. Neither is the speaker's to argue with.
+
+### Capacity, still
+
+A stage for N is a stage for N: a guest over the `capacity` of its speaker zone is
+`full` for that zone, so `onPodium` is false for it, it is not heard across the
+room, and it is not marked on the stage.
+
+### The stage is seen
+
+A speaker on a stage is **named and marked**, and the answer is derived — never a
+bit a page sets. No field travels; the marks come from the same `onPodium` the
+routing rule reads:
+
+- `client/src/roomworld.ts` `step` hands the ids `onPodium` answered true for to
+  `presence.ts` `setPodium`, on the tick that already judged every pair. A guest
+  that steps off loses the mark on the next tick, not on a timer.
+- `client/src/presence.ts` — `setPodium`, `paintPodium`, `podiumIds`,
+  `isPodium`, and `podiumLine(names)` (`"podium: ana, bia +2"`, cut at
+  `PODIUM_MAX_NAMES`, empty for no stage).
+- The raised-hands panel carries one `.hq-podium` line above its queue, and its
+  rows carry `.hq-podium-row`. The panel is shown while a stage is named even with
+  no hand up, the way §5's floor shows it.
+- A tile and its rail row carry `.podium`, and `static/style.css` draws the word.
+  The line of the presence list marks the same pair `podium`, so a guest reading
+  "hearing:" sees which names are a stage and which are neighbours.
+
+### What this does not claim
+
+- **No new wire field.** Nothing in this section changes a position frame, a
+  sealed state word or a script message. The status byte's `0x20 megaphone-on-air`
+  bit is still written by nobody and read by nobody.
+- **A direction is not a whisper.** §7.1's note stands: `judge` decides by place,
+  and a whisper is still text on the sealed pair channel. `hear` narrows *how*
+  one pair carries media; it grants no new reach.
+- **No picture from the audience.** The speaker sees the listeners as it always
+  did — through the ordinary proximity rule, for the guests it is actually beside.
+  A listening pair offers nothing, so a stage is not a video wall of the room.
+
+### The pieces, for a reader who wants them
+
+| Where | What |
+|---|---|
+| `client/src/presence.ts` | `RouteDir`, `setRouted(…, dir)`, `hearsOnly`, `setPodium`, `paintPodium`, `podiumLine`, `isPodium` |
+| `client/src/volume.ts` | `remoteGain` unchanged; the comment says why the direction never reaches it |
+| `client/src/devices.ts` | `attach` holds video and screen off a `hear` pair |
+| `client/src/roomworld.ts` | `route` reads `why === 'speaker'`; `step` feeds `setPodium` from `onPodium` |
+| `static/style.css` | `.hq-podium`, `.hq-podium-row`, `.tile.podium`, `.plist-row.podium` |
+| `client/tools/podium-test.mjs` | direction, gain, silence, capacity, the panel, and the shapes |
