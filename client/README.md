@@ -40,7 +40,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/room.ts](src/room.ts) | 513 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/signaling.ts](src/signaling.ts) | 253 | The websocket frames, both directions. |
+| [src/signaling.ts](src/signaling.ts) | 261 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 385 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 1415 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 442 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
@@ -68,11 +68,12 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1171 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1296 | The post-quantum handshake of a pair. |
+| [src/curtain.ts](src/curtain.ts) | 133 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
-| [src/identity.ts](src/identity.ts) | 757 | The pinned identity of a peer and its fingerprint rows. |
+| [src/identity.ts](src/identity.ts) | 761 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
 | [src/bans.ts](src/bans.ts) | 122 | The bans this browser holds, keyed by the fingerprint a peer proved, read before a pair is given keys. |
 | [src/wasm.ts](src/wasm.ts) | 247 | Loading the post-quantum module, and its self test. |
