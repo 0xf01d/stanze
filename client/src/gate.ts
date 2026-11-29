@@ -66,6 +66,7 @@ import {
   linksOf,
   partsFor,
   partsPut,
+  sliceFits,
   stepText,
   topOf,
 } from './claimchain.js';
@@ -502,7 +503,14 @@ function chainedClaim(peer, obj, top) {
   if (ct === 1) {
     const ci = Number(obj.ci);
     if (ci !== 0) return;
-    adoptedChain(peer, top, obj.c);
+    // One slice is still a slice, and it is held to the same cut the sender
+    // applies before this reaches the walk: a frame that is not the output of
+    // claimSlices is not a chain one slice could have carried. Without this a
+    // single `ct: 1` frame of 128 widest links walks 4096 verifications' worth of
+    // text at one slice's price (#219).
+    const one = linksOf(obj.c);
+    if (!one || !sliceFits(one)) return;
+    adoptedChain(peer, top, one);
     return;
   }
   const buf = chainBuffer(peer, top, ct);
@@ -564,9 +572,11 @@ function adoptedChain(peer, top, raw) {
   // from this page is walked from the seed by whoever receives it, so a tampered
   // one is refused there.
   //
-  // Bounded as before: linksOf refuses a run over CHAIN_STEPS links, so anything
-  // longer never reaches here, and the run a page holds grows with the counter it
-  // follows and never outruns that cap.
+  // Bounded as before, and now in bytes as well as links: partsPut refuses a
+  // slice claimSlices could not have emitted and a run over CHAIN_BYTES of link
+  // text or CHAIN_STEPS links, and linksOf refuses anything over CHAIN_STEPS, so
+  // nothing longer reaches the walk. The run a page holds grows with the counter
+  // it follows and never outruns those caps.
   adoptClaim(proof.claim, linksOf(raw) ?? proof.chain);
 }
 
