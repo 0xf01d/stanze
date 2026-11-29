@@ -450,7 +450,7 @@ async function fileDiskOpen(rec) {
   try {
     handle = await (window as any).showSaveFilePicker({ suggestedName: rec.name });
   } catch (err) {
-    if (err && err.name === 'AbortError') return null;
+    if (err && (err as Error).name === 'AbortError') return null;
     return false;
   }
   try {

@@ -231,7 +231,8 @@ async function askKind(kind, pick) {
   if (first.stream || !pick) return first;
   if (
     !first.err ||
-    (first.err.name !== 'OverconstrainedError' && first.err.name !== 'NotFoundError')
+    ((first.err as Error).name !== 'OverconstrainedError' &&
+      (first.err as Error).name !== 'NotFoundError')
   )
     return first;
   if (pick === chosenDevice(kind)) {
@@ -258,7 +259,7 @@ async function switchDevice(kind, id) {
       : got.stream.getAudioTracks()[0]
     : null;
   if (!track) {
-    const refused = got.err && got.err.name === 'NotAllowedError';
+    const refused = got.err && (got.err as Error).name === 'NotAllowedError';
     say(
       refused
         ? `the ${DEVICE_NOUN[kind]} was refused`
@@ -357,7 +358,8 @@ export async function requestLocal() {
       await adoptCam(both.stream.getVideoTracks()[0]);
     } else if (
       both.err &&
-      (both.err.name === 'NotAllowedError' || both.err.name === 'SecurityError')
+      ((both.err as Error).name === 'NotAllowedError' ||
+        (both.err as Error).name === 'SecurityError')
     ) {
       // The visitor said no to the prompt; asking again would not prompt.
       refused.push('camera and microphone');
@@ -795,7 +797,7 @@ async function openInput(kind) {
   const track = got.stream ? got.stream.getTracks()[0] : null;
   if (!track) {
     say(
-      got.err && got.err.name === 'NotAllowedError'
+      got.err && (got.err as Error).name === 'NotAllowedError'
         ? `the ${DEVICE_NOUN[kind]} was refused`
         : `the ${DEVICE_NOUN[kind]} is not available`,
     );
