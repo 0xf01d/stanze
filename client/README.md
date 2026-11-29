@@ -68,8 +68,9 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1153 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1155 | The post-quantum handshake of a pair. |
 | [src/sealed.ts](src/sealed.ts) | 486 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
+| [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
 | [src/identity.ts](src/identity.ts) | 603 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
