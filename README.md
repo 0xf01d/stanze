@@ -425,6 +425,19 @@ tab, two browsers), `sealed`, `check` (typecheck, lint,
 then smoke). `tools/wsjoin.py` is a dependency-free WebSocket client
 for a one-shot join. With gcc present, `go test -race ./...` also runs.
 
+`tools/reapstale.mjs` is the operations sweep for issue #144: a worktree per
+agent gets its own TypeScript language server, and one whose directory is
+deleted keeps running at 130 to 500 MB. It walks `/proc`, reports every
+server whose cwd no longer exists with its pid, resident size and path, and
+`--kill` sends SIGTERM, waits, then SIGKILL. A server whose cwd still exists
+is never a candidate, so the one this session is using cannot be caught by
+accident.
+
+```sh
+node tools/reapstale.mjs          # report only
+node tools/reapstale.mjs --kill   # reap what the report named
+```
+
 ## Repository layout
 
 ```
