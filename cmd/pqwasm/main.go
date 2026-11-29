@@ -24,7 +24,10 @@ func main() {
 		// confirmation tag, both or neither.
 		"proved": js.FuncOf(proved),
 		"seal":   js.FuncOf(seal),
-		"open":   js.FuncOf(open),
+		// One crossing for a whole burst: the room seals one frame per guest per
+		// tick, and the crossing and not the cipher is what that pays for.
+		"sealMany": js.FuncOf(sealMany),
+		"open":     js.FuncOf(open),
 		// The long-term identity: generated, signed with and verified here, so
 		// the browser needs no second crypto library. A page that can hold a
 		// non-extractable WebCrypto key signs there and only verifies here.
@@ -382,6 +385,80 @@ func seal(_ js.Value, args []js.Value) any {
 		return fail(err)
 	}
 	return reply(map[string]string{"b": b64e(blob)})
+}
+
+// sealIn is the input of one burst. `key`, `pt` and `aad` are the defaults, and
+// a frame that names its own field overrides it: a position burst is forty
+// different keys and forty different AADs over one module call, and a
+// broadcast is one plaintext to forty pairs, which sends the text once.
+type sealIn struct {
+	Key  string     `json:"key"`
+	PT   string     `json:"pt"`
+	AAD  string     `json:"aad"`
+	Many []sealPair `json:"many"`
+}
+
+// sealPair is one frame of a burst: only what differs from the burst's own
+// fields, which is why both may be empty.
+type sealPair struct {
+	Key string `json:"key"`
+	AAD string `json:"aad"`
+	PT  string `json:"pt"`
+}
+
+// sealMany seals a burst in one crossing and answers one blob per frame, in the
+// order it was given: {"b":["…","…"]}. A burst that fails at one frame fails
+// whole, because a caller that took a half answer would spend a sequence number
+// on a frame that never went and desync both counters for the rest of the call.
+//
+// The key and the plaintext are decoded once when they repeat, which is the
+// whole point: a broadcast of one plaintext to forty pairs decodes it once, and
+// a position burst decodes forty keys because it has forty keys. Two frames
+// that named the same key, AAD and text would answer two different blobs and
+// open to the same plaintext; keeping the AADs distinct is the caller's
+// arithmetic (the sequence number is in the AAD), not this function's.
+func sealMany(_ js.Value, args []js.Value) any {
+	var in sealIn
+	if err := json.Unmarshal([]byte(argString(args)), &in); err != nil {
+		return fail(err)
+	}
+	key, err := b64d(in.Key)
+	if err != nil {
+		return fail(err)
+	}
+	pt, err := b64d(in.PT)
+	if err != nil {
+		return fail(err)
+	}
+	aad, err := b64d(in.AAD)
+	if err != nil {
+		return fail(err)
+	}
+	out := make([]string, 0, len(in.Many))
+	for _, frame := range in.Many {
+		frameKey, framePT, frameAAD := key, pt, aad
+		if frame.Key != "" {
+			if frameKey, err = b64d(frame.Key); err != nil {
+				return fail(err)
+			}
+		}
+		if frame.PT != "" {
+			if framePT, err = b64d(frame.PT); err != nil {
+				return fail(err)
+			}
+		}
+		if frame.AAD != "" {
+			if frameAAD, err = b64d(frame.AAD); err != nil {
+				return fail(err)
+			}
+		}
+		blob, err := pq.Seal(frameKey, frameAAD, framePT)
+		if err != nil {
+			return fail(err)
+		}
+		out = append(out, b64e(blob))
+	}
+	return reply(map[string][]string{"b": out})
 }
 
 func open(_ js.Value, args []js.Value) any {

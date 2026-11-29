@@ -67,6 +67,11 @@ const STUB = `
 export const b64e = (bytes: any) => Buffer.from(bytes).toString('base64');
 export const b64d = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 export const fileAAD = () => new Uint8Array(0);
+export const fileHead = () => '';
+export const aadOf = () => new Uint8Array(0);
+export const sendKeyB64 = () => '';
+export const sealBatch = (entries: any[]) => entries.map(() => 'sealed');
+export const sealBatchShared = (entries: any[]) => entries.map(() => 'sealed');
 export const pqModule = () => (globalThis as any).stanzePQ;
 export function pqCall(fn: any, input: any) {
   try {

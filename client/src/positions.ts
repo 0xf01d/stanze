@@ -10,7 +10,7 @@
 */
 
 import { state } from './state.js';
-import { b64d, b64e, fileAAD, pqCall, pqModule } from './sealed.js';
+import { aadOf, b64d, b64e, fileAAD, fileHead, pqCall, pqModule, sealBatch } from './sealed.js';
 import { PART_MAX, posPartOf } from './part.js';
 import type { Point } from './proximity.js';
 
@@ -395,8 +395,16 @@ export function shouldSend(now: number, lastAt: number, moving: boolean, edge: b
 // the next tick in 200 ms is the retry, and a queue of stale positions is worse
 // than a gap. The channel is looked up here and not kept, because the pair
 // drops and rebuilds it under a live call.
+//
+// The burst is one crossing, not one per pair. The floor of a seal is the
+// boundary and not the cipher, so forty pairs written one at a time pay forty
+// floors for forty sixteen-byte frames; `sealBatch` hands the module the whole
+// burst and takes back one blob per pair. What is built per pair here is only
+// what genuinely differs: its counter, its key and the last number of its AAD.
 export function posSend(peerList: Iterable<any>, frame: PosFrame) {
   if (!state.self || state.leaving) return;
+  const encoder = new TextEncoder();
+  const batch: { peer: any; n: number; key: string; aad: Uint8Array; pt: Uint8Array }[] = [];
   for (const peer of peerList) {
     const dc = peer && peer.dc;
     if (!dc || dc.readyState !== 'open' || !peer.keys) continue;
@@ -408,30 +416,34 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
     // number on the wire is only a header.
     const plain = JSON.stringify(body);
     if (plain.length > POS_MAX_JSON) continue;
-    const sealed = pqCall((json) => pqModule().seal(json), {
-      key: b64e(peer.keys.sendChat),
-      aad: b64e(
-        fileAAD(
-          peer.id,
-          state.self,
-          POS_XFER,
-          n,
-          state.idKey && state.idKey.pub,
-          peer.pub && peer.pub.id,
-        ),
-      ),
-      pt: b64e(new TextEncoder().encode(plain)),
+    batch.push({
+      peer,
+      n,
+      key,
+      aad: aadOf(fileHead(peer, state.self, POS_XFER), n),
+      pt: encoder.encode(plain),
     });
-    if (!sealed || !sealed.b) continue;
+  }
+  if (!batch.length) return;
+  // One answer for the burst. A blast the module refused answers numbers, not
+  // blobs, and a pair is paid for only when its own blob came back: a number
+  // spent on a frame that never went would desync both counters for the rest
+  // of the call.
+  const blobs = sealBatch(batch);
+  batch.forEach((entry, i) => {
+    const blob = blobs[i];
+    if (typeof blob !== 'string' || !blob) return;
+    const dc = entry.peer && entry.peer.dc;
+    if (!dc || dc.readyState !== 'open') return;
     try {
-      dc.send(JSON.stringify({ t: 'pos', s: sealed.b }));
+      dc.send(JSON.stringify({ t: 'pos', s: blob }));
     } catch {
       // A channel that closed between the check and the send is the next
       // tick's problem.
-      continue;
+      return;
     }
-    markSet(seqOut, key, peer, n + 1);
-  }
+    markSet(seqOut, entry.key, entry.peer, entry.n + 1);
+  });
 }
 
 // posOnMessage opens one position frame of a peer. It answers the frame for the
