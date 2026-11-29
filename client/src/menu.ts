@@ -39,15 +39,25 @@ function fitMenu(list) {
   if (shift) list.style.left = Math.round(shift) + 'px';
 }
 
+// menuPanels is every menu bar entry as its button and its panel, skipping an
+// entry whose markup is missing. It is the one walk the bar, its close and its
+// wiring read, so they can not disagree about what the entries are.
+function menuPanels() {
+  const out: { btn: HTMLElement; list: HTMLElement }[] = [];
+  for (const [btnId, listId] of MENUS) {
+    const btn = $(btnId);
+    const list = $(listId);
+    if (btn && list) out.push({ btn, list });
+  }
+  return out;
+}
+
 // menuSet opens one panel, closes the others, and moves the focus to its first
 // row when it opens. A panel keeps its own DOM, so a switch keeps its listener
 // and its tick while the panel is closed.
 export function menuSet(open, which = null) {
-  for (const [btnId, listId] of MENUS) {
-    const btn = $(btnId);
-    const list = $(listId);
-    if (!btn || !list) continue;
-    const on = open && (!which || which === listId);
+  for (const { btn, list } of menuPanels()) {
+    const on = open && (!which || which === list.id);
     const was = !list.hidden;
     list.hidden = !on;
     // A closed panel takes its nested lists with it.
@@ -68,9 +78,8 @@ export function menuSet(open, which = null) {
 // global Esc handler can leave the rest of the page alone.
 export function menuClose() {
   let any = false;
-  for (const [, listId] of MENUS) {
-    const list = $(listId);
-    if (list && !list.hidden) any = true;
+  for (const { list } of menuPanels()) {
+    if (!list.hidden) any = true;
   }
   if (any) menuSet(false);
   return any;
@@ -230,13 +239,10 @@ export function wirePicks() {
 // can be set at once, a click anywhere else or Esc closes it, and the arrow keys
 // walk the rows.
 export function wireMenuBar() {
-  for (const [btnId, listId] of MENUS) {
-    const btn = $(btnId);
-    const list = $(listId);
-    if (!btn || !list) continue;
+  for (const { btn, list } of menuPanels()) {
     btn.addEventListener('click', (event) => {
       event.stopPropagation();
-      menuSet(list.hidden, listId);
+      menuSet(list.hidden, list.id);
     });
     list.addEventListener('click', (event) => event.stopPropagation());
     list.addEventListener('keydown', (event: KeyboardEvent) => {
