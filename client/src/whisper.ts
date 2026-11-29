@@ -176,12 +176,21 @@ export function sideOpen(ids: string[]) {
   side = { owner: state.self, members };
   sideNoteTo('');
   sidePanel();
-  for (const id of others) {
-    const peer = sidePeer(id);
-    if (peer) sealedSide(peer, { k: 'side', o: 'open', w: state.self, m: members });
-  }
+  sideTo(others, { k: 'side', o: 'open', w: state.self, m: members });
   playSfx('knock');
   return true;
+}
+
+// sideTo sends one whisper frame to every member of `ids` this page still
+// reaches: the own guest is skipped, because a whisper never travels to itself,
+// and a member that left is skipped by sidePeer. It is the one loop every frame
+// a whisper writes goes through.
+function sideTo(ids: string[], frame: Record<string, unknown>) {
+  for (const id of ids) {
+    if (id === state.self) continue;
+    const peer = sidePeer(id);
+    if (peer) sealedSide(peer, frame);
+  }
 }
 
 // sideLeave takes this page out of the whisper and tells the members. A guest
@@ -192,11 +201,7 @@ export function sideLeave() {
   const members = sideMembers();
   const owner = side.owner;
   sideClose('you left the whisper');
-  for (const id of members) {
-    if (id === state.self) continue;
-    const peer = sidePeer(id);
-    if (peer) sealedSide(peer, { k: 'side', o: 'leave', f: state.self, w: owner });
-  }
+  sideTo(members, { k: 'side', o: 'leave', f: state.self, w: owner });
 }
 
 // sideSend says one line to the members of the whisper. The line never goes to
@@ -213,11 +218,7 @@ export function sideSend() {
   // Every frame names the conversation it belongs to. A `say` without `w` is
   // dropped by the receiver, because it cannot tell which whisper it is for.
   const owner = side ? side.owner : '';
-  for (const id of sideMembers()) {
-    if (id === state.self) continue;
-    const peer = sidePeer(id);
-    if (peer) sealedSide(peer, { k: 'side', o: 'say', w: owner, x: text, ts: Date.now() });
-  }
+  sideTo(sideMembers(), { k: 'side', o: 'say', w: owner, x: text, ts: Date.now() });
 }
 
 // sideOnFrame takes one sealed frame of a whisper from a pair. Every frame
