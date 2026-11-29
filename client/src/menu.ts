@@ -42,7 +42,7 @@ function fitMenu(list) {
 // menuSet opens one panel, closes the others, and moves the focus to its first
 // row when it opens. A panel keeps its own DOM, so a switch keeps its listener
 // and its tick while the panel is closed.
-export function menuSet(open, which = null) {
+export function menuSet(open, which: string | null = null) {
   for (const [btnId, listId] of MENUS) {
     const btn = $(btnId);
     const list = $(listId);

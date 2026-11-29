@@ -295,7 +295,7 @@ export function sideIds(ids: unknown): string[] {
 // thing in a different order still agree on the whole list. The guest reading
 // this is one of the members and stays in the list: it is the list the owner
 // sent, bounded and put in one order, not the owner's view of everybody else.
-export function sideSet(selfId: string, ownerId: string, ids: unknown): string[] {
+export function sideSet(_selfId: string, ownerId: string, ids: unknown): string[] {
   const owner = String(ownerId || '');
   const rest = sideIds(ids).filter((id) => id !== owner);
   return [owner, ...rest].slice(0, SIDE_MAX).sort();

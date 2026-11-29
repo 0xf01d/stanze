@@ -95,11 +95,11 @@ function saveVolume(peer) {
 // volumePairs is every slider of one peer, on its tile and on its row. Both
 // write the one peer.vol, so the two can never disagree.
 function volumePairs(peer) {
-  const out = [];
+  const out: { range: HTMLInputElement; num: HTMLElement }[] = [];
   for (const host of [peer.tile, rowOf.get(peer.tile)]) {
     const range = host ? host.querySelector('.vol-range') : null;
     const num = host ? host.querySelector('.vol-num') : null;
-    if (range && num) out.push({ range, num });
+    if (range && num) out.push({ range: range as HTMLInputElement, num });
   }
   return out;
 }
@@ -161,7 +161,7 @@ export function applyFlags(tile, mic, cam, admin) {
   const place = handOn ? handPlace(who ? who.id : state.self) : 0;
   paintRowHand(row, handOn);
   if (!box) return;
-  const out = [];
+  const out: string[] = [];
   if (waiting) out.push('waiting');
   if (admin) out.push('host');
   if (mic === false) out.push('muted');

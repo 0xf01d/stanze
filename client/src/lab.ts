@@ -10,7 +10,7 @@ import { scriptURL } from './trust.js';
 // decode once the right key is installed live. Only window.e2eApp calls it.
 export async function runLab() {
   const worker = new Worker(scriptURL('/e2e-transform.js'));
-  const messages = [];
+  const messages: any[] = [];
   worker.onmessage = (event) => messages.push(event.data);
 
   const key = b64e(crypto.getRandomValues(new Uint8Array(32)));
@@ -21,6 +21,7 @@ export async function runLab() {
   canvas.width = 320;
   canvas.height = 180;
   const paint = canvas.getContext('2d');
+  if (!paint) throw new Error('no 2d context for the lab canvas');
   let tick = 0;
   const draw = () => {
     tick++;
@@ -88,7 +89,7 @@ export async function runLab() {
 
   await pc1.setLocalDescription();
   await gathered(pc1);
-  await pc2.setRemoteDescription(pc1.localDescription);
+  await pc2.setRemoteDescription(pc1.localDescription as RTCSessionDescriptionInit);
   for (const receiver of pc2.getReceivers()) {
     receiver.transform = new RTCRtpScriptTransform(worker, {
       pair: 'lab',
@@ -100,7 +101,7 @@ export async function runLab() {
   }
   await pc2.setLocalDescription();
   await gathered(pc2);
-  await pc1.setRemoteDescription(pc2.localDescription);
+  await pc1.setRemoteDescription(pc2.localDescription as RTCSessionDescriptionInit);
 
   const read = async () => {
     const out = { videoDecoded: 0, audioDecoded: 0, packets: 0, bytes: 0 };

@@ -151,7 +151,7 @@ export function connectPeer(id, initiator) {
     try {
       peer.makingOffer = true;
       await pc.setLocalDescription();
-      sealedSendSdp(peer, 'offer', pc.localDescription.sdp);
+      if (pc.localDescription) sealedSendSdp(peer, 'offer', pc.localDescription.sdp);
     } catch (err) {
       console.warn('negotiation failed', errName(err));
     } finally {

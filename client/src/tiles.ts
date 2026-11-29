@@ -142,7 +142,7 @@ export function paintStatusFor(tile, id) {
 // tile of a guest carries ':screen', so each picture is its own key.
 export function tileId(tile) {
   const id = tile.dataset.peer || (tile.dataset.local ? 'self' : '');
-  return id && tile.dataset.screen ? id + ':screen' : id;
+  return id && tile.dataset['screen'] ? id + ':screen' : id;
 }
 
 // el builds one element from a tag, its attributes and its children, so no
@@ -267,7 +267,8 @@ export function makeTile(id, name, local = false, screen = false) {
   paintName(tile, name, local && !screen);
   // A remote guest is heard through its own gain node, so the video element
   // only ever carries pictures and stays muted.
-  if (!local) tile.querySelector('video').muted = true;
+  const vid = tile.querySelector('video') as HTMLVideoElement | null;
+  if (!local && vid) vid.muted = true;
   if (!plain) wireDots(tile);
   if (!plain) wireAdmit(tile);
   tile.addEventListener('keydown', (event) => {
@@ -342,7 +343,7 @@ function makeRow(id, name, local = false) {
 }
 
 // ---------------------------------------------------------------- stage layout
-let localTile = null; // the own preview tile, made once per room
+let localTile: HTMLDivElement | null = null; // the own preview tile, made once per room
 // The tile is made in one place and dropped in another, so the two write it
 // through this setter; a plain imported binding cannot be assigned.
 export function setLocalTile(tile) {
@@ -357,7 +358,7 @@ export function ownTile() {
 // then the guests in join order, each guest's screen right after its picture.
 // The zones follow this order, so a relayout never reshuffles the room.
 function stageTiles() {
-  const out = [];
+  const out: HTMLElement[] = [];
   const self = ownTile();
   if (self) out.push(self);
   if (state.screenTile) out.push(state.screenTile);
@@ -378,7 +379,7 @@ function tileHasPicture(tile) {
   const stream = video && video.srcObject;
   if (!stream || typeof stream.getVideoTracks !== 'function') return false;
   const live = stream.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
-  return live && (!tile.dataset.screen || video.videoWidth > 0);
+  return live && (!tile.dataset['screen'] || video.videoWidth > 0);
 }
 
 // spotlightTile is the one tile that holds the large area while the spotlight
@@ -425,7 +426,9 @@ export function pairStage() {
   if (state.spotlight) return false;
   const self = ownTile();
   if (!self || !tileHasPicture(self)) return false;
-  const guests = stageTiles().filter((t) => t !== self && !t.dataset.screen && tileHasPicture(t));
+  const guests = stageTiles().filter(
+    (t) => t !== self && !t.dataset['screen'] && tileHasPicture(t),
+  );
   return guests.length === 1;
 }
 
@@ -483,7 +486,7 @@ function layoutTiles(spot: HTMLElement | null, self: any, pip: boolean): HTMLEle
     const inPip = pip && tile === self;
     // A screen tile without a picture has nothing to show: it leaves the stage
     // instead of standing there as a name.
-    const voice = state.voiceTiles && !tile.dataset.waiting && !tile.dataset.screen;
+    const voice = state.voiceTiles && !tile.dataset['waiting'] && !tile.dataset['screen'];
     const big = !inPip && (spot ? tile === spot : tileHasPicture(tile) || voice);
     if (big) bigs.push(tile);
     tile.hidden = inPip ? false : !big;
@@ -491,7 +494,7 @@ function layoutTiles(spot: HTMLElement | null, self: any, pip: boolean): HTMLEle
     tile.classList.toggle('spot', on);
     const row = rowOf.get(tile);
     if (row) row.classList.toggle('spot', on);
-    const zoom = tile.querySelector('.zoom');
+    const zoom = tile.querySelector('.zoom') as HTMLElement | null;
     if (zoom) {
       zoom.setAttribute('aria-pressed', String(on));
       zoom.setAttribute('aria-label', on ? 'back to the grid' : 'enlarge this picture');

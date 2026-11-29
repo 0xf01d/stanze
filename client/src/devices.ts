@@ -274,7 +274,7 @@ export function onDevicePicked(kind, id) {
 
 // onDeviceChange reacts to a camera or a microphone that came or went. A live
 // track that ended is dropped and the call marks that device off.
-let devTimer = null;
+let devTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function onDeviceChange() {
   if (state.camTrack && state.camTrack.readyState === 'ended') {
@@ -319,8 +319,8 @@ export async function requestLocal() {
     return;
   }
 
-  const missing = [];
-  const refused = [];
+  const missing: any[] = [];
+  const refused: any[] = [];
   const noteErr = (err, list) => {
     if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) refused.push(list);
     else missing.push(list);
@@ -396,7 +396,8 @@ export function prepareLocal() {
   const self = makeTile(state.name, state.name, true);
   setLocalTile(self);
   self.dataset['state'] = 'connected';
-  self.querySelector('.state').textContent = 'you';
+  const selfState = self.querySelector('.state') as HTMLElement | null;
+  if (selfState) selfState.textContent = 'you';
   applyFlags(self, state.mic, state.cam, isAdmin(state.self));
   applyMirror();
   updateButtons();
@@ -442,7 +443,7 @@ export function setDeaf(on) {
 // install path and never waits for keys; a setter that throws becomes a fault.
 function sealOne(peer, side, dir, kind) {
   try {
-    side.transform = new RTCRtpScriptTransform(state.worker, {
+    side.transform = new RTCRtpScriptTransform(state.worker as Worker, {
       // `from` names who sends these frames: the page on send, the peer on receive;
       // the AAD binds it, so a moved or reflected frame can not match.
       pair: pairLabel(peer.id),
@@ -651,7 +652,8 @@ function camSource() {
 export function paintSelfCam(on) {
   const self = ownTile();
   if (!self) return;
-  const video = self.querySelector('video');
+  const video = self.querySelector('video') as HTMLVideoElement | null;
+  if (!video) return;
   const track = camSource();
   if (on && track) {
     setVideoTrack(video, track);

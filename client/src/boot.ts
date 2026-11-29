@@ -304,7 +304,7 @@ win().e2eApp = {
     own: (() => {
       const tile = ownTile();
       const chip = tile && tile.querySelector('.status-word');
-      return { tile: tile ? tile.dataset.status || '' : '', chip: chip ? chip.textContent : '' };
+      return { tile: tile ? tile.dataset['status'] || '' : '', chip: chip ? chip.textContent : '' };
     })(),
   }),
   setStatus: (word: string) => {
@@ -395,7 +395,7 @@ win().e2eApp = {
   setMask: (names) => {
     state.masks = maskSet(names);
     store('mask', state.masks.join('+'));
-    for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset['mask']);
+    for (const box of maskBoxes()) box.checked = state.masks.includes(String(box.dataset['mask']));
     return lookRestart();
   },
   // The water meter over the map, at a rate a test can shorten: the reading
@@ -1010,7 +1010,8 @@ function wireStage() {
     worldBtn.setAttribute('aria-pressed', String(on));
     // A disabled control, so the word is the state and not an offer.
     worldBtn.disabled = true;
-    worldBtn.querySelector('span').textContent = on ? 'world' : 'call grid';
+    const worldSpan = worldBtn.querySelector('span');
+    if (worldSpan) worldSpan.textContent = on ? 'world' : 'call grid';
     const why = on
       ? 'this room is a world: a walkable map'
       : 'this room is a call: the grid of tiles';
@@ -1124,7 +1125,7 @@ function wireCallBar() {
     // person on the page: it arms the button and stops there.
     if (!leaveBtn.classList.contains('armed')) {
       leaveBtn.classList.add('armed');
-      leaveLabel.textContent = 'leave?';
+      if (leaveLabel) leaveLabel.textContent = 'leave?';
       leaveBtn.setAttribute('aria-label', 'click again to leave the call');
       // A page driven by a script cannot arm and wait, so its click leaves at
       // once. A test rig clicks second in any case and sees the same exit.

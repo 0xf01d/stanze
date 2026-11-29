@@ -334,7 +334,7 @@ function addFileRow(who, name, size) {
   preview.hidden = true;
   li.append(when, speaker, head, preview, bar, status, acts);
   log.appendChild(li);
-  while (log.children.length > CHAT_MAX) log.removeChild(log.firstChild);
+  while (log.children.length > CHAT_MAX && log.firstChild) log.removeChild(log.firstChild);
   log.scrollTop = log.scrollHeight;
   chatEmpty(log);
   return { li, bar, fill, status, acts, preview };
@@ -390,7 +390,7 @@ export function fileOffer(file) {
   const name = cleanFileName(file.name) || 'file';
   const type = String(file.type || '').slice(0, 64);
   const x = fileID();
-  const out = { x, file, name, size, type, peers: new Map(), cancelled: false, el: null };
+  const out: any = { x, file, name, size, type, peers: new Map(), cancelled: false, el: null };
   forEachReachable(state.peers, (peer) => {
     if (!inConversation(peer.id)) return;
     out.peers.set(peer.id, { peer, status: 'offered', sent: 0, dead: false, wake: null });
@@ -534,7 +534,7 @@ function fileOnOffer(peer, msg) {
     fileInRefused += 1;
     return;
   }
-  const rec = {
+  const rec: any = {
     key,
     x,
     peerId: peer.id,

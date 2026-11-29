@@ -330,6 +330,7 @@ export async function setNoise(on, engine = state.noiseEngine) {
         state.denoise = node;
         state.denoiseFeId = id;
       }
+      if (!state.denoise || !state.micGain) return false;
       state.denoise.connect(state.micGain);
       state.denoiseEngine = want;
     } catch (err) {
@@ -341,9 +342,11 @@ export async function setNoise(on, engine = state.noiseEngine) {
   }
   disconnectQuietly(state.micSource);
   if (want === 'off') {
+    if (!state.micSource || !state.micGain) return false;
     state.micSource.connect(state.micGain);
     state.denoiseOn = false;
   } else {
+    if (!state.micSource || !state.denoise) return false;
     state.micSource.connect(state.denoise);
     state.denoiseOn = true;
   }
@@ -618,7 +621,7 @@ export function setHand(on) {
 // handRows lists the raised hands in the order every guest agrees on: sender
 // time, ties by peer id. A hand with no time yet goes last, never first.
 function handRows() {
-  const rows = [];
+  const rows: any[] = [];
   for (const peer of state.peers.values()) {
     if (peer.hand)
       rows.push({ id: String(peer.id), ts: peer.handTs || 0, name: peer.name, self: false });

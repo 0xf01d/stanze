@@ -95,7 +95,7 @@ const ID_NOTE = {
 // The short word of the same fact, for a stats cell.
 const ID_WORD = { kept: 'kept', page: 'page only', fresh: 'stored key unusable', session: 'none' };
 
-let idDb = null;
+let idDb: Promise<IDBDatabase> | null = null;
 
 // dropDb forgets the open handle. A handle is dropped when the database behind
 // it goes away, because every later transaction on it throws.
@@ -107,7 +107,7 @@ function dropDb(db) {
 // the fingerprints a pin replaced and the bans this browser holds.
 function idStore() {
   if (idDb) return idDb;
-  idDb = new Promise((resolve, reject) => {
+  const opened: Promise<IDBDatabase> = new Promise((resolve, reject) => {
     if (!window.indexedDB) {
       reject(new Error('no indexeddb'));
       return;
@@ -142,7 +142,8 @@ function idStore() {
     req.onerror = () => reject(req.error || new Error('indexeddb refused'));
   });
   // A failed open is not remembered, so a later attempt can work.
-  idDb.catch(() => {
+  idDb = opened;
+  opened.catch(() => {
     idDb = null;
   });
   return idDb;
@@ -178,22 +179,26 @@ function idbOnce(store, mode, fn) {
 
 // idbRequest retries once on a stale handle: the first try may run on a
 // database another tab has just replaced.
-function idbRequest(store, mode, fn) {
+function idbRequest(
+  store: string,
+  mode: IDBTransactionMode,
+  fn: (s: IDBObjectStore) => IDBRequest,
+): Promise<any> {
   return idbOnce(store, mode, fn).catch((err) => {
     if (isStale(err)) return idbOnce(store, mode, fn);
     throw err;
   });
 }
 
-function idbGet(store, key) {
+function idbGet(store: string, key: string): Promise<any> {
   return idbRequest(store, 'readonly', (s) => s.get(key));
 }
 
-function idbAll(store) {
+function idbAll(store: string): Promise<any[]> {
   return idbRequest(store, 'readonly', (s) => s.getAll());
 }
 
-function idbPut(store, key, value) {
+function idbPut(store: string, key: string, value: unknown): Promise<any> {
   return idbRequest(store, 'readwrite', (s) => s.put(value, key));
 }
 
@@ -538,15 +543,16 @@ function seedOf(secret) {
 function loadPins() {
   return Promise.all([idbAll('pins'), idbAll('revoked')])
     .then(([pins, revoked]) => {
-      for (const rec of pins || []) if (rec && rec.label && rec.fp) state.pins.set(rec.label, rec);
-      for (const rec of revoked || []) if (rec && rec.fp) state.revoked.set(rec.fp, rec);
+      for (const rec of (pins || []) as any[])
+        if (rec && rec.label && rec.fp) state.pins.set(rec.label, rec);
+      for (const rec of (revoked || []) as any[]) if (rec && rec.fp) state.revoked.set(rec.fp, rec);
     })
     .catch(() => {
       /* no local database: the pins live in this page only */
     });
 }
 
-let identityLoad = null;
+let identityLoad: Promise<any> | null = null;
 
 // ensureIdentity loads or creates the long-term key and the pins, once per page.
 //
@@ -560,7 +566,7 @@ export function ensureIdentity() {
   if (identityLoad) return identityLoad;
   identityLoad = (async () => {
     await loadPins();
-    let rec = null;
+    let rec: any = null;
     try {
       rec = await idbGet('id', 'self');
     } catch {
@@ -780,13 +786,13 @@ export function paintPin(peer) {
 // storageAudit lists what this page keeps on disk, so the browser test can say
 // plainly that no session secret is in it.
 export async function storageAudit() {
-  const out = { local: Object.keys(localStorage), stores: {}, keys: 0 };
+  const out: any = { local: Object.keys(localStorage), stores: {}, keys: 0 };
   try {
     const db = await idStore();
     for (const name of db.objectStoreNames) {
       const rows = await idbAll(name);
       out.stores[name] = rows.map((row) => {
-        const shape = {};
+        const shape: Record<string, any> = {};
         for (const [k, v] of Object.entries(row || {})) {
           if (v instanceof Uint8Array) shape[k] = 'bytes:' + v.length;
           else if (v && (v as CryptoKey).type) shape[k] = 'key:' + (v as CryptoKey).type;

@@ -59,9 +59,9 @@ export function drop(key) {
 // keys lists the stored keys that start with `prefix`, without the rooms. prefix
 // and without the query, so a caller that keeps one entry per room can count and
 // bound them. A storage that throws is an empty list.
-export function keys(prefix) {
+export function keys(prefix): string[] {
   if (!window.localStorage) return [];
-  const out = [];
+  const out: string[] = [];
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i) || '';

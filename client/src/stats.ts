@@ -103,26 +103,26 @@ async function peerStats(peer) {
   }
   if (!report || typeof report.forEach !== 'function') return null;
 
-  const out = {
+  const out: any = {
     up: { audio: 0, video: 0 },
     down: { audio: 0, video: 0 },
-    rtt: null,
+    rtt: null as number | null,
     path: '',
-    jitter: null,
-    loss: null,
+    jitter: null as number | null,
+    loss: null as number | null,
     shot: '',
   };
-  let jitterMax = null; // seconds, the worse of the two inbound streams
+  let jitterMax: number | null = null; // seconds, the worse of the two inbound streams
   let lost = 0; // packets lost in this tick, both streams
   let got = 0; // packets received in this tick, both streams
-  let pairId = null;
+  let pairId: string | null = null;
   const pairs = new Map();
   const cands = new Map();
   // The earlier shape of the report: a connection entry carries the pair it
   // chose, under its own name, and a browser that still writes it has no
   // transport entry to read. Both names are read so the route row is never
   // blank on a working call.
-  let legacyPairId = null;
+  let legacyPairId: string | null = null;
   try {
     report.forEach((r) => {
       if (r.type === 'outbound-rtp' && (r.kind === 'audio' || r.kind === 'video')) {
@@ -178,7 +178,7 @@ async function peerStats(peer) {
     const remote = cands.get(pair.remoteCandidateId);
     const lt = local ? local.candidateType || local.type || '' : '';
     const rt = remote ? remote.candidateType || remote.type || '' : '';
-    const relays = [];
+    const relays: string[] = [];
     if (lt === 'relay') relays.push('you');
     if (rt === 'relay') relays.push('them');
     if (relays.length) out.path = `relay (${relays.join(' + ')})`;
@@ -301,7 +301,7 @@ function worstOf(live, key) {
 /** @returns {(string | (string | boolean)[][])[][]} */
 
 function callPairs(live, total) {
-  const out = [];
+  const out: unknown[][] = [];
   const path = callPath(live);
   if (path) out.push(['route ', [routeCell(path)]]);
   const rtt = worstOf(live, 'rtt');
@@ -353,7 +353,7 @@ function noiseText(out, down) {
 /** @returns {(string | (string | boolean)[][])[][]} */
 
 function ownPairs(total) {
-  const out = [];
+  const out: any[] = [];
   // The long-term identity: the fingerprint alone, under the name of the card,
   // and what this browser does with it across a load. The word is the honesty
   // half of the pin: a pin names a key, and a page-only key is a new name on
@@ -409,7 +409,7 @@ function ownPairs(total) {
 /** @returns {(string | (string | boolean)[][])[][]} */
 
 function peerPairs(peer, s) {
-  const out = [];
+  const out: any[] = [];
   const pin = pinState(peer);
   if (peer.fp && pin !== 'new') {
     // A green tick when this browser can name the guest, else the pin state; a
@@ -522,7 +522,12 @@ function statLine(key, value, mark, sub, meter) {
 
 // statsRow is one card: a name and lines of [key, value, mark, sub, meter]; mark
 // true is green, false red; sub true indents, 'mono' reads by letter.
-function statsRow(title, pairs, mark = null, badge = null) {
+function statsRow(
+  title,
+  pairs,
+  mark: boolean | null = null,
+  badge: { level: string; text?: string } | null = null,
+) {
   const row = document.createElement('div');
   row.className = 'srow';
   const head = document.createElement('div');
@@ -838,7 +843,7 @@ export async function updateStats() {
   state.statsBusy = true;
   try {
     const total = { up: { audio: 0, video: 0 }, down: { audio: 0, video: 0 } };
-    const live = [];
+    const live: any[] = [];
     const peers = [...state.peers.values()];
     // One report per pair, all of them at once: a serial wait adds one round
     // trip per guest and the panel falls behind the clock.
@@ -854,7 +859,7 @@ export async function updateStats() {
       return { peer, s };
     });
     recordStatsHistory(total, live);
-    const rows = [];
+    const rows: any[] = [];
     // With one guest that card is the whole call, so no call card repeats it.
     if (state.peers.size > 1) {
       const call = callPairs(live, total);
@@ -915,7 +920,7 @@ function sealedPairCount(id) {
 // sealedAlarms are the lines that mean something is wrong now; a healthy call
 // shows none.
 function sealedAlarms() {
-  const out = [];
+  const out: any[] = [];
   if (state.sealFault) out.push(statsRow('sealing fault', [['', state.sealFault, false]]));
   const failed = sealedFailedPairs();
   if (failed.length) {
@@ -988,7 +993,7 @@ function wasmTestFaults(wt) {
 // sealedCards is the crypto half of the panel, below the person cards: what the
 // relay cannot see, in the few lines that answer it.
 function sealedCards() {
-  const out = [];
+  const out: any[] = [];
   const available = sealingAvailable();
   const wt = state.wasmTest;
   const seal = [

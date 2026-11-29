@@ -29,7 +29,7 @@ import {
 // ---------------------------------------------------------------- host control
 // hostMenu returns the menu element of one member. A tile holds its own menu,
 // a rail row shares one popup on the page, because the scrolling list clips it.
-let rowMenuEl = null;
+let rowMenuEl: HTMLDivElement | null = null;
 
 export function hostMenu(host) {
   if (!host) return null;
@@ -248,7 +248,7 @@ export function closeMenus() {
 // never appended to: a hand that went down leaves, and the order of the rest is
 // the room's, not this repaint's.
 export function repaintFloor() {
-  const rows = [];
+  const rows: { id: string; name: string; ts: number }[] = [];
   for (const peer of state.peers.values()) {
     if (peer.hand) rows.push({ id: String(peer.id), name: peer.name || '', ts: peer.handTs || 0 });
   }

@@ -46,30 +46,30 @@ const OMNI_GLUE = 'sherpa-onnx-wasm-main-vad-asr.js';
 
 export const asr = {
   probed: false,
-  models: [], // [{ lang, file, size, modified }] as the server lists them
+  models: [] as { lang: string; file: string; size: number; modified: number }[], // [{ lang, file, size, modified }] as the server lists them
   lang: '', // the label the guest picked, empty until a pick
   engine: '', // 'vosk' or 'omni', the kept choice, see asrEngine
   busy: false, // a download or a start is under way
   on: false,
-  abort: null,
-  model: null,
-  ctx: null,
+  abort: null as AbortController | null,
+  model: null as any,
+  ctx: null as any,
   timer: 0,
   recs: new Map(), // peer id -> { rec, proc, src, sink }
-  lib: null,
-  retired: [], // [{ model, timer }] no longer the model, worker freed after 2 s
+  lib: null as any,
+  retired: [] as { model: any; timer: number }[], // [{ model, timer }] no longer the model, worker freed after 2 s
 };
 
 const omni = {
   probed: false,
-  files: [], // [{ name, size, modified, sha256 }] as the server lists them
-  model: null, // the one model entry, null when the engine is not offered
+  files: [] as { name: string; size: number; modified: number; sha256: string }[], // [{ name, size, modified, sha256 }] as the server lists them
+  model: null as { name: string; size: number; modified: number; sha256: string } | null, // the one model entry, null when the engine is not offered
   size: 0,
   sha: '',
   stamp: '', // size, time and hash of the model, used as the cache key
   busy: false, // a download or a start is under way
   on: false,
-  worker: null,
+  worker: null as Worker | null,
   url: '', // the worker blob, kept while the engine runs
   timer: 0,
   recs: new Map(), // peer id -> { proc, src, sink }
@@ -81,8 +81,8 @@ const omni = {
 export const asrStats = {
   engine: '',
   ready: false,
-  initMs: null,
-  segments: [],
+  initMs: null as number | null,
+  segments: [] as { ms: number; audioSec: number }[],
   blocks: 0,
   peak: 0,
   decoded: 0,
@@ -122,7 +122,7 @@ function asrPaintOthers() {
 export async function asrProbe() {
   if (asr.probed) return;
   asr.probed = true;
-  let list = [];
+  let list: any[] = [];
   try {
     const res = await fetch(ASR_MODELS, { cache: 'no-store' });
     if (res.ok) {
@@ -142,7 +142,7 @@ export async function asrProbe() {
 export async function omniProbe() {
   if (omni.probed) return;
   omni.probed = true;
-  let list = [];
+  let list: any[] = [];
   try {
     const res = await fetch(OMNI_MODELS, { cache: 'no-store' });
     if (res.ok) {
@@ -338,7 +338,7 @@ async function asrFetchModel(signal) {
   if (!res.ok || !res.body) throw new Error(`the server answered ${res.status}`);
   const total = model.size || parseInt(res.headers.get('content-length') || '0', 10) || 0;
   const reader = res.body.getReader();
-  const parts = [];
+  const parts: BlobPart[] = [];
   let got = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -405,6 +405,7 @@ export function asrAnnounce(peer) {
 // use it and each keeps what it needs for the voice it hooked.
 function tapVoice(peer, onBlock) {
   const ctx = state.playCtx;
+  if (!ctx) return null;
   const proc = ctx.createScriptProcessor(4096, 1, 1);
   proc.onaudioprocess = (event) => onBlock(event.inputBuffer.getChannelData(0));
   // The processor only runs when it is wired to an output; the gain of zero
@@ -473,7 +474,7 @@ function asrTap(peer) {
       /* recognizer gone */
     }
   });
-  asr.recs.set(peer.id, { rec, proc: tap.proc, src: tap.src, sink: tap.sink });
+  if (tap) asr.recs.set(peer.id, { rec, proc: tap.proc, src: tap.src, sink: tap.sink });
 }
 
 function asrUntap(id) {
@@ -691,7 +692,7 @@ async function omniStart() {
     }
     const est =
       navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
-    tight = !!(est && est.quota && est.quota - est.usage < omni.size);
+    tight = !!(est && est.quota && est.quota - (est.usage || 0) < omni.size);
   } catch {
     /* no estimate */
   }
@@ -878,7 +879,7 @@ function omniTap(peer) {
       /* engine gone */
     }
   });
-  omni.recs.set(id, { proc: tap.proc, src: tap.src, sink: tap.sink });
+  if (tap) omni.recs.set(id, { proc: tap.proc, src: tap.src, sink: tap.sink });
 }
 
 function omniUntap(id) {
@@ -1180,7 +1181,7 @@ function omniFetchSteps(env, store) {
 function omniPhraseSteps(env) {
   const { G, post, join, short, RATE, FRAME, THRESHOLD, TAIL, PRE, MAXLEN } = env;
   const segs = new Map(); // peer id -> gate and phrase state
-  const queue = []; // phrases waiting for the recognizer
+  const queue: { id: string; samples: Uint8Array }[] = []; // phrases waiting for the recognizer
   let decoding = false;
 
   function rms(frame) {
@@ -1263,6 +1264,7 @@ function omniPhraseSteps(env) {
     if (decoding || !env.rec || queue.length === 0) return;
     const job = queue.shift();
     decoding = true;
+    if (!job) return;
     const t0 = performance.now();
     let text;
     try {

@@ -202,7 +202,7 @@ export function forEachReachable(peers, fn) {
 }
 
 export function verifyEmojis(code) {
-  const out = [];
+  const out: any[] = [];
   for (const ch of String(code || '').toLowerCase()) {
     const index = B32.indexOf(ch);
     if (index < 0) continue;
@@ -224,7 +224,7 @@ export function verifyText(code) {
 // captured from one pair therefore can not be opened by a pair with any other
 // identity, even one that shares a peer id, and the order can not be swapped on
 // a receiver that is not sure who is who.
-function identityNames(peerId, selfId, peerIdKey) {
+function identityNames(_peerId, selfId, peerIdKey) {
   const a = String(selfId || '?');
   const b = String(peerIdKey || '?');
   return a < b ? a + ' ' + b : b + ' ' + a;
@@ -464,7 +464,7 @@ export function sealedRoomCodes() {
 }
 
 export function sealedFailedPairs() {
-  const out = [];
+  const out: any[] = [];
   for (const peer of state.peers.values()) if (peer.ready === 'failed') out.push(peer);
   return out;
 }

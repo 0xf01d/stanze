@@ -94,9 +94,7 @@ const HAIRLINE = [127, 162, 21, 54, 103, 67, 109, 10, 338, 297, 332, 284, 251, 3
 // as null, and it is said out loud: `meshState` carries the word and the masks
 // line in the effects menu carries the sentence, so a guest can tell a mask on
 // a tracked face from one on a colour box.
-/** @type {Promise<any> | null} */
-
-let meshOpenTask = null;
+let meshOpenTask: Promise<any> | null = null;
 
 // meshOpen loads the landmarker in the background and never throws into a call:
 // a browser without wasm or memory gives null, and the colour test places the
@@ -199,7 +197,7 @@ async function lookStart() {
   const settings = src.getSettings ? src.getSettings() : {};
   // The picture and the mesh both run at the camera rate: the camera states
   // its own frame rate, and a step without one is a camera at thirty.
-  const fps = clamp(Math.round(settings.frameRate) || 30, MESH_HZ_MIN, MESH_HZ_MAX);
+  const fps = clamp(Math.round(settings.frameRate || 0) || 30, MESH_HZ_MIN, MESH_HZ_MAX);
   const scale = Math.min(1, LOOK_MAX / Math.max(settings.width || 1280, settings.height || 720));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(2, Math.round((settings.width || 1280) * scale));
@@ -227,7 +225,7 @@ async function lookStart() {
     ),
   );
   const meshCtx = meshCanvas.getContext('2d', { alpha: false });
-  const pipe = {
+  const pipe: any = {
     src,
     video,
     canvas,
@@ -1332,7 +1330,7 @@ function featurePaste(p, slot, size, dst) {
 // features. A move is { slot, src, dst, skin }; skin is the cover offset as a
 // share of the feature size, just below it when left out.
 function featureMoves(p, moves) {
-  const held = [];
+  const held: any[] = [];
   for (const m of moves) {
     const size = featureCopy(p, m.slot, m.src);
     const off = m.skin || [0, 0.62];
@@ -1383,7 +1381,7 @@ function lookCustom(p, a) {
   // The mouth goes down the face by the knob, along the face axis, so a head
   // that leans carries the shift with it.
   const mouthAt = g.spot([mcx, mcy], 0, -mshift);
-  const moves = [];
+  const moves: any[] = [];
   if (cfg.swap) {
     // The pair of eyes goes to the mouth, and the mouth goes between the eyes.
     const eyesBox = box(cxe, cye, gapE * 1.35 + ew * 0.5, eh * 1.7);
@@ -1811,9 +1809,7 @@ const WIG_HOLE = { x0: 0.2951, y0: 0.3632, x1: 0.7122, y1: 0.7409 };
 // The drawing is rastered once at this width and kept as a bitmap, so a frame
 // pays for one drawImage and not for the vector work again.
 const WIG_PX = 640;
-/** @type {HTMLCanvasElement|null} */
-
-let wigArt = null;
+let wigArt: HTMLCanvasElement | null = null;
 
 let wigTried = false;
 
@@ -1829,6 +1825,7 @@ function wigLoad() {
     c.width = WIG_PX;
     c.height = Math.round(WIG_PX * WIG_FILE_ASPECT);
     const cc = c.getContext('2d');
+    if (!cc) return;
     cc.imageSmoothingQuality = 'high';
     cc.drawImage(img, 0, 0, c.width, c.height);
     wigArt = c;
@@ -2232,8 +2229,8 @@ async function freezeShot() {
       state.freezeVideo = v;
     }
     const v = state.freezeVideo;
-    const now = v.srcObject && v.srcObject.getVideoTracks()[0];
-    if (now !== state.camTrack) v.srcObject = new MediaStream([state.camTrack]);
+    const now = v.srcObject instanceof MediaStream ? v.srcObject.getVideoTracks()[0] : undefined;
+    if (now !== state.camTrack && state.camTrack) v.srcObject = new MediaStream([state.camTrack]);
     try {
       await v.play();
     } catch {
@@ -2280,7 +2277,7 @@ function freezePulse() {
   if (state.freezeTimer) clearInterval(state.freezeTimer);
   state.freezeTimer = setInterval(() => {
     if (!state.freeze || !state.freezeCanvas || !state.freezeSource) {
-      clearInterval(state.freezeTimer);
+      if (state.freezeTimer !== null) clearInterval(state.freezeTimer);
       state.freezeTimer = null;
       return;
     }
@@ -2472,7 +2469,7 @@ export function lookInit() {
     });
   }
   for (const box of maskBoxes()) {
-    box.checked = state.masks.includes(box.dataset['mask']);
+    box.checked = state.masks.includes(String(box.dataset['mask']));
     box.addEventListener('change', () => {
       state.masks = maskSet(
         [...maskBoxes()].filter((b) => b.checked).map((b) => b.dataset['mask']),

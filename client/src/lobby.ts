@@ -48,7 +48,7 @@ export function initLobbyWindow() {
     /* no kept place */
   }
 
-  let grab = null;
+  let grab: { id: number; dx: number; dy: number } | null = null;
   bar.addEventListener('pointerdown', (event: PointerEvent) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     const here = at();

@@ -10,7 +10,7 @@ export async function markRelay(peer) {
   try {
     const stats = await peer.pc.getStats();
     if (!peer.tile) return;
-    let pair = null;
+    let pair: any = null;
     stats.forEach((r) => {
       if (!pair && r.type === 'transport' && r.selectedCandidatePairId) {
         pair = stats.get(r.selectedCandidatePairId) || null;

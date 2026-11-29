@@ -502,6 +502,7 @@ function sealedProve(peer, msg) {
 
 // sealedPair is the bundle fields both calls name: ours first, then the peer's.
 function sealedPair(peer) {
+  if (!state.identity || !state.idKey) return null;
   return {
     self: state.self,
     peer: peer.id,
@@ -518,9 +519,9 @@ function sealedPair(peer) {
 
 // sealedSigned signs the transcript and holds the keys the gate proved. An empty
 // answer means the pair is gone or the key cannot sign, and the peer has already
-// heard why while it is still there.
+// heard why while it is still there; a page with no identity can not sign.
 async function sealedSigned(peer, out) {
-  const sig = await state.idKey.sign(out.transcript);
+  const sig = state.idKey && (await state.idKey.sign(out.transcript));
   if (!state.peers.has(peer.id) || state.leaving) return '';
   if (!sig) {
     sealedRefuse(peer, 'could not sign the handshake');

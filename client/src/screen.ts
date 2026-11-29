@@ -163,9 +163,11 @@ export async function startShare() {
     // mirror and its badge.
     const tile = makeTile(state.name, state.name, true, true);
     tile.dataset['state'] = 'connected';
-    tile.querySelector('.state').textContent = 'your screen';
+    const tileState = tile.querySelector('.state') as HTMLElement | null;
+    if (tileState) tileState.textContent = 'your screen';
     tile.classList.add('playing');
-    const el = tile.querySelector('video');
+    const el = tile.querySelector('video') as HTMLVideoElement | null;
+    if (!el) return;
     el.srcObject = display;
     el.play().catch(() => {});
     // A capture on a slow display gives its first frame after this function
@@ -178,7 +180,7 @@ export async function startShare() {
   const audio = display.getAudioTracks()[0];
   if (audio && state.audioCtx) {
     state.screenSource = state.audioCtx.createMediaStreamSource(new MediaStream([audio]));
-    state.screenSource.connect(state.mixer);
+    if (state.mixer) state.screenSource.connect(state.mixer);
     resumeAudio();
   }
   // The page knows it is sharing now, so the ceiling may have just halved: the

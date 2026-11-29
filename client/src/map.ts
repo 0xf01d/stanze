@@ -1221,7 +1221,7 @@ async function overheadPaint(
     heightPx: py,
     sx: fsx,
     sy: fsy,
-    row(x: number, y: number) {
+    row(_x: number, y: number) {
       if (!Number.isFinite(y)) return 0;
       return clamp(Math.floor(y / th), 0, height - 1);
     },
@@ -1233,7 +1233,7 @@ async function overheadPaint(
     // guest standing behind it. Reading the band of the foot line alone put
     // the guest under the row it was standing in, which is the one pixel of
     // the sprite and the halo that went over the thing that should cover it.
-    cover(x: number, y: number, h: number, halo: number) {
+    cover(_x: number, y: number, _h: number, halo: number) {
       if (!Number.isFinite(y)) return 0;
       const bottom = Math.floor(y + Math.max(0, Math.round(halo)));
       return clamp(Math.floor(bottom / th), 0, height - 1);

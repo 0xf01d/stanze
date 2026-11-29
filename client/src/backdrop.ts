@@ -69,15 +69,13 @@ const FLAT_FILL = '#20262b';
 // segTask is the one segmenter of the page; it outlives a pipeline, so a camera
 // switch or a mask does not load the model again. A failure is remembered as
 // null: the frame goes out unprocessed and the note says why.
-/** @type {Promise<any> | null} */
-let segTask = null;
+let segTask: Promise<any> | null = null;
 
 let segTried = false;
 
 // The segmenter once it has loaded, or null while it loads and for ever when it
 // failed. Read by the frame path, which has to answer at once and not wait.
-/** @type {any} */
-let segReady = null;
+let segReady: any = null;
 
 // segOpen loads the segmenter in the background and never throws into a call. A
 // browser without wasm, too little memory, or a tree without the model file all

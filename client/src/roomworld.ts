@@ -1178,7 +1178,7 @@ function tickFollow(v: WorldView, w: Walker) {
 // here, from the same hit test the walk just made, and not from a stored flag,
 // because it is a place and not a preference — a map may be reloaded under the
 // guest's feet and the next tick is the truth.
-function tickZones(v: WorldView, w: Walker) {
+function tickZones(_v: WorldView, w: Walker) {
   const walked = watch ? watch.update(w.x, w.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
   pagesOn(walked.enter, walked.leave);

@@ -200,7 +200,7 @@ export function paintKit(opts: {
     alpha: number,
   ): AnimOp | null => {
     const { frame, set } = lookup(gid) || { frame: null, set: null };
-    if (!frame && !set) return null;
+    if (!set) return null;
     target.globalAlpha = alpha;
     if (frame) {
       const op: AnimOp = { image: atlasImage as HTMLImageElement, ...frame, alpha };

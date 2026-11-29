@@ -181,6 +181,7 @@ export async function botSign(msg) {
   const bytes = b64e(sealUtf8.encode(String(msg || '')));
   let sig;
   try {
+    if (!state.idKey) return '';
     sig = await state.idKey.sign(bytes);
   } catch {
     return '';

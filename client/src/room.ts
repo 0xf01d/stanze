@@ -183,7 +183,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     // A join that carries a kind is a page making the room; a join without one
     // is a page stepping into a room that exists, and the join frame it sends
     // says nothing about what that room is.
-    noteRoomMaking(room, mode);
+    noteRoomMaking(room, mode || '');
     ensureSfx();
     preloadSfx();
     cancelReconnect();
@@ -478,7 +478,7 @@ export function leave(message) {
   applyImmersive();
   document.title = 'stanze';
   state.room = '';
-  state.self = null;
+  state.self = '';
   state.ice = [];
   state.iceAsked = false;
   state.fatal = '';

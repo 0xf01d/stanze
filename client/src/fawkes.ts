@@ -322,7 +322,7 @@ function fawkesFit(g): Fit | null {
   // The tilt, from the nose sitting lower on the face when the head looks down.
   const pitch = clamp((nym - NOSE_Y + 0.03) * 2.2, -0.3, 0.3);
 
-  const f: Fit = { ox: o[0], oy: o[1], ax, ay, sx, sy, yaw, pitch, face: null, form: null };
+  const f = { ox: o[0], oy: o[1], ax, ay, sx, sy, yaw, pitch } as unknown as Fit;
   f.face = faceOf(f, g);
   f.form = formOf(f, g);
   return f;

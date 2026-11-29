@@ -191,7 +191,7 @@ export function pqSelfTest() {
 
 // ensureWasm loads the script, the module and the self test once. A failed
 // attempt is cleared, so the next call can try again.
-let wasmLoad = null;
+let wasmLoad: Promise<void> | null = null;
 
 function ensureWasm() {
   if (state.wasmOk) return Promise.resolve();
