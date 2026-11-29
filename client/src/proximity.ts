@@ -153,7 +153,8 @@ export function judge(mine: Guest, them: Guest): Pair {
   // it, which is the word the presence line already had for a capped room.
   if (!open.length && shared.length) return { on: false, why: 'full', reach: 0 };
   const reach = pairReach(mine, them, open);
-  if (dist2(mine.at, them.at) > reach.talk * reach.talk) {
+  const gap = dist2(mine.at, them.at);
+  if (gap > reach.talk * reach.talk) {
     return { on: false, why: 'far', reach: reach.talk };
   }
   // The word says which half of the reach answered: an area the two guests share
@@ -164,7 +165,7 @@ export function judge(mine: Guest, them: Guest): Pair {
   if (open.length) return { on: true, why: 'near', reach: reach.talk };
   return {
     on: true,
-    why: reach.far > 0 && dist2(mine.at, them.at) <= reach.far * reach.far ? 'near' : 'bubble',
+    why: reach.far > 0 && gap <= reach.far * reach.far ? 'near' : 'bubble',
     reach: reach.talk,
   };
 }
