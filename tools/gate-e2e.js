@@ -38,7 +38,7 @@
 
 const fs = require('fs');
 const { chromium } = require(process.env.PW);
-const { expectedMiss } = require('./expected-404');
+const { expectedMiss, expectedStatus } = require('./expected-404');
 
 const BASE = (process.env.ROOMSBASE || 'http://127.0.0.1:8095').replace(/\/+$/, '');
 const OUT = process.env.OUTDIR || '';
@@ -103,7 +103,7 @@ function attach(page, errors) {
   page.on('response', (r) => {
     if (r.status() < 400) return;
     const path = new URL(r.url()).pathname;
-    if (r.status() === 404 && EXPECTED_404.includes(path)) return;
+    if (expectedStatus(r.status(), path)) return;
     errors.push('http ' + r.status() + ': ' + r.url());
   });
 }

@@ -436,6 +436,13 @@ jobs:
       - name: filter check
         run: FE_TIER="$(cat tools/fewasm/tier)" node tools/fe-check.mjs
 
+      # The suites below share one answer to "which failed resource load is a
+      # feature saying 'not here'": a room with no world file (#98 §5) is the
+      # normal case, and a missing map is not. That answer is a test of its own,
+      # so a change to it fails here rather than inside six browser runs.
+      - name: expected-404 check
+        run: node tools/expected-404-test.js
+
       # The browser suite runs against the artifacts the binary embeds. The
       # build below refuses to run without them.
       - name: build

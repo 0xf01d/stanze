@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const chromium = require(process.env.PW).chromium;
+const { expectedStatus } = require('./expected-404');
 
 const BASE = (process.env.ROOMSBASE || 'http://127.0.0.1:8095').replace(/\/+$/, '');
 const OUT = process.env.OUTDIR || '';
@@ -53,7 +54,8 @@ async function until(page, fn, arg, timeout, label) {
       if (m.type() === 'error' && !/models|fastenhancer|failed to load resource/i.test(m.text())) errors.push(m.text());
     });
     page.on('response', (res) => {
-      if (res.status() >= 400 && !EXPECTED_404.some((path) => res.url().endsWith(path))) {
+      const path = new URL(res.url()).pathname;
+      if (res.status() >= 400 && !EXPECTED_404.some((path404) => res.url().endsWith(path404)) && !expectedStatus(res.status(), path)) {
         errors.push(res.status() + ' ' + res.url());
       }
     });

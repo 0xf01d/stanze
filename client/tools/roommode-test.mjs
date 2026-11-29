@@ -13,7 +13,8 @@
  *   the vocabulary    two words, and a word that is not one of them is a
  *                     refusal and never a repaired `world`
  *   the default       a world, so a room that predates the mode behaves as it
- *                     did and the office is the only world this tree ships
+ *                     did; the office is the world a room falls back to when
+ *                     it names none (#98 §5)
  *   the lobby's pick  what the page asks for when it makes a room, and that it
  *                     does not outlive the room it was asked for
  *   the room's answer what the page believes after `joined`, and that a second
@@ -78,7 +79,8 @@ const fresh = async () => import(pathToFileURL(bundle).href + '?n=' + ++generati
 {
   const m = await fresh();
   // A page that has not heard from the server yet is a world: the office is the
-  // only world this tree ships, and an existing room has always been one.
+  // world a room falls back to when it names none, and an existing room has
+  // always been one.
   assert.equal(m.roomMode(), 'world');
   assert.equal(m.roomIsCall(), false);
 

@@ -788,3 +788,92 @@ hidden for every page that is not a host.
 | `static/index.html` | `#visitors` / `#visitors-list`, hidden, at the head of the side column |
 | `static/style.css` | `.visitors`, `.visitors[hidden]`, `.visitors-row` |
 | `client/tools/visitors-test.mjs` | a host page with three guests: the list names exactly those three and this page, a guest that leaves drops off, a held guest is not present, a held page names nobody, an ordinary guest sees nothing — and a hundred repaints over the same room write no `localStorage` key and open no `indexedDB` |
+
+---
+
+## §5 A room's world: the file the room name points at
+
+Extends #127 §10 (loader API and map selection) and retires #96's
+"the office is the default and the only world". It adds **one file location**,
+**one resolution helper** and **one rule about a name**, and it changes nothing
+about the wire, the server or a room record.
+
+**The choice.** #98 lays out three shapes for where a room's map name comes from:
+a field on the room record, a world file the room name points at, and a suffix
+on the room id. This is the **second**. A room record field would be the first
+*content* the relay holds, and the blind-relay property (§6.1) would have to be
+argued for it; a room-id suffix would put the map inside a string that also keys
+the room cap and the join window, and every reader of that string would have to
+keep seeing one name. The world file costs neither: it is static content over
+HTTP, the same way a map is, and `loadWam` already followed a `.wam` to its map.
+
+```
+/world/worlds/<room>.wam
+```
+
+A room is a world when that file is there. Nothing else has to be true: no
+record is created, no frame is sent, and a server that has never heard of worlds
+serves the file because it already serves `/world/`.
+
+### The one resolution path
+
+`worldPath(room)` (`client/src/map.ts`) is the only place a room becomes a world
+file, and every reader goes through it. The room id crosses `ROOM_RE` first, so a
+name with a folder in it, a `..`, a scheme or a space names **no file at all** and
+the function answers the empty string. That is the whole traversal story on the
+room side: a room id cannot name a path that leaves the folder, because the only
+function that builds the path refuses to build one.
+
+The selection order is `pickMap`'s, most specific first:
+
+1. the part a door named, when the guest is walking inside one room (§7.2);
+2. the room's own world file, and the map its `mapUrl` names;
+3. the map `mapPath` names, for the rooms this tree ships a map for;
+4. the default office.
+
+**A room with no `.wam` is the normal case and not a failure.** Steps 1–2 have
+nothing to read, the read is optional, and the room walks the office exactly as
+it did before this section existed: silently, without a console error, and
+without a second request. A 404 on `/world/worlds/<room>.wam` is the answer "this
+room names no world", and it is the answer for almost every room.
+
+The world file is one extra request per join, and only where a map is resolved
+without a door: a `part:` door and a room that falls back make no probe at all.
+
+### A map name is untrusted input
+
+`mapUrl` inside a `.wam` is written by an author, so it crosses the same resolver
+a map's `script` property does (`worldFileUrl`, one function, both callers):
+
+- resolved **beside the `.wam` file** the way WorkAdventure resolves it, or from
+  the `/world/` root when it is absolute;
+- the result must land under `/world/` and **nowhere else**;
+- no scheme, no query, no fragment, no backslash, no `..` segment, at most 512
+  characters;
+- and the suffix must be the caller's kind: a world names a `.tmj` or `.json`
+  map, a map names a `.mjs`/`.js` script. A `.wam` that named another `.wam`
+  would be a world chain, which is a loop waiting for an author to close it.
+
+A name that fails is **a room with no world** — the call grid and the note — and
+never a fetch of another host. It is also not a silent landing on the office: a
+room whose file is there and wrong is a room somebody tried to author, and the
+guest is told rather than shown a map the author did not write. A `.wam` that is
+absent, by contrast, is no world at all and falls through to the office with no
+line anywhere.
+
+### What this does not do
+
+Doors between worlds are #98's third piece and are not here: `roomOfExit`, `door`
+and the teleport are untouched, and a door still changes the **room** and not
+just the map. Authoring — where an author puts a `.wam` — is #98's fifth piece,
+and this section does not answer it; it only says where the client looks.
+
+### Where it lives, and what pins it
+
+| Where | What |
+|---|---|
+| `client/src/map.ts` | `WORLD_DIR`, `worldPath` (room → its world file, `ROOM_RE` first), `worldMapUrl` (the `.wam`'s `mapUrl`, a map and only a map), `worldFileUrl` (the one resolver, shared with `scriptUrl`), `roomWorldDoc`, `worldPick`, `roomMap`, `pickMap` |
+| `client/src/world.ts` | re-exports the loader surface unchanged; every existing import still reads the same path |
+| `client/src/roomworld.ts` | unchanged: `worldEnter` still calls `loadWorld(room, …, part)` and reads `world.map` for the part identity |
+| `client/tools/world-test.mjs` | a room with a world resolves to it; a room without falls back with no console line; a `..`, another host and a non-map suffix are each refused whole and fetch nothing; and no fetch of any of them leaves `/world/` |
+| `client/tools/loader-parity-test.mjs` | every shipped room still loads the same world as the pre-split loader, byte for byte; the one new optional probe is excluded by name, so any other new request is still a difference |
