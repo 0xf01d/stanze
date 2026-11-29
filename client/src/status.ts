@@ -58,20 +58,15 @@ export function statusOfText(value: unknown): StatusWord {
   return WIRE_STATUS.find((one) => one === value) || 'online';
 }
 
-// ownWord is the word this guest picked about itself. The byte is the only
+// statusNow is the word this guest chose, with no derivation applied. It is what
+// the picker shows and what the position frame carries. The byte is the only
 // stored copy of the choice that every other module already reads, so the menu,
 // the position frame and the tile cannot disagree about what was picked.
-function ownWord(): StatusWord {
+export function statusNow(): StatusWord {
   const bits = Number(state.status) || 0;
   if (bits & 0x01) return 'busy';
   if (bits & 0x02) return 'away';
   return 'online';
-}
-
-// statusNow is the word this guest chose, with no derivation applied. It is what
-// the picker shows and what the position frame carries.
-export function statusNow(): StatusWord {
-  return ownWord();
 }
 
 // statusLive is the word this page says about itself right now: the guest's own
@@ -79,7 +74,7 @@ export function statusNow(): StatusWord {
 // The guess applies only over `online`; that is the whole of the rule, and it
 // lives here so no caller can hold a different opinion about it.
 export function statusLive(): StatusWord {
-  const own = ownWord();
+  const own = statusNow();
   return own === 'online' && derived === 'away' ? 'away' : own;
 }
 
@@ -172,7 +167,7 @@ export function statusMark(at: number = Date.now()) {
 // `now` is the caller's clock, so a test can move it and a tick can pass the time
 // it already holds.
 export function statusIdleAt(now: number = Date.now()): boolean {
-  const still = ownWord() === 'online' && now - lastActiveAt >= Number(state.idleMs);
+  const still = statusNow() === 'online' && now - lastActiveAt >= Number(state.idleMs);
   const next: '' | 'away' = still ? 'away' : '';
   if (next === derived) return false;
   derived = next;
@@ -182,7 +177,7 @@ export function statusIdleAt(now: number = Date.now()): boolean {
 // statusIdleStep is one look at the clock that also tells every pair when the
 // answer moved. A page that is not in a call sends nothing: the state frame
 // returns early with no room, and the word is painted again on the next join.
-export function statusIdleStep(now: number = Date.now()): boolean {
+function statusIdleStep(now: number = Date.now()): boolean {
   if (!statusIdleAt(now)) return false;
   statusPush();
   return true;
