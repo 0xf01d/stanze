@@ -628,8 +628,8 @@ const WALKER = PEERS[7];
 
 // ---- (d) the guest walks back into this part: the word goes away, once
 {
-  const tick = oneTick && seat(WALKER, 14, 10);
-  check('the frame of a guest back on this map opens', !!tick && tick.p === undefined, tick);
+  const frame = seat(WALKER, 14, 10);
+  check('the frame of a guest back on this map opens', !!frame && frame.p === undefined, frame);
   const one = oneTick();
   const tag = tagOf(WALKER);
   check('walking back writes the row once', one.part === 3, { partWrites: one.part, noops: one.partNoops });
