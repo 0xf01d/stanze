@@ -10,6 +10,7 @@
 */
 
 import { ROOM_RE } from './config.js';
+import { ROOM_GID_MAX } from './bounds.js';
 import { mapStem, partMapPath } from './part.js';
 // The zone list and its point lookup are read through the namespace as well as
 // by name: the annotation of `zoneGrid` is the import type, so the rest of the
@@ -90,6 +91,21 @@ export type World = {
   // grid and out of the same layer data, so a route can never disagree with the
   // wall that stops a footstep.
   nav: Nav;
+  // cols and rows are the map in cells, which is the grid a script's
+  // `WA.room.setTiles` coordinates are in. A cell at or past one of them is
+  // outside the map, and the page refuses the whole request rather than clamp
+  // it: a clamped cell is a cell the author did not name.
+  cols: number;
+  rows: number;
+  // repaint draws an already-checked list of cells on the canvas of the layer
+  // they name, and answers how many it drew (a gid this map has no picture for
+  // is not drawn and not counted, and a layer the map does not have answers 0).
+  // `''` is the map's own floor, the canvas of scroll factor 1. It is a draw and
+  // nothing else: no collision changes, no zone moves and no guest is touched,
+  // and a cell of the same canvas under the new one is covered rather than
+  // cleared, because the layers of one scroll factor share a canvas and
+  // clearing would punch the floor out from under the tile that was replaced.
+  repaint(layer: string, cells: { x: number; y: number; gid: number }[]): number;
 };
 
 // Above is the overhead paint, cut into one band per map row. A guest is drawn
@@ -1073,6 +1089,10 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
     paints.push(one);
     return one;
   };
+  // The canvas of each named layer, so a script's repaint reaches the layer it
+  // named and not whichever canvas happened to be the floor. Keyed by the name
+  // Tiled wrote, because that is the name a map's author writes in a script.
+  const layerNames = new Map<string, { sx: number; sy: number; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }>();
   // A canvas is made the first time a layer asks for it, so a map whose backdrop
   // comes first gets its canvases in that order and the backdrop is drawn under
   // the floor rather than over it.
@@ -1122,6 +1142,62 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
     return name + ':' + i;
   };
 
+  // blit draws one cell's tile at a pixel and answers the op it drew, which is
+  // what the animation clock keeps. It is the one copy of "what a tile looks
+  // like", used by the loader's whole-layer paint and by `repaint` below: a cell
+  // a script replaces and a cell a map shipped are drawn by the same two lines or
+  // a repaint is a second renderer that can disagree with the first.
+  const blit = (
+    target: CanvasRenderingContext2D,
+    gid: number,
+    dx: number,
+    dy: number,
+    alpha: number,
+  ): AnimOp | null => {
+    const hit = lookup(gid);
+    if (!hit) return null;
+    const { frame, set } = hit;
+    target.globalAlpha = alpha;
+    if (frame) {
+      const op: AnimOp = {
+        image: atlasImage as HTMLImageElement,
+        sx: frame.x,
+        sy: frame.y,
+        w: frame.w,
+        h: frame.h,
+        alpha,
+      };
+      target.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
+      return op;
+    }
+    if (!set) return null;
+    const index = gid - set.firstgid;
+    const sx = set.margin + (index % set.columns) * (set.tileWidth + set.spacing);
+    const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
+    const op: AnimOp = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
+    target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
+    // The gid animates: the cycle of rectangles is resolved here, once, so a
+    // repair or a script's own repaint is a drawImage and never another read of
+    // the tileset.
+    const list = set.anim.get(index);
+    if (list) {
+      const frames: { sx: number; sy: number }[] = [];
+      const runs: number[] = [];
+      let at = 0;
+      for (const one of list) {
+        frames.push({
+          sx: set.margin + (one.tileid % set.columns) * (set.tileWidth + set.spacing),
+          sy: set.margin + Math.floor(one.tileid / set.columns) * (set.tileHeight + set.spacing),
+        });
+        at += one.duration;
+        runs.push(at);
+      }
+      op.frames = frames;
+      op.runs = runs;
+    }
+    return op;
+  };
+
   const paint = (target: CanvasRenderingContext2D, layer: any, data: number[]) => {
     const opacity = layer.opacity === undefined ? 1 : Number(layer.opacity);
     const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
@@ -1131,54 +1207,17 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
       if (!gid) continue;
       const dx = (i % width) * tw;
       const dy = Math.floor(i / width) * th;
-      target.globalAlpha = alpha;
-      const hit = lookup(gid);
-      if (!hit) continue;
-      const { frame, set } = hit;
-      let op: AnimOp | null = null;
-      if (frame) {
-        op = {
-          image: atlasImage as HTMLImageElement,
-          sx: frame.x,
-          sy: frame.y,
-          w: frame.w,
-          h: frame.h,
-          alpha,
-        };
-        target.drawImage(op.image, op.sx, op.sy, op.w, op.h, dx, dy, tw, th);
-      } else if (set) {
-        const index = gid - set.firstgid;
-        const sx = set.margin + (index % set.columns) * (set.tileWidth + set.spacing);
-        const sy = set.margin + Math.floor(index / set.columns) * (set.tileHeight + set.spacing);
-        op = { image: set.image, sx, sy, w: set.tileWidth, h: set.tileHeight, alpha };
-        target.drawImage(set.image, sx, sy, set.tileWidth, set.tileHeight, dx, dy, tw, th);
-        // The gid animates: its cell is marked and this paint is the op the
-        // clock keeps replacing. The frame list is resolved here, so a repaint
-        // is a drawImage and never a second read of the tileset.
-        const list = set.anim.get(index);
-        if (list) {
-          const frames: { sx: number; sy: number }[] = [];
-          const runs: number[] = [];
-          let at = 0;
-          for (const one of list) {
-            frames.push({
-              sx: set.margin + (one.tileid % set.columns) * (set.tileWidth + set.spacing),
-              sy:
-                set.margin + Math.floor(one.tileid / set.columns) * (set.tileHeight + set.spacing),
-            });
-            at += one.duration;
-            runs.push(at);
-          }
-          op.frames = frames;
-          op.runs = runs;
-          animated.add(cellKey(target, i));
-        }
-      }
+      const op = blit(target, gid, dx, dy, alpha);
+      target.globalAlpha = 1;
       if (!op || !animates) continue;
       const at = cellKey(target, i);
       const cell = cells.get(at);
       if (cell) cell.ops.push(op);
       else cells.set(at, { ctx: target, x: dx, y: dy, ops: [op] });
+      // The gid animates: its cell is marked and this paint is the op the
+      // clock keeps replacing. The frame list was resolved in `blit`, so a
+      // repair is a drawImage and never a second read of the tileset.
+      if (op.frames && op.runs) animated.add(at);
     }
     target.globalAlpha = 1;
   };
@@ -1198,7 +1237,15 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
     // included: a wall stands on the floor it was drawn over. The layer goes to
     // the canvas of its own scroll factor, so map order holds inside one factor
     // and a factor 0.5 backdrop is painted below the floor it sits under.
-    paint(paintFor(scrollOf(layer)).ctx, layer, data);
+    const at = paintFor(scrollOf(layer));
+    // The name a script's `WA.room.setTiles` may use for this layer, kept with
+    // the canvas it was painted on. The alphabet is `bounds.ts` `ROOM_LAYER`'s;
+    // a name outside it is not a layer a script may address, and a map that has
+    // two layers of one name is the first one, because the first is the one
+    // painted under the second.
+    const named = String(layer.name || '');
+    if (named && !layerNames.has(named)) layerNames.set(named, at);
+    paint(at.ctx, layer, data);
   }
 
   // The overhead paint, cut once into a band per map row, so the view can put a
@@ -1318,6 +1365,38 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
     images,
     above,
     nav,
+    cols: width,
+    rows: height,
+    // repaint is the one draw `WA.room.setTiles` reaches, and it is the loader's
+    // own blit: the cell a script names is copied by the same code that copied
+    // the map, so the two can not disagree about what a gid looks like. The
+    // cells were bounded by `roomapi.ts` and by the host before they got here,
+    // and the map's own size is what decides whether a cell exists at all: a
+    // cell that is not a whole number inside this map is not drawn, and the
+    // answer is how many cells were. Nothing here is cleared first — the layers
+    // of one scroll factor share a canvas, and a clear would punch the floor out
+    // from under the tile the script replaced.
+    repaint(layer: string, cells: { x: number; y: number; gid: number }[]) {
+      // `''` is the map's own floor: the canvas of scroll factor 1, which is
+      // every layer of a map that names no parallax. A message with no layer
+      // field is that, and never a layer a script invented.
+      const target = layer ? layerNames.get(layer) : paints.find((p) => p.sx === 1 && p.sy === 1);
+      if (!target) return 0;
+      if (!Array.isArray(cells) || !cells.length) return 0;
+      let drawn = 0;
+      for (const cell of cells) {
+        const x = Number(cell && cell.x);
+        const y = Number(cell && cell.y);
+        const gid = Number(cell && cell.gid);
+        if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        if (!Number.isInteger(gid) || gid <= 0 || gid > ROOM_GID_MAX) continue;
+        if (!blit(target.ctx, gid, x * tw, y * th, 1)) continue;
+        drawn++;
+      }
+      target.ctx.globalAlpha = 1;
+      return drawn;
+    },
     // A script the map names is loaded from beside the map, never from a path
     // that leaves the world folder: a map is public content and its script is
     // one more file of it.

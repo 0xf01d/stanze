@@ -31,6 +31,7 @@ import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from './navapi.js';
 import { uiBindHost, uiReset, uiSink } from './uiapi.js';
+import { roomReset, roomSink } from './roomapi.js';
 import { pageClose, pageCloseAll, pageOpen, pageWire, pageZoneIds } from './sidepanel.js';
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
@@ -459,6 +460,12 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // and the map exactly as they were.
     bindUi();
     uiReset();
+    // A room move a script asked for and a repaint it asked for are the map's
+    // and not the page's: both rate windows and both counters belong to the room
+    // that spent them, so a map that asked once can not spend the next map's
+    // allowance and a guest who walked into a room is not refused by a script of
+    // the room they left.
+    roomReset();
     // The page a zone names belongs to the map that named it: the panel is
     // emptied and re-wired to this room's nodes before the first tick, so a
     // guest who walked out of a map is not left reading a page from it. A map
@@ -521,6 +528,35 @@ export async function worldEnter(room: string, start?: string, part = '', join =
         // before they arrive, and a map that asks for neither costs this page
         // nothing: no node, no console line and no visible change.
         ...uiSink(),
+        // WA.room: the two members a script uses to change the room it stands
+        // in. `load` is the door's own move — the same `roomOfExit` and the same
+        // `ROOM_RE` a map's `exitUrl` goes through, with the passphrase of the
+        // room being left — so a script names a room and never a URL, and a
+        // refusal is one line from `proxNote` and no navigation. `tiles` is a
+        // bounded repaint of one layer of the map in front of this guest, drawn
+        // on the map's own canvas: read at the moment of the call, so a map that
+        // has been left answers null and paints nothing rather than writing on
+        // the canvas of a room the guest has walked out of.
+        ...roomSink(
+          (exit) => {
+            const to = roomOfExit(exit);
+            if (!to || !leaveRoom) return false;
+            const st = state as unknown as Record<string, unknown>;
+            const pass = st.pass;
+            leaveRoom(to, typeof pass === 'string' ? pass : '');
+            return true;
+          },
+          () => {
+            const map = view ? view.world : null;
+            if (!map) return null;
+            return {
+              width: map.cols,
+              height: map.rows,
+              draw: (paint) => map.repaint(paint.layer, paint.cells),
+            };
+          },
+          proxNote,
+        ),
       });
       const hold = document.getElementById('world-view');
       if (hold && host.frame) hold.appendChild(host.frame);
@@ -635,6 +671,9 @@ export function worldLeave(keep = false) {
   // walked out of a room must not be left with a row that calls a script which is
   // gone, or a box over a map they are no longer standing on.
   uiReset();
+  // The room's own allowance goes with the map: a rate window and a count of what
+  // a script did are the map's, and a page outlives a map.
+  roomReset();
   // The page a zone named belongs to that map: the panel is emptied, so a guest
   // who walked out of a map is not left reading its board.
   pageCloseAll();
