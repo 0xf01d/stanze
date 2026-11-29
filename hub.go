@@ -780,10 +780,19 @@ func (h *Hub) admit(p *Peer, target string) *seatRecord {
 // decide whether a silence or an empty frame is the right answer.
 //
 // The record comes back copied once, the same as admit's, with each seat marked
-// with whether this switch let it in. Only a seat whose cell moved is announced:
-// shutting the door holds the guests that arrive later and moves no seat at all,
-// and opening it in a room that holds nobody moves none either — so the cheap
-// command is cheap, and a frame count follows the record and not the click.
+// with whether this switch moved it. A switch does announce, because the door's
+// state is a room fact and a seat is the only thing the guests read:
+//
+//	the open     every seat the door was holding, let in
+//	the shut     the seat of the page that holds the door, which is the seat the
+//	             door hangs on. No admission moves — a guest admitted once stays
+//	             admitted — so the door keeper's own seat is the one the room is
+//	             told about: one frame per peer, so a page inside reads that the
+//	             door it can no longer pass has shut, and a page that never
+//	             heard it is left holding a switch that is still off
+//	no move      a switch that leaves the door where it already was moves no
+//	             seat and writes no frame, so the cheap command is cheap and a
+//	             repeat cannot be used to make the room pay per click
 func (h *Hub) hold(p *Peer, on bool) *seatRecord {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -791,27 +800,32 @@ func (h *Hub) hold(p *Peer, on bool) *seatRecord {
 	if room == nil || room.admitRight != p.id {
 		return nil
 	}
+	wasOpen := room.open
 	room.open = !on
-	// What the open moves is the seats the door was holding, and they are read
-	// before they are let in, in the one pass over the record. A door shutting
-	// holds only the guests that knock after it, so it moves no seat at all.
-	var freed map[string]struct{}
-	if !on {
+	var moved map[string]struct{}
+	switch {
+	case wasOpen && !room.open:
+		// The shut. Nothing is admitted and nothing is let out, so the one seat
+		// this switch moved is the door keeper's, the seat the door is.
+		moved = map[string]struct{}{room.admitRight: {}}
+	case room.open:
+		// The open: the seats the door was holding, read before they are let in,
+		// in the one pass over the record.
 		for _, st := range room.seats {
 			if st.admitted {
 				continue
 			}
-			if freed == nil {
-				freed = make(map[string]struct{}, len(room.seats))
+			if moved == nil {
+				moved = make(map[string]struct{}, len(room.seats))
 			}
-			freed[st.id] = struct{}{}
+			moved[st.id] = struct{}{}
 			st.admitted = true
 		}
 	}
 	admitRightLocked(room)
 	rec := seatRecordLocked(room, "")
 	for i, q := range rec.peers {
-		_, rec.announce[i] = freed[q.id]
+		_, rec.announce[i] = moved[q.id]
 	}
 	return rec
 }

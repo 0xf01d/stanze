@@ -885,7 +885,23 @@ func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg, addr str
 	// kind of room this is, which is the room's answer and not the guest's: the
 	// mode was written when the room was made, and every joiner after that reads
 	// it rather than choosing one.
-	p.enqueueJSON(serverMsg{T: "joined", Self: p.id, Mode: s.hub.modeOf(room), Admit: s.admitRecord(room, p.id)})
+	own := s.admitRecord(room, p.id)
+	p.enqueueJSON(serverMsg{T: "joined", Self: p.id, Mode: s.hub.modeOf(room), Admit: own})
+
+	// A guest that knocks at a shut door was seated held by the record, and the
+	// room is told which seat the door is holding before it is told the guest
+	// knocked. The seat is the only thing a page reads to know who is outside,
+	// and a knock that arrived first would be born inside on every page whose
+	// switch had not yet heard the door move: `heldOutside` asks the record,
+	// and a record that has no seat for this id falls back to the switch. A
+	// seat the door let in is not announced — the knock and the seat a page
+	// builds for it already agree — so an open room pays nothing for this.
+	if !own.In {
+		held := mustJSON(serverMsg{T: "admit", From: p.id, Admit: own})
+		for _, other := range existing {
+			other.enqueue(held)
+		}
+	}
 
 	knock := mustJSON(serverMsg{T: "peer-joined", Peer: &peerInfo{ID: p.id}})
 	for _, other := range existing {

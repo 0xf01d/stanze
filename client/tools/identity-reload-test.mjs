@@ -33,7 +33,12 @@
  *      The stub below is honest about it -- it answers with the seed it was
  *      given -- so a seed that has been emptied answers with 32 zero bytes and
  *      the check fails on the tree before the fix.
- *   6. With static/pq.wasm in the tree, the same thing is proved for real: the
+ *   6. Issue 224: a record the old envelope left behind is rewritten, not just
+ *      read. The build before the wrapping key moved kept it inside the row it
+ *      wraps, so a CryptoKey sat in the 'id' record -- the record the lobby
+ *      waits on. An upgrade opened that row and never replaced it, which left
+ *      the property this file asserts above false on every install that had one.
+ *   7. With static/pq.wasm in the tree, the same thing is proved for real: the
  *      shipped module draws the identity, signs for it, and idverify accepts the
  *      signature, on a fresh page and again after a reload. That is the
  *      assertion a stub can never fake. Without the artifact the section says so
@@ -680,6 +685,78 @@ stubPQ();
     'and the key it hands out really signs, which the word above says it did not inherit',
     !!keyC && verify(keyC.pub, 'bXNn', await keyC.sign('bXNn')),
     { pub: keyC && keyC.pub, was: madeKey && madeKey.pub },
+  );
+}
+
+// ---- 6. the old envelope is not only read, it is replaced
+//
+// Issue 224. The build before the wrapping key moved wrote it inside the row it
+// wraps: `{kind:'sealed', wrap, iv, ct, pub}`, `wrap` a live AES-GCM CryptoKey.
+// Opening that shape is the migration and it always worked; writing it back in
+// the new shape is what was missing, so an upgraded browser kept a CryptoKey in
+// the 'id' row -- the row a second tab's read stalled on -- and no 'idwrap' key
+// was ever made for it. The row below is built the way the old build built it,
+// and the assertions are on what a load leaves on disk, not on the key it hands
+// back.
+async function oldEnvelopeRow() {
+  const pair = nodeCrypto.generateKeyPairSync('ed25519');
+  const seed = Buffer.from(pair.privateKey.export({ format: 'der', type: 'pkcs8' })).subarray(
+    PKCS8_ED25519.length,
+  );
+  const pub = Buffer.from(pair.publicKey.export({ format: 'der', type: 'spki' }))
+    .subarray(SPKI_ED25519.length)
+    .toString('base64');
+  const wrap = await realSubtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await realSubtle.encrypt({ name: 'AES-GCM', iv }, wrap, seed));
+  return { pub, rec: { kind: 'sealed', wrap, iv, ct, pub } };
+}
+
+{
+  db.reset();
+  setSubtle(realSubtle);
+  const old = await oldEnvelopeRow();
+  db.seed('id', 'self', old.rec);
+
+  const upgraded = await page();
+  const keyA = await upgraded.ensureIdentity();
+  await settle();
+  check(
+    'the old envelope reopens, so the upgrade does not cost the identity',
+    keyA.pub === old.pub && upgraded.state.device === 'kept',
+    { same: keyA.pub === old.pub, device: upgraded.state.device },
+  );
+  const row = db.row('id', 'self');
+  check(
+    'the row is rewritten without the CryptoKey it carried in',
+    !Object.values(row).some((v) => v instanceof CryptoKey),
+    Object.keys(row),
+  );
+  check(
+    'and its wrapping key is now the one in the standalone store',
+    db.row('idwrap', 'self') instanceof CryptoKey &&
+      db.row('idwrap', 'self').extractable === false &&
+      !('wrap' in row),
+    { extractable: (db.row('idwrap', 'self') || {}).extractable, keys: Object.keys(row) },
+  );
+
+  // Verified by reopening: the row the migration wrote has to open, or the
+  // rewrite traded a working record for a dead one.
+  const back = await page();
+  const keyB = await back.ensureIdentity();
+  await settle();
+  check(
+    'and the rewritten row reopens on the next load',
+    keyB.pub === keyA.pub && back.state.device === 'kept',
+    { before: keyA.pub, after: keyB.pub, device: back.state.device },
+  );
+  check(
+    'with a signature that belongs to the key it publishes',
+    verify(keyB.pub, 'bXNn', await keyB.sign('bXNn')),
+    { pub: keyB.pub },
   );
 }
 

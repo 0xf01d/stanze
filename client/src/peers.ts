@@ -8,7 +8,7 @@ import { layoutStage, makeTile, paintRowDeaf, rowOf } from './tiles.js';
 import { applyFlags, storedVolume, wireVolume } from './volume.js';
 import { updateCount } from './host.js';
 import { capCameraSenders } from './media.js';
-import { capScreenSenders } from './screen.js';
+import { capScreenSenders, capScreenSoon } from './screen.js';
 import { paintPeerScreen, paintPeerVideo, preparePeer } from './devices.js';
 import { dropAudio, paintHandQueue, routeAudio } from './audio.js';
 import { FILE_LABEL, fileBindChannel, fileDropPeer } from './files.js';
@@ -55,7 +55,7 @@ export function ensurePeer(id) {
     camOn: true, // the guest's own camera flag, sealed to this pair
     micOn: true, // the guest's own microphone flag, sealed to this pair
     talks: [], // the ids the guest says it is talking to, sealed to this pair
-    screenShared: false, // a live share, until the sealed state says otherwise
+    screenShared: false, // the peer's word about a share: news for the stage, never a bound
     vol: 100,
     pc: null,
     tile: null,
@@ -188,10 +188,25 @@ export function connectPeer(id, initiator) {
     ) {
       peer.screenTrack = track;
       paintPeerScreen(peer);
-      // A share that stops or starts again mutes and unmutes the same track.
-      track.addEventListener('mute', () => paintPeerScreen(peer));
-      track.addEventListener('unmute', () => paintPeerScreen(peer));
-      track.addEventListener('ended', () => paintPeerScreen(peer));
+      // A received screen track is the one fact that decides this page's own
+      // screen ceiling, so its arrival is where the ceiling is asked again. The
+      // sealed `screen` bit next to it is a peer's word and moves nothing.
+      capScreenSoon();
+      // A share that stops or starts again mutes and unmutes the same track, and
+      // one that ends says so; the count of live shares changes on each of those,
+      // so the ceiling follows the picture and not a flag.
+      track.addEventListener('mute', () => {
+        paintPeerScreen(peer);
+        capScreenSoon();
+      });
+      track.addEventListener('unmute', () => {
+        paintPeerScreen(peer);
+        capScreenSoon();
+      });
+      track.addEventListener('ended', () => {
+        paintPeerScreen(peer);
+        capScreenSoon();
+      });
       return;
     }
     // The track is kept, so undeafen needs no new negotiation, and a deafened
