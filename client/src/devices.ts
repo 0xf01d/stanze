@@ -59,42 +59,50 @@ function setChosenDevice(kind, id) {
   store(kind === 'video' ? 'camId' : 'micId', id);
 }
 
-// paintDeviceSelect rewrites one picker in place. The wanted id keeps its place
-// while the browser lists it; a list without labels keeps it as one extra entry,
-// a labelled list that lacks it falls back to the system device.
-function paintDeviceSelect(select, kind, list, wanted) {
-  if (!select) return '';
+// deviceRows lists the system device, every enumerated device and the stored id
+// as one extra row when the enumeration does not carry it. It is the one list
+// the picker and the menu both draw, so the two can not offer different devices.
+//
+// A label needs one permission; without it the list counts the devices. The
+// menu always keeps a stored id the browser no longer lists (it is how the guest
+// reads what will be asked for), and the picker keeps it only on a list without
+// labels: a labelled list that lacks the id falls back to the system device.
+function deviceRows(kind, lastUsedAlways = true) {
   const noun = DEVICE_NOUN[kind];
+  const list = deviceList(kind);
+  const rows = [{ value: '', label: `system ${noun}` }];
   const seen = new Set();
-  const frag = document.createDocumentFragment();
-  const auto = document.createElement('option');
-  auto.value = '';
-  auto.textContent = `system ${noun}`;
-  frag.appendChild(auto);
   let count = 0;
   for (const device of list) {
     if (!device.deviceId || seen.has(device.deviceId)) continue;
     seen.add(device.deviceId);
     count++;
-    const opt = document.createElement('option');
-    // A label needs one permission; without it the picker counts the devices.
-    opt.textContent = device.label || `${noun} ${count}`;
-    opt.value = device.deviceId;
-    frag.appendChild(opt);
+    rows.push({ value: device.deviceId, label: device.label || `${noun} ${count}` });
   }
-  const complete = list.some((device) => !!device.label);
-  let value = '';
-  if (wanted && seen.has(wanted)) value = wanted;
-  else if (wanted && !complete) {
+  const wanted = chosenDevice(kind);
+  const labelled = list.some((device) => !!device.label);
+  if (wanted && !seen.has(wanted) && (lastUsedAlways || !labelled)) {
+    rows.push({ value: wanted, label: `${noun} (last used)` });
+  }
+  return rows;
+}
+
+// paintDeviceSelect rewrites one picker in place, and answers the id it kept: the
+// wanted id while the list carries it, else the system device.
+function paintDeviceSelect(select, kind, wanted) {
+  if (!select) return '';
+  const rows = deviceRows(kind, false);
+  const frag = document.createDocumentFragment();
+  for (const row of rows) {
     const opt = document.createElement('option');
-    opt.value = wanted;
-    opt.textContent = `${noun} (last used)`;
+    opt.value = row.value;
+    opt.textContent = row.label;
     frag.appendChild(opt);
-    value = wanted;
   }
   select.replaceChildren(frag);
-  select.value = value;
-  return value;
+  const kept = rows.some((row) => row.value === wanted) ? wanted : '';
+  select.value = kept;
+  return kept;
 }
 
 // paintDevices fills every picker from the last enumeration. A choice the
@@ -102,9 +110,8 @@ function paintDeviceSelect(select, kind, list, wanted) {
 function paintDevices() {
   for (const kind of ['video', 'audio']) {
     const wanted = chosenDevice(kind);
-    const list = deviceList(kind);
     let kept = '';
-    for (const select of devicePickers(kind)) kept = paintDeviceSelect(select, kind, list, wanted);
+    for (const select of devicePickers(kind)) kept = paintDeviceSelect(select, kind, wanted);
     if (wanted && kept !== wanted) {
       setChosenDevice(kind, '');
       say(
@@ -138,24 +145,6 @@ const QUALITY_LABEL = {
   '1920x1080@60': '1080p 60',
   '2560x1440@30': '1440p 30',
 };
-
-// deviceRows lists the system device, every enumerated device and the stored id
-// as one extra row when the enumeration does not carry it.
-function deviceRows(kind) {
-  const noun = DEVICE_NOUN[kind];
-  const rows = [{ value: '', label: `system ${noun}` }];
-  const seen = new Set();
-  let count = 0;
-  for (const device of deviceList(kind)) {
-    if (!device.deviceId || seen.has(device.deviceId)) continue;
-    seen.add(device.deviceId);
-    count++;
-    rows.push({ value: device.deviceId, label: device.label || `${noun} ${count}` });
-  }
-  const wanted = chosenDevice(kind);
-  if (wanted && !seen.has(wanted)) rows.push({ value: wanted, label: `${noun} (last used)` });
-  return rows;
-}
 
 function qualityRows() {
   return Object.keys(QUALITY).map((value) => ({ value, label: QUALITY_LABEL[value] || value }));
