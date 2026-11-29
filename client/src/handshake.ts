@@ -14,7 +14,7 @@ import { sideOnFrame } from './whisper.js';
 import { leave } from './room.js';
 import { play } from './fx.js';
 import { fileDropPeer, fileOnMessage } from './files.js';
-import { chatAAD, sealedOnOffer, sealedSendOpaque } from './sealed.js';
+import { chatAAD, sealedSendOpaque } from './sealed.js';
 import { b64d, b64e, decOpaque, encOpaque, pqCall, pqModule, sealUtf8 } from './pqbridge.js';
 import { pairLabel, proved, shortPeer, peerName } from './pair.js';
 import {
@@ -168,6 +168,26 @@ function sealedMaybeInitiate(peer) {
   if (String(state.self) >= String(peer.id)) return;
   peer.sentPub = true;
   sealedInitiate(peer).catch(() => sealedRefuse(peer, 'handshake failed'));
+}
+
+// sealedOnOffer applies an offer that arrived for a pair whose keys are the
+// worker's. It lives beside the handshake and not in the sealing channel: the
+// channel answers what a pair may be sent, and this is the one place that
+// answers a frame by building a connection, so keeping it here is the
+// difference between the channel importing the mesh and the mesh using it.
+export async function sealedOnOffer(peer, sdp) {
+  if (state.leaving) return;
+  // The answer is made from the keys the worker holds. A first frame without
+  // them stays sealed, and no retry brings it back.
+  if (peer.keyPromise && !(await peer.keyPromise.catch(() => false))) {
+    sealedSetE2E(peer, 'failed');
+    return;
+  }
+  if (!state.peers.has(peer.id)) return; // the peer left while the keys installed
+  const target = connectPeer(peer.id, false);
+  for (const cand of target.candEarly || []) onCandidate(target, cand);
+  target.candEarly = [];
+  await onDescription(target, 'offer', sdp);
 }
 
 // sealedRefuse closes a pair for good: a relay that strips the identity fields

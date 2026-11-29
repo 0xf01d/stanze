@@ -6,8 +6,6 @@ import { state } from './state.js';
 import { pairLabel, shortPeer } from './pair.js';
 import { b64e, encOpaque, pqCall, pqModule, sealUtf8 } from './pqbridge.js';
 import { send } from './wire.js';
-import { connectPeer, onCandidate, onDescription } from './peers.js';
-import { sealedSetE2E } from './gate.js';
 
 // Both ends of a pair write the AAD in the same order, so each side names the
 // two long-term identities by their fingerprints in one fixed order (low, high
@@ -250,19 +248,4 @@ export function sealedFailedPairs() {
 
 export function sealedPairNames(pairs) {
   return pairs.map((peer) => peer.name || shortPeer(peer.id)).join(', ');
-}
-
-export async function sealedOnOffer(peer, sdp) {
-  if (state.leaving) return;
-  // The answer is made from the keys the worker holds. A first frame without
-  // them stays sealed, and no retry brings it back.
-  if (peer.keyPromise && !(await peer.keyPromise.catch(() => false))) {
-    sealedSetE2E(peer, 'failed');
-    return;
-  }
-  if (!state.peers.has(peer.id)) return; // the peer left while the keys installed
-  const target = connectPeer(peer.id, false);
-  for (const cand of target.candEarly || []) onCandidate(target, cand);
-  target.candEarly = [];
-  await onDescription(target, 'offer', sdp);
 }
