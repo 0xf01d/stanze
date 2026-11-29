@@ -388,7 +388,6 @@ export function leave(message) {
   // they outlive the call, so a leave and a rejoin of the same room continue the
   // budget rather than reset it. Only a proof the room accepted resets it.
   state.passRefusals = 0;
-  state.passLast = 0;
   state.seqGaps = 0;
   state.gate = { v: null, n: 0 };
   state.auth = { n: -1, admins: [], by: '', sig: '' };

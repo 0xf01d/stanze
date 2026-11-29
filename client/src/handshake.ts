@@ -310,9 +310,9 @@ export function sealedRestart(peer, resend) {
   if (resend && peer.keys && String(state.self) < String(peer.id)) sealedHoldPass(peer);
 }
 
-// sealedHoldPass keeps a proof this page may not start yet: the window is spent
-// on another pair. It is retried a few times, because a pair with its keys in
-// and no proof is a pair that will never carry a frame.
+// sealedHoldPass keeps a proof this page may not start yet: this pair's window
+// is spent. It is retried a few times, because a pair with its keys in and no
+// proof is a pair that will never carry a frame.
 const PASS_HOLDS_MAX = 6;
 
 function sealedHoldPass(peer) {
@@ -369,13 +369,14 @@ function sealedOnPub(peer, msg) {
 }
 
 // startPassNow answers whether this page may begin the passphrase exchange of
-// this pair now: keys installed, no exchange yet, nothing spent, and the last
-// start older than one window. The pacing lives here, at the bundle, because a
-// peer that re-sends its bundle would otherwise drive an exchange per frame.
+// this pair now: keys installed, no exchange yet, nothing spent, and this pair's
+// own last start older than one window. The pacing lives here, at the bundle,
+// because a peer that re-sends its bundle would otherwise drive an exchange per
+// frame.
 function startPassNow(peer) {
   if (!peer.keys || peer.keyPromise || peer.pass || peer.passSpent) return false;
   if (state.passTries >= PASS_PAGE_TRIES) return false;
-  return passMayStart(Date.now());
+  return passMayStart(peer, Date.now());
 }
 
 // sealedProved records that the peer's signature over this transcript checked
@@ -779,15 +780,19 @@ function sealedPassBudget(peer) {
   return false;
 }
 
-// passMayStart is the one clock of the page's exchanges: a fresh one may begin
-// only a window after the last. A page that spent its budget begins nothing.
-function passMayStart(now) {
+// passMayStart is the clock of one pair's exchange: a fresh run of this pair
+// may begin only a window after its own last. The clock is the pair's, so three
+// guests joining one room start their exchanges side by side instead of queueing
+// a window apart (#255); what a page may spend is bounded by PASS_PAGE_TRIES,
+// which is the page's and is unchanged. A page that spent its budget begins
+// nothing at all.
+function passMayStart(peer, now) {
   if (state.passTries >= PASS_PAGE_TRIES) return false;
-  return now - state.passLast >= PASS_SPEND_MS;
+  return now - (peer.passLast || 0) >= PASS_SPEND_MS;
 }
 
-// sealedOfferPass begins the exchange of one pair and records the clock. The
-// decision is startPassNow's; this is only the call that spends it.
+// sealedOfferPass begins the exchange of one pair and records the clock of that
+// pair. The decision is startPassNow's; this is only the call that spends it.
 //
 // A page whose room word is still being derived has nothing to prove with yet.
 // That is a wait and not a refusal: the pair is marked, the offer is made when
@@ -802,8 +807,8 @@ function sealedOfferPass(peer) {
     sealedRefuse(peer, 'this page holds no room key');
     return;
   }
-  if (!passMayStart(Date.now())) return;
-  state.passLast = Date.now();
+  if (!passMayStart(peer, Date.now())) return;
+  peer.passLast = Date.now();
   sealedStartPass(peer);
 }
 
