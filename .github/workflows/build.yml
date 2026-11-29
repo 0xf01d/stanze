@@ -112,14 +112,25 @@ jobs:
     name: fresh clone, the legible failure and a real build
     runs-on: ubuntu-latest
     steps:
+      # The checkout is what lands the commit, and it holds the credential
+      # itself (persisted by default, in the git config, never in a URL).
+      # The clone below is local, so no token is ever spelled into an argv:
+      # in a URL the runner's log masker rewrites the expression to `***`
+      # before git sees it, git reads `***` as the password, and the clone
+      # exits 128 without saying why (#202).
+      - uses: actions/checkout@v4
       # Cloned first, because even installing Go reads the clone's go.mod: the
-      # version is the tree's own and not a second copy in this file.
+      # version is the tree's own and not a second copy in this file. A local
+      # clone of the checkout is still a fresh tree: tracked files at this
+      # commit only, so no cache and no untracked file reaches the promise.
+      # init.defaultBranch is pinned because the source can be a detached HEAD
+      # (a pull_request checks out the merge commit), and git then names the new
+      # repository's unborn branch after the runner's default and hints about
+      # it: a checkout that worked should not open with ten lines of advice.
       - name: clone
         run: |
-          git clone --quiet \
-            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" fresh
-          cd fresh
-          git checkout --quiet "${{ github.sha }}"
+          git -c init.defaultBranch=main clone --quiet . fresh
+          git -C fresh checkout --quiet "${{ github.sha }}"
       - uses: actions/setup-go@v5
         with:
           go-version-file: fresh/go.mod
