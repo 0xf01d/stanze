@@ -906,23 +906,31 @@ export function sealedOnIn(peer) {
   if (insideOf(peer.id) !== !peer.waiting) paintWaiting();
 }
 
+// dropGuest is the whole of removing one guest from this page: its identity goes
+// on the refused list so the key can not come back, the page drops it, and the
+// room moves on without it. sealedKick and sealedOnKick both end here, so a
+// decision taken here and a notice received from another admin leave the page in
+// the same state.
+function dropGuest(id) {
+  const gone = state.peers.get(id);
+  if (gone && gone.fp) state.kickedFps.add(gone.fp);
+  dropPeer(id);
+  state.admins.delete(id);
+  resealOnLeave(id);
+  markAdmins();
+  paintWaiting();
+}
+
 // sealedKick removes one peer from every page, so a page that ignores the notice
-// talks to nobody. Its identity goes on the refused list, so the key can not
-// come back.
+// talks to nobody.
 export function sealedKick(id) {
   if (!id || id === state.self) return;
   if (!isAdmin(state.self)) {
     askRoot('removing a guest');
     return;
   }
-  const gone = state.peers.get(id);
-  if (gone && gone.fp) state.kickedFps.add(gone.fp);
   toSealed({ k: 'kick', of: id });
-  dropPeer(id);
-  state.admins.delete(id);
-  resealOnLeave(id);
-  markAdmins();
-  paintWaiting();
+  dropGuest(id);
 }
 
 // sealedMute asks one page to turn its own microphone down. Only a page can
@@ -945,14 +953,7 @@ export function sealedOnKick(peer, obj) {
     leave('the host removed you from the room');
     return;
   }
-  const gone = state.peers.get(obj.of);
-  if (!gone) return;
-  if (gone.fp) state.kickedFps.add(gone.fp);
-  dropPeer(obj.of);
-  state.admins.delete(obj.of);
-  resealOnLeave(obj.of);
-  markAdmins();
-  paintWaiting();
+  if (state.peers.get(obj.of)) dropGuest(obj.of);
 }
 
 // padsOn tells the frame worker that this pair may round its frame sizes up.
