@@ -319,10 +319,8 @@ function stateValue(raw: unknown): string | number | boolean | undefined {
   return undefined;
 }
 
-// stateWrite reads one `sv`/`pv` message: a key out of the alphabet and a value
-// that is a scalar, or null. Both halves of WA.state are held to it, so a script
-// can not make a peer hold a key outside the alphabet or a value that is not a
-// scalar, and neither arm can drift from the other.
+// stateWrite reads one `sv`/`pv` message: a key out of the alphabet and a scalar
+// value, or null. Both halves of WA.state are held to it and to nothing else.
 function stateWrite(data: Inbound): { n: string; v: string | number | boolean } | null {
   const key = typeof data['name'] === 'string' ? data['name'] : '';
   if (!STATE_KEY.test(key)) return null;
@@ -331,8 +329,7 @@ function stateWrite(data: Inbound): { n: string; v: string | number | boolean } 
 }
 
 // spotOf reads the `x`/`y` of one message, or null when either is not a finite
-// number: every place a script names (a move, a figure) is dropped whole rather
-// than guessed at.
+// number: a place a script names is dropped whole rather than guessed at.
 function spotOf(data: Inbound): { x: number; y: number } | null {
   const x = Number(data['x']);
   const y = Number(data['y']);
@@ -493,9 +490,7 @@ type Seed = {
 };
 
 // keep adds one record to a capped list and drops the oldest past the cap, so a
-// script in a loop costs the cap and no more. It is the one spelling of every
-// bound on the records below: a new one is a call and not a second copy of the
-// push-and-shift pair.
+// script in a loop costs the cap and no more.
 function keep<T>(list: T[], one: T, cap: number): void {
   list.push(one);
   if (list.length > cap) list.shift();
@@ -511,10 +506,9 @@ function seedHold(box: Box, msg: Seed, same: (one: Seed) => boolean): void {
   if (box.pendingState.length < STATE_LIST_MAX * 2) box.pendingState.push(msg);
 }
 
-// postSeed hands the frame one message that is also a seed: a frame that has
-// not said hello yet holds it (one per key, newest wins) and gets it at `ready`,
-// and a frame that has said hello takes it now. False means there is no frame
-// to deliver to.
+// postSeed hands the frame a message that is also a seed: one that has not said
+// hello yet holds it (newest of one key wins) and gets it at `ready`, and one
+// that has takes it now. False means there is no frame to deliver to.
 function postSeed(box: Box, msg: Seed, same: (one: Seed) => boolean): boolean {
   const win = box.frame.contentWindow;
   if (!win) return false;
@@ -526,9 +520,8 @@ function postSeed(box: Box, msg: Seed, same: (one: Seed) => boolean): boolean {
   return true;
 }
 
-// holdNews hands the frame one line of news: a frame that has not said hello
-// yet waits in the same short queue a seed waits in, capped, and a frame that
-// has said hello takes it now. False means there is no frame to deliver to.
+// holdNews hands the frame one line of news, held in the capped queue until it
+// says hello. False means there is no frame to deliver to.
 function holdNews(box: Box, msg: Held): boolean {
   if (box.phase !== 'ready') {
     keep(box.pending, msg, CHAT_QUEUE_MAX);
