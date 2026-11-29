@@ -585,6 +585,7 @@ const texts = () => rows().map((row) => row.text);
   host.paintVisitors();
 
   check('a held page names nobody, not even itself', rows().length === 0, rows());
+  check('and the box is hidden rather than drawn empty', element('visitors').hidden === true);
   check('and it does not claim the room it can not see', host.visitorsHere().length === 0, host.visitorsHere());
 }
 

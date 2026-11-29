@@ -369,7 +369,9 @@ export function paintVisitors() {
     return;
   }
   const rows = visitorsHere();
-  panel.hidden = false;
+  // A host that is itself held names nobody, and an empty box is a box that says
+  // the room is empty: hide it instead.
+  panel.hidden = rows.length === 0;
   const drawn = rows
     .map((row) => row.id + '\u0000' + row.name + (row.self ? '\u0000*' : ''))
     .join('\u001f');
