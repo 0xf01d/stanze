@@ -19,14 +19,23 @@
  (0x20) is named in the contract and set by nobody: this rule does not read it,
  and a page that sets it is a page with a word beside its name and no listener.
 
- The rule is one way, and it is a question asked about one pair at a time. Every
- page asks it about itself as `mine`, so `hearsSpeaker(mine, them)` answers "does
- this page hear that guest", and it is on only when `them` stands in a speaker
- zone. The reach therefore goes outward from the podium: the room hears the
- speaker, and the speaker is not subscribed to the room by drawing a stage. Two
- guests who are both off the podium are judged by proximity among themselves,
- exactly as before, which is what keeps a room with a talk in it from becoming an
- open bridge where every pair hears every pair.
+ The rule is one way, and it is a question asked about one pair at a time. The
+ reach goes outward from the podium: the room hears the speaker, and the speaker
+ is not subscribed to the room by drawing a stage. Two guests who are both off
+ the podium are judged by proximity among themselves, exactly as before, which is
+ what keeps a room with a talk in it from becoming an open bridge where every
+ pair hears every pair.
+
+ A pair therefore has two questions and one answer each, and `podiumReach` below
+ answers both in one call: `hears` is "does this page hear that guest" (true when
+ `them` stands in a speaker zone) and `heard` is "is this page heard by that one"
+ (true when `mine` does). They are the same rule read from the two ends, and both
+ are needed: `judge` in `proximity.ts` asks `hears` to route a listener, and the
+ sender gate in `devices.ts` `attach` asks `heard` to know whether a page standing
+ on the stage has a track to put on the pair at all — `judge` calls the pair
+ `far` on the stage's own page, so the route alone would leave a talk silent. One
+ function, one pair, two named answers: a reader of the rule sees both, because a
+ caller cannot take one half without the other being written beside it.
 
  Silence wins. A guest in a `silent` zone hears no megaphone, and a guest in a
  silent zone is no megaphone even if a speaker rectangle was drawn over it: an
@@ -55,10 +64,14 @@
  without the audience area at all: the audience kind narrows who may speak, it
  never widens who may listen.
 
- The rule is asked from exactly one place, `judge` in `proximity.ts`, which is the
- only decider of who hears whom. Everything downstream — `isRouted`, the gain the
- listener set, the send gate, the presence line — already asks that one answer, so
- this is a fifth input to the routing rule and not a fifth copy of it.
+ The rule is asked from two places in `proximity.ts`, and they are two questions
+ about the same pair rather than two copies of the rule: `judge` takes `reach.hears`
+ for the listener ("does this page hear that guest") and `Proximity.build` takes
+ `reach.heard` for the stage ("is this page heard by that one"), which is what the
+ sender gate in `devices.ts` `attach` needs to put a track on the wire. Everything
+ downstream — `isRouted`, the gain the listener set, the send gate, the presence
+ line — reads one of those two answers, so this is a fifth input to the routing
+ rule and not a fifth copy of it.
 
  One thing this file does not decide, because a route here is a property of a
  pair and not of a direction: `setRouted` turns a pair on for both its streams at
@@ -124,12 +137,34 @@ export function inAudience(place: Place | null): boolean {
   return inKind(place, AUDIENCE_KIND);
 }
 
-// hearsSpeaker is the whole megaphone rule, asked the way `judge` asks it: `mine`
-// is this page and `them` is one other guest. Silence is read first, on both
-// sides, and then the podium — and only `them`, never `mine`, so a page that
-// stands on a stage is heard by the room and is not given the room's streams in
-// return.
+// PodiumReach is one pair's megaphone answers, both ends at once. `hears` is what
+// `judge` reports as `why: 'speaker'`; `heard` is the stage's outward half, the
+// one the sender gate reads. Both are computed here so neither reader has to know
+// that the other question exists.
+export type PodiumReach = { hears: boolean; heard: boolean };
+
+// podiumReach is the whole megaphone rule, asked of one pair. Silence is read
+// first, on both sides, and then the podium — for each end separately, because
+// the reach is one way: on a pair with one guest on the stage, the listener's
+// `hears` is true and the stage's is false, and the stage's `heard` is true and
+// the listener's is false. Both answers come from the same two predicates, so a
+// reader of the rule cannot take one and miss the other.
+export function podiumReach(mine: Place | null, them: Place | null): PodiumReach {
+  if (silentPlace(mine) || silentPlace(them)) return { hears: false, heard: false };
+  return { hears: onPodium(them), heard: onPodium(mine) };
+}
+
+// hearsSpeaker is the listener's half of `podiumReach`: "does this page hear that
+// guest". It is the answer `judge` routes a pair on, and the name the contract
+// and the tests use for the reach.
 export function hearsSpeaker(mine: Place | null, them: Place | null): boolean {
-  if (silentPlace(mine) || silentPlace(them)) return false;
-  return onPodium(them);
+  return podiumReach(mine, them).hears;
+}
+
+// speaksTo is the stage's half: "is this page heard by that one", which is
+// `podiumReach(mine, them).heard`. It is the same rule read from the far end, and
+// named because the sender gate asks it — a guest on the stage has no route on its
+// own side of the pair, so without this answer a talk has no track at all.
+export function speaksTo(mine: Place | null, them: Place | null): boolean {
+  return podiumReach(mine, them).heard;
 }
