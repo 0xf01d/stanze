@@ -456,6 +456,11 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   left: 0;
   z-index: 70;
   min-width: 220px;
+  /* A panel of the era was as wide as its longest entry and no wider. The bound
+   * is what lets the label ellipsis do its job: without one, a long entry widens
+   * the panel instead of shortening its words, and the menu grows across the
+   * page. 320 px holds every entry this page has and still leaves the map. */
+  max-width: min(320px, calc(100vw - 16px));
   padding: 2px;
   background: var(--panel);
   border: 2px solid;
@@ -463,21 +468,39 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
 }
 .menubar-menu[hidden] { display: none; }
-/* One row of the panel: a tick gutter, then the words. The box of a checkbox
- * would be a form control in a menu, so the input is invisible and the tick
- * is drawn in the gutter, the way the era drew a chosen entry. */
+/* One row of the panel: a tick gutter, the words, and the right-hand column an
+ * entry of the era keeps for its accelerator or its value. The row is a grid and
+ * not a line of inline boxes, because the three columns have to line up down the
+ * whole panel: a tick that drifts with the length of a label is the thing that
+ * made these menus read as a list of badges. The words take what is left and are
+ * cut with an ellipsis, so a long entry shortens its label instead of widening
+ * the panel past the 220 px a menu of this era was. */
 .menu-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px minmax(min-content, 1fr) minmax(0, auto);
   align-items: center;
+  column-gap: 0;
+  /* A row fills the panel: the hover band of a menu of the era runs edge to
+   * edge, and the right-hand column only lines up down the panel if every row
+   * ends at the same place. A button shrinks to its words by default, so this is
+   * what keeps a row of buttons the width of the panel. It carries no bevel —
+   * a menu entry is flat until the pointer is on it — and no base font size, so
+   * the grid starts at the same pixel in every row. */
+  width: 100%;
+  border: 0;
   position: relative;
   min-height: 21px;
   margin: 0;
-  padding: 3px 20px 3px 0;
+  padding: 3px 6px 3px 0;
   font-size: var(--fs-smaller);
   line-height: 16px;
   cursor: default;
   color: var(--ink);
 }
+.menu-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The shared press rule grows a button's box by a pixel; on a grid row that
+ * would shift every column while the pointer is down. */
+.menu-item:active { padding: 3px 6px 3px 0; }
 .menu-item input[type="checkbox"] {
   position: absolute;
   left: 2px;
@@ -499,45 +522,32 @@ body:not(.jit) .lobby.dragging > .titlebar { cursor: grabbing; }
 .menu-item:focus-within { background: var(--navy); color: #fff; }
 .menu-item input:focus-visible ~ .menu-text { outline: 1px dotted currentColor; outline-offset: 2px; }
 /* A walk row of the you menu: a button that names the key in force, and a
- * pressed row is waiting for the next key, so it says so in the tick column. */
-.menu-item[aria-pressed="true"] { background: var(--navy); color: #fff; }
-.menu-item[aria-pressed="true"] .menu-tick::after { content: "\2026"; }
+ * pressed row is waiting for the next key, so it says so in the tick column.
+ * Only a row that waits paints this way: a chosen entry of a submenu keeps its
+ * tick and no band, which is how the era drew a choice. */
+.menu-item[aria-pressed="true"]:not(.menu-choice) { background: var(--navy); color: #fff; }
+.menu-item[aria-pressed="true"]:not(.menu-choice) .menu-tick::after { content: "\2026"; }
 /* The transcription panel carries a picker in one of its rows and a line of
  * state under the rows, so it is a little wider than the settings panel and
  * the picker takes the room the words leave. */
 #menu-asr { min-width: 288px; }
-.menu-item select {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 1px 22px 1px 4px;
-  min-height: 0;
-  font-size: var(--fs-smaller);
-  line-height: 1.2;
-}
-/* A picker row puts its select under the words and across the panel: an engine
- * entry carries its name and its size, and half a row would cut the size off. */
-.menu-item:has(select) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-.menu-item:has(select) select {
-  flex: 1 1 100%;
-  max-width: 100%;
-}
+/* Every combobox that used to sit in a row is a nested list now, and the select
+ * itself is the state carrier: it is in the document, it keeps every listener
+ * written for it, and it is never drawn. The `hidden` attribute hides it; this
+ * only wins because a rule that styles every select of the page is one the
+ * attribute has to outrank. */
+.menu-item select,
+.menubar-menu select { display: none; }
 /* A row that does something is a button under the label, but it is still a
- * menu row: the bevel, the padding and the taller box of the big controls
- * would push it off the tick column the other rows share. Taken off, the row
- * keeps the height and the left edge of a row with a box in it. */
+ * menu row: the bevel and the padding of the big controls would push it off the
+ * tick column the other rows share. Taken off, the row keeps the grid, the
+ * height and the left edge of a row with a box in it. The padding is the grid's
+ * own, because the shared press rule grows a button's box by a pixel and on a
+ * grid row that would shift every column while the pointer is down. */
 button.menu-item {
-  width: 100%;
-  min-height: 21px;
-  justify-content: flex-start;
-  margin: 0;
-  padding: 3px 20px 3px 0;
+  background: transparent;
   border: 0;
   box-shadow: none;
-  background: transparent;
   color: var(--ink);
   font-size: var(--fs-smaller);
   line-height: 16px;
@@ -546,26 +556,54 @@ button.menu-item {
 button.menu-item:hover,
 button.menu-item:focus-visible,
 button.menu-item[aria-expanded="true"] { background: var(--navy); color: #fff; }
-button.menu-item:active { padding: 3px 20px 3px 0; border: 0; box-shadow: none; }
+button.menu-item:active { padding: 3px 6px 3px 0; border: 0; box-shadow: none; }
 button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offset: -2px; }
-/* A state that sits at the end of a row stays on that row: the margin that
- * sets a block note under the rows would wrap it, and half a word on a second
- * line is the sort of break that reads as a layout bug. */
-.menu-item > .menu-note {
-  margin: 0 0 0 auto;
-  padding-left: 12px;
-  white-space: nowrap;
-}
-/* No row breaks in the middle: a label that runs long takes the width from
- * the panel, not a second line. The settings panel is the widest because one
- * row carries both a two word label and the state that belongs to it. */
+/* No row breaks in the middle: the words are one line, and a label that runs
+ * long is cut with an ellipsis rather than wrapped, so the columns of the panel
+ * stay where they are. The settings panel is the widest because one row carries
+ * both a two word label and the value that belongs to it. */
 .menu-item > .menu-text { white-space: nowrap; }
 #menu-settings { min-width: 244px; }
+/* A value that belongs to a row: the right-hand column, right aligned, in the
+ * same size as the label and quiet the way an accelerator is quiet. A key is a
+ * key and is set in the monospace of the era's shortcut column; the filter times
+ * are words and stay in the panel's own face. It is a value, never a paragraph,
+ * so it never wraps and never pushes the row wider than the menu. */
 .menu-note {
-  margin: 4px 6px 2px 21px;
+  /* The value sits at the end of the row's own grid: the track is sized by the
+   * value, so without this a short value would start where the words end and
+   * two rows of the panel would not line up. */
+  justify-self: end;
+  padding-left: 12px;
+  /* A value is a value and not a paragraph: it never wraps. The filter rate is
+   * the one entry with room to be long, so past the panel's bound it shortens
+   * with an ellipsis the way a long label does, and the panel keeps its width. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-smaller);
+  line-height: 16px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--soft);
+}
+.menu-item:hover .menu-note,
+.menu-item:focus-within .menu-note { color: #fff; }
+#move-up-key, #move-left-key, #move-down-key, #move-right-key { font-family: ui-monospace, monospace; }
+/* A line of prose inside a panel: the same grey a disabled entry carried, in the
+ * label column and not over the tick gutter, with no box and no hover. It is a
+ * row of the menu that can not be used, not a paragraph that happens to be in
+ * one, so it reads as greyed text and takes nothing a person can press. */
+.menubar-menu > .menu-note {
+  margin: 2px 6px 3px 18px;
+  padding: 2px 0;
   font-size: var(--fs-tiny);
   line-height: 1.3;
+  text-align: left;
+  white-space: normal;
   color: var(--soft);
+  user-select: none;
+  pointer-events: none;
 }
 .menu-sep {
   height: 0;
@@ -600,18 +638,39 @@ button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offse
   margin-right: 6px;
 }
 
-/* The water meter stands beside the clock, because a guest reads the length of
-   the call and what it costs a body together. The OpenMoji tumbler is the
-   outline and the blue below is the water inside it, rising as the call runs. */
-.water {
+/* The hydration meter, over the map and not in the header. It used to stand in
+   the title bar beside the clock, where a glass, a count and a button made a
+   strip of state read as a row of indicators; a meter is a thing about the body
+   and the map is where the body walks, so it is a small panel of the era in the
+   corner of the world. A call room never shows a map, so a call room never shows
+   the meter. The OpenMoji tumbler is the outline and the blue below is the water
+   inside it, rising as the call runs. */
+.water-hud {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-right: 6px;
-  font-weight: normal;
+  gap: 6px;
+  padding: 2px 3px 3px;
+  background: var(--panel);
+  border: 2px solid;
+  border-color: #fff var(--edge) var(--edge) #fff;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
   font-size: var(--fs-smaller);
   white-space: nowrap;
 }
+/* The head is the small sunken field the era's status panels used, so the panel
+   reads as one small window and the number reads as its content. */
+.water-head {
+  padding: 0 4px;
+  font-size: var(--fs-tiny);
+  color: var(--soft);
+  background: var(--panel-hi);
+  border: 1px solid var(--edge);
+}
+.water-body { display: flex; align-items: center; gap: 4px; }
 .water-glass {
   position: relative;
   flex: none;
@@ -621,14 +680,14 @@ button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offse
 }
 /* The water rises from the foot of the glass, and the OpenMoji tumbler is drawn
    over it as the outline. The drawing is black on a transparent sheet, so it is
-   inverted to read on the navy bar. */
+   inverted to read on the grey panel. */
 .water-fill {
   position: absolute;
   left: 3px;
   right: 3px;
   bottom: 1px;
   height: 0;
-  background: #8fd8f0;
+  background: #1f7fa8;
   transition: height 300ms linear;
 }
 .water-glyph {
@@ -639,22 +698,50 @@ button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offse
   filter: invert(1);
 }
 .water-num {
-  font-family: monospace;
+  font-family: ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
-/* The press is small because the header is 26 px tall, and it carries its word
-   in the markup so the button is never a bare box. */
+/* The press is a small button of the era, made small the way a panel's own
+   button is small: it carries its word, so the button is never a bare box. */
 .water-drink {
   min-height: 0;
   padding: 0 4px;
   font-size: var(--fs-tiny);
-  line-height: 16px;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  line-height: 15px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid;
+  border-color: #fff var(--edge) var(--edge) #fff;
   box-shadow: none;
 }
-.water-drink:hover { background: rgba(255, 255, 255, 0.3); }
+.water-drink:hover { background: #cacaca; }
+.water-drink:active { border-color: var(--edge) #fff #fff var(--edge); }
+/* The meter keeps clear of the pictures the way the note and the own preview
+   do: on a wide box the strip holds the right edge, so the panel ends before
+   it; on a narrow box the strip holds the bottom edge and the panel stays in
+   the top corner, so the rule below only has to move the note. */
+.world-view:has(.world-rail:not([hidden])) .water-hud { right: calc(var(--rail-w) + 14px); }
+/* The own preview docks over a corner of the map, and the map's own panel — the
+   meter — would be under it. The panel is pushed down past the preview while
+   the preview sits in the top-right corner, the corner the panel is placed in.
+   The height is the preview's 96 px plus the two 8 px edges and a little air.
+   The right edge is left to the rules above: a docked preview is already moved
+   off the strip, and the meter has to be moved by the same number. */
+.room-row:has(.self-pip[data-corner="tr"]:not([hidden])) .water-hud {
+  top: calc(8px + 96px + 6px);
+}
+@media (max-width: 760px), (max-aspect-ratio: 5/4) {
+  /* The strip is a row along the bottom here, so the panel needs none of the
+     column's width back. It does have to stay inside a 360 px map box: the head
+     goes and the panel is allowed to shrink its number, because a meter that
+     hangs off the map has stopped being a HUD. The preview is 78 px tall here,
+     so a docked one pushes the panel down by that and no more. */
+  .world-view:has(.world-rail:not([hidden])) .water-hud { right: 8px; }
+  .room-row:has(.self-pip[data-corner="tr"]:not([hidden])) .water-hud { top: calc(8px + 78px + 6px); }
+  .water-hud { max-width: calc(100% - 16px); padding: 2px; gap: 3px; }
+  .water-head { display: none; }
+  .water-num { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 
 /* The sealed badge carries the short code right after the link state, so the
  * state of the room is visible without opening the stats. */
@@ -2208,10 +2295,13 @@ button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offse
     left: auto;
     top: auto;
     min-width: 0;
+    max-width: none;
     max-height: 40vh;
     margin: 2px 0 2px 6px;
     box-shadow: none;
   }
+  /* Inside an accordion row the arrow says nothing, but it still holds the
+     right-hand column open; a row with no arrow keeps the same columns. */
   .menu-arrow { display: none; }
 }
 
@@ -2241,12 +2331,12 @@ button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offse
 @media (max-width: 620px), (max-height: 520px) and (hover: none) {
   .stage-main { grid-template-columns: 1fr; }
   .stage > .titlebar .timer { display: none; }
-  /* The meter keeps the clock's place at this width: the length of the call is
-     not what a phone in one hand needs, but the glass still is. It tightens
-     its gaps and its press so it fits the bar beside the count of guests. */
-  .stage > .titlebar .water { margin-right: 4px; gap: 3px; }
-  .stage > .titlebar .water-drink { padding: 0 3px; }
   .stage > .titlebar .tbbuttons { overflow: hidden; }
+  /* The one press in the panel is pressed by a finger: a 17 px strip was right
+     for a header bar and is wrong for a control over a map, so on a phone it is
+     the height of any other finger control. The panel still fits a 360 px map
+     box with it. */
+  .water-drink { min-height: 32px; padding: 0 8px; }
   /* Six drawings on one line, the performance slider under them. A flex row
      broke after the fifth button whatever the widths were, so the row is a
      grid of six equal cells and leave takes the last cell of the first row. */
@@ -2550,6 +2640,7 @@ button.menu-item:focus-visible { outline: 1px dotted currentColor; outline-offse
   .pick input[type="range"] { height: 36px; }
   .chat-form input, .chat-form button { min-height: 40px; }
   .stats-head button { min-width: 40px; min-height: 36px; }
+  .water-drink { min-height: 32px; padding: 0 8px; }
 }
 
 /* Performance slider, sound switch, waiting room switch, transcription. */
@@ -2594,18 +2685,21 @@ body:not(.is-admin) .admin-only { display: none; }
 body.self-waiting .admit { display: none; }
 .plist-row .admit { position: static; flex: none; min-height: 18px; padding: 0 4px; }
 
-/* A nested menu entry: the row carries a small arrow, and its list opens at
- * the right edge of the panel, the way a Windows 95 submenu did. */
+/* A nested menu entry: the row carries a small arrow in its right-hand column,
+ * and its list opens at the right edge of the panel, the way a Windows 95
+ * submenu did. The arrow is the same column the accelerators use, so a submenu
+ * and a row with a value line up. */
 .menubar-right { margin-left: auto; }
 .menu-subwrap { position: relative; }
-.menu-sub { width: 100%; justify-content: flex-start; }
-.menu-arrow { margin-left: auto; padding-left: 12px; opacity: 0.85; }
+.menu-sub { width: 100%; }
+.menu-arrow { padding-left: 12px; opacity: 0.85; }
 .menu-sub-list {
   position: absolute;
   left: 100%;
   top: -4px;
   z-index: 71;
   min-width: 190px;
+  max-width: min(320px, calc(100vw - 16px));
   max-height: 60vh;
   overflow-y: auto;
   padding: 2px;
@@ -2616,7 +2710,7 @@ body.self-waiting .admit { display: none; }
 }
 .menu-sub-list[hidden] { display: none; }
 /* A chosen entry of a submenu: a button row, so no form control is involved. */
-.menu-choice { width: 100%; justify-content: flex-start; }
+.menu-choice { width: 100%; }
 .menu-choice[aria-pressed="true"] .menu-tick::after { content: "\2713"; }
 
 /* The custom face effect: one slider for each knob, under the mask rows. The

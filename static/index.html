@@ -114,11 +114,6 @@
     <span id="pin-count" class="pincount" hidden></span>
     <span class="tbbuttons">
       <span id="call-timer" class="timer" aria-label="call length"></span>
-      <span id="call-water" class="water" title="a nudge, not advice: about 250 ml of water an hour sitting still">
-        <span class="water-glass" aria-hidden="true"><i class="water-fill"></i><img class="water-glyph" src="/openmoji/1F95B.svg" alt="" width="15" height="15"></span>
-        <span id="call-water-num" class="water-num">0 ml</span>
-        <button id="call-water-drink" class="water-drink" type="button" aria-label="drank something: start the water meter again">drink</button>
-      </span>
       <span id="peer-count" class="peercount"></span>
     </span>
   </div>
@@ -135,12 +130,16 @@
         <label class="menu-item"><input id="mute-hidden" type="checkbox" checked><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">mute on a hidden tab</span></label>
         <div class="menu-sep" role="separator"></div>
         <label class="menu-item"><input id="noise-live" type="checkbox" checked><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">noise cancel, outgoing</span></label>
-        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">noise model</span>
-          <select id="noise-engine" aria-label="outgoing noise model">
+        <div class="menu-subwrap">
+          <button class="menu-item menu-sub" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pick-noise-engine">
+            <span class="menu-tick" aria-hidden="true"></span><span class="menu-text">noise model</span><span class="menu-arrow" aria-hidden="true">▸</span>
+          </button>
+          <div id="pick-noise-engine" class="menu-sub-list" role="menu" aria-label="outgoing noise model" data-pick="noise-engine" hidden></div>
+          <select id="noise-engine" aria-label="outgoing noise model" hidden>
             <option value="gtcrn">GTCRN</option>
             <option value="fastenhancer">FastEnhancer</option>
           </select>
-        </label>
+        </div>
         <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">filter time, out</span><span class="menu-note" id="noise-note-out">off</span></label>
         <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">filter time, in</span><span class="menu-note" id="noise-note-in">off</span></label>
         <label class="menu-item"><input id="sounds" type="checkbox" checked><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">sounds</span></label>
@@ -152,8 +151,12 @@
     <div class="menubar-slot">
       <button id="menu-effects-btn" class="menubar-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-effects">effects</button>
       <div id="menu-effects" class="menubar-menu" role="menu" aria-labelledby="menu-effects-btn" hidden>
-        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">look</span>
-          <select id="look-filter" aria-label="camera look">
+        <div class="menu-subwrap">
+          <button class="menu-item menu-sub" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pick-look-filter">
+            <span class="menu-tick" aria-hidden="true"></span><span class="menu-text">look</span><span class="menu-arrow" aria-hidden="true">▸</span>
+          </button>
+          <div id="pick-look-filter" class="menu-sub-list" role="menu" aria-label="camera look" data-pick="look-filter" hidden></div>
+          <select id="look-filter" aria-label="camera look" hidden>
             <option value="none">plain</option>
             <option value="soft">soft</option>
             <option value="warm">warm</option>
@@ -162,14 +165,18 @@
             <option value="sepia">old film</option>
             <option value="vivid">vivid</option>
           </select>
-        </label>
-        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">background</span>
-          <select id="backdrop-pick" aria-label="camera background">
+        </div>
+        <div class="menu-subwrap">
+          <button class="menu-item menu-sub" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pick-backdrop-pick">
+            <span class="menu-tick" aria-hidden="true"></span><span class="menu-text">background</span><span class="menu-arrow" aria-hidden="true">▸</span>
+          </button>
+          <div id="pick-backdrop-pick" class="menu-sub-list" role="menu" aria-label="camera background" data-pick="backdrop-pick" hidden></div>
+          <select id="backdrop-pick" aria-label="camera background" hidden>
             <option value="none">the room</option>
             <option value="blur">the room, out of focus</option>
             <option value="flat">a plain panel</option>
           </select>
-        </label>
+        </div>
         <p class="menu-note" id="backdrop-note" hidden></p>
         <p class="menu-note" id="mask-note" hidden></p>
         <label class="menu-item"><input type="checkbox" data-mask="big"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">anime eyes</span></label>
@@ -202,7 +209,13 @@
       <div id="menu-asr" class="menubar-menu" role="menu" aria-labelledby="menu-asr-btn" hidden>
         <label class="menu-item"><input id="asr-on" type="checkbox"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">transcribe this meeting</span></label>
         <div class="menu-sep" role="separator"></div>
-        <label class="menu-item menu-pick"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">language</span><select id="asr-lang" aria-label="transcription language" hidden></select></label>
+        <div class="menu-subwrap" hidden>
+          <button class="menu-item menu-sub" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pick-asr-lang">
+            <span class="menu-tick" aria-hidden="true"></span><span class="menu-text">language</span><span class="menu-arrow" aria-hidden="true">▸</span>
+          </button>
+          <div id="pick-asr-lang" class="menu-sub-list" role="menu" aria-label="transcription language" data-pick="asr-lang" hidden></div>
+          <select id="asr-lang" aria-label="transcription language" hidden></select>
+        </div>
         <p id="asr-note" class="menu-note" hidden></p>
       </div>
     </div>
@@ -249,14 +262,18 @@
     <div class="menubar-slot">
       <button id="menu-you-btn" class="menubar-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-you">you</button>
       <div id="menu-you" class="menubar-menu" role="menu" aria-labelledby="menu-you-btn" hidden>
-        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">avatar</span>
-          <select id="avatar-pick" aria-label="your avatar">
+        <div class="menu-subwrap">
+          <button class="menu-item menu-sub" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pick-avatar-pick">
+            <span class="menu-tick" aria-hidden="true"></span><span class="menu-text">avatar</span><span class="menu-arrow" aria-hidden="true">▸</span>
+          </button>
+          <div id="pick-avatar-pick" class="menu-sub-list" role="menu" aria-label="your avatar" data-pick="avatar-pick" hidden></div>
+          <select id="avatar-pick" aria-label="your avatar" hidden>
             <option value="0">pipoya 1</option>
             <option value="1">pipoya 2</option>
             <option value="2">pipoya 3</option>
             <option value="3">pipoya 4</option>
           </select>
-        </label>
+        </div>
         <div class="menu-sep" role="separator"></div>
         <button class="menu-item" id="move-up" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk up</span><span class="menu-note" id="move-up-key">w</span></button>
         <button class="menu-item" id="move-left" type="button"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">walk left</span><span class="menu-note" id="move-left-key">a</span></button>
@@ -269,13 +286,17 @@
              byte of the position frame that already travels, so every page
              draws the same word about the same guest. Online is the empty
              byte: a guest that never touches this sends what it always sent. -->
-        <label class="menu-item"><span class="menu-tick" aria-hidden="true"></span><span class="menu-text">status</span>
-          <select id="status-pick" aria-label="your availability status">
+        <div class="menu-subwrap">
+          <button class="menu-item menu-sub" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pick-status-pick">
+            <span class="menu-tick" aria-hidden="true"></span><span class="menu-text">status</span><span class="menu-arrow" aria-hidden="true">▸</span>
+          </button>
+          <div id="pick-status-pick" class="menu-sub-list" role="menu" aria-label="your availability status" data-pick="status-pick" hidden></div>
+          <select id="status-pick" aria-label="your availability status" hidden>
             <option value="online">online</option>
             <option value="busy">busy</option>
             <option value="away">back in a moment</option>
           </select>
-        </label>
+        </div>
       </div>
     </div>
     <div class="menubar-slot menubar-right">
@@ -306,6 +327,19 @@
       <section id="grid" class="grid">
         <div id="world-view" class="world-view" hidden>
           <canvas id="world-canvas" class="world-canvas"></canvas>
+          <!-- The hydration meter, over the map instead of in the title bar: a
+               panel of the era in the corner of the world, because the header is
+               a strip of state and a meter with a button in it read as clutter
+               there. A call room never shows a map, so a call room never shows
+               the meter: the glass is a walk-on-the-map thing. -->
+          <div id="call-water" class="water-hud" title="a nudge, not advice: about 250 ml of water an hour sitting still">
+            <span class="water-head">water</span>
+            <span class="water-body">
+              <span class="water-glass" aria-hidden="true"><i class="water-fill"></i><img class="water-glyph" src="/openmoji/1F95B.svg" alt="" width="15" height="15"></span>
+              <span id="call-water-num" class="water-num">0 ml</span>
+              <button id="call-water-drink" class="water-drink" type="button" aria-label="drank something: start the water meter again">drink</button>
+            </span>
+          </div>
           <p id="world-note" class="world-note" hidden></p>
           <!-- The one link a map may offer (WA.nav.openTab). It is a button and
                not a window: the script arms it, this is what the guest reads,

@@ -17,8 +17,8 @@ function clockText(ms) {
 }
 
 // startCallClock counts from the moment the call UI appears, and the water
-// meter counts with it: the two sit in the same corner of the header and a
-// guest reads them together.
+// meter counts with it: the clock is in the header and the meter is over the
+// map, and both count the same call from its join.
 export function startCallClock() {
   stopCallClock();
   state.callStart = Date.now();

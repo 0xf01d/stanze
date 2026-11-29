@@ -54,9 +54,10 @@ export function menuSet(open, which = null) {
     if (!on) closeSubmenus(list);
     btn.setAttribute('aria-expanded', String(on));
     if (on && !was) {
+      paintPicks();
       fitMenu(list);
       const first = list.querySelector(
-        'input[type="checkbox"], select, .menu-choice, .menu-sub',
+        'input[type="checkbox"], .menu-choice, .menu-sub',
       ) as HTMLElement | null;
       if (first) first.focus();
     }
@@ -127,6 +128,103 @@ export function wireSubmenus() {
   }
 }
 
+// paintMenuChoice rewrites one submenu list: a button row per choice, ticked on
+// the choice in force, with one callback per row. It lives here, beside the
+// wiring, because the device pickers and the pickers that used to be comboboxes
+// paint the same row: a second copy of this shape is a second place a tick can be
+// drawn wrong. The row is the one a menu of the era drew — a gutter, the words,
+// and no form control anywhere.
+export function paintMenuChoice(list, rows, current, pick) {
+  if (!list) return;
+  const frag = document.createDocumentFragment();
+  for (const row of rows) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'menu-item menu-choice';
+    button.setAttribute('aria-pressed', String(row.value === current));
+    const tick = document.createElement('span');
+    tick.className = 'menu-tick';
+    tick.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'menu-text';
+    text.textContent = row.label;
+    button.append(tick, text);
+    button.addEventListener('click', () => pick(row.value));
+    frag.appendChild(button);
+  }
+  list.replaceChildren(frag);
+}
+
+// wirePicks turns every panel picker into a submenu of ticked rows: the six
+// entries that used to be an inline `<select>` are still a `<select>` in the
+// document, hidden, and it stays the one state carrier so every listener written
+// for it keeps working untouched. The rows are painted from its options, a click
+// writes the value and dispatches the change event a person's pick used to fire,
+// and the ticks are painted again when the value moves — a change event for a
+// picker a guest pressed, and a repaint on the way into the list for the values
+// other modules set without one (the avatar row is written on every map load,
+// the transcription languages arrive after the join).
+//
+// A repaint is skipped when the rows would come out the same. That is not only
+// thrift: the repaint runs on the same keydown that opens the list, and the
+// open walks the focus into the first row — replacing the rows after that would
+// take the focus with them.
+const painted = new WeakMap<Element, string>();
+// Every painter, so the panel can repaint its lists on the way in: a panel opens
+// with a hover, a click or a key, and all three arrive here before the focus
+// walks into a row.
+const painters: Array<() => void> = [];
+
+// paintPicks repaints every list that has moved. A list another module rebuilt
+// without a change event (the transcription languages, which are written after
+// the join) is caught here, on the open, and never shown once with the ticks of
+// the list it used to hold.
+export function paintPicks() {
+  for (const paint of painters) paint();
+}
+
+export function wirePicks() {
+  for (const list of Array.from(document.querySelectorAll('[data-pick]'))) {
+    const id = list.getAttribute('data-pick');
+    const select = id ? (document.getElementById(id) as HTMLSelectElement | null) : null;
+    if (!select) continue;
+    const paint = () => {
+      const rows = Array.from(select.options).map((one) => ({
+        value: one.value,
+        label: one.textContent,
+      }));
+      const mark =
+        select.value +
+        '\u0000' +
+        rows.map((one) => one.value + '\u0001' + one.label).join('\u0002');
+      if (painted.get(list) === mark) return;
+      painted.set(list, mark);
+      paintMenuChoice(list, rows, select.value, (value) => {
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        paint();
+      });
+    };
+    paint();
+    painters.push(paint);
+    select.addEventListener('change', () => {
+      // A change is a move even when the rows say the same thing, so the ticks
+      // are painted from scratch: the mark is dropped instead of compared.
+      painted.delete(list);
+      paint();
+    });
+    // A hover or a click opens the nested list and focuses nothing, so a repaint
+    // here can not take a focus away; the key that opens it focuses the first
+    // row and is covered by the panel's own open, above.
+    const wrap = list.closest('.menu-subwrap');
+    const btn = wrap && wrap.querySelector('.menu-sub');
+    if (btn) {
+      btn.addEventListener('mouseenter', paint);
+      btn.addEventListener('click', paint);
+    }
+  }
+}
+
 // wireMenuBar gives each entry its behaviour: a click opens its panel and
 // closes the others, a click inside the panel keeps it open so several switches
 // can be set at once, a click anywhere else or Esc closes it, and the arrow keys
@@ -143,7 +241,7 @@ export function wireMenuBar() {
     list.addEventListener('click', (event) => event.stopPropagation());
     list.addEventListener('keydown', (event: KeyboardEvent) => {
       const rows = Array.from(
-        list.querySelectorAll('input[type="checkbox"], select, .menu-choice, .menu-sub'),
+        list.querySelectorAll('input[type="checkbox"], .menu-choice, .menu-sub'),
       ).filter((el) => !(el as HTMLElement).hidden);
       const at = rows.indexOf(document.activeElement as HTMLElement);
       if (event.key === 'Escape') {

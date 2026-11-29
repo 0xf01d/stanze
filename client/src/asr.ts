@@ -244,7 +244,9 @@ function asrChoose(value) {
 }
 
 // asrPaintLangRow fills the picker from asrChoices and hides it, with its row,
-// while there is no second thing to pick.
+// while there is no second thing to pick. The picker is a `<select>` no guest
+// ever sees: the row that shows it is the submenu wrapper around it, so that is
+// what goes away when the list is a list of one.
 function asrPaintLangRow() {
   const select = $('asr-lang');
   if (!select) return;
@@ -261,7 +263,7 @@ function asrPaintLangRow() {
   );
   select.value = value;
   select.hidden = choices.length < 2;
-  const row = select.closest('.menu-item');
+  const row = select.closest('.menu-subwrap');
   if (row) (row as HTMLElement).hidden = choices.length < 2;
 }
 
