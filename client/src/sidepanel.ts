@@ -119,7 +119,6 @@ export function pageOpen(zone: Zone | null): boolean {
     return false;
   }
   if (pages.some((one) => one.zone === zone.id)) return true;
-  const own = pageOwn(url);
   // The trigger is the map's word: `onaction` is a press the guest makes inside
   // the zone, and this build opens the panel on enter only, so an area that
   // asked for a press keeps its URL and opens nothing by itself. WorkAdventure's
@@ -129,7 +128,7 @@ export function pageOpen(zone: Zone | null): boolean {
     zone: zone.id,
     url,
     host: pageHost(url),
-    own,
+    own: pageOwn(url),
     frame: null,
     button: null,
     offer: null,
@@ -223,10 +222,7 @@ function pagePaint(): void {
   }
   body.replaceChildren(...nodes);
   for (const tab of pages) {
-    const on = tab === front;
-    if (tab.button) {
-      tab.button.setAttribute('aria-selected', on ? 'true' : 'false');
-    }
+    tab.button?.setAttribute('aria-selected', tab === front ? 'true' : 'false');
   }
 }
 

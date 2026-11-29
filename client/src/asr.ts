@@ -86,6 +86,13 @@ export const asrStats = {
 
 const mb = (n) => `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB`;
 
+// downloadLine is the one progress sentence both engines say: what is being
+// fetched, how much of how much, and the share done when the total is known.
+function downloadLine(what, got, total) {
+  const at = `${what}: ${mb(got)}`;
+  return total ? `${at} of ${mb(total)} (${Math.floor((got * 100) / total)}%)` : at;
+}
+
 function asrNote(text) {
   const el = $('asr-note');
   if (!el) return;
@@ -339,11 +346,7 @@ async function asrFetchModel(signal) {
     if (done) break;
     parts.push(value);
     got += value.length;
-    asrNote(
-      total
-        ? `downloading the transcription model: ${mb(got)} of ${mb(total)} (${Math.floor((got * 100) / total)}%)`
-        : `downloading the transcription model: ${mb(got)}`,
-    );
+    asrNote(downloadLine('downloading the transcription model', got, total));
   }
   const blob = new Blob(parts, { type: 'application/gzip' });
   try {
@@ -786,11 +789,7 @@ function omniProgress(msg) {
   const where = msg.cached
     ? 'reading the transcription model from the browser cache'
     : 'downloading the transcription model';
-  asrNote(
-    total
-      ? `${where}: ${mb(got)} of ${mb(total)} (${Math.floor((got * 100) / total)}%)`
-      : `${where}: ${mb(got)}`,
-  );
+  asrNote(downloadLine(where, got, total));
 }
 
 // asrFault is the one sentence a failed start or a stopped engine says: the

@@ -105,27 +105,21 @@ export function loadRoom(
   now: number = Date.now(),
   note?: (line: string) => void,
 ): boolean {
-  const text = roomAsk(raw);
-  if (!text) {
+  // One refusal, counted once and said in one line: the author's only reading of
+  // a bad id, and nothing navigates.
+  const refuse = (why: string): boolean => {
     roomStats.refused++;
-    if (note) note('WA.room.load refused: not a room this page can walk to');
+    if (note) note('WA.room.load refused: ' + why);
     return false;
-  }
+  };
+  const text = roomAsk(raw);
+  if (!text) return refuse('not a room this page can walk to');
   const gate = rateWindow(loadWindow.start, loadWindow.count, ROOM_LOADS_PER_SEC, now);
   loadWindow = gate;
-  if (!gate.ok) {
-    roomStats.refused++;
-    if (note) note('WA.room.load refused: one room move a second');
-    return false;
-  }
+  if (!gate.ok) return refuse('one room move a second');
   // The door answers whether it walked: a text its own rule reads as no room on
-  // this host is the door's refusal, and this page reports it as one. That is
-  // the one line an author sees for a bad id, and nothing navigates.
-  if (!enter(text)) {
-    roomStats.refused++;
-    if (note) note('WA.room.load refused: the door read no room in it');
-    return false;
-  }
+  // this host is the door's refusal, and this page reports it as one.
+  if (!enter(text)) return refuse('the door read no room in it');
   roomStats.loads++;
   return true;
 }
@@ -149,31 +143,23 @@ export function setTiles(
   layer: unknown,
   now: number = Date.now(),
 ): number {
-  const paint = roomTiles(raw, layer);
-  if (!paint || !canvas) {
+  // A refusal is one counter and a zero, whichever bound it broke.
+  const refuse = (): number => {
     roomStats.refused++;
     return 0;
-  }
+  };
+  const paint = roomTiles(raw, layer);
+  if (!paint || !canvas) return refuse();
   const width = Number(canvas.width);
   const height = Number(canvas.height);
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
-    roomStats.refused++;
-    return 0;
-  }
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0)
+    return refuse();
   // Every cell is checked before one is drawn: a list is one request, and half
   // a request is a map a script painted by accident.
-  for (const cell of paint.cells) {
-    if (cell.x >= width || cell.y >= height) {
-      roomStats.refused++;
-      return 0;
-    }
-  }
+  if (paint.cells.some((cell) => cell.x >= width || cell.y >= height)) return refuse();
   const gate = rateWindow(tileWindow.start, tileWindow.count, ROOM_TILES_PER_SEC, now);
   tileWindow = gate;
-  if (!gate.ok) {
-    roomStats.refused++;
-    return 0;
-  }
+  if (!gate.ok) return refuse();
   const drawn = canvas.draw(paint);
   const cells = Number.isFinite(drawn) && drawn > 0 ? Math.floor(drawn) : 0;
   roomStats.repaints++;
