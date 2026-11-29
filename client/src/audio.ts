@@ -289,20 +289,31 @@ async function makeFastEnhancerNode(ctx) {
   return { node, id };
 }
 
+// dropGtcrn takes one GTCRN node out of the graph and drops the stats row it
+// reported under: a node that stops leaves no counter behind its id.
+function dropGtcrn(node) {
+  if (!node) return;
+  disconnectQuietly(node);
+  const id = gtIds.get(node);
+  if (id) state.gtStats.delete(id);
+}
+
+// dropFeLane tells the worker one lane is done and drops its counters. Unlike
+// `dropAudio`'s teardown this removes the row, because the stream is being
+// rebuilt and the next node would report under a fresh id.
+function dropFeLane(id) {
+  if (!id) return;
+  feWorker().postMessage({ ev: 'detach', id });
+  state.feStats.delete(id);
+}
+
 // dropMicFilter takes the microphone filter out of the graph and drops its
 // worker lane, so a change of model builds the next one from a clean state.
 function dropMicFilter() {
-  if (state.denoise) {
-    disconnectQuietly(state.denoise);
-    const id = gtIds.get(state.denoise);
-    if (id) state.gtStats.delete(id);
-  }
-  if (state.denoiseFeId) {
-    feWorker().postMessage({ ev: 'detach', id: state.denoiseFeId });
-    state.feStats.delete(state.denoiseFeId);
-    state.denoiseFeId = 0;
-  }
+  dropGtcrn(state.denoise);
+  dropFeLane(state.denoiseFeId);
   state.denoise = null;
+  state.denoiseFeId = 0;
   state.denoiseEngine = 'off';
   paintFilterNote();
 }
@@ -520,17 +531,10 @@ export async function setPeerNoise(peer, on, engine = 'fastenhancer') {
     say('this browser can not cancel noise without Web Audio');
     return;
   }
-  if (peer.inDenoise) {
-    disconnectQuietly(peer.inDenoise);
-    const id = gtIds.get(peer.inDenoise);
-    if (id) state.gtStats.delete(id);
-    peer.inDenoise = null;
-  }
-  if (peer.feId) {
-    feWorker().postMessage({ ev: 'detach', id: peer.feId });
-    state.feStats.delete(peer.feId);
-    peer.feId = 0;
-  }
+  dropGtcrn(peer.inDenoise);
+  peer.inDenoise = null;
+  dropFeLane(peer.feId);
+  peer.feId = 0;
   if (want === 'off') {
     peer.inNoise = false;
     peer.inEngine = 'off';
