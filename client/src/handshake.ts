@@ -1183,12 +1183,16 @@ function sealedAppDoor(peer, obj) {
 // anything on the wire: the role list decides who may ask.
 function sealedAppHost(peer, obj) {
   // Only an admin may ask, and only the guest that owns the hand lowers it.
-  if (obj.k === 'lower' && isAdmin(peer.id) && state.hand) setHand(false);
+  if (obj.k === 'lower') {
+    if (isAdmin(peer.id) && state.hand) setHand(false);
+  }
   // The host asked for a mute. It is a request to this page; no page can reach
   // another page's track, so this one turns its own gain down.
-  if (obj.k === 'mute' && isAdmin(peer.id)) {
-    disableMic(false);
-    say('the host muted your microphone');
+  if (obj.k === 'mute') {
+    if (isAdmin(peer.id)) {
+      disableMic(false);
+      say('the host muted your microphone');
+    }
   }
 }
 
@@ -1205,9 +1209,11 @@ function sealedAppRoom(peer, obj) {
     // other guests and never itself.
     chatHeard(peerName(peer), String(obj.x || ''), Date.now());
   }
-  // A held guest's recognizer output never reaches here: the waiting room at
-  // the top of the dispatcher is the guard now.
-  if (obj.k === 'asr') asrOnMessage(peer, obj);
+  if (obj.k === 'asr') {
+    // The waiting room is the guard at the top of this function now: a held
+    // guest's recognizer output never reaches here at all.
+    asrOnMessage(peer, obj);
+  }
   if (obj.k === 'state') sealedOnState(peer, obj);
   // The guest's own word about whom it talks to, for the presence line. It
   // never routes anything: the rule of this page decides that.
