@@ -206,17 +206,6 @@ export function inStageEarshot(mine: Place | null, them: Place | null): boolean 
   return dx * dx + dy * dy <= SPEAKER_REACH * SPEAKER_REACH;
 }
 
-// seated answers whether a listener stands in the seats: a place of the audience
-// kind. The reach of a seat is `SPEAKER_REACH` exemption, not a stage, and it is
-// the author's answer to the bound above — a room whose stage must be heard at the
-// back draws an audience area over the floor, and then every seat hears it at any
-// distance (§7.3). That is a rectangle in a map file, so it is the author's
-// decision and not a page's, which is the whole difference between this exemption
-// and the megaphone the bound is closing.
-function seated(place: Place | null): boolean {
-  return inAudience(place);
-}
-
 // PodiumReach is one pair's megaphone answers, both ends at once. `hears` is what
 // `judge` reports as `why: 'speaker'`; `heard` is the stage's outward half, the
 // one the sender gate reads. Both are computed here so neither reader has to know
@@ -235,7 +224,8 @@ export type PodiumReach = { hears: boolean; heard: boolean };
 // earshot is out of earshot in both directions. It is applied to both halves and
 // it is the same number, so neither end can be widened by the other's claim.
 //
-// The seats are the one exemption, and it is read on the listener's end both
+// The seats are the one exemption (`inAudience`), and it is read on the
+// listener's end both
 // times because a seat is where the listener is: on `hears` it is this page's own
 // place, read off its own walker, which is the most trustworthy number in this
 // file; on `heard` it is the listener's claim, which the stage's page can only
@@ -250,7 +240,7 @@ export function podiumReach(mine: Place | null, them: Place | null): PodiumReach
   const there = onPodium(them);
   if (!here && !there) return { hears: false, heard: false };
   const near = inStageEarshot(mine, them);
-  return { hears: there && (near || seated(mine)), heard: here && (near || seated(them)) };
+  return { hears: there && (near || inAudience(mine)), heard: here && (near || inAudience(them)) };
 }
 
 // hearsSpeaker is the listener's half of `podiumReach`: "does this page hear that

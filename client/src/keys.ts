@@ -47,7 +47,7 @@ export const MOVE_KEY_SLOTS = 'walk';
 // A key that can be bound is one character of a printed keyboard, or one of the
 // arrows. A modifier, a function key, a named navigation key and the comma (the
 // field separator) are refused, so a stored binding can always be read back.
-const NAMED_MOVE = new Set([...Object.values(MOVE_ARROWS), ' ', 'Spacebar']);
+const NAMED_MOVE = new Set([...Object.values(MOVE_ARROWS), ' ']);
 const RESERVED = new Set([
   'Shift',
   'Control',
@@ -93,7 +93,7 @@ export function legalMoveKey(key: string): boolean {
     // Anything outside that is a dead key or a composed glyph and is not bound.
     return code >= 32 && code <= 126 && !RESERVED.has(one);
   }
-  return NAMED_MOVE.has(one) && one !== 'Spacebar';
+  return NAMED_MOVE.has(one);
 }
 
 // parseMoveKeys reads the stored text of a binding: four fields in MOVE_AXES
@@ -107,11 +107,9 @@ export function parseMoveKeys(text: string | null | undefined): MoveKeys {
   const taken = new Set<string>();
   MOVE_AXES.forEach((axis, i) => {
     const want = normalizeMoveKey(fields[i] || '');
-    if (legalMoveKey(want) && !taken.has(want)) {
-      out[axis] = want;
-    } else if (legalMoveKey(want)) {
-      out[axis] = MOVE_ARROWS[axis];
-    }
+    // A legal key that an earlier direction already holds falls back to the
+    // arrow, which always walks, instead of binding two ways at once.
+    if (legalMoveKey(want)) out[axis] = taken.has(want) ? MOVE_ARROWS[axis] : want;
     taken.add(out[axis]);
   });
   return out;
