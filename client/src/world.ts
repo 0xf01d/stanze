@@ -933,14 +933,13 @@ export class WorldView {
   // screen pixels minus the canvas, and nothing when the map is smaller than the
   // window (one place, no pan).
   private panMax(): { x: number; y: number } {
-    const width = this.canvas.width || 0;
-    const height = this.canvas.height || 0;
+    const width = this.canvas.width;
+    const height = this.canvas.height;
     // A canvas that has not been fitted yet has no window, so it has no travel:
     // the first drag of a view that has never drawn is a drag of nothing.
-    if (!width || !height) return { x: 0, y: 0 };
     return {
-      x: Math.max(0, Math.round(this.world.widthPx * this.scale - width)),
-      y: Math.max(0, Math.round(this.world.heightPx * this.scale - height)),
+      x: width ? Math.max(0, Math.round(this.world.widthPx * this.scale - width)) : 0,
+      y: height ? Math.max(0, Math.round(this.world.heightPx * this.scale - height)) : 0,
     };
   }
 
