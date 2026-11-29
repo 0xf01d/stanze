@@ -644,6 +644,16 @@ export function pinLabelOf(peer) {
   return peer.pinLabel || '';
 }
 
+// pinned records the one shape a useful pin has on the peer: the changed flag
+// cleared, the label it now holds, and the row repainted. Both paths that make a
+// pin known end here, so the peer and its row can not disagree.
+function pinned(peer, name) {
+  peer.pin = '';
+  peer.pinLabel = name;
+  paintPin(peer);
+  return 'known';
+}
+
 // pinPeer attaches a proved fingerprint to a local label. A label that already
 // holds another fingerprint becomes the changed state; nothing is overwritten
 // in silence.
@@ -665,10 +675,7 @@ export function pinPeer(peer, label) {
     state.revoked.delete(peer.fp);
     idbDelete('revoked', peer.fp).catch(() => {});
   }
-  peer.pin = '';
-  peer.pinLabel = name;
-  paintPin(peer);
-  return 'known';
+  return pinned(peer, name);
 }
 
 // renamePin moves a pin to a new label and keeps its fingerprint and first
@@ -689,10 +696,7 @@ export function renamePin(peer, label) {
   const now = Date.now();
   state.pins.set(name, { label: name, fp: peer.fp, first: was ? was.first : now, last: now });
   idbPut('pins', name, state.pins.get(name)).catch(() => {});
-  peer.pin = '';
-  peer.pinLabel = name;
-  paintPin(peer);
-  return 'known';
+  return pinned(peer, name);
 }
 
 // resetDevice is the calm path of a changed identity: the old fingerprint stays
