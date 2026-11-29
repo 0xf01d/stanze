@@ -54,6 +54,15 @@ page, so nothing of a real room is in the pictures.
   that storage — private mode, an eviction, a profile that keeps nothing — the
   next load gets a new key and says so plainly, rather than reporting a changed
   device.
+- **The identity never crosses in the clear.** The first frame of a pair is a key
+  bundle, and it cannot be sealed: it is what two pages exchange before a key
+  exists. It carries only the per-call X25519 and ML-KEM halves and a session
+  id, never the long-term Ed25519 key, so neither the relay nor the other guests
+  in the room can read who anyone is. The identity reaches its one peer sealed
+  under a curtain — X25519 between those same per-call halves, a secret the
+  relay holds neither scalar for — and the hello and the ok carry a signature
+  rather than a key. Before issue #226 the long-term key rode in the bundle, in
+  base64, to the whole room.
 - **Optional waiting room.** The room's first joiner holds the door, and the
   server is what enforces it: it keeps the record of who is held and who is in,
   and an admit frame from any other page is dropped whole. Every later joiner can
@@ -303,7 +312,7 @@ Server to client:
 
 | Message | Fields |
 | --- | --- |
-| `joined` | `self`, `mode` (the room's kind), `admit` (this page's own seat and who holds the door), `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list |
+| `joined` | `self`, `mode` (the room's kind), `admit` (this page's own seat and who holds the door), `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list. The bundle carries no identity: it is a knock, and the key it does not carry is traded sealed between the two pages (issue #226) |
 | `peer-joined`, `peer-left` | `peer`, `from` |
 | `ice` | `ice[]`: the credential for the pair the request named. One per connection, in the TURN REST form |
 | `admit` | `admit`: `right` (the page that may admit), `of` (one guest), `in` (whether that guest may speak). One frame per seat and never a list, so the record reaches the guests without a roster |

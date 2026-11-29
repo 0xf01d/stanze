@@ -195,13 +195,21 @@ export function handle(msg) {
       asrProbe();
       omniProbe();
       // Discovery is the room's own and never the server's: one broadcast
-      // bundle, and every member that answers proves itself before it is a
-      // pair. There is deliberately no roster branch here. A `peers` array on
-      // this frame would be an unproven list handed out by the relay, and the
-      // page would answer it by sending its key bundle to ids nobody
-      // confirmed. The field is gone from `serverMsg` for the same reason: a
-      // one-line change must not be able to bring the trust back.
-      sealedSendPub(null);
+      // bundle, and every member answers with its own. There is deliberately no
+      // roster branch here. A `peers` array on this frame would be an unproven
+      // list handed out by the relay, and the page would answer it by sending
+      // its key bundle to ids nobody confirmed. The field is gone from
+      // `serverMsg` for the same reason: a one-line change must not be able to
+      // bring the trust back.
+      //
+      // The bundle no longer carries an identity (issue #226), so this is a
+      // knock and not a claim: it says "here are my per-call halves", the pair
+      // then trades identities sealed under the curtain between those halves,
+      // and only a hello whose signature checks proves who anybody is. `pub` is
+      // answered by `sealedOnPub` for the members that were already here, and it
+      // answers for itself in the same place, so a join needs no second frame
+      // and no ordering.
+      sealedSendPub(null).catch(() => {});
       startAuthSeed();
       markAdmins();
       paintWaiting();
@@ -218,7 +226,7 @@ export function handle(msg) {
       markAdmins();
       paintWaiting();
       paintHandQueue();
-      sealedSendPub(peer);
+      sealedSendPub(peer).catch(() => {});
       // No map up yet: every pair is in the conversation, so this guest is heard.
       if (!isWorld()) route([...state.peers.values()]);
       playSfx('joined');
