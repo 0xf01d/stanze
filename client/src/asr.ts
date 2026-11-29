@@ -915,18 +915,33 @@ function omniLine(id, text) {
   const peer = state.peers.get(id);
   sayLine(peerName(peer || { id }), text);
 }
-
-// omniWorkerSource turns the function below into the worker script, with no extra
-// file and no build step.
+// omniWorkerSource turns the worker below into its script. The worker has no
+// module of its own to import from, so the steps it runs are declared here, at
+// module level, and their own source is pasted into the script beside the body:
+// `fn.toString()` is the declaration, and the body calls them by the names the
+// bundler left them. Splitting a worker this way is what lets the lint see the
+// steps as functions instead of one unreviewable body, and it is the only reason
+// the steps take the shared context as one `env` object rather than closing over
+// locals.
 function omniWorkerSource(cfg) {
-  return `(${omniWorker.toString()})(${JSON.stringify(cfg)});`;
+  const steps = [
+    omniWorker,
+    omniStoreSteps,
+    omniCacheSteps,
+    omniFetchSteps,
+    omniPhraseSteps,
+    omniEngineSteps,
+  ];
+  const decls = steps.map((fn) => `var ${fn.name} = ${fn.toString()};`).join('\n');
+  return `(function () {\n${decls}\n${omniWorker.name}(${JSON.stringify(cfg)});\n})();`;
 }
 
 // omniWorker is the engine in its own thread, so the call keeps its picture and
 // sound while a model loads and a phrase decodes. No voice activity model is
 // served, so the phrase gate is a level gate: four quiet frames end a phrase, the
 // quiet tail is cut, and three frames before the first loud one keep the first
-// word.
+// word. What is left here is the ordering: boot the wasm, build the steps, start
+// listening and start the engine.
 function omniWorker(cfg) {
   const G = self as any;
 
@@ -976,16 +991,43 @@ function omniWorker(cfg) {
     return all;
   };
 
-  const segs = new Map(); // peer id -> gate and phrase state
-  const queue = []; // phrases waiting for the recognizer
-  let rec = null;
-  let decoding = false;
-  let lastProgress = 0;
-
   function short(err) {
     const text = String((err && err.message) || err || 'the engine stopped');
     return text.slice(0, 200);
   }
+
+  // The one piece of state two steps share: the gate refuses audio until the
+  // recognizer exists, and the engine is what builds it.
+  const env = {
+    G,
+    cfg,
+    post,
+    progress,
+    sleep,
+    join,
+    short,
+    RATE,
+    FRAME,
+    THRESHOLD,
+    TAIL,
+    PRE,
+    MAXLEN,
+    PART,
+    rec: null,
+  };
+  const store = omniStoreSteps(env);
+  const cached = omniCacheSteps(env, store);
+  const fetched = omniFetchSteps(env, store);
+  const phrases = omniPhraseSteps(env);
+  const engine = omniEngineSteps(env, cached, fetched, phrases.pump);
+  phrases.listen();
+  engine.start().catch((err) => post({ ev: 'error', text: short(err) }));
+}
+
+// omniStoreSteps is the model cache's plumbing: what a part is called, whether
+// the assembled bytes match the hash the server listed, and writing one part.
+function omniStoreSteps(env) {
+  const { G, cfg } = env;
 
   function hex(bytes) {
     let out = '';
@@ -1020,12 +1062,31 @@ function omniWorker(cfg) {
     return false;
   }
 
+  // putPart writes one finished part to the cache; a cache that refuses is dropped
+  // for the rest of the download.
+  async function putPart(cache, index, body) {
+    try {
+      await cache.put(partKey(index), new Response(body));
+      return cache;
+    } catch {
+      return null;
+    }
+  }
+
+  return { partKey, hashOk, putPart };
+}
+
+// omniCacheSteps is the model out of the browser cache, in parts: a missing or
+// short part is no hit, and a stale hash drops the cache before the wasm reads it.
+function omniCacheSteps(env, store) {
+  const { G, cfg, progress, PART } = env;
+
   // readParts fills bytes from the cache parts; a missing or short part is no hit.
   async function readParts(cache, first, bytes) {
     const count = Math.ceil(cfg.size / PART);
     try {
       for (let i = 0; i < count; i++) {
-        const hit = i === 0 ? first : await cache.match(partKey(i));
+        const hit = i === 0 ? first : await cache.match(store.partKey(i));
         if (!hit) return false;
         const body = new Uint8Array(await hit.arrayBuffer());
         const at = i * PART;
@@ -1038,15 +1099,13 @@ function omniWorker(cfg) {
     return true;
   }
 
-  // fromCache reads the model out of the browser cache in parts. A missing or
-  // short part is no hit; a stale hash drops the cache before the wasm reads it.
   async function fromCache() {
     if (!G.caches || !cfg.size) return null;
     let cache;
     let first;
     try {
       cache = await G.caches.open(cfg.cache);
-      first = await cache.match(partKey(0));
+      first = await cache.match(store.partKey(0));
     } catch {
       return null;
     }
@@ -1054,24 +1113,20 @@ function omniWorker(cfg) {
     progress(0, true);
     const bytes = new Uint8Array(cfg.size);
     if (!(await readParts(cache, first, bytes))) return null;
-    if (!(await hashOk(bytes))) return null;
+    if (!(await store.hashOk(bytes))) return null;
     progress(cfg.size, true);
     return bytes;
   }
 
-  // putPart writes one finished part to the cache; a cache that refuses is dropped
-  // for the rest of the download.
-  async function putPart(cache, index, body) {
-    try {
-      await cache.put(partKey(index), new Response(body));
-      return cache;
-    } catch {
-      return null;
-    }
-  }
+  return { fromCache };
+}
 
-  // fromNetwork downloads the model and writes every finished part to the cache.
-  // The cache is best effort: without it the tab still transcribes now.
+// omniFetchSteps downloads the model and writes every finished part to the cache.
+// The cache is best effort: without it the tab still transcribes now.
+function omniFetchSteps(env, store) {
+  const { G, cfg, progress, PART } = env;
+  let lastProgress = 0;
+
   async function fromNetwork() {
     const res = await fetch(cfg.modelUrl, { cache: 'no-store' });
     if (!res.ok || !res.body) throw new Error(`the server answered ${res.status}`);
@@ -1099,7 +1154,7 @@ function omniWorker(cfg) {
       // Finished parts go at once, so a stopped tab keeps what it paid for.
       while (cache && got - part * PART >= PART) {
         const at = part * PART;
-        cache = await putPart(cache, part, bytes.subarray(at, at + PART));
+        cache = await store.putPart(cache, part, bytes.subarray(at, at + PART));
         part++;
       }
     }
@@ -1110,79 +1165,23 @@ function omniWorker(cfg) {
     }
     if (cache && part * PART < cfg.size) {
       const at = part * PART;
-      await putPart(cache, part, bytes.subarray(at, cfg.size));
+      await store.putPart(cache, part, bytes.subarray(at, cfg.size));
     }
     progress(cfg.size, false);
-    if (!(await hashOk(bytes))) throw new Error('the model did not match its hash');
+    if (!(await store.hashOk(bytes))) throw new Error('the model did not match its hash');
     return bytes;
   }
 
-  function mount(name, bytes) {
-    try {
-      G.Module.FS_unlink('/' + name);
-    } catch {
-      /* not mounted before */
-    }
-    G.Module.FS_createDataFile('/', name, bytes, true, true, true);
-  }
+  return { fromNetwork };
+}
 
-  async function waitRuntime() {
-    const t0 = performance.now();
-    while (!G.Module.calledRun) {
-      if (performance.now() - t0 > 180000) throw new Error('the engine never started');
-      await sleep(50);
-    }
-  }
-
-  // loadModel answers the model bytes, from the cache when it holds them, else
-  // from the network.
-  async function loadModel() {
-    const bytes = await fromCache();
-    if (bytes) return bytes;
-    post({ ev: 'status', text: 'downloading the model' });
-    return fromNetwork();
-  }
-
-  async function loadTokens() {
-    const res = await fetch(cfg.tokensUrl, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`the token table answered ${res.status}`);
-    return new Uint8Array(await res.arrayBuffer());
-  }
-
-  // startRecognizer builds the recognizer over the mounted files.
-  function startRecognizer() {
-    const config = {
-      featConfig: { sampleRate: RATE, featureDim: 80 },
-      modelConfig: {
-        omnilingual: { model: './' + cfg.modelName },
-        tokens: './' + cfg.tokensName,
-        numThreads: 1,
-        provider: 'cpu',
-        debug: 0,
-        modelType: '',
-      },
-      decodingMethod: 'greedy_search',
-    };
-    // The API layer declares this class in the worker's global scope.
-    // @ts-expect-error the worker declares this class in its own scope
-    rec = new OfflineRecognizer(config, G.Module);
-    if (!rec || !rec.handle) throw new Error('the recognizer did not start');
-  }
-
-  async function start() {
-    const t0 = performance.now();
-    post({ ev: 'status', text: 'starting the engine' });
-    await waitRuntime();
-    post({ ev: 'status', text: 'loading the model' });
-    const bytes = await loadModel();
-    const tokens = await loadTokens();
-    mount(cfg.modelName, bytes);
-    mount(cfg.tokensName, tokens);
-    post({ ev: 'status', text: 'starting the recognizer' });
-    startRecognizer();
-    post({ ev: 'ready', ms: Math.round(performance.now() - t0) });
-    pump();
-  }
+// omniPhraseSteps is the audio path: the level gate that cuts one guest's speech
+// into phrases, the queue of finished phrases, and one decode at a time.
+function omniPhraseSteps(env) {
+  const { G, post, join, short, RATE, FRAME, THRESHOLD, TAIL, PRE, MAXLEN } = env;
+  const segs = new Map(); // peer id -> gate and phrase state
+  const queue = []; // phrases waiting for the recognizer
+  let decoding = false;
 
   function rms(frame) {
     let sum = 0;
@@ -1251,17 +1250,26 @@ function omniWorker(cfg) {
     st.rest = all.subarray(at);
   }
 
+  // listen takes the audio the page taps and hands each voice to its gate.
+  function listen() {
+    G.onmessage = (event) => {
+      const msg = event.data || {};
+      if (msg.cmd === 'audio' && env.rec && msg.samples)
+        pushAudio(String(msg.id || ''), msg.samples);
+    };
+  }
+
   function pump() {
-    if (decoding || !rec || queue.length === 0) return;
+    if (decoding || !env.rec || queue.length === 0) return;
     const job = queue.shift();
     decoding = true;
     const t0 = performance.now();
     let text;
     try {
-      const stream = rec.createStream();
+      const stream = env.rec.createStream();
       stream.acceptWaveform(RATE, job.samples);
-      rec.decode(stream);
-      text = String((rec.getResult(stream) || {}).text || '').trim();
+      env.rec.decode(stream);
+      text = String((env.rec.getResult(stream) || {}).text || '').trim();
       stream.free();
     } catch (err) {
       post({ ev: 'error', text: short(err) });
@@ -1279,14 +1287,80 @@ function omniWorker(cfg) {
     setTimeout(pump, 0);
   }
 
-  // listen takes the audio the page taps and hands each voice to its gate.
-  function listen() {
-    G.onmessage = (event) => {
-      const msg = event.data || {};
-      if (msg.cmd === 'audio' && rec && msg.samples) pushAudio(String(msg.id || ''), msg.samples);
-    };
+  return { pump, listen };
+}
+
+// omniEngineSteps mounts the wasm and the model, builds the recognizer over the
+// mounted files and starts decoding the queued phrases.
+function omniEngineSteps(env, cached, fetched, pump) {
+  const { G, cfg, post, sleep } = env;
+
+  function mount(name, bytes) {
+    try {
+      G.Module.FS_unlink('/' + name);
+    } catch {
+      /* not mounted before */
+    }
+    G.Module.FS_createDataFile('/', name, bytes, true, true, true);
   }
 
-  listen();
-  start().catch((err) => post({ ev: 'error', text: short(err) }));
+  async function waitRuntime() {
+    const t0 = performance.now();
+    while (!G.Module.calledRun) {
+      if (performance.now() - t0 > 180000) throw new Error('the engine never started');
+      await sleep(50);
+    }
+  }
+
+  // loadModel answers the model bytes, from the cache when it holds them, else
+  // from the network.
+  async function loadModel() {
+    const bytes = await cached.fromCache();
+    if (bytes) return bytes;
+    post({ ev: 'status', text: 'downloading the model' });
+    return fetched.fromNetwork();
+  }
+
+  async function loadTokens() {
+    const res = await fetch(cfg.tokensUrl, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`the token table answered ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  // startRecognizer builds the recognizer over the mounted files.
+  function startRecognizer() {
+    const config = {
+      featConfig: { sampleRate: env.RATE, featureDim: 80 },
+      modelConfig: {
+        omnilingual: { model: './' + cfg.modelName },
+        tokens: './' + cfg.tokensName,
+        numThreads: 1,
+        provider: 'cpu',
+        debug: 0,
+        modelType: '',
+      },
+      decodingMethod: 'greedy_search',
+    };
+    // The API layer declares this class in the worker's global scope.
+    // @ts-expect-error the worker declares this class in its own scope
+    env.rec = new OfflineRecognizer(config, G.Module);
+    if (!env.rec || !env.rec.handle) throw new Error('the recognizer did not start');
+  }
+
+  async function start() {
+    const t0 = performance.now();
+    post({ ev: 'status', text: 'starting the engine' });
+    await waitRuntime();
+    post({ ev: 'status', text: 'loading the model' });
+    const bytes = await loadModel();
+    const tokens = await loadTokens();
+    mount(cfg.modelName, bytes);
+    mount(cfg.tokensName, tokens);
+    post({ ev: 'status', text: 'starting the recognizer' });
+    startRecognizer();
+    post({ ev: 'ready', ms: Math.round(performance.now() - t0) });
+    pump();
+  }
+
+  return { start };
 }

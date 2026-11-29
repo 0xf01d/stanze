@@ -513,20 +513,34 @@ function inkColour(nx: number, ny: number, nz: number) {
 }
 
 // ------------------------------------------------------------------ the draw
-export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, g) {
-  const f = fawkesFit(g);
-  if (!f) return;
-  const SEG = 72,
-    RING = 26;
+// The mesh of the shell: one vertex per wheel step and ring. The height is read
+// off the field and the normal off its own slope, so the light finds every ridge.
+const SEG = 72;
+const RING = 26;
+
+// A Sheet is the pair of offscreen canvases the shell is painted on: the sheet
+// itself, which the frame sees, and the one the quads are laid on before they
+// are smoothed into it.
+interface Sheet {
+  canvas: HTMLCanvasElement;
+  c: CanvasRenderingContext2D;
+  sc: CanvasRenderingContext2D;
+}
+
+interface Mesh {
+  xs: Float32Array;
+  ys: Float32Array;
+  vn: number[];
+  ao: Float32Array;
+}
+
+function meshOf(f: Fit): Mesh {
   const xs = new Float32Array((RING + 1) * SEG);
   const ys = new Float32Array((RING + 1) * SEG);
   const vn: number[] = new Array((RING + 1) * SEG * 3);
   const ao = new Float32Array((RING + 1) * SEG);
   const p: number[] = [0, 0, 0];
   const nv: number[] = [0, 0, 0];
-
-  // One vertex per wheel step and ring. The height is read off the field and
-  // the normal off its own slope, so the light finds every ridge.
   for (let k = 0; k <= RING; k++) {
     const rho = Math.pow(k / RING, 1.15);
     for (let i = 0; i < SEG; i++) {
@@ -545,65 +559,83 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
       vn[at * 3] = nv[0];
       vn[at * 3 + 1] = nv[1];
       vn[at * 3 + 2] = nv[2];
-      // The corners of the eye holes and the edge of the mask hold shadow.
-      let a = 1;
-      for (const s of [-1, 1]) {
-        const d = Math.hypot((x - s * EYE_X) / 0.15, (y - EYE_Y) / 0.1);
-        a -= 0.3 * ramp(1.7, 0.95, d);
-      }
-      a -= 0.14 * ramp(0.9, 1, rho);
-      // The flanks of the nose and the fold under the brow hold shade, so the
-      // nose reads on white plastic even when the light is flat.
-      const noseY = f.face.nose[1];
-      a -= 0.16 * gauss((Math.abs(x) - 0.1) / 0.032) * gauss((y - noseY) / 0.14);
-      a -= 0.06 * gauss((Math.abs(x) - 0.12) / 0.09) * gauss((y - (f.face.browL[1] - 0.01)) / 0.04);
-      ao[at] = Math.max(0.42, a);
+      ao[at] = shellShade(f, x, y, rho);
     }
   }
+  return { xs, ys, vn, ao };
+}
 
-  // The frame of the sheet, a little larger than the mask so its shadow and
-  // the paint at the rim are not cut.
+// shellShade is the shadow one point of the shell holds: the corners of the eye
+// holes and the edge of the mask, and the flanks of the nose and the fold under
+// the brow, so the nose reads on white plastic even when the light is flat.
+function shellShade(f: Fit, x: number, y: number, rho: number) {
+  let a = 1;
+  for (const s of [-1, 1]) {
+    const d = Math.hypot((x - s * EYE_X) / 0.15, (y - EYE_Y) / 0.1);
+    a -= 0.3 * ramp(1.7, 0.95, d);
+  }
+  a -= 0.14 * ramp(0.9, 1, rho);
+  const noseY = f.face.nose[1];
+  a -= 0.16 * gauss((Math.abs(x) - 0.1) / 0.032) * gauss((y - noseY) / 0.14);
+  a -= 0.06 * gauss((Math.abs(x) - 0.12) / 0.09) * gauss((y - (f.face.browL[1] - 0.01)) / 0.04);
+  return Math.max(0.42, a);
+}
+
+// A Box is where the mask lands in the frame and the sheet it is drawn on: the
+// clamped corner in frame units, the size in frame units and in sheet pixels,
+// and the share between the two.
+interface Box {
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+  sws: number;
+  shs: number;
+}
+
+// boxOf is the frame of the sheet, a little larger than the mask so its shadow
+// and the paint at the rim are not cut.
+function boxOf(m: Mesh, f: Fit, W: number, H: number): Box {
   let bx = Infinity,
     by = Infinity,
     bx2 = -Infinity,
     by2 = -Infinity;
-  for (let i = 0; i < xs.length; i++) {
-    if (xs[i] < bx) bx = xs[i];
-    if (xs[i] > bx2) bx2 = xs[i];
-    if (ys[i] < by) by = ys[i];
-    if (ys[i] > by2) by2 = ys[i];
+  for (let i = 0; i < m.xs.length; i++) {
+    if (m.xs[i] < bx) bx = m.xs[i];
+    if (m.xs[i] > bx2) bx2 = m.xs[i];
+    if (m.ys[i] < by) by = m.ys[i];
+    if (m.ys[i] > by2) by2 = m.ys[i];
   }
   const pad = Math.max(6, f.sx * 0.08);
-  bx = Math.max(-pad, Math.floor(bx - pad));
-  by = Math.max(-pad, Math.floor(by - pad));
-  bx2 = Math.min(W + pad, Math.ceil(bx2 + pad));
-  by2 = Math.min(H + pad, Math.ceil(by2 + pad));
-  const sw = clamp(Math.round(bx2 - bx), 2, 1400);
-  const sh = clamp(Math.round(by2 - by), 2, 1400);
+  const x0 = Math.max(-pad, Math.floor(bx - pad));
+  const y0 = Math.max(-pad, Math.floor(by - pad));
+  const x1 = Math.min(W + pad, Math.ceil(bx2 + pad));
+  const y1 = Math.min(H + pad, Math.ceil(by2 + pad));
+  const w = clamp(Math.round(x1 - x0), 2, 1400);
+  const h = clamp(Math.round(y1 - y0), 2, 1400);
+  return { x0, y0, w, h, sws: Math.ceil(w * SHEET_SCALE), shs: Math.ceil(h * SHEET_SCALE) };
+}
 
-  // The shell is shaded on a sheet at a share of the frame size and scaled up
-  // with smoothing, so the fills cost less and no facet shows.
+// clearSheet gives the sheet and the shell the same uniforms: both are cleared
+// in sheet pixels, then both are given the sheet's scale and the shift of the
+// box, so the shell is drawn in frame units and lands where the frame expects.
+function clearSheet(c: CanvasRenderingContext2D, sc: CanvasRenderingContext2D, box: Box) {
   const S = SHEET_SCALE;
-  const sheet = sheetOf(Math.ceil(sw * S), Math.ceil(sh * S));
-  if (!sheet) return;
-  const c = sheet.c;
-  const sws = Math.ceil(sw * S),
-    shs = Math.ceil(sh * S);
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, sws, shs);
-  const sc = sheet.sc;
-  sc.setTransform(1, 0, 0, 1, 0, 0);
-  sc.clearRect(0, 0, sws, shs);
-  sc.setTransform(S, 0, 0, S, -bx * S, -by * S);
-  sc.lineJoin = 'round';
-  sc.lineCap = 'round';
-  c.setTransform(S, 0, 0, S, -bx * S, -by * S);
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
+  for (const ctx of [c, sc]) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, box.sws, box.shs);
+  }
+  for (const ctx of [c, sc]) {
+    ctx.setTransform(S, 0, 0, S, -box.x0 * S, -box.y0 * S);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+  }
+}
 
-  // The shell, one small quad at a time. Each quad is filled with the light of
-  // its own normal, and every quad is grown a hair so the fills meet without a
-  // seam of background between them.
+// paintShell is the shell, one small quad at a time. Each quad is filled with
+// the light of its own normal, and every quad is grown a hair so the fills meet
+// without a seam of background between them.
+function paintShell(sc: CanvasRenderingContext2D, m: Mesh) {
   const tri: number[] = [];
   for (let k = 0; k < RING; k++) {
     for (let i = 0; i < SEG; i++) {
@@ -617,25 +649,25 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
         nz = 0,
         av = 0;
       for (const q of [a0, a1, a2, a3]) {
-        nx += vn[q * 3];
-        ny += vn[q * 3 + 1];
-        nz += vn[q * 3 + 2];
-        av += ao[q];
+        nx += m.vn[q * 3];
+        ny += m.vn[q * 3 + 1];
+        nz += m.vn[q * 3 + 2];
+        av += m.ao[q];
       }
-      const m = Math.hypot(nx, ny, nz) || 1;
-      nx /= m;
-      ny /= m;
-      nz /= m;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len;
+      ny /= len;
+      nz /= len;
       av /= 4;
-      const cx = (xs[a0] + xs[a1] + xs[a2] + xs[a3]) / 4;
-      const cyy = (ys[a0] + ys[a1] + ys[a2] + ys[a3]) / 4;
+      const cx = (m.xs[a0] + m.xs[a1] + m.xs[a2] + m.xs[a3]) / 4;
+      const cyy = (m.ys[a0] + m.ys[a1] + m.ys[a2] + m.ys[a3]) / 4;
       sc.fillStyle = shellColour(nx, ny, nz, av);
       sc.beginPath();
       for (const q of [a0, a1, a2, a3]) {
-        const dx = xs[q] - cx,
-          dy = ys[q] - cyy;
+        const dx = m.xs[q] - cx,
+          dy = m.ys[q] - cyy;
         const d = Math.hypot(dx, dy) || 1;
-        tri.push(xs[q] + (dx / d) * 0.5, ys[q] + (dy / d) * 0.5);
+        tri.push(m.xs[q] + (dx / d) * 0.5, m.ys[q] + (dy / d) * 0.5);
       }
       sc.moveTo(tri[0], tri[1]);
       sc.lineTo(tri[2], tri[3]);
@@ -646,50 +678,56 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
       tri.length = 0;
     }
   }
+}
 
-  // The lit shell, laid down inside the rim. The blur of a hair is what turns
-  // the flat quads into a smooth surface; the rim stays a hard edge because
-  // the clip is the rim itself.
-  c.save();
+// rimPath is the rim of the shell as a path on a context: the clip the shell,
+// its paint and its shadow are all laid down inside.
+function rimPath(c: CanvasRenderingContext2D, m: Mesh) {
   c.beginPath();
   for (let i = 0; i < SEG; i++) {
     const at = RING * SEG + i;
-    if (i === 0) c.moveTo(xs[at], ys[at]);
-    else c.lineTo(xs[at], ys[at]);
+    if (i === 0) c.moveTo(m.xs[at], m.ys[at]);
+    else c.lineTo(m.xs[at], m.ys[at]);
   }
   c.closePath();
+}
+
+// layShell lays the lit shell down inside the rim. The blur of a hair is what
+// turns the flat quads into a smooth surface; the rim stays a hard edge because
+// the clip is the rim itself.
+function layShell(c: CanvasRenderingContext2D, m: Mesh, sheet: Sheet, box: Box) {
+  c.save();
+  rimPath(c, m);
   c.clip();
   // Two passes through a smaller canvas: the downscale averages the quads and
   // the upscale puts the picture back without a facet in it.
-  const sm = smoothOf(Math.max(2, Math.round(sws * 0.3)), Math.max(2, Math.round(shs * 0.3)));
-  if (sm) {
-    sm.c.drawImage(sc.canvas, 0, 0, sws, shs, 0, 0, sm.w, sm.h);
-    c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(sm.canvas, 0, 0, sm.w, sm.h, bx, by, sw, sh);
-  } else {
-    c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(sc.canvas, 0, 0, sws, shs, bx, by, sw, sh);
-  }
+  const sm = smoothOf(
+    Math.max(2, Math.round(box.sws * 0.3)),
+    Math.max(2, Math.round(box.shs * 0.3)),
+  );
+  if (sm) sm.c.drawImage(sheet.sc.canvas, 0, 0, box.sws, box.shs, 0, 0, sm.w, sm.h);
+  const from = sm ? sm.canvas : sheet.sc.canvas;
+  const fw = sm ? sm.w : box.sws;
+  const fh = sm ? sm.h : box.shs;
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(from, 0, 0, fw, fh, box.x0, box.y0, box.w, box.h);
   c.restore();
+}
 
-  // The paint is clipped to the shell and laid on the surface: a point of the
-  // ink is lifted onto the same height field, so a stroke bends with the form.
+// layPaint is the ink, clipped to the shell and laid on the surface: a point of
+// the ink is lifted onto the same height field, so a stroke bends with the form.
+function layPaint(c: CanvasRenderingContext2D, f: Fit, m: Mesh) {
   c.save();
-  c.beginPath();
-  for (let i = 0; i < SEG; i++) {
-    const at = RING * SEG + i;
-    if (i === 0) c.moveTo(xs[at], ys[at]);
-    else c.lineTo(xs[at], ys[at]);
-  }
-  c.closePath();
+  rimPath(c, m);
   c.clip();
   paintMask(c, f);
   c.restore();
+}
 
-  // The eye holes are cut out of the shell, so the person's own eyes are seen
-  // through them, and the wall round each hole keeps a dark edge.
+// cutHoles cuts the eye holes out of the shell, so the person's own eyes are
+// seen through them, and draws the wall round each hole as a dark edge.
+function cutHoles(c: CanvasRenderingContext2D, f: Fit) {
   c.globalCompositeOperation = 'destination-out';
   for (const s of [-1, 1]) {
     holePath(c, f, s);
@@ -705,9 +743,12 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
     c.stroke();
     c.restore();
   }
+}
 
-  // The mask sits a little off the face, so it throws a shadow on the skin
-  // and the eye holes hold the dark of the sockets.
+// castShadow puts the mask on the face: the mask sits a little off the skin, so
+// it throws a shadow and the eye holes hold the dark of the sockets, and then
+// the finished sheet is laid down in the frame.
+function castShadow(ctx: CanvasRenderingContext2D, sheet: Sheet, f: Fit, box: Box) {
   ctx.save();
   for (const s of [-1, 1]) {
     const q = holeShape(f, s);
@@ -724,9 +765,9 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
   }
   // One soft blob stands in for the shadow of the sheet: a blurred copy of the
   // whole image every frame costs more than the mask itself.
-  const shx = bx + (bx2 - bx) / 2 + f.sx * 0.03;
-  const shy = by + (by2 - by) / 2 + f.sy * 0.05;
-  const shr = Math.max(bx2 - bx, by2 - by) * 0.56;
+  const shx = box.x0 + box.w / 2 + f.sx * 0.03;
+  const shy = box.y0 + box.h / 2 + f.sy * 0.05;
+  const shr = Math.max(box.w, box.h) * 0.56;
   const sg = ctx.createRadialGradient(shx, shy, shr * 0.35, shx, shy, shr);
   sg.addColorStop(0, 'rgba(3, 5, 9, 0.42)');
   sg.addColorStop(1, 'rgba(3, 5, 9, 0)');
@@ -736,23 +777,42 @@ export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, 
   ctx.fill();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(sheet.canvas, 0, 0, sws, shs, bx, by, sw, sh);
+  ctx.drawImage(sheet.canvas, 0, 0, box.sws, box.shs, box.x0, box.y0, box.w, box.h);
   ctx.restore();
+}
 
-  // A readout for the live page: add ?fawkesdebug to the address, and the mask
-  // tells the turn it has and whether the mesh gave it a surface.
-  if (typeof location !== 'undefined' && /[?&]fawkesdebug/.test(location.search)) {
-    const mesh = f.form ? 'mesh' : 'dome';
-    ctx.save();
-    ctx.font = `600 ${Math.max(11, Math.round(f.sx * 0.05))}px monospace`;
-    ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.fillText(
-      `yaw ${(f.yaw * 57.3).toFixed(0)}  pitch ${(f.pitch * 57.3).toFixed(0)}  ${mesh}  depth ${SHELL_DEPTH.toFixed(2)}`,
-      Math.max(4, Math.round(f.ox - f.sx * 1.1)),
-      Math.max(14, Math.round(f.oy + f.sy * 1.15)),
-    );
-    ctx.restore();
-  }
+// drawReadout is the readout for the live page: with ?fawkesdebug on the address
+// the mask tells the turn it has and whether the mesh gave it a surface.
+function drawReadout(ctx: CanvasRenderingContext2D, f: Fit) {
+  if (typeof location === 'undefined' || !/[?&]fawkesdebug/.test(location.search)) return;
+  const mesh = f.form ? 'mesh' : 'dome';
+  ctx.save();
+  ctx.font = `600 ${Math.max(11, Math.round(f.sx * 0.05))}px monospace`;
+  ctx.fillStyle = 'rgba(0,0,0,0.72)';
+  ctx.fillText(
+    `yaw ${(f.yaw * 57.3).toFixed(0)}  pitch ${(f.pitch * 57.3).toFixed(0)}  ${mesh}  depth ${SHELL_DEPTH.toFixed(2)}`,
+    Math.max(4, Math.round(f.ox - f.sx * 1.1)),
+    Math.max(14, Math.round(f.oy + f.sy * 1.15)),
+  );
+  ctx.restore();
+}
+
+export function drawFawkes(ctx: CanvasRenderingContext2D, W: number, H: number, g) {
+  const f = fawkesFit(g);
+  if (!f) return;
+  const m = meshOf(f);
+  const box = boxOf(m, f, W, H);
+  // The shell is shaded on a sheet at a share of the frame size and scaled up
+  // with smoothing, so the fills cost less and no facet shows.
+  const sheet = sheetOf(box.sws, box.shs);
+  if (!sheet) return;
+  clearSheet(sheet.c, sheet.sc, box);
+  paintShell(sheet.sc, m);
+  layShell(sheet.c, m, sheet, box);
+  layPaint(sheet.c, f, m);
+  cutHoles(sheet.c, f);
+  castShadow(ctx, sheet, f, box);
+  drawReadout(ctx, f);
 }
 
 // shellColour is the light of one quad: a soft ambient, the diffuse of the

@@ -40,7 +40,16 @@ const PINS = {
   // lines: files a 700-line ceiling would red on arrival.
   // fn: the worst function in the module, when it is over 120 lines.
   // complexity: the worst function in the module, when it is over 20.
-  'src/look.ts': { lines: 2100, fn: 220, complexity: 35 },
+  // #209 split `lookMeshAnchor` from 33 in 124 lines to 4 in 18: the mesh copy,
+  // the four reads off it, the three filters and the blend into the anchor are
+  // named steps now. Complexity falls 35 to 30 on the module's own new worst,
+  // `lookDraw` at 24 — which is the next one in #209's list and not this
+  // refactor's to split. Neither of the other two pins was ever about the
+  // function the split touched and neither moves: the function pin is `drawMiku`
+  // at 205 lines, unchanged by the split (205 plus the 5 per cent margin is
+  // 215.25, which is 220), and the line pin is the file at 2030 (2030 plus the
+  // margin is 2135, looser than the 2100 it already is).
+  'src/look.ts': { lines: 2100, fn: 220, complexity: 30 },
   // #209 split `step` from 44 in 105 lines to 6 in 19, and the pin it was
   // costing falls with it: 50 -> 35 on the module's own new worst, `worldEnter`
   // at 31, which is the next one in #209's list and not this refactor's to
@@ -51,7 +60,18 @@ const PINS = {
   // it is already at its floor — a pin may only fall, and this one cannot fall
   // without red on arrival.
   'src/roomworld.ts': { lines: 1175, fn: 255, complexity: 35 },
-  'src/asr.ts': { lines: 1090, fn: 320 },
+  // #209 split `omniWorker` from 302 lines into the ordering plus its steps:
+  // `omniStoreSteps` (38), `omniCacheSteps` (38), `omniFetchSteps` (48),
+  // `omniPhraseSteps` (96) and `omniEngineSteps` (59). The function pin it was
+  // costing falls with it — nothing here is over 120 lines now, so that metric
+  // retires instead of being inherited. Complexity needs no pin at all: the worst
+  // in the module is `omniOnWorker` at 20, which is the target and not over it.
+  // The line pin is unchanged at 1090 because the measurement did not fall: the
+  // file measures 1088 with skipBlankLines and skipComments — two lines of room,
+  // which is the floor this pin has, since a pin may only fall and this one
+  // cannot fall without red on arrival. The growth from 1037 is the split's own
+  // cost: the steps are declarations that used to be nested in one body.
+  'src/asr.ts': { lines: 1090 },
   // The split took `loadWorld` from complexity 100 in 343 lines to 17 in 74, and
   // the function pin went with it: nothing in map.ts is over 120 lines now (the
   // worst is 42), so that metric is retired rather than inherited. Complexity
@@ -59,10 +79,27 @@ const PINS = {
   // #209's next one and not this refactor's to fix.
   'src/map.ts': { lines: 980, complexity: 35 },
   'src/files.ts': { lines: 980, complexity: 30 },
-  'src/fawkes.ts': { lines: 925, fn: 220, complexity: 35 },
+  // #209 flattened `drawFawkes` from 28 in 205 lines into ten named steps in
+  // the same module, and the function pin falls with it: nothing here is over
+  // 120 lines now (the worst is `formOf` at 59), so that metric is retired
+  // rather than inherited. The line and complexity pins drop to the module's
+  // own new worst — 921 lines and `formOf` at 30 — because `drawFawkes` was
+  // what stood both of them up and both numbers are now measured, not aimed at.
+  // `formOf` is #209's next one in this file and not this refactor's to split.
+  'src/fawkes.ts': { lines: 921, complexity: 30 },
   'src/boot.ts': { lines: 905 },
   'src/stats.ts': { lines: 890, complexity: 35 },
-  'src/world.ts': { lines: 880, complexity: 35 },
+  // #209 split `Walker.step` from 33 in 57 lines to 2 in 15, as six named steps
+  // (`steer`, `face`, `pace`, `slide`, `walkClock`, `settle`) in the same module
+  // and with no behaviour change. The module's worst function is now
+  // `drawAvatar` at 25, which is #209's next one in this file and not this
+  // refactor's to split, so the complexity pin falls 35 -> 30 (25 plus 5 per
+  // cent is 26.25, which is 30). The line pin stays at 880: the file measures
+  // 851 with skipBlankLines and skipComments, and a measured 851 with its margin
+  // would be 895, which the 880 it replaces does not allow — a pin may only
+  // fall, so it keeps the old number. There is no function pin: nothing in the
+  // module is over 120 lines (the worst is 96).
+  'src/world.ts': { lines: 880, complexity: 30 },
   'src/handshake.ts': { lines: 825 },
   'src/gate.ts': { lines: 835 },
   'src/devices.ts': { lines: 770, complexity: 30 },
