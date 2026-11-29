@@ -420,15 +420,93 @@ export type ScriptSink = {
 // this page assumes.
 type Inbound = Record<string, unknown>;
 
-// start builds the frame of one map's script and wires the one channel it has.
-// The sink is what the page wants done with the messages the frame sends; a map
-// that names no script, or a page with no document, gets the inert host and
-// never builds a frame at all.
-export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
-  if (!url) return inert('idle');
-  if (typeof document === 'undefined') return inert('idle');
+// The bag every step of `startScript` is handed: what this file holds while one
+// map's script is alive, and the frame it lives in. It is one object rather than
+// a dozen parameters because the steps share all of it, and it is the only
+// state there is: the split below changed the shape of the code, not of the
+// state, so a message is still recorded in the same array in the same order.
+type Box = {
+  // url is the script the map named, already resolved and bounded by the loader.
+  url: string;
+  // link is the page's end of the channel, copied once: the members are read
+  // here and never looked up again, so a page that hands this file half of one
+  // object and half of another is a page this file does not follow.
+  link: ScriptSink;
+  // frame is the one iframe this host made and the only window it listens to.
+  frame: HTMLIFrameElement;
+  // phase is idle, loading, ready or failed; it is what `phase()` answers.
+  phase: string;
+  // The records the read side copies out, oldest first and capped: what a
+  // script asked for, and what this page has already handed it.
+  said: string[];
+  npcs: { id: string; name: string; x: number; y: number }[];
+  events: { name: string; data: string }[];
+  zonesSent: { side: string; id: string; name: string }[];
+  moves: { x: number; y: number; speed: number }[];
+  offers: { url: string }[];
+  roomsAsked: { id: string }[];
+  holdsAsked: { ms: number }[];
+  roomLoadsAsked: { room: string }[];
+  roomPaintsAsked: { layer: string; cells: RoomCell[] }[];
+  picksHeld: { id: string; button: string }[];
+  // The conversation, a boundary, and a value the page adopted, as the frame
+  // has not taken them yet: a line that arrives before `ready` waits in
+  // `pending` with the boundaries it missed, and a seeded value waits in
+  // `pendingState`, one entry per key.
+  pending: Held[];
+  pendingState: Seed[];
+  // The last place and tag list handed over, so a still guest posts nothing and
+  // a guest whose role did not change costs one comparison.
+  lastPos: string;
+  lastTags: string;
+};
 
-  let phase = 'loading';
+// Seed is one message held for a frame that has not said hello yet: a shared
+// value, the per-player table, a place or a tag list, as this file bounded it.
+type Seed = {
+  k: string;
+  n?: string;
+  v?: string | number | boolean;
+  d?: unknown;
+  x?: number;
+  y?: number;
+};
+
+// seedHold keeps a message for the moment the frame says hello: the newest of
+// one key wins the slot it already holds, and the queue is capped, so a page
+// that seeds in a loop costs the cap and no more. `same` is the kind, and for a
+// shared value the key as well, because two keys are two values.
+function seedHold(box: Box, msg: Seed, same: (one: Seed) => boolean): void {
+  const at = box.pendingState.findIndex(same);
+  if (at >= 0) box.pendingState.splice(at, 1);
+  if (box.pendingState.length < STATE_LIST_MAX * 2) box.pendingState.push(msg);
+}
+
+// The host's read side: the records as they stand, copied out so a caller can
+// not write back into them, and the phase as the status line reads it.
+type Reads = Pick<
+  ScriptHost,
+  | 'phase'
+  | 'says'
+  | 'first'
+  | 'npcs'
+  | 'events'
+  | 'zones'
+  | 'moves'
+  | 'offers'
+  | 'rooms'
+  | 'roomLoads'
+  | 'roomPaints'
+  | 'holds'
+  | 'picked'
+>;
+
+// openBox is the state and the sink and the frame, in that order: the records
+// first, then the one iframe the script runs in, then the page's end of the
+// channel read once. The frame is built here and nowhere else, before any
+// message can be listened for and before the bridge document is named.
+function openBox(url: string, sink: ScriptSink): Box {
+  const phase = 'loading';
   const said: string[] = [];
   const npcs: { id: string; name: string; x: number; y: number }[] = [];
   const events: { name: string; data: string }[] = [];
@@ -479,41 +557,49 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   frame.style.height = '0';
   frame.style.border = '0';
   frame.style.visibility = 'hidden';
-
   // The sink's members, read once: a message kind calls the one member the page
   // named for it, and a member the page left out is a message that goes nowhere.
-  const {
-    say: onSay,
-    emit: onEmit,
-    state: onState,
-    playerState: onPlayerState,
-    move: onMove,
-    tab: onTab,
-    room: onRoom,
-    load: onLoad,
-    tiles: onTiles,
-    hold: onHold,
-    release: onRelease,
-    popup: onPopup,
-    closePopup: onClosePopup,
-    menu: onMenu,
-    unmenu: onUnmenu,
-  } = sink;
-
+  const link: ScriptSink = { ...sink };
   // The last place and tag list the tick handed the frame, so a still guest
   // posts nothing and a guest whose role did not change costs one comparison.
-  let lastPos = '';
-  let lastTags = '';
+  const lastPos = '';
+  const lastTags = '';
+  return {
+    url,
+    link,
+    frame,
+    phase,
+    said,
+    npcs,
+    events,
+    zonesSent,
+    moves,
+    offers,
+    roomsAsked,
+    holdsAsked,
+    roomLoadsAsked,
+    roomPaintsAsked,
+    picksHeld,
+    pending,
+    pendingState,
+    lastPos,
+    lastTags,
+  };
+}
 
-  // The parent side of the one channel. Every message is read as data and
-  // checked: a string field is sliced, a number is clamped, and a kind this file
-  // does not name is dropped. One entry per kind, so a new kind is one line here
-  // instead of another arm in a chain of them, and the frame's own ladder
-  // (`static/script-host.js`) mirrors this table: it can not import it, because
-  // the frame is an opaque origin of its own.
-  const HANDLERS: Record<string, (data: Inbound) => void> = {
+// The message pump's table, as far as one step is about one kind of message:
+// the ladder in `static/script-host.js` mirrors it kind for kind, and a kind not
+// named here is dropped by the pump, never guessed at. The bodies are the ones
+// the single table had; the only edit is that the phase and the sink's members
+// now come off the box, so a group reads the same state the whole host does.
+
+// ready is the one message that opens the channel: the script has run its whole
+// body, so what arrived while it was loading is handed over, oldest first.
+function scriptReady(box: Box): MessageHandlers {
+  const { frame, pending, pendingState } = box;
+  return {
     ready() {
-      phase = 'ready';
+      box.phase = 'ready';
       // The script has run its whole body, so its handlers exist: the lines that
       // arrived while it was loading are handed over now, oldest first.
       while (pending.length) {
@@ -528,6 +614,22 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       pendingState.length = 0;
       for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, '*');
     },
+  };
+}
+
+// say and emit are the frame speaking to the room, sv and pv are the two halves
+// of WA.state, and mv is a place it asked this guest to walk to. Every one of
+// them bounds its fields before the page sees them.
+function scriptWrites(box: Box): MessageHandlers {
+  const { said, moves, link } = box;
+  const {
+    say: onSay,
+    emit: onEmit,
+    state: onState,
+    playerState: onPlayerState,
+    move: onMove,
+  } = link;
+  return {
     say(data) {
       const text =
         typeof data['text'] === 'string' ? data['text'].slice(0, CHAT_TEXT_MAX).trim() : '';
@@ -593,6 +695,24 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       if (moves.length > PLAYER_MOVES_KEPT) moves.shift();
       if (onMove) onMove(spot.x, spot.y, spot.speed);
     },
+  };
+}
+
+// tab, room, rdl, rtl, hold and pri are what a script asks the page to do with
+// this guest: a link, a room, a walk to a room, a repaint, a hold on the walk
+// keys, and a hold ended early. Each is bounded here, and the page bounds it
+// again at its own end.
+function scriptAsks(box: Box): MessageHandlers {
+  const { offers, roomsAsked, holdsAsked, roomLoadsAsked, roomPaintsAsked, link } = box;
+  const {
+    tab: onTab,
+    room: onRoom,
+    load: onLoad,
+    tiles: onTiles,
+    hold: onHold,
+    release: onRelease,
+  } = link;
+  return {
     tab(data) {
       // A link the script asked this guest to follow. The scheme is matched here
       // and never repaired, so a `javascript:`, a `data:`, a `file:` or a
@@ -666,6 +786,15 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // that calls restore and never the thing a hold depends on.
       if (onRelease) onRelease();
     },
+  };
+}
+
+// pop, unpop, menu and unmenu are what a script puts on the page: a box and its
+// rows, drawn by `uiapi.ts` from nodes it builds. Every field is read and cut
+// here, so the drawing module is handed values it can trust.
+function scriptUi(box: Box): MessageHandlers {
+  const { popup: onPopup, closePopup: onClosePopup, menu: onMenu, unmenu: onUnmenu } = box.link;
+  return {
     pop(data) {
       // A message box a script asked this page to draw. Every field is read here
       // and bounded here, so `uiapi.ts` is handed values it can trust and never
@@ -723,6 +852,14 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       if (!id) return;
       if (onUnmenu) onUnmenu(id);
     },
+  };
+}
+
+// npc is a figure a script asked the map to draw: the map draws it, and this
+// file only carries the request, under the one id-and-name rule in `bounds.ts`.
+function scriptNpcs(box: Box): MessageHandlers {
+  const { npcs } = box;
+  return {
     npc(data) {
       const x = Number(data['x']);
       const y = Number(data['y']);
@@ -744,11 +881,35 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       else if (npcs.length < NPC_MAX) npcs.push(spot);
     },
   };
+}
 
-  // The one listener, and the one place a kind is looked up. `Object.hasOwn` is
-  // the guard and not a truthy read: the kind comes off a frame, and a kind that
-  // spells a prototype member (`constructor`, `__proto__`) must be no kind at
-  // all rather than a handler this page never wrote.
+// The one table, assembled from the groups above: one entry per kind, so a new
+// kind is one line in one of them instead of another arm in a chain of them.
+function scriptHandlers(box: Box): MessageHandlers {
+  return {
+    ...scriptReady(box),
+    ...scriptWrites(box),
+    ...scriptAsks(box),
+    ...scriptUi(box),
+    ...scriptNpcs(box),
+  };
+}
+
+// The frame's ladder, one entry per kind. `Object.hasOwn` in the pump is the
+// guard and not a truthy read: a kind that spells a prototype member must be no
+// kind at all rather than a handler this page never wrote.
+type MessageHandlers = Record<string, (data: Inbound) => void>;
+
+// Pump is the two handles a closed host needs to stop cleanly: the listener it
+// added, and the clock that turns a frame that never answers into a failed
+// script.
+type Pump = { onMessage: (event: MessageEvent) => void; timer: ReturnType<typeof setTimeout> };
+
+// startPump is the message pump: one listener, one lookup, and the clock. It is
+// called after the table is complete and before the bridge document is named,
+// so the first message the frame can send is one this page can already answer.
+function startPump(box: Box, handlers: MessageHandlers): Pump {
+  const { frame } = box;
   const onMessage = (event: MessageEvent) => {
     // Only the frame this host made may speak, and only from its own window:
     // the origin of a sandboxed frame is opaque, so the source is the check.
@@ -756,30 +917,30 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
     const data = event.data;
     if (!data || typeof data !== 'object') return;
     const kind = typeof data.k === 'string' ? data.k : '';
-    if (!Object.hasOwn(HANDLERS, kind)) return;
-    HANDLERS[kind](data as Inbound);
+    if (!Object.hasOwn(handlers, kind)) return;
+    handlers[kind](data as Inbound);
   };
   window.addEventListener('message', onMessage);
 
   // A frame that never answers is a failed script, not a page that waits
   // forever: the phase is read by the status line.
   const timer = setTimeout(() => {
-    if (phase === 'loading') phase = 'failed';
+    if (box.phase === 'loading') box.phase = 'failed';
   }, 8000);
+  return { onMessage, timer };
+}
 
-  // The frame loads the bridge document and is told which script to run. The
-  // path is already resolved and bounded by the loader, so the query carries one
-  // of this origin's own files and never a URL a map chose.
-  frame.src = HOST_PAGE + '?src=' + encodeURIComponent(url);
+// The page's side of the channel, in groups: the reads (`Reads`), the event
+// this page posts into the frame, the two halves of WA.state, a place and a tag
+// list, the conversation and a boundary, and the one click that runs a map's
+// own function. Every group is a handful of messages, and the host's shape is
+// assembled from them below.
 
+// The event this page posts into the frame, as a parsed value the frame parses
+// again: nothing here hands the frame text it would have to eval.
+function portEvent(box: Box): Pick<ScriptHost, 'event'> {
+  const { frame, events } = box;
   return {
-    url,
-    frame,
-    phase: () => phase,
-    says: () => said.slice(),
-    first: () => said[0] || '',
-    npcs: () => npcs.map((one) => ({ ...one })),
-    events: () => events.map((one) => ({ ...one })),
     // The payload is passed as a parsed value, never as text a script could
     // make the frame eval: the frame parses it itself and calls the handlers.
     event(name: string, data: string) {
@@ -796,6 +957,15 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       win.postMessage({ k: 'event', name, data: payload }, '*');
       return true;
     },
+  };
+}
+
+// The two halves of WA.state, as the page adopted them: a shared value crosses
+// every pair, a per-player value never leaves this page, and both wait for the
+// frame to say hello rather than being dropped on a joiner.
+function portState(box: Box): Pick<ScriptHost, 'state' | 'playerState'> {
+  const { frame } = box;
+  return {
     // A shared value the page adopted, handed to the frame as text or a number
     // it already holds. A value the page would not hold never reaches here, and
     // the frame checks it once more: two bounds, because the frame has no way
@@ -811,10 +981,8 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // A value adopted while the script is still loading waits for `ready`:
       // the frame has no table yet and a dropped seed is a joiner that reads
       // empty. The newest of one key is the only one worth keeping.
-      if (phase !== 'ready') {
-        const at = pendingState.findIndex((one) => one.k === 'state' && one.n === key);
-        if (at >= 0) pendingState.splice(at, 1);
-        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+      if (box.phase !== 'ready') {
+        seedHold(box, msg, (one) => one.k === 'state' && one.n === key);
         return true;
       }
       win.postMessage(msg, '*');
@@ -831,38 +999,21 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const msg = { k: 'pstate', d: list };
       // The whole table is one message, so it waits as one and replaces any
       // earlier one: a second seed of the same table is the same table.
-      if (phase !== 'ready') {
-        const at = pendingState.findIndex((one) => one.k === 'pstate');
-        if (at >= 0) pendingState.splice(at, 1);
-        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+      if (box.phase !== 'ready') {
+        seedHold(box, msg, (one) => one.k === 'pstate');
         return true;
       }
       win.postMessage(msg, '*');
       return true;
     },
-    zones: () => zonesSent.map((one) => ({ ...one })),
-    moves: () => moves.map((one) => ({ ...one })),
-    offers: () => offers.map((one) => ({ ...one })),
-    rooms: () => roomsAsked.map((one) => ({ ...one })),
-    roomLoads: () => roomLoadsAsked.map((one) => ({ ...one })),
-    roomPaints: () =>
-      roomPaintsAsked.map((one) => ({ layer: one.layer, cells: one.cells.map((c) => ({ ...c })) })),
-    holds: () => holdsAsked.map((one) => ({ ...one })),
-    picked: () => picksHeld.map((one) => ({ ...one })),
-    // One click on one box button or one row, posted into the frame so the map's
-    // own function is what runs. The message is the pair as the page recorded it,
-    // and a frame that has gone answers false instead of costing a delivery.
-    pick(id: string, button: string) {
-      const at = uiId(id);
-      const which = typeof button === 'string' ? uiId(button) : '';
-      if (!at) return false;
-      picksHeld.push({ id: at, button: which });
-      if (picksHeld.length > PLAYER_MOVES_KEPT) picksHeld.shift();
-      const win = frame.contentWindow;
-      if (!win) return false;
-      win.postMessage({ k: 'pick', id: at, b: which }, '*');
-      return true;
-    },
+  };
+}
+
+// A place and a tag list: both are this page's own, both go out only when they
+// changed, and both are re-bounded here before they reach a script.
+function portPlace(box: Box): Pick<ScriptHost, 'pos' | 'tags'> {
+  const { frame } = box;
+  return {
     // A place this page's own walker is at, handed to the frame so a script's
     // `getPosition` is this guest and never a number off a wire. The message goes
     // out only when the rounded place changed: a still guest costs one string
@@ -879,13 +1030,11 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
         y: Math.round(clamp(py, 0, PLAYER_POS_MAX)),
       };
       const key = spot.x + ',' + spot.y;
-      if (key === lastPos) return false;
-      lastPos = key;
+      if (key === box.lastPos) return false;
+      box.lastPos = key;
       const msg = { k: 'pos', x: spot.x, y: spot.y };
-      if (phase !== 'ready') {
-        const at = pendingState.findIndex((one) => one.k === 'pos');
-        if (at >= 0) pendingState.splice(at, 1);
-        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+      if (box.phase !== 'ready') {
+        seedHold(box, msg, (one) => one.k === 'pos');
         return true;
       }
       win.postMessage(msg, '*');
@@ -906,18 +1055,24 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
         if (tag) clean.push(tag);
       }
       const key = clean.join(',');
-      if (key === lastTags) return false;
-      lastTags = key;
+      if (key === box.lastTags) return false;
+      box.lastTags = key;
       const msg = { k: 'tags', d: clean };
-      if (phase !== 'ready') {
-        const at = pendingState.findIndex((one) => one.k === 'tags');
-        if (at >= 0) pendingState.splice(at, 1);
-        if (pendingState.length < STATE_LIST_MAX * 2) pendingState.push(msg);
+      if (box.phase !== 'ready') {
+        seedHold(box, msg, (one) => one.k === 'tags');
         return true;
       }
       win.postMessage(msg, '*');
       return true;
     },
+  };
+}
+
+// The conversation and a boundary: two kinds of news the tick and the room log
+// hand over, both bounded here, and both held for `ready` when they are early.
+function portNews(box: Box): Pick<ScriptHost, 'zone' | 'chat'> {
+  const { frame, pending, zonesSent } = box;
+  return {
     // A boundary is decided by the tick that already knows the map and this
     // guest's own place: nothing here trusts the id or the name, and both are
     // re-bounded to the loader's own sizes before they go near the frame. A
@@ -935,7 +1090,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const msg: Held = { k: 'zone', side: dir, id: zoneId, name: shown };
       zonesSent.push({ side: dir, id: zoneId, name: shown });
       if (zonesSent.length > ZONES_KEPT) zonesSent.shift();
-      if (phase !== 'ready') {
+      if (box.phase !== 'ready') {
         pending.push(msg);
         if (pending.length > CHAT_QUEUE_MAX) pending.shift();
         return false;
@@ -951,7 +1106,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       const msg: Held = { k: 'chat', name: who, text: line };
       // A frame that has said hello holds the handlers; one that has not is
       // still loading, and the line waits with the others it missed.
-      if (phase !== 'ready') {
+      if (box.phase !== 'ready') {
         pending.push(msg);
         if (pending.length > CHAT_QUEUE_MAX) pending.shift();
         return;
@@ -959,22 +1114,109 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       if (!frame.contentWindow) return;
       frame.contentWindow.postMessage(msg, '*');
     },
+  };
+}
+
+// A click on a box button or a menu row, posted back into the frame so the
+// map's own function is what runs, and the close that takes the frame down.
+function portGuest(box: Box, pump: Pump): Pick<ScriptHost, 'pick' | 'close'> {
+  const { frame, picksHeld } = box;
+  return {
+    // One click on one box button or one row, posted into the frame so the map's
+    // own function is what runs. The message is the pair as the page recorded it,
+    // and a frame that has gone answers false instead of costing a delivery.
+    pick(id: string, button: string) {
+      const at = uiId(id);
+      const which = typeof button === 'string' ? uiId(button) : '';
+      if (!at) return false;
+      picksHeld.push({ id: at, button: which });
+      if (picksHeld.length > PLAYER_MOVES_KEPT) picksHeld.shift();
+      const win = frame.contentWindow;
+      if (!win) return false;
+      win.postMessage({ k: 'pick', id: at, b: which }, '*');
+      return true;
+    },
     close() {
-      clearTimeout(timer);
-      window.removeEventListener('message', onMessage);
+      clearTimeout(pump.timer);
+      window.removeEventListener('message', pump.onMessage);
       if (frame.parentNode) frame.parentNode.removeChild(frame);
-      pending.length = 0;
-      pendingState.length = 0;
-      moves.length = 0;
-      offers.length = 0;
-      roomsAsked.length = 0;
-      roomLoadsAsked.length = 0;
-      roomPaintsAsked.length = 0;
-      holdsAsked.length = 0;
-      picksHeld.length = 0;
-      lastPos = '';
-      lastTags = '';
-      phase = 'idle';
+      box.pending.length = 0;
+      box.pendingState.length = 0;
+      box.moves.length = 0;
+      box.offers.length = 0;
+      box.roomsAsked.length = 0;
+      box.roomLoadsAsked.length = 0;
+      box.roomPaintsAsked.length = 0;
+      box.holdsAsked.length = 0;
+      box.picksHeld.length = 0;
+      box.lastPos = '';
+      box.lastTags = '';
+      box.phase = 'idle';
     },
   };
+}
+
+// portReads is the read side as one object: every record copied out, and the
+// phase as the status line reads it.
+function portReads(box: Box): Reads {
+  const { said, npcs, events, zonesSent, moves, offers, roomsAsked, roomLoadsAsked } = box;
+  const { roomPaintsAsked, holdsAsked, picksHeld } = box;
+  return {
+    phase: () => box.phase,
+    says: () => said.slice(),
+    first: () => said[0] || '',
+    npcs: () => npcs.map((one) => ({ ...one })),
+    events: () => events.map((one) => ({ ...one })),
+    zones: () => zonesSent.map((one) => ({ ...one })),
+    moves: () => moves.map((one) => ({ ...one })),
+    offers: () => offers.map((one) => ({ ...one })),
+    rooms: () => roomsAsked.map((one) => ({ ...one })),
+    roomLoads: () => roomLoadsAsked.map((one) => ({ ...one })),
+    roomPaints: () =>
+      roomPaintsAsked.map((one) => ({ layer: one.layer, cells: one.cells.map((c) => ({ ...c })) })),
+    holds: () => holdsAsked.map((one) => ({ ...one })),
+    picked: () => picksHeld.map((one) => ({ ...one })),
+  };
+}
+
+// scriptPorts is the host the page is handed: the frame it may put on the page,
+// the script it named, and every step above joined into the one interface
+// `ScriptHost` declares.
+function scriptPorts(box: Box, pump: Pump): ScriptHost {
+  return {
+    url: box.url,
+    frame: box.frame,
+    ...portReads(box),
+    ...portEvent(box),
+    ...portState(box),
+    ...portPlace(box),
+    ...portNews(box),
+    ...portGuest(box, pump),
+  };
+}
+
+// start builds the frame of one map's script and wires the one channel it has.
+// The sink is what the page wants done with the messages the frame sends; a map
+// that names no script, or a page with no document, gets the inert host and
+// never builds a frame at all.
+//
+// The order is the security shape of this file and does not move: the two
+// guards first, then the frame and the sink (so the channel exists), then the
+// table (so every kind is settled before a message can arrive), then the
+// listener, then the clock, and only then the document the frame loads. A
+// message that arrives before the listener is not a message this page hears;
+// a handler that is not in the table is a message this page drops.
+export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
+  if (!url) return inert('idle');
+  if (typeof document === 'undefined') return inert('idle');
+
+  const box = openBox(url, sink);
+  const handlers = scriptHandlers(box);
+  const pump = startPump(box, handlers);
+  // The frame loads the bridge document and is told which script to run. The
+  // path is already resolved and bounded by the loader, so the query carries one
+  // of this origin's own files and never a URL a map chose.
+  box.frame.src = HOST_PAGE + '?src=' + encodeURIComponent(url);
+
+  return scriptPorts(box, pump);
 }
