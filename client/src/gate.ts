@@ -260,6 +260,12 @@ function adoptClaim(claim, chain) {
 // so a receiver knows when it has the whole run. A chain is never cut short: a
 // room that has changed admins often enough sends more slices, and a receiver
 // that can not get them all adopts nothing.
+//
+// A page that holds the step but no run still gets a frame: `claimFor` answers
+// nothing for it, so this returns `base` and the step travels alone. That is the
+// old frame, and it is deliberate rather than a fallback -- a run that does not
+// start at the seed can not be walked by anybody, and sending one would cost the
+// page the old `joinsChain`/`followsStep` reading a receiver applies to a step.
 function claimFrames() {
   if (state.auth.n < 0) return [];
   const top = {

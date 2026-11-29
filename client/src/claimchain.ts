@@ -317,10 +317,22 @@ export function claimNext(link: Link): Link[] {
 // claimFor is the chain to send for one claim, or nothing when what this page
 // holds is not that claim. Sending a chain that ends at another step would
 // describe somebody else's claim as this page's.
+//
+// It must also start at the seed. A run cut short at the held step is not a
+// shorter provenance, it is an unverifiable one: `chainWalk` anchors on link 0
+// and nothing else, so a frame carrying links from step k is refused by every
+// receiver there is, cold or not. That is not cosmetic -- a receiver reads the
+// presence of `c` as "this is a chain" and stops applying the old one-step rule,
+// so a page that announced a seedless run could not be followed even by the
+// pages that hold the step below it, and the room stopped advancing. A page that
+// holds a step but no run (it adopted the step the old way, through a claim/2
+// frame) answers nothing here and announces the step alone, which is exactly
+// what it can vouch for.
 export function claimFor(top: Top): Link[] {
   const last = held[held.length - 1];
   if (!last || !top || last.n !== top.n || last.sig !== top.sig) return [];
   if (last.admins.join(',') !== top.admins.join(',')) return [];
+  if (held[0].n !== 0) return [];
   return held;
 }
 
@@ -419,7 +431,13 @@ export function partsDrop(buf: Parts) {
 // A legal widest chain is unaffected: claimSlices already cuts at exactly these
 // numbers, so every slice it emits passes.
 export function partsPut(buf: Parts, ci: number, raw: unknown): { chain: Link[] } | null {
-  if (!buf || ci < 0 || ci >= buf.ct) return null;
+  // `ci` indexes the buffer, so it has to be an index and nothing else. A value
+  // that is not a safe integer used to pass both comparisons below (NaN compares
+  // false to each) and file its slice at a property no array slot ever reads,
+  // while its links and bytes were charged to the run: the assembly could then
+  // never complete, and a peer could spend its whole budget on slices that fill
+  // no slot. The `Number(obj.ci)` at the call site is a conversion, not a check.
+  if (!buf || !Number.isSafeInteger(ci) || ci < 0 || ci >= buf.ct) return null;
   if (buf.parts[ci]) return null;
   const links = linksOf(raw);
   const bytes = links ? sliceText(links) : 0;

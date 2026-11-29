@@ -77,6 +77,27 @@ page, so nothing of a real room is in the pictures.
   members carry, so an admin can set or change it during the call. The change is
   one sealed commit per pair with a counter; a pair that is already open keeps
   its keys, and a guest with only the old value is refused at the proof.
+- **Roles a late joiner can check.** The role list travels as a sealed `claim`
+  frame, and the frame carries its provenance: the steps from the room's seed to
+  the current one, each signed, cut into slices that stay well inside the
+  relay's per-frame bound. A step is more than a roster and a signature — it
+  names, for every admin in it, the fingerprint of the key that admin signs the
+  next step with, and that list is inside the signed text. The seed endorses
+  exactly the identity the room id names, so a page that holds nothing walks the
+  signatures from the anchor its own room id carries to the step on top and
+  needs no trust in whoever relayed it. A page that arrived after an admin other
+  than the room's creator changed the roster therefore reaches the same role
+  list as the rest of the room, and an admin-gated frame means the same thing
+  there. A tampered link, a dropped link, a wrong anchor and a step that does not
+  advance by one are all refused, and a page that can not walk a chain to its
+  anchor adopts nothing and keeps what it holds. The cost is the run itself: a
+  claim at six links and a wide roster leaves the page as a 10,960 byte sealed
+  blob, 11.1% of the 96 KiB a frame may be; six links at a three-admin roster is
+  2,768 bytes (2.8%), and a bare step is 720 bytes. A room whose id carries no
+  root — a typed name, or a link from a build before roles were rooted — has no
+  anchor for anybody but the browser that created it, so role enforcement there
+  is only on that page. That is a known limit and it needs a record on the server
+  to close, not a client change.
 - **Optional transcription.** Vosk (per-language models) or a single
   multilingual Omnilingual ASR model, both running in the guest's tab. Off
   unless the server is given the model directory.

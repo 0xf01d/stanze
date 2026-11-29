@@ -1151,6 +1151,17 @@ function sealedDispatchApp(peer, obj) {
   } else if (obj.k === 'gate') {
     sealedOnGate(peer, obj);
   } else if (obj.k === 'claim') {
+    // The role list, and the provenance it is walked from. Two shapes arrive on
+    // this arm and `sealedOnClaim` is the only thing that tells them apart: a
+    // frame with `c` is a claim/3 chain, checked by walking it from the anchor
+    // the room id names and never by who relayed it (a relay can carry a chain,
+    // which is the whole point); a frame with no `c` is a claim/2 step and is
+    // taken only from the page that signed it over a proved pair. Nothing is
+    // bounded here: the slice count and the link text are checked on the path
+    // that assembles them (chainedClaim, partsPut), because a bound applied to
+    // the frame as a whole would be a different quantity from the one the sender
+    // was bounded in (#219). A frame this page can not walk is refused there and
+    // the page keeps the claim it holds.
     sealedOnClaim(peer, obj);
   } else if (obj.k === 'handover') {
     // A member asks the page that made the room for a role. Only that page
