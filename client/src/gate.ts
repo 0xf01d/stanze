@@ -906,11 +906,8 @@ export function sealedOnIn(peer) {
   if (insideOf(peer.id) !== !peer.waiting) paintWaiting();
 }
 
-// dropGuest is the whole of removing one guest from this page: its identity goes
-// on the refused list so the key can not come back, the page drops it, and the
-// room moves on without it. sealedKick and sealedOnKick both end here, so a
-// decision taken here and a notice received from another admin leave the page in
-// the same state.
+// dropGuest is the whole of removing one guest from this page: the refused
+// identity, the dropped page, and the room moved on. Both kick paths end here.
 function dropGuest(id) {
   const gone = state.peers.get(id);
   if (gone && gone.fp) state.kickedFps.add(gone.fp);
@@ -1350,9 +1347,7 @@ export function refreshCodeCard(host, peer) {
 
 // paintState is the one place a tile says how far the link is. A ready link
 // reads unverified, in red, until its fingerprint is pinned; then the words go
-// away and the tile carries the guest's label and a green chip. The two answers
-// — the data flag and the text — are one table read twice, so a state the flag
-// knows and the text does not can not be drawn.
+// away and the tile carries the guest's label and a green chip.
 const STATE_WORD = {
   ready: ['unverified', 'e2e unverified'],
   failed: ['failed', 'e2e FAILED'],
