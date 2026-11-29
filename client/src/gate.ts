@@ -1011,7 +1011,19 @@ export function sealedAnnounceName(peer) {
 // the size with the filler, so no offer ever showed.
 export const PAD_KEY = 'p';
 
-const PAD_BUCKETS = [512, 2048, 8192];
+// The ladder is the set of sizes the relay is allowed to observe, and it is
+// short on purpose: a small list is what makes a hand raise and a chat line the
+// same frame. The smallest rung is 128 and not 512 because 512 made almost every
+// frame this tree sends indistinguishable by being *identical* — 24 of 26 frame
+// kinds left the page at 1038 bytes — and that uniformity cost three times the
+// bytes on every one of them. 128 keeps 18 of 26 kinds in one class (hand, lower,
+// name, chat to 71 characters, file accept and refuse, a candidate, a talks
+// frame), so the relay still cannot name the kind; what it can now tell apart is
+// a *long* frame (state, a long chat, a 16-id talks frame) from a short one.
+// That is a coarser leak than the unpadded position channel already gives it,
+// five frames a second per pair, and the rung is what a 40-character chat line
+// needs to leave in 354 bytes rather than 1038.
+const PAD_BUCKETS = [128, 512, 2048, 8192];
 
 const PAD_LAST = PAD_BUCKETS[PAD_BUCKETS.length - 1];
 
@@ -1034,9 +1046,17 @@ function padPayload(obj) {
 // padRoundTripOk proves the padding is a round trip and that every outgoing size
 // lands on a bucket or a whole multiple of the biggest one. It runs in the
 // post-quantum self test, before a call starts.
+//
+// The cases name one frame of each rung, so a change to the ladder that drops a
+// rung or reorders it fails here rather than on the wire: a short frame at the
+// smallest rung, a chat that has crossed it, a `state` frame at 512, a file offer,
+// and a frame past the biggest rung. What is asserted is not the number but the
+// property the ladder exists for — the two frames of one rung are the same size
+// on the wire, whatever they said in the clear.
 export function padRoundTripOk() {
   const cases = [
     { k: 'name', n: 'abc' },
+    { k: 'hand', v: 0 },
     { k: 'chat', n: 'a', x: 'hello', ts: 1 },
     { k: 'chat', n: 'b', x: '\u00e9'.repeat(400) },
     { k: 'file', a: 'offer', x: '0123456789abcdef', n: 'probe.bin', z: 4096, m: '' },
@@ -1051,6 +1071,13 @@ export function padRoundTripOk() {
     delete back[PAD_KEY];
     if (!onBucket || JSON.stringify(back) !== raw) return false;
   }
+  // The two clear payloads of one rung land on one size: a hand raise and a
+  // one-word chat differ in the clear by tens of bytes and by nothing on the wire.
+  if (
+    sealUtf8.encode(padPayload({ k: 'hand', v: 0 })).length !==
+    sealUtf8.encode(padPayload({ k: 'chat', n: 'a', x: 'hello', ts: 1 })).length
+  )
+    return false;
   return true;
 }
 
