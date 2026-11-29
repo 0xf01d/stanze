@@ -68,8 +68,8 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1153 | The post-quantum handshake of a pair. |
-| [src/sealed.ts](src/sealed.ts) | 333 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1105 | The post-quantum handshake of a pair. |
+| [src/sealed.ts](src/sealed.ts) | 329 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
 | [src/identity.ts](src/identity.ts) | 603 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
@@ -110,7 +110,7 @@ module in `src` has no row yet.
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2596 | The drawn camera: the face mesh, the masks and the custom effect. |
 | [src/devices.ts](src/devices.ts) | 1006 | The device pickers of the join card and the toolbar. |
-| [src/files.ts](src/files.ts) | 1207 | File offers and the data channel that carries the bytes. |
+| [src/files.ts](src/files.ts) | 1154 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory
 
