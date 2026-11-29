@@ -48,6 +48,7 @@ import { generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'nod
 
 import { fpOf } from './fingerprint.mjs';
 import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
+import { sealedLen } from './pad-kinds.mjs';
 
 const gate = client.gate;
 const sealed = client.sealed;
@@ -386,7 +387,7 @@ function roomChain() {
 // Measured through the real announce path: a page that holds a run of 1, 3 or 6
 // links is asked to announce, and every plaintext it seals is read back. The
 // padded length is the page's own padding, so the blob the relay sees is that
-// plus the 28 bytes of the AEAD tag, in base64.
+// plus the 29 fixed bytes of the seal (version, nonce, tag), in base64.
 // A run of n links, every step after the handover issued by the delegated admin
 // (the shape the issue is about). Each step names `roster` admins and changes
 // the roster, which is what makes it a step: the last slot holds one id on one
@@ -442,10 +443,10 @@ function measure(links) {
   globalThis.stanzePQ.seal = keep;
 
   const claims = frames.filter((f) => f && f.obj.k === 'claim');
-  // The relay's bound is on one sealed blob: padded plaintext, plus the tag, in
-  // base64 — exactly the string sealedFits measures before it spends a sequence
-  // number on it.
-  const blobs = claims.map((f) => Math.ceil((f.padded + 28) / 3) * 4);
+  // The relay's bound is on one sealed blob: padded plaintext, plus the 29 fixed
+  // bytes of the seal, in base64 — exactly the string sealedFits measures before
+  // it spends a sequence number on it.
+  const blobs = claims.map((f) => sealedLen(f.padded));
   return {
     links: links.length,
     frames: claims.length,
