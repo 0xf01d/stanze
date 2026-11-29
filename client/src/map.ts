@@ -615,22 +615,29 @@ async function startLayerRect(
 // out of the folder with .., is refused rather than fetched. A refused script is
 // an inert map, not a broken join: the page says nothing and draws the map.
 function scriptUrl(raw: string, roomBase: string): string {
-  const text = String(raw || '').trim();
+  return worldFileUrl(raw, roomBase, (path) => /\.m?js$/i.test(path));
+}
+
+// worldFileUrl is the one resolver for a path an author wrote into a file of
+// this tree, and the rule both a map's `script` and a world's `mapUrl` cross.
+// The name is resolved beside the file that wrote it, or from the `/world/` root
+// when it is absolute, and it must land under `/world/`: a scheme, a query, a
+// fragment, a backslash or a `..` segment is not a file this tree serves, so the
+// answer is the empty string rather than a fetch of somewhere else. `ok` is the
+// suffix test of the caller, so a world names a map and a map names a script and
+// neither can name the other's kind.
+function worldFileUrl(raw: unknown, base: string, ok: (path: string) => boolean): string {
+  const text = String(raw === undefined || raw === null ? '' : raw).trim();
   if (!text) return '';
   if (text.length > 512) return '';
   // A query or a fragment is not a file this tree serves, and a URL with a
-  // scheme is another host: neither is a map's own script.
+  // scheme is another host: neither is a map's own script or a room's own map.
   if (/[:?#\\]/.test(text)) return '';
-  const path = text.startsWith('/') ? text : roomBase + text.replace(/^\.\//, '');
+  const path = text.startsWith('/') ? text : base + text.replace(/^\.\//, '');
   if (!path.startsWith('/world/')) return '';
   // A segment of .. would read a file outside the folder the server lists.
   if (path.split('/').some((one) => one === '..')) return '';
-  // Only a JS module is a script this tree can run. WorkAdventure's own maps
-  // name their TypeScript source (`src/main.ts`) because the editor compiles it
-  // upstream; stanze serves plain JS and has no compiler in the loop, so a .ts
-  // path is a map with no script rather than a 404 in every join.
-  if (!/\.m?js$/i.test(path)) return '';
-  return path;
+  return ok(path) ? path : '';
 }
 
 // The maps this tree ships are WorkAdventure's own .tmj files, byte for byte,
@@ -650,21 +657,46 @@ function scriptUrl(raw: string, roomBase: string): string {
 const OWN_MAPS =
   /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad|sidepanel|roomfixture)$/;
 
+// WORLD_DIR is the folder a room names its own world in. A room is a world when
+// a file named after it is there (`/world/worlds/<room>.wam`), and the file is
+// read from the room id exactly the way a map is read from it today: no room
+// record, no field on the wire, nothing the relay has to carry. The file is
+// public static content over HTTP, so a world is authored by putting a file
+// where the server lists and by nothing else.
+const WORLD_DIR = '/world/worlds/';
+
+// worldPath is the one world file a room can have, and the only place anything
+// in the page looks for it: the room id goes through ROOM_RE first, so a name
+// that could climb out of the folder names no file at all. Every reader of a
+// room's world goes through this function, so there is one answer to "where is
+// this room's world" and not two that can drift.
+export function worldPath(room: string): string {
+  return ROOM_RE.test(room) ? WORLD_DIR + room + '.wam' : '';
+}
+
+// worldMapUrl is the map a `.wam` names, held to the rules `scriptUrl` holds a
+// map's script to. A world is a file an author wrote, not a thing this page
+// trusts: the name resolves beside the `.wam` file, the way WorkAdventure
+// resolves it, and it must land under `/world/` and nowhere else. A name that
+// does not is the empty string, and a refused name is a room with no world,
+// never a fetch of another host.
+//
+// Only a map is named: a `.wam` that pointed at another `.wam` would be a world
+// chain, and a chain is a loop waiting for an author to close it.
+function worldMapUrl(raw: unknown, worldAt: string): string {
+  const here = worldAt.slice(0, worldAt.lastIndexOf('/') + 1);
+  return worldFileUrl(raw, here, (path) => /\.(tmj|json)$/i.test(path));
+}
+
 // mapPath is the one room to one map rule of §5: a room with a map of its own
 // gets it, and every other room walks the default office, the way a WorkAdventure
-// deployment serves its one world to every room. A map is geometry and zones;
+// deployment serves its default world to every room. A map is geometry and zones;
 // it carries no guest and no position, so two rooms on one map leak nothing.
+// This is the fallback, not the whole rule: a room that names a world gets that
+// world first (`pickRoomWorld`), and only a room that names none reads this.
 export function mapPath(room: string): string {
   if (OWN_MAPS.test(room)) return '/world/maps/' + room + '.tmj';
   return '/world/maps/' + room + '.json';
-}
-
-// mapCandidates is the one file of a room: the .tmj of a room this tree ships
-// a map for, or the default office for every other room. There is no probing: a
-// miss would be a 404 in the console of every join, which a person reads as a
-// broken room.
-function mapCandidates(room: string): string[] {
-  return OWN_MAPS.test(room) ? [mapPath(room)] : [DEFAULT_MAP];
 }
 
 // isWam tells a WorkAdventure world from a Tiled map: a world names a mapUrl
@@ -673,20 +705,6 @@ function isWam(doc: any): boolean {
   return (
     !!doc && typeof doc === 'object' && typeof doc.mapUrl === 'string' && !Array.isArray(doc.layers)
   );
-}
-
-// loadWam follows a .wam world to the map it names: the mapUrl is resolved
-// beside the .wam file, as WorkAdventure does, not beside /world/, and the .tmj
-// is then loaded like any other map. It answers null when the world leads to no
-// map, so a broken world is never a broken join: the caller tries its next
-// candidate and then the default office, as it does for a missing file.
-async function loadWam(path: string, doc: any, signal?: AbortSignal): Promise<any> {
-  const url = String(doc.mapUrl || '').trim();
-  if (!url) return null;
-  const rel = url.replace(/^\.\//, '');
-  const here = path.slice(0, path.lastIndexOf('/') + 1);
-  const map = await loadJSON(rel.startsWith('/') ? rel : here + rel, signal, true);
-  return map && typeof map === 'object' && Array.isArray(map.layers) ? map : null;
 }
 
 // areaRect is the rectangle of one .wam area, the way the editor saves it.
@@ -831,11 +849,41 @@ type Box = { x: number; y: number; w: number; h: number };
 // .wam a room answered when it answered one, and the path the map came from.
 type Picked = { map: any; wam: any; mapPathUsed: string };
 
+// roomWorldDoc reads the world a room names, and answers the document or null.
+// The file is `/world/worlds/<room>.wam` and a 404 is the normal case: a room
+// with no world file has no world, and the loader walks the map it always
+// walked. The read is optional, so a missing file is one silent miss and not a
+// console error on every join.
+async function roomWorldDoc(room: string, signal?: AbortSignal): Promise<any> {
+  const at = worldPath(room);
+  if (!at) return null;
+  const doc = await loadJSON(at, signal, true);
+  return isWam(doc) ? doc : null;
+}
+
+// worldPick follows a room's `.wam` to the map it names. It answers the map and
+// its path, or null when the world names a map this tree will not fetch or one
+// that is not there: a broken world is a room with no world, and the caller
+// falls through to the map it would have walked without the file. Nothing here
+// throws, and nothing here reads a console.
+async function worldPick(at: string, doc: any, signal?: AbortSignal): Promise<{ map: any; path: string } | null> {
+  const path = worldMapUrl(doc && doc.mapUrl, at);
+  if (!path) return null;
+  const map = await loadJSON(path, signal, true);
+  if (!map || typeof map !== 'object' || !Array.isArray(map.layers)) return null;
+  return { map, path };
+}
+
 // pickMap is the one file a room answers, and nothing else: the part a door
-// named, the .tmj of a room this tree ships a map for, or the default office.
-// A world is followed to the map it names and its areas are kept as zones. A
-// room that ships no map walks the default office; a part that is not there
-// does not, because a door named that map and the guest stays where it stands.
+// named, the world a room names with a `.wam` file, the .tmj of a room this
+// tree ships a map for, or the default office.
+//
+// The order is §5's, most specific first: a door's part wins over everything
+// because the guest asked for that map by name; then the room's own world file;
+// then the map `mapPath` names; then the default office. A world is followed to
+// the map it names and its areas are kept as zones. A room that names no world
+// walks the default office; a part that is not there does not, because a door
+// named that map and the guest stays where it stands.
 async function pickMap(
   room: string,
   part: string,
@@ -848,17 +896,30 @@ async function pickMap(
   // its start area may be the spawn.
   let wam: any = null;
   let mapPathUsed = own;
-  for (const path of partPath ? [partPath] : mapCandidates(room)) {
-    const doc = await loadJSON(path, signal, true);
-    if (!doc) continue;
-    // A world is followed to its map; a map is itself.
-    if (isWam(doc)) {
-      map = await loadWam(path, doc, signal);
-      if (!map) continue;
-      wam = doc;
-    } else map = doc;
-    mapPathUsed = path;
-    break;
+  if (partPath) {
+    // A door named one map; a part is never a world, so a `.wam` here is
+    // nothing this page walks and the guest stays where it stands.
+    const doc = await loadJSON(partPath, signal, true);
+    if (doc && !isWam(doc)) map = doc;
+  } else {
+    // The room's own world first: the file a room names is the room's map, and
+    // the map its name would otherwise open is what a room without one walks.
+    const worldDoc = await roomWorldDoc(room, signal);
+    if (worldDoc) {
+      const picked = await worldPick(worldPath(room), worldDoc, signal);
+      // A world that names a map this tree will not fetch, or a map that is not
+      // there, is a broken world and not a room with no world: the guest is
+      // told so (the call grid and the note) rather than dropped on the office
+      // as if the file had never been written.
+      if (!picked) throw new Error('the world of ' + room + ' names no map this tree serves');
+      map = picked.map;
+      wam = worldDoc;
+      mapPathUsed = picked.path;
+    } else if (OWN_MAPS.test(room)) {
+      // One of the maps this tree ships, and no probing beside it: a room with
+      // neither a world nor a shipped map is the default office below.
+      map = await loadJSON(own, signal, true);
+    }
   }
   // A room that ships no map walks the default office. A part that is not there
   // does not: a door named that map and the guest stays where it stands, which is
@@ -889,10 +950,11 @@ function scriptPropOf(map: any): string {
 // is the other source, and the areas of a .wam come after it, so a world keeps
 // both its object zones and its areas.
 //
-// A request for a sidecar that cannot exist logs a 404 on every join; only a
-// room map asked for as <room>.json may have one beside it. The test is the map
-// that was actually used, not the name the room asked for: a room on the
-// default office has no sidecar of its own either.
+// A request for a sidecar that cannot exist logs a 404 on every join, so it is
+// asked for only where one can be: beside the room's own map file, which is the
+// map `mapPath` names and no other. A room on the default office has no sidecar
+// of its own, a part has none, and a room that named a world has the world's own
+// areas instead.
 async function loadZones(opts: {
   own: string;
   partPath: string;
@@ -902,11 +964,9 @@ async function loadZones(opts: {
   wam: any;
   signal?: AbortSignal;
 }): Promise<Zone[]> {
+  const ownMap = !opts.partPath && opts.mapPathUsed === opts.own && !OWN_MAPS.test(opts.room);
   const sidecarPath = opts.own.replace(/\.\w+$/, '') + '.zones.json';
-  const sidecar =
-    !opts.partPath && opts.mapPathUsed !== DEFAULT_MAP && !OWN_MAPS.test(opts.room)
-      ? await loadJSON(sidecarPath, opts.signal, true)
-      : null;
+  const sidecar = ownMap ? await loadJSON(sidecarPath, opts.signal, true) : null;
   const fromSidecar = sidecar && Array.isArray(sidecar.zones) ? sidecar.zones : [];
   const fromMap = fromSidecar.length ? fromSidecar : zoneObjects(opts.objects);
   return zoneList(opts.wam ? fromMap.concat(wamZones(opts.wam)) : fromMap);
