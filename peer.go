@@ -151,8 +151,7 @@ const actionHold = "hold"
 // the server cannot send one, no toggle field, so it cannot echo a flag, no
 // role or waiting field, so it cannot name a host or hold a guest at the door,
 // and no roster field, so a one-line change cannot ship one either. The ice
-// list rides its own frame and is only ever minted for a pair that proved
-// itself.
+// list rides its own frame and is only ever minted for a pair the page named.
 //
 // Mode is the one field that describes the room and not the guests: it is the
 // word the room was made with, `world` or `call`, and it rides the `joined`
