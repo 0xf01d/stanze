@@ -306,28 +306,22 @@ func (s *server) keeper(conn *websocket.Conn, joined *bool) func() error {
 // talking and nobody types is swept as idle. A peer that holds no room yet, or
 // no longer holds one, touches nothing.
 func (s *server) answerControlFrames(conn *websocket.Conn, p *Peer, rearm func() error) {
-	conn.SetPingHandler(s.answerPing(conn, p, rearm))
-	conn.SetPongHandler(s.answerPong(p, rearm))
-}
-
-func (s *server) answerPing(conn *websocket.Conn, p *Peer, rearm func() error) func(string) error {
-	return func(appData string) error {
-		if err := rearm(); err != nil {
-			return err
-		}
-		s.hub.touch(s.hub.roomOf(p))
-		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(wsWriteTimeout))
-	}
-}
-
-func (s *server) answerPong(p *Peer, rearm func() error) func(string) error {
-	return func(string) error {
+	// alive is the one thing both control answers do: push the deadline on and
+	// say the room is still used. Only the ping has an answer to write back.
+	alive := func() error {
 		if err := rearm(); err != nil {
 			return err
 		}
 		s.hub.touch(s.hub.roomOf(p))
 		return nil
 	}
+	conn.SetPingHandler(func(appData string) error {
+		if err := alive(); err != nil {
+			return err
+		}
+		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(wsWriteTimeout))
+	})
+	conn.SetPongHandler(func(string) error { return alive() })
 }
 
 // readFrame waits for one frame and says whether the socket is still usable. A
