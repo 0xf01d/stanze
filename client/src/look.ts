@@ -551,14 +551,12 @@ function oneEuroRun(s, src, t) {
   return s.x;
 }
 
-// lookMeshAnchor turns the first face into the anchor the colour test makes,
-// plus every mesh point, and smooths both. A face that leaves the frame leaves
-// the last anchor in place, so the mask does not flick to a corner.
-function lookMeshAnchor(p, lm) {
+// meshCloud copies the landmark list into the packed places and the depth
+// beside each one, and measures the box the whole face covers. A mask reads the
+// depth to take the shape of the face under it; the landmarker puts the head
+// centre at zero, so only the differences of those numbers are used.
+function meshCloud(lm) {
   const pts = new Float32Array(lm.length * 2);
-  // The depth of every point, beside the place of it: a mask reads it to take
-  // the shape of the face under it. The landmarker puts the head centre at
-  // zero, so only the differences of these numbers are used.
   const pz = new Float32Array(lm.length);
   let x0 = 1,
     y0 = 1,
@@ -575,67 +573,69 @@ function lookMeshAnchor(p, lm) {
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
-  const next = {
-    x: (x0 + x1) / 2,
-    y: (y0 + y1) / 2,
-    w: x1 - x0,
-    h: y1 - y0,
-    lm: pts,
-    lz: pz,
+  return { pts, pz, x0, y0, x1, y1 };
+}
+
+// meshNext is this frame's face on its own, before any smoothing: the middle of
+// the box the mesh covers, every point with its depth, and the four face reads
+// at rest.
+function meshNext(cloud) {
+  return {
+    x: (cloud.x0 + cloud.x1) / 2,
+    y: (cloud.y0 + cloud.y1) / 2,
+    w: cloud.x1 - cloud.x0,
+    h: cloud.y1 - cloud.y0,
+    lm: cloud.pts,
+    lz: cloud.pz,
     tongue: 0,
     lid: 1,
     gaze: [0, 0, 0, 0],
     smile: 0,
   };
-  // How far the lips are apart, as a share of the mouth width: the dog tongue
-  // reads it, and it falls off over about a second when the mouth closes.
-  const faceH =
-    Math.hypot(
-      pts[LM.chin * 2] - pts[LM.hairline * 2],
-      pts[LM.chin * 2 + 1] - pts[LM.hairline * 2 + 1],
-    ) || 1;
-  const lipGap = Math.hypot(
-    pts[LM.lipLow * 2] - pts[LM.lip * 2],
-    pts[LM.lipLow * 2 + 1] - pts[LM.lip * 2 + 1],
-  );
-  const mouthW =
-    Math.hypot(
-      pts[LM.mouthR * 2] - pts[LM.mouthL * 2],
-      pts[LM.mouthR * 2 + 1] - pts[LM.mouthL * 2 + 1],
-    ) || faceH * 0.35;
-  // A share of the mouth width does not change with the distance to the camera,
-  // so the tongue grows with the mouth instead of snapping out at a fixed gap.
-  next.tongue = clamp((lipGap / mouthW - 0.06) / 0.34, 0, 1);
-  // Where the real eyes look: the iris centre against the middle of its eye,
-  // in shares of the eye width, so the drawn iris turns with the gaze at any
-  // distance. The two iris centres are matched to the nearer eye, which keeps
-  // the pairing right whatever the mesh calls left and right. The mouth smile
-  // is the corner line against the middle of the lips, in shares of the mouth
-  // width, so a smile lifts the drawn corners and a frown drops them.
-  // The lid gap over the eye width is the blink: a share of the face, so it
-  // holds near the camera and far from it. The smaller eye wins, because a
-  // blink on one eye is a wink and the drawn face keeps both eyes together.
-  const lidL = Math.hypot(
-    pts[LM.lidLoL * 2] - pts[LM.lidUpL * 2],
-    pts[LM.lidLoL * 2 + 1] - pts[LM.lidUpL * 2 + 1],
-  );
-  const lidR = Math.hypot(
-    pts[LM.lidLoR * 2] - pts[LM.lidUpR * 2],
-    pts[LM.lidLoR * 2 + 1] - pts[LM.lidUpR * 2 + 1],
-  );
-  const eyeWL =
-    Math.hypot(
-      pts[LM.eyeOuterL * 2] - pts[LM.eyeInnerL * 2],
-      pts[LM.eyeOuterL * 2 + 1] - pts[LM.eyeInnerL * 2 + 1],
-    ) || faceH * 0.18;
-  const eyeWR =
-    Math.hypot(
-      pts[LM.eyeOuterR * 2] - pts[LM.eyeInnerR * 2],
-      pts[LM.eyeOuterR * 2 + 1] - pts[LM.eyeInnerR * 2 + 1],
-    ) || faceH * 0.18;
-  const openL = clamp((lidL / eyeWL - 0.05) / 0.2, 0, 1);
-  const openR = clamp((lidR / eyeWR - 0.05) / 0.2, 0, 1);
-  next.lid = Math.min(openL, openR);
+}
+
+// meshSpan is the distance between two mesh points, in shares of the frame.
+function meshSpan(pts, a, b) {
+  return Math.hypot(pts[a * 2] - pts[b * 2], pts[a * 2 + 1] - pts[b * 2 + 1]);
+}
+
+// meshRuler is the measures of a face that every read below is a share of: the
+// height, the mouth width and the two eye widths, each with the fallback that
+// keeps a degenerate mesh from dividing by zero.
+function meshRuler(pts) {
+  const faceH = meshSpan(pts, LM.chin, LM.hairline) || 1;
+  const mouthW = meshSpan(pts, LM.mouthR, LM.mouthL) || faceH * 0.35;
+  const eyeWL = meshSpan(pts, LM.eyeOuterL, LM.eyeInnerL) || faceH * 0.18;
+  const eyeWR = meshSpan(pts, LM.eyeOuterR, LM.eyeInnerR) || faceH * 0.18;
+  return { faceH, mouthW, eyeWL, eyeWR };
+}
+
+// meshTongue is how far the lips are apart, as a share of the mouth width: the
+// dog tongue reads it, and it falls off over about a second when the mouth
+// closes. A share does not change with the distance to the camera, so the
+// tongue grows with the mouth instead of snapping out at a fixed gap.
+function meshTongue(pts, mouthW) {
+  const lipGap = meshSpan(pts, LM.lipLow, LM.lip);
+  return clamp((lipGap / mouthW - 0.06) / 0.34, 0, 1);
+}
+
+// meshLid is the blink: the lid gap over the eye width, a share of the face, so
+// it holds near the camera and far from it. The smaller eye wins, because a
+// blink on one eye is a wink and the drawn face keeps both eyes together.
+function meshLid(pts, ruler) {
+  const lidL = meshSpan(pts, LM.lidLoL, LM.lidUpL);
+  const lidR = meshSpan(pts, LM.lidLoR, LM.lidUpR);
+  const openL = clamp((lidL / ruler.eyeWL - 0.05) / 0.2, 0, 1);
+  const openR = clamp((lidR / ruler.eyeWR - 0.05) / 0.2, 0, 1);
+  return Math.min(openL, openR);
+}
+
+// meshGaze is where the real eyes look: the iris centre against the middle of
+// its eye, in shares of the eye width, so the drawn iris turns with the gaze at
+// any distance. The two iris centres are matched to the nearer eye, which keeps
+// the pairing right whatever the mesh calls left and right. A mesh too short to
+// carry the iris points leaves the gaze at rest.
+function meshGaze(pts, ruler) {
   const gaze = [0, 0, 0, 0];
   if (pts.length >= 478 * 2) {
     const cL = [
@@ -651,39 +651,50 @@ function lookMeshAnchor(p, lm) {
     const d0 = Math.hypot(i0[0] - cL[0], i0[1] - cL[1]) + Math.hypot(i1[0] - cR[0], i1[1] - cR[1]);
     const d1 = Math.hypot(i0[0] - cR[0], i0[1] - cR[1]) + Math.hypot(i1[0] - cL[0], i1[1] - cL[1]);
     const [li, ri, cLi, cRi, wLi, wRi] =
-      d0 <= d1 ? [i0, i1, cL, cR, eyeWL, eyeWR] : [i1, i0, cR, cL, eyeWR, eyeWL];
-    gaze[0] = clamp((li[0] - cLi[0]) / (wLi || faceH * 0.18), -0.4, 0.4);
-    gaze[1] = clamp((li[1] - cLi[1]) / (wLi || faceH * 0.18), -0.35, 0.35);
-    gaze[2] = clamp((ri[0] - cRi[0]) / (wRi || faceH * 0.18), -0.4, 0.4);
-    gaze[3] = clamp((ri[1] - cRi[1]) / (wRi || faceH * 0.18), -0.35, 0.35);
+      d0 <= d1
+        ? [i0, i1, cL, cR, ruler.eyeWL, ruler.eyeWR]
+        : [i1, i0, cR, cL, ruler.eyeWR, ruler.eyeWL];
+    gaze[0] = clamp((li[0] - cLi[0]) / (wLi || ruler.faceH * 0.18), -0.4, 0.4);
+    gaze[1] = clamp((li[1] - cLi[1]) / (wLi || ruler.faceH * 0.18), -0.35, 0.35);
+    gaze[2] = clamp((ri[0] - cRi[0]) / (wRi || ruler.faceH * 0.18), -0.4, 0.4);
+    gaze[3] = clamp((ri[1] - cRi[1]) / (wRi || ruler.faceH * 0.18), -0.35, 0.35);
   }
-  next.gaze = gaze;
-  next.smile = clamp(
+  return gaze;
+}
+
+// meshSmile is the corner line against the middle of the lips, in shares of the
+// mouth width, so a smile lifts the drawn corners and a frown drops them.
+function meshSmile(pts, mouthW) {
+  return clamp(
     ((pts[LM.lip * 2 + 1] - (pts[LM.mouthL * 2 + 1] + pts[LM.mouthR * 2 + 1]) / 2) / mouthW) * 1.6,
     -0.7,
     0.7,
   );
-  const a = p.anchor;
+}
+
+// meshSmooth runs the three filters of a frame — the points, their depths and
+// the face box — on the anchor's own clock, and hands back what oneEuroRun
+// returned for each.
+function meshSmooth(p, next) {
   const t = performance.now();
-  const sl = oneEuroRun(p.meshLm || (p.meshLm = oneEuroState()), pts, t);
-  const sz = oneEuroRun(p.meshZ || (p.meshZ = oneEuroState()), pz, t);
+  const sl = oneEuroRun(p.meshLm || (p.meshLm = oneEuroState()), next.lm, t);
+  const sz = oneEuroRun(p.meshZ || (p.meshZ = oneEuroState()), next.lz, t);
   const box = oneEuroRun(
     p.meshBox || (p.meshBox = oneEuroState()),
     [next.x, next.y, next.w, next.h],
     t,
   );
-  // A first face, or one from the colour test, is taken whole: the points carry
-  // the shape, and a blend with a box would only blur the first mask.
-  if (!a || !a.lm || a.lm.length !== pts.length) {
-    next.lm = Float32Array.from(sl);
-    next.lz = Float32Array.from(sz);
-    p.anchor = next;
-    return;
-  }
-  a.x = box[0];
-  a.y = box[1];
-  a.w = box[2];
-  a.h = box[3];
+  return { sl, sz, box };
+}
+
+// meshAnchorBlend settles this frame's reads into the anchor the mask is drawn
+// from: the box and the points follow the filter, and the tongue, the lid, the
+// gaze and the smile each ease toward the read at their own rate.
+function meshAnchorBlend(a, next, smooth) {
+  a.x = smooth.box[0];
+  a.y = smooth.box[1];
+  a.w = smooth.box[2];
+  a.h = smooth.box[3];
   a.tongue = Math.max(next.tongue, (a.tongue || 0) * 0.9);
   // A blink is a fast close and a slower open: the lid follows a close at once
   // and a wide open eye eases out, so a normal blink is not missed between two
@@ -697,9 +708,36 @@ function lookMeshAnchor(p, lm) {
   else for (let i = 0; i < 4; i++) a.gaze[i] += (next.gaze[i] - a.gaze[i]) * 0.4;
   if (a.smile == null) a.smile = next.smile;
   else a.smile += (next.smile - a.smile) * 0.35;
-  for (let i = 0; i < pts.length; i++) a.lm[i] = sl[i];
-  if (!a.lz || a.lz.length !== sz.length) a.lz = Float32Array.from(sz);
-  else for (let i = 0; i < sz.length; i++) a.lz[i] = sz[i];
+  for (let i = 0; i < next.lm.length; i++) a.lm[i] = smooth.sl[i];
+  if (!a.lz || a.lz.length !== smooth.sz.length) a.lz = Float32Array.from(smooth.sz);
+  else for (let i = 0; i < smooth.sz.length; i++) a.lz[i] = smooth.sz[i];
+}
+
+// lookMeshAnchor turns the first face into the anchor the colour test makes,
+// plus every mesh point, and smooths both. A face that leaves the frame leaves
+// the last anchor in place, so the mask does not flick to a corner. The body is
+// the order of the steps and nothing else: copy the mesh, take the four reads
+// off it, filter them, then either take the face whole or ease it into the
+// anchor that is there.
+function lookMeshAnchor(p, lm) {
+  const cloud = meshCloud(lm);
+  const next = meshNext(cloud);
+  const ruler = meshRuler(cloud.pts);
+  next.tongue = meshTongue(cloud.pts, ruler.mouthW);
+  next.lid = meshLid(cloud.pts, ruler);
+  next.gaze = meshGaze(cloud.pts, ruler);
+  next.smile = meshSmile(cloud.pts, ruler.mouthW);
+  const smooth = meshSmooth(p, next);
+  const a = p.anchor;
+  // A first face, or one from the colour test, is taken whole: the points carry
+  // the shape, and a blend with a box would only blur the first mask.
+  if (!a || !a.lm || a.lm.length !== next.lm.length) {
+    next.lm = Float32Array.from(smooth.sl);
+    next.lz = Float32Array.from(smooth.sz);
+    p.anchor = next;
+    return;
+  }
+  meshAnchorBlend(a, next, smooth);
 }
 
 // lookAnchor finds the face patch with the classic skin tone test on the small
