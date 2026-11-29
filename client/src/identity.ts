@@ -22,10 +22,19 @@ import { paintState, refreshCodeCard } from './gate.js';
 //
 // The long-term identity is Ed25519 and signing only: never a KDF input, never
 // static ECDH, never a KEM. It never reaches localStorage, a cookie or the
-// server. Where the browser can hold such a key non-extractable it is kept for
-// the page only, because the browser will not export it and a stored handle
-// stalls a second tab; elsewhere a sealed seed outlives the page. Either way the
-// page says which, and a browser that can keep nothing says that instead.
+// server. Two shapes, and both outlive the page:
+//
+//   webcrypto  the key the page signs with is a non-extractable WebCrypto
+//              handle, so no script can export it. A handle cannot be handed to
+//              a later page and a stored one stalls a second tab, so what is
+//              stored is the 32 byte seed, sealed exactly as the fallback's is.
+//              A load re-derives the handle from it and the seed is dropped.
+//   sealed     the wasm module signs with a seed, kept under a non-extractable
+//              AES-GCM key. This is the path for a browser with no WebCrypto
+//              Ed25519, and the one the seed above borrows.
+//
+// Either way the page says which it is, and a browser that can keep nothing
+// says that instead.
 const ID_DB = 'stanze-identity';
 
 // The root a room was handed, per identity. A room named without a root (a
@@ -72,7 +81,7 @@ const ID_CHALLENGE = 'stanze identity';
 const ID_NOTE = {
   kept: 'the identity is kept in this browser',
   page: 'this browser keeps the identity for this page only: a reload presents a new key to the others',
-  fresh: 'the stored identity could not be reopened: a new key for this page',
+  fresh: 'the stored identity could not be reopened, so a new key was made for this load',
   session: 'this browser keeps no identity: a new key each load, the device stays unverified',
 };
 
@@ -96,13 +105,14 @@ function idStore() {
       reject(new Error('no indexeddb'));
       return;
     }
-    const req = indexedDB.open(ID_DB, 4);
+    const req = indexedDB.open(ID_DB, 5);
     req.onupgradeneeded = () => {
-      // Version 3 adds 'bans' and version 4 'budget', the passphrase tries this
-      // browser has already spent in a room. The loop keeps a browser that
-      // skipped a version from opening a handle without the stores this build
-      // reads.
-      for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget']) {
+      // Version 3 adds 'bans', version 4 'budget', the passphrase tries this
+      // browser has already spent in a room, and version 5 'idwrap', the
+      // per-origin AES-GCM key the identity record is sealed under. The loop
+      // keeps a browser that skipped a version from opening a handle without the
+      // stores this build reads.
+      for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap']) {
         if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
       }
     };
@@ -238,34 +248,32 @@ async function provesKey(pub, sign) {
   return !!(res && res.ok);
 }
 
-// subtleIdentity is the preferred shape: WebCrypto holds a non-extractable
-// Ed25519 key and no script can export it, not even this origin.
+// webcryptoIdentity is the preferred shape: the page signs with a non-extractable
+// WebCrypto Ed25519 handle, so no script can export the key in use.
 //
-// The price of that property is that the key cannot be handed back to a later
-// page: a non-extractable CryptoKey is not exportable, and the one way to keep
-// it (writing the handle into the record) stalls the read in a second tab, so
-// this page's key is a per-page key and `reopens` says so. Only the public half
-// is written, and its record kind is `page` rather than `public`, so the next
-// load can tell a key it was never going to reopen from a record that broke.
-function subtleIdentity(key, pub) {
+// A handle cannot be handed to a later page, and writing one into the record
+// stalls a second tab (2633607), so the record does not carry the handle and
+// does not carry the public half alone either: that was the dead branch this
+// fixes. It carries the pkcs8 bytes, sealed exactly as the fallback seals its
+// seed, and a later load imports a fresh non-extractable handle from them. The
+// bytes are exported once, at creation, and only long enough to seal them.
+function webcryptoIdentity(key, pub, secret) {
   return {
     kind: 'webcrypto',
-    reopens: false,
     pub,
     fp: fingerprint(pub),
     sign: (msg) => crypto.subtle.sign({ name: 'Ed25519' }, key, b64d(msg)).then(b64e),
-    store: () => ({ kind: 'page', pub }),
+    store: () => sealedRecord('webcrypto', secret, pub),
   };
 }
 
 // seedIdentity is the fallback: the wasm module signs with a 32 byte seed, and
-// the database keeps it sealed under a non-extractable AES-GCM key. Sealed is
-// something a later page can reopen, which is the one thing the WebCrypto shape
-// above cannot do.
+// the record keeps it sealed under a non-extractable AES-GCM key. It is the
+// shape a browser without WebCrypto Ed25519 gets, and the envelope it writes is
+// the one the WebCrypto shape above reuses.
 function seedIdentity(seed, pub, kind) {
   return {
     kind,
-    reopens: true,
     pub,
     fp: fingerprint(pub),
     seed,
@@ -273,27 +281,125 @@ function seedIdentity(seed, pub, kind) {
       const out = pqCall((json) => pqModule().idsign(json), { seed: b64e(seed), msg });
       return out && out.sig ? out.sig : '';
     },
-    store: async () => {
-      const wrap = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-        'encrypt',
-        'decrypt',
-      ]);
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrap, seed));
-      return { kind: 'sealed', wrap, iv, ct, pub };
-    },
+    store: () => sealedRecord('sealed', seed, pub),
   };
 }
 
+// The envelope both shapes write: a per-origin AES-GCM key, non-extractable and
+// kept in its own store, and one sealed blob per load that replaces the last.
+// The wrapping key is in 'idwrap' rather than beside the blob because a record
+// that holds a CryptoKey is the record whose read stopped firing on a second
+// tab, and the 'id' record is the one the lobby waits on.
+const WRAP_STORE = 'idwrap';
+const WRAP_WAIT = 1200;
+
+function sealedRecord(shape, secret, pub) {
+  return sealSecret(secret).then((sealed) => ({
+    kind: 'sealed',
+    shape,
+    pub,
+    iv: sealed.iv,
+    ct: sealed.ct,
+  }));
+}
+
+// withDeadline gives up on a request that never answers. A read of a record a
+// browser will not clone is the one way this load can hang, and a hang here is
+// a lobby that never opens; giving up turns it into a stated miss instead.
+function withDeadline(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(Object.assign(new Error('no answer'), { name: 'TimeoutError' })),
+      ms,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+// wrapKey is the per-origin AES-GCM key the envelope is sealed under, made once
+// and kept. A browser that will not keep it seals this load and says nothing on
+// the next one, which is the 'broken' path and not a silent downgrade.
+async function wrapKey() {
+  const held = await withDeadline(idbGet(WRAP_STORE, 'self'), WRAP_WAIT);
+  if (held && (held as CryptoKey).type === 'secret') return held as CryptoKey;
+  const made = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  await idbPut(WRAP_STORE, 'self', made);
+  return made as CryptoKey;
+}
+
+async function sealSecret(secret) {
+  const wrap = await wrapKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrap, secret));
+  return { iv, ct };
+}
+
+// openSecret is the way back: the sealed bytes, or null when the record, the
+// wrapping key or the tag does not answer. A record written before the envelope
+// moved carries its own `wrap`, so that one is read where it lies.
+async function openSecret(rec) {
+  let wrap = rec.wrap;
+  if (!wrap) {
+    try {
+      wrap = await withDeadline(idbGet(WRAP_STORE, 'self'), WRAP_WAIT);
+    } catch {
+      return null;
+    }
+  }
+  if (!wrap || typeof wrap !== 'object') return null;
+  try {
+    return new Uint8Array(
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, wrap as CryptoKey, rec.ct),
+    );
+  } catch {
+    return null;
+  }
+}
+
+// PKCS8_HEAD is the 16 byte DER prefix an Ed25519 pkcs8 key opens with, and
+// ED25519_SEED is how many bytes of raw secret sit at its end. A seed is the
+// one thing that can be turned into either shape, so a seed is what is stored.
+const PKCS8_HEAD = new Uint8Array([
+  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+]);
+const ED25519_SEED = 32;
+
+// handleFromSeed imports a non-extractable signing handle from a 32 byte seed.
+// The pkcs8 wrapper around a raw Ed25519 seed is constant, so the 16 bytes the
+// spec fixes are written back rather than remembered.
+function handleFromSeed(seed) {
+  const der = new Uint8Array(PKCS8_HEAD.length + ED25519_SEED);
+  der.set(PKCS8_HEAD, 0);
+  der.set(seed, PKCS8_HEAD.length);
+  return crypto.subtle.importKey('pkcs8', der, { name: 'Ed25519' }, false, ['sign']);
+}
+
+// createIdentity draws a key. The WebCrypto shape is preferred and its handle is
+// non-extractable, so the raw key is made extractable for exactly as long as it
+// takes to take the seed out of it and is then thrown away: what the page signs
+// with, and all a later request can reach, is the non-extractable handle.
 function createIdentity() {
   return Promise.resolve()
-    .then(() => crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']))
-    .then(async (pair) =>
-      subtleIdentity(
-        pair.privateKey,
-        b64e(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
-      ),
-    )
+    .then(() => crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']))
+    .then(async (pair) => {
+      const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+      const pub = b64e(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+      const seed = pkcs8.slice(PKCS8_HEAD.length);
+      const key = await handleFromSeed(seed);
+      return webcryptoIdentity(key, pub, seed);
+    })
     .catch(() => {
       // No WebCrypto Ed25519 (older Chromium, Safari): the module draws the
       // identity and keeps the seed for as long as this page lives.
@@ -310,43 +416,55 @@ let identityInPage = null;
 let identityInPagePub = '';
 
 // reopenIdentity hands back the key this page already made, and otherwise looks
-// for one the browser kept. Only a sealed seed can be rebuilt: the public half
-// of a WebCrypto key cannot sign, so a `page` record is not a failure to report
-// as one, it is the shape saying plainly that it keeps nothing across a load.
+// for one the browser kept. Both shapes are rebuildable now: a record is a
+// sealed secret, and the `shape` beside it says which handle to make out of it.
 //
-// The answer names which of the three it was, because the caller has to tell a
+// The answer names which of four it was, because the caller has to tell a
 // browser that never intended to keep the key from a record that was there and
 // would not open. `state.device` is what the UI says, and saying "could not be
-// reopened" about a key that was never reopenable is the bug: it reads as a
-// changed device on an ordinary reload.
+// reopened" about a key that was never reopenable is the bug this started from:
+// it reads as a changed device on an ordinary reload.
 //
 //   key     the key, when the record could be reopened
-//   why     'kept'    a sealed seed came back and proved itself
-//           'page'    a WebCrypto key from this page: per page by design
+//   why     'kept'    a sealed secret came back, rebuilt a key, and it signed
+//           'page'    a record with no secret in it: what a load before this
+//                     build wrote, so this page's key is the only one there is
 //           'broken'  a record that should have reopened and did not
 //           'none'    no record at all
 async function reopenIdentity(rec) {
   if (identityInPage && rec && rec.pub && rec.pub === identityInPagePub)
     return { key: identityInPage, why: 'kept' };
   if (!rec || !rec.pub) return { key: null, why: 'none' };
-  if (rec.kind === 'sealed' && rec.wrap && rec.iv && rec.ct) {
+  // The public half with nothing sealed beside it: the record an older build
+  // wrote for a WebCrypto key, as `page` or as the `public` it was called
+  // before. Nothing went wrong, and there is nothing to open.
+  if (rec.kind === 'page' || rec.kind === 'public') return { key: null, why: 'page' };
+  if (rec.kind !== 'sealed' || !rec.iv || !rec.ct) return { key: null, why: 'broken' };
+  const secret = await openSecret(rec);
+  if (!secret) return { key: null, why: 'broken' };
+  let key;
+  if (rec.shape === 'webcrypto') {
+    // The pkcs8 bytes a WebCrypto shape seals; anything else is not one.
     try {
-      const seed = new Uint8Array(
-        await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, rec.wrap, rec.ct),
-      );
-      const kept = seedIdentity(seed, rec.pub, 'sealed');
-      return (await provesKey(rec.pub, kept.sign))
-        ? { key: kept, why: 'kept' }
-        : { key: null, why: 'broken' };
+      key = webcryptoIdentity(await handleFromSeed(seedOf(secret)), rec.pub, null);
     } catch {
       return { key: null, why: 'broken' };
     }
+  } else {
+    // A record with no `shape` is a sealed seed written before this build, and
+    // its secret is the seed the module drew. Its length was never this file's
+    // to assume: provesKey below is what says whether it is the right thing.
+    key = seedIdentity(secret, rec.pub, 'sealed');
   }
-  // A record this build wrote for a WebCrypto key. It holds the public half by
-  // design, so there is nothing to reopen and nothing has gone wrong.
-  if (rec.kind === 'page') return { key: null, why: 'page' };
-  // An older record, or one whose fields do not have the shape a key needs.
-  return { key: null, why: 'broken' };
+  return (await provesKey(rec.pub, key.sign)) ? { key, why: 'kept' } : { key: null, why: 'broken' };
+}
+
+// seedOf takes the 32 secret bytes out of a sealed pkcs8 blob. A record written
+// by the other shape, or a blob of the wrong length, is not one of these.
+function seedOf(secret) {
+  if (secret.length === ED25519_SEED) return secret;
+  if (secret.length !== PKCS8_HEAD.length + ED25519_SEED) return new Uint8Array(0);
+  return secret.slice(PKCS8_HEAD.length);
 }
 
 function loadPins() {
@@ -380,19 +498,18 @@ export function ensureIdentity() {
     } else {
       key = await createIdentity();
       if (!key) throw new Error('no identity key');
-      // Three different things, three different words:
+      // What the reader is told, and the one place the shapes differ:
       //
       //   broken   a record was there and should have opened, and did not. That
       //            is the one real failure and it keeps the alarm word, even
       //            though the page has a working key again: the identity the
       //            others pinned is gone and they will see a stranger.
-      //   page     the record was a WebCrypto public half, which this build
-      //            deliberately cannot reopen, so nothing went wrong. The new
-      //            key is per page too while this browser keeps that shape.
-      //   kept     no record yet, or a page record replaced by a sealed key
-      //            that a later load can reopen.
+      //   page     a record from a load before this build, holding the public
+      //            half alone. Nothing went wrong; there was nothing to reopen.
+      //   kept     no record yet, or one that was replaced by a key this load
+      //            can write and the next one can open.
       if (back.why === 'broken') state.device = 'fresh';
-      else if (key.reopens === false) state.device = 'page';
+      else if (back.why === 'page') state.device = 'page';
       else state.device = 'kept';
       identityInPage = key;
       identityInPagePub = key.pub;
@@ -407,6 +524,13 @@ export function ensureIdentity() {
         key.kind = 'session';
         state.device = 'session';
       }
+    }
+    // The seed is only ever needed to write the record, and that is done. Both
+    // shapes drop it here, so the secret the page holds is the non-extractable
+    // handle and nothing else.
+    if (key.seed) {
+      key.seed.fill(0);
+      key.seed = null;
     }
     state.idKey = key;
     return key;

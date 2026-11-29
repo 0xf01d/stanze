@@ -40,7 +40,7 @@ import {
   updatePinCount,
 } from './identity.js';
 import { banRead } from './bans.js';
-import { scriptURL } from './trust.js';
+import { roomKey, roomKeyBusy, tookSuperseded } from './roomkey.js';
 import { setTalks } from './presence.js';
 import { asrAnnounce, asrOnMessage } from './asr.js';
 import { eventIn } from './events.js';
@@ -52,7 +52,6 @@ import { legalPeerId } from './config.js';
 import {
   PAD_KEY,
   maybeAdmitHeld,
-  roomW,
   sealedAnnounceName,
   sealedKick,
   onHandover,
@@ -191,6 +190,9 @@ export function sealedRestart(peer, resend) {
   peer.appHeld = [];
   peer.pass = null;
   peer.passEarly = [];
+  // A pair that restarted has not asked for its proof yet; a mark left by the
+  // run the old pair was waiting on must not offer on the new one.
+  peer.passWant = false;
   // The budget does not restart with the pair: it is spent by the page, and a
   // page that restarted its own pair must not get its tries back.
   if (peer.passTimer) clearTimeout(peer.passTimer);
@@ -646,8 +648,17 @@ function passMayStart(now) {
 
 // sealedOfferPass begins the exchange of one pair and records the clock. The
 // decision is startPassNow's; this is only the call that spends it.
+//
+// A page whose room word is still being derived has nothing to prove with yet.
+// That is a wait and not a refusal: the pair is marked, the offer is made when
+// the scalar lands (sealedDrainPassW), and a three-second derivation does not
+// cost a guest its seat.
 function sealedOfferPass(peer) {
   if (!state.w) {
+    if (roomKeyBusy() && !state.leaving) {
+      peer.passWant = true;
+      return;
+    }
     sealedRefuse(peer, 'this page holds no room key');
     return;
   }
@@ -1073,67 +1084,58 @@ function sealedOnGate(peer, obj) {
 // gates the door, it is not a key schedule.
 //
 // The derivation is Argon2id inside the module and costs the tab a visible
-// stall, so it runs in the sealed worker: the passphrase enters the page, goes
-// straight to the worker with a generation, and only the scalar comes back. The
-// newest request wins, because a second change while the first derives must not
-// be undone by the slower answer.
+// stall, so it runs in a worker of its own (roomkey.ts): the passphrase enters
+// the page, goes straight to the worker with a generation, and only the scalar
+// comes back. The counter below is what makes a burst of changes safe: the
+// newest request wins, a superseded derivation is discarded with its worker, and
+// a slow answer can not undo a newer gate.
 export function adoptGate(v, n) {
   state.gate = { v, n };
   // Work inside the promise chains stays untyped at the edge of the module: the
   // scalar is whatever the derive answered, checked where it is used.
   const gen = ++state.wGen;
   state.w = '';
+  paintGate();
   deriveRoomW(v, state.room)
     .then((w) => {
+      // A page that left, or a word the room has already replaced, installs
+      // nothing: its scalar is for a passphrase nobody holds any more.
       if (state.leaving || state.wGen !== gen) return;
       state.w = typeof w === 'string' ? w : '';
+      // The word is in force now, so a pair that asked for its own proof while
+      // it derived is answered: it was told to wait, not to give up.
+      sealedDrainPassW();
     })
-    .catch(() => {
-      if (state.wGen === gen) state.w = '';
+    .catch((err) => {
+      if (state.leaving || state.wGen !== gen) return;
+      // A run that a newer change ended is not a failure of this page: the newer
+      // generation owns the scalar and blanks it itself.
+      if (tookSuperseded(err)) return;
+      state.w = '';
+      sealedDrainPassW();
     });
-  paintGate();
 }
 
-// deriveRoomW turns a passphrase into the SPAKE2 scalar. It asks a worker of
-// its own, so the Argon2id run behind it never stalls the page; the worker is
-// created per change and torn down after, because each one loads the wasm
-// module. A browser with no worker derives here instead, which is the old stall
-// and never a wrong value.
+// sealedDrainPassW is the one place a waiting proof resumes: pairs that asked
+// while the room word was still being derived, and the one that the duration of
+// the run pushed past its window. The order is the page's own map, so the
+// exchange that starts first is the one that was waiting longest.
+function sealedDrainPassW() {
+  if (!state.w || state.leaving) return;
+  for (const peer of state.peers.values()) {
+    if (!peer.passWant) continue;
+    peer.passWant = false;
+    if (peer.pass || peer.passSpent || !peer.keys) continue;
+    if (startPassNow(peer)) sealedOfferPass(peer);
+    else sealedHoldPass(peer);
+  }
+}
+
+// deriveRoomW turns a passphrase into the SPAKE2 scalar, off this thread. It is
+// the one call site of roomkey.ts, so what the page derives and what a test
+// stubs are the same function.
 export function deriveRoomW(pass, room) {
-  const secret = pass === '' ? '\u0000open room' : pass;
-  return new Promise((resolve, reject) => {
-    if (typeof Worker !== 'function') {
-      try {
-        resolve(roomW(pass, room));
-      } catch (err) {
-        reject(err);
-      }
-      return;
-    }
-    let worker;
-    try {
-      worker = new Worker(scriptURL('/wasm-derive.js'));
-    } catch (err) {
-      reject(err);
-      return;
-    }
-    const done = (w, err) => {
-      try {
-        worker.terminate();
-      } catch {
-        /* already gone */
-      }
-      if (err) reject(err);
-      else resolve(w);
-    };
-    worker.onmessage = (ev) => {
-      const msg = ev.data || {};
-      if (msg.error || typeof msg.w !== 'string') done('', new Error(msg.error || 'derive'));
-      else done(msg.w, null);
-    };
-    worker.onerror = () => done('', new Error('the room key could not be derived'));
-    worker.postMessage({ pass: secret, salt: room });
-  });
+  return roomKey(pass, room);
 }
 
 // paintGate says whether the room has a passphrase now, and never the value.
