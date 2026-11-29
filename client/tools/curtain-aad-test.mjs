@@ -16,11 +16,24 @@
  *             has always used, spelled out here as a literal rather than
  *             recomputed by the code under test.
  *   the pair  the pair half is `pairLabel` itself, not a second copy of it.
+ *   the source the module imports it and does not spell the sort out again, so
+ *             a copy cannot come back and pass on behaviour alone.
  *
  *   node client/tools/curtain-aad-test.mjs
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { check, client, report, state } from './pair-harness.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const clientDir = path.resolve(here, '..');
+// PAIR_SRC is the harness's way of pointing at another copy of the sources, and
+// it is how this file is shown to fail on the tree before the change: the
+// source checks read that same tree, not this one.
+const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
 
 const { curtain, sealed } = client;
 
@@ -69,5 +82,22 @@ state.self = A;
 state.sid = '';
 const bare = curtain.curtainAAD({ id: B });
 check('a missing session id and a missing bundle still build a string', typeof bare === 'string' && bare.startsWith('stanze curtain v1 id '), { bare });
+
+// The behaviour above holds for a copy of the rule as well as for the rule, so
+// the sentence that stops the copy coming back is read off the source: the
+// module must import pairLabel, and must not spell the sort out again.
+const text = fs.readFileSync(path.join(srcDir, 'curtain.ts'), 'utf8');
+
+check(
+  'curtain.ts imports pairLabel from sealed.js',
+  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'\.\/sealed\.js'/.test(text),
+  { imports: (text.match(/^import .*$/m) || [])[0] },
+);
+
+check(
+  'curtain.ts does not derive the pair label a second time',
+  !/sort\(\)\s*\.join\('\|'\)/.test(text),
+  { copy: (text.match(/.*sort\(\).*join\('\|'\).*/) || [])[0] || '' },
+);
 
 report();
