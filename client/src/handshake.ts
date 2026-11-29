@@ -26,6 +26,7 @@ import {
   sealUtf8,
   sealedOnOffer,
   sealedSendOpaque,
+  proved,
   shortPeer,
   peerName,
 } from './sealed.js';
@@ -770,7 +771,7 @@ function sealedPassDone(peer) {
   // nothing else calls this.
   const held = peer.appHeld || [];
   peer.appHeld = [];
-  for (const obj of held) if (peer.pass && peer.pass.done) sealedDispatchApp(peer, obj);
+  for (const obj of held) if (proved(peer)) sealedDispatchApp(peer, obj);
   if (!peer.pc && String(state.self) < String(peer.id)) connectPeer(peer.id, true);
   // A prepare that arrived before the proof was held, not applied; this is
   // where the transceivers and the tracks are built.
@@ -824,8 +825,10 @@ export function sealedHandleOpaque(from, b) {
       break;
     case 'key':
       // One request, one answer: ask this page's worker for a key frame on the
-      // video sender of the pair. Only a proven pair is answered.
-      if (peer.pass && peer.pass.done && peer.keys && state.worker)
+      // video sender of the pair. Only a proven pair is answered; whether the
+      // room has let it in is irrelevant to a key frame, so this is `proved`
+      // and not `eligible`.
+      if (proved(peer) && state.worker)
         state.worker.postMessage({ type: 'keyframe', pair: pairLabel(peer.id) });
       break;
     case 'app': {
@@ -886,12 +889,7 @@ function sealedOnApp(peer, b, seq) {
   // The proof may pass before the room is open, and a kick as well: a page a
   // member removed must go even if its proof never finished. Anything else
   // waits here, because a peer that ran a handshake can still be a stranger.
-  if (
-    obj.k !== 'spake' &&
-    obj.k !== 'spakeok' &&
-    obj.k !== 'kick' &&
-    !(peer.pass && peer.pass.done)
-  ) {
+  if (obj.k !== 'spake' && obj.k !== 'spakeok' && obj.k !== 'kick' && !proved(peer)) {
     if (!peer.appHeld) peer.appHeld = [];
     // The same rule as the queue above: a frame that does not fit is a lost
     // frame, so the pair restarts now instead of meeting the gap later.

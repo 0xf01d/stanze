@@ -136,16 +136,48 @@ export function pairLabel(peerId) {
 //                                 wait, gateq, claimq) must reach a guest the
 //                                 room is still holding out, or it could never
 //                                 be let in.
+//   eligible     keys && proof && !waiting
+//                                 the pair proved the room passphrase and is
+//                                 inside, so a room-control frame may be handed
+//                                 to it. A proof travels one way only: the far
+//                                 side does not buffer control frames, so this
+//                                 is the rule for who may be told the role list
+//                                 or asked to hand it over.
 //
 // `waiting` means the pair is routed but not yet admitted. A frame of room
 // content to a waiting guest is a frame whose recipient the room rule has not
 // cleared, so a broadcast uses reachable and never its own spelling of it.
+//
+// The proof is deliberately NOT part of `reachable`, and that is the one place
+// this file reads as a weaker rule than it looks. A receiver holds every
+// application frame of an unproved pair (`appHeld`, handshake.ts) and replays it
+// at the proof, so a broadcast to a keys-only pair is delivered late and never
+// exposed; the buffer, not the sender, is what keeps it. Dropping it here
+// instead would lose the frame: a map variable written during the proof window
+// would never reach that guest, while sending it costs one held slot. So the
+// broadcast rule stops at keys and waiting, and `eligible` is the stricter one
+// for the frames the far side acts on directly.
 export function reachable(peer) {
   return !!peer && !!peer.keys && !peer.waiting;
 }
 
 export function announceable(peer) {
   return !!peer && !!peer.keys;
+}
+
+// proved answers whether this pair has proved the room passphrase. The proof is
+// the one thing a stranger can not fake with keys alone: an ephemeral handshake
+// binds two ends, and only SPAKE2 knows the room word.
+export function proved(peer) {
+  return !!peer && !!peer.keys && !!(peer.pass && peer.pass.done);
+}
+
+// eligible is `proved` and inside: the pair may be handed a room-control frame it
+// acts on directly (a role list, a hand-over request). It is stricter than
+// `reachable` by the proof, because a control frame is not buffered on arrival
+// the way an application frame is.
+export function eligible(peer) {
+  return proved(peer) && !peer.waiting;
 }
 
 // forEachReachable is the broadcast shape: one sealed copy for every guest the
