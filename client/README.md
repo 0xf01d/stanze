@@ -19,14 +19,14 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1198 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 1199 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/follow.ts](src/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/megaphone.ts](src/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 229 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
 | [src/roomapi.ts](src/roomapi.ts) | 216 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
-| [src/state.ts](src/state.ts) | 231 | The client state, one object per page. |
+| [src/state.ts](src/state.ts) | 297 | The client state, one object per page. |
 | [src/config.ts](src/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
-| [src/bounds.ts](src/bounds.ts) | 504 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
+| [src/bounds.ts](src/bounds.ts) | 503 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/prefs.ts](src/prefs.ts) | 198 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/trust.ts](src/trust.ts) | 122 | Script addresses under Trusted Types: the worker and worklet URLs, and the sink a library's own script load borrows. |
 | [src/util.ts](src/util.ts) | 127 | Small helpers that touch nothing but their arguments and storage. |
@@ -42,7 +42,7 @@ module in `src` has no row yet.
 | [src/roommode.ts](src/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 261 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 400 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 1448 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/gate.ts](src/gate.ts) | 1449 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
@@ -55,9 +55,9 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/media.ts](src/media.ts) | 188 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
-| [src/backdrop.ts](src/backdrop.ts) | 394 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
-| [src/audio.ts](src/audio.ts) | 713 | The talking light, the remote audio graph and the noise suppression worklet. |
-| [src/screen.ts](src/screen.ts) | 215 | Screen share: points the screen sender at the display track, never the camera sender. |
+| [src/backdrop.ts](src/backdrop.ts) | 392 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
+| [src/audio.ts](src/audio.ts) | 716 | The talking light, the remote audio graph and the noise suppression worklet. |
+| [src/screen.ts](src/screen.ts) | 217 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 179 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 244 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 43 | The call clock. |
@@ -68,24 +68,24 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1362 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1363 | The post-quantum handshake of a pair. |
 | [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
-| [src/identity.ts](src/identity.ts) | 803 | The pinned identity of a peer and its fingerprint rows. |
+| [src/identity.ts](src/identity.ts) | 809 | The pinned identity of a peer and its fingerprint rows. |
 | [src/banlist.ts](src/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
 | [src/bans.ts](src/bans.ts) | 122 | The bans this browser holds, keyed by the fingerprint a peer proved, read before a pair is given keys. |
 | [src/wasm.ts](src/wasm.ts) | 247 | Loading the post-quantum module, and its self test. |
 | [src/audit.ts](src/audit.ts) | 26 | The wire audit: no passphrase, name, chat line or file name leaves in the clear. |
-| [src/lab.ts](src/lab.ts) | 152 | The in-page proof of the cipher, driven by the browser test. |
+| [src/lab.ts](src/lab.ts) | 153 | The in-page proof of the cipher, driven by the browser test. |
 
 ## Stage, transcript and effects
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/tiles.ts](src/tiles.ts) | 633 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
+| [src/tiles.ts](src/tiles.ts) | 636 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
 | [src/world.ts](src/world.ts) | 1432 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/map.ts](src/map.ts) | 1489 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
 | [src/mapdraw.ts](src/mapdraw.ts) | 317 | The drawing half of the map loader: the canvases a map is painted onto, the gid lookup, the stack every painted cell keeps and the clock that repairs an animated one. |
@@ -109,11 +109,11 @@ module in `src` has no row yet.
 | [src/status.ts](src/status.ts) | 206 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
 | [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
-| [src/stats.ts](src/stats.ts) | 1046 | The stats panel: media metrics per guest and the wire and crypto counters. |
-| [src/asr.ts](src/asr.ts) | 1366 | Local transcription, one language and many. |
+| [src/stats.ts](src/stats.ts) | 1051 | The stats panel: media metrics per guest and the wire and crypto counters. |
+| [src/asr.ts](src/asr.ts) | 1368 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1164 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
-| [src/look.ts](src/look.ts) | 2636 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 984 | The device pickers of the join card and the toolbar. |
+| [src/look.ts](src/look.ts) | 2633 | The drawn camera: the face mesh, the masks and the custom effect. |
+| [src/devices.ts](src/devices.ts) | 986 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1246 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

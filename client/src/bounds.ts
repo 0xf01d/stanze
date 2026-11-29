@@ -107,11 +107,10 @@ export const PLAYER_MOVES_PER_SEC = 4;
 // are walked and forgotten.
 export const PLAYER_MOVES_KEPT = 20;
 
-// How many position listeners one frame may register, and how many tags a
-// guest's own list may carry. A tag is a short role word this page derived
-// itself (`admin` from the sealed claim): the frame never accepts one from a
-// script, so these two are sizes and not alphabets a sender could exploit.
-export const PLAYER_HANDLERS = 8;
+// How many tags a guest's own list may carry, and how long one tag may be. A
+// tag is a short role word this page derived itself (`admin` from the sealed
+// claim): the frame never accepts one from a script, so these two are sizes and
+// not alphabets a sender could exploit.
 export const PLAYER_TAGS_MAX = 4;
 export const PLAYER_TAG_MAX = 16;
 
