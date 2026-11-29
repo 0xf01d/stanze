@@ -68,10 +68,10 @@ export function screenCeiling() {
 }
 
 // capScreenSoon marks one pass of capScreenSenders on the next frame, coalesced
-// the way stageLayoutSoon coalesces a layout. A share count that changes on a
-// peer's frame is worth one recompute, not one per frame: a peer that flips the
-// sealed bit back and forth would otherwise buy an encoder reconfiguration per
-// frame, on the thread that also carries the mesh.
+// the way stageLayoutSoon coalesces a layout. The events that move the count are
+// media events, and a track that mutes and unmutes in a tight loop would
+// otherwise buy an encoder reconfiguration per event, on the thread that also
+// carries the mesh. One pass per frame is the whole cost of any number of them.
 let capPending = false;
 
 export function capScreenSoon() {
