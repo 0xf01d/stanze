@@ -59,7 +59,7 @@ module in `src` has no row yet.
 | [src/audio.ts](src/audio.ts) | 713 | The talking light, the remote audio graph and the noise suppression worklet. |
 | [src/screen.ts](src/screen.ts) | 215 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 179 | Per peer volume, remembered by identity when one is pinned. |
-| [src/sfx.ts](src/sfx.ts) | 208 | The page's own sound effects, decoded once and cached. |
+| [src/sfx.ts](src/sfx.ts) | 244 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 43 | The call clock. |
 | [src/water.ts](src/water.ts) | 124 | The hydration meter beside the clock: the millilitres a call costs, and the drink that starts it again. |
 | [src/badge.ts](src/badge.ts) | 39 | The relay badge, read from the transport stats. |

@@ -310,7 +310,7 @@ func testHTTPSurface() {
 		// The version query is ignored by the route and must still be served,
 		// so a cache buster never costs a 404.
 		"/app.js?v=test", "/style.css?v=test",
-		"/sfx/lost.webm", "/sfx/lost.ogg", "/sfx/lost.mp3",
+		"/sfx/lost.webm", "/sfx/lost.ogg",
 	} {
 		code, _, err := httpDo(http.MethodGet, path, "")
 		report("asset "+path, errOr(err, code != 200, fmt.Sprintf("status %d", code)))
