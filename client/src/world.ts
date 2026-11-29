@@ -319,6 +319,27 @@ export class Walker {
   // run modifier multiplies the speed and the walk clock by the same factor, so
   // the feet keep pace with the ground under them.
   step(dt: number, keys: Set<string>) {
+    const aim = this.steer(keys);
+    if (!aim) {
+      this.clock = 0;
+      this.frame = 0;
+      return;
+    }
+    this.face(aim.dx, aim.dy);
+    const { ms, speed } = this.pace(dt);
+    const wasX = this.x;
+    const wasY = this.y;
+    this.slide(aim.dx, aim.dy, ms, speed);
+    this.walkClock(ms, speed);
+    this.settle(wasX, wasY);
+  }
+
+  // steer turns the keys held now into the direction of this frame, and answers
+  // null when there is none: a guest standing still with no route and no goal.
+  // A held key wins and drops both, so a guest who takes the controls is not
+  // dragged back. A route or a goal is asked only when no key is held, so the
+  // two never both steer.
+  private steer(keys: Set<string>): { dx: number; dy: number } | null {
     const { dx, dy } = moveAxis(keys);
     const held = dx !== 0 || dy !== 0;
     if (held) {
@@ -328,19 +349,34 @@ export class Walker {
     }
     const aim = held ? { dx, dy } : this.autoAxis();
     this.moving = aim.dx !== 0 || aim.dy !== 0;
+    // A goal and a route are a script's or a tap's pace, not a hand's, so the
+    // run modifier only means anything on a walk the guest is driving.
     this.running = this.moving && (this.goal || this.route.on ? false : keys.has(RUN_KEY));
-    if (!this.moving) {
-      this.clock = 0;
-      this.frame = 0;
-      return;
-    }
-    const { dx: ax, dy: ay } = aim;
-    // A single axis decides the facing; a diagonal keeps the last one, so the
-    // sprite does not flicker between two rows every frame.
+    return this.moving ? aim : null;
+  }
+
+  // face sets the sprite row from the direction of this frame. A single axis
+  // decides the facing; a diagonal keeps the last one, so the sprite does not
+  // flicker between two rows every frame.
+  private face(ax: number, ay: number) {
     if (ax !== 0 && ay === 0) this.dir = ax < 0 ? 1 : 2;
     else if (ay !== 0 && ax === 0) this.dir = ay < 0 ? 3 : 0;
+  }
+
+  // pace is how long this frame was, clamped so a tab back from the background
+  // does not walk the guest across the map, and how fast it walks: the speed a
+  // script named for its goal, or the hand's speed with the run multiplier.
+  private pace(dt: number): { ms: number; speed: number } {
     const ms = clamp(dt, 0, 100);
     const speed = this.goal ? this.goalSpeed : walkSpeed(this.running);
+    return { ms, speed };
+  }
+
+  // slide moves the body along the aim, and is the whole of the collision and
+  // the landing. A diagonal is normalised, so a corner is not walked twice as
+  // fast, and each axis is tried alone, so a wall on one side still lets the
+  // other slide.
+  private slide(ax: number, ay: number, ms: number, speed: number) {
     const len = Math.hypot(ax, ay) || 1;
     let moveX = (ax / len) * speed * (ms / 1000);
     let moveY = (ay / len) * speed * (ms / 1000);
@@ -362,26 +398,35 @@ export class Walker {
     // The step is therefore cut into pieces no longer than half a tile, and each
     // piece is tried alone on each axis, so a corner still slides.
     const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / MAX_STEP));
-    const wasX = this.x;
-    const wasY = this.y;
     for (let i = 0; i < pieces; i++) {
       const stepX = moveX / pieces;
       const stepY = moveY / pieces;
       if (stepX && !this.world.collision(this.x + stepX, this.y)) this.x += stepX;
       if (stepY && !this.world.collision(this.x, this.y + stepY)) this.y += stepY;
     }
+  }
+
+  // walkClock advances the sheet by the ground covered: the walk clock is scaled
+  // by the speed, so the feet keep pace with the ground under them. A run fills
+  // it 2.5 times as fast, so one frame of the screen can be two frames of the
+  // sheet; the loop is bounded by the clamped dt.
+  private walkClock(ms: number, speed: number) {
     this.clock += ms * (speed / WALK_SPEED);
-    // A run fills the walk clock 2.5 times as fast, so one frame of the screen
-    // can be two frames of the sheet. The loop is bounded by the clamped dt.
     while (this.clock >= CHAR_MOVE_MS) {
       this.clock -= CHAR_MOVE_MS;
       this.frame++;
     }
-    // A route that made no ground is re-planned from where the body really is:
-    // a guest shoved off its line by a peer, or a step that met a corner the
-    // plan did not expect, walks on from its own cell instead of grinding at a
-    // wall. Three frames is short enough that a shove is not felt and long
-    // enough that one blocked frame of a crowded door is not a re-plan.
+  }
+
+  // settle is what a frame that has already moved is left with: a route that
+  // made no ground is re-planned from where the body really is, and the goal is
+  // closed out if this frame reached it or was stopped short of it.
+  //
+  // A guest shoved off its line by a peer, or a step that met a corner the plan
+  // did not expect, walks on from its own cell instead of grinding at a wall.
+  // Three frames is short enough that a shove is not felt and long enough that
+  // one blocked frame of a crowded door is not a re-plan.
+  private settle(wasX: number, wasY: number) {
     if (this.route.on && this.x === wasX && this.y === wasY) {
       this.stalls++;
       if (this.stalls >= 3) {

@@ -62,7 +62,17 @@ const PINS = {
   'src/fawkes.ts': { lines: 925, fn: 220, complexity: 35 },
   'src/boot.ts': { lines: 905 },
   'src/stats.ts': { lines: 890, complexity: 35 },
-  'src/world.ts': { lines: 880, complexity: 35 },
+  // #209 split `Walker.step` from 33 in 57 lines to 2 in 15, as six named steps
+  // (`steer`, `face`, `pace`, `slide`, `walkClock`, `settle`) in the same module
+  // and with no behaviour change. The module's worst function is now
+  // `drawAvatar` at 25, which is #209's next one in this file and not this
+  // refactor's to split, so the complexity pin falls 35 -> 30 (25 plus 5 per
+  // cent is 26.25, which is 30). The line pin stays at 880: the file measures
+  // 851 with skipBlankLines and skipComments, and a measured 851 with its margin
+  // would be 895, which the 880 it replaces does not allow — a pin may only
+  // fall, so it keeps the old number. There is no function pin: nothing in the
+  // module is over 120 lines (the worst is 96).
+  'src/world.ts': { lines: 880, complexity: 30 },
   'src/handshake.ts': { lines: 825 },
   'src/gate.ts': { lines: 835 },
   'src/devices.ts': { lines: 770, complexity: 30 },
