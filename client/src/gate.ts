@@ -1077,16 +1077,22 @@ export const PAD_KEY = 'p';
 //
 // It is not free, and the price is written here rather than argued away. On the
 // 512 floor the relay saw one size for every application frame. On 128 it sees
-// two classes, and `pad-record-test.mjs` measures both against the two lines
-// below, so this comment cannot drift from the ladder:
+// two classes, and `pad-record-test.mjs` measures both against this paragraph,
+// so the record cannot drift from the ladder. Over the 27 frame kinds it binds:
 //
-//   short: hand lower name file-accept file-cancel chat-71 cand-host talks-4
-//   long: cand-srflx chat-200 talks-16 state asr-400
+//   20 leave on the 128 rung — a hand raise, a name, a file offer, accept or
+//      cancel, a mute or a kick, a gate or a gate answer, a `st` or an `evt`, an
+//      `asr s:on`, a host-shaped candidate, a four-id talks frame, and a chat
+//      line of up to 71 characters of text;
+//    7 leave above it — a server-reflexive candidate, a state frame, a
+//      sixteen-id talks frame, an `asr` line at 400 characters, a chat line from
+//      72 characters, and a 500-character chat at 2048.
 //
-// A relay can therefore tell, frame by frame, whether a guest raised a hand or
-// sent a paragraph. That is a real loss and it is accepted deliberately: it buys
-// back two thirds of the bytes on the traffic a room actually sends. What is
-// *not* true — and what an earlier version of this comment said — is that the
+// So a relay can tell, frame by frame, whether a guest raised a hand or sent a
+// paragraph, and the boundary sits inside ordinary conversation at 71/72
+// characters. That is a real loss and it is accepted deliberately: it buys back
+// two thirds of the bytes on the traffic a room actually sends. What is *not*
+// true — and what an earlier version of this comment said — is that the
 // position channel already gave the relay a coarser leak of the same shape.
 // Position frames are sealed per pair and written onto that pair's WebRTC data
 // channel (`positions.ts` posSend), which is peer to peer: no relay path carries
