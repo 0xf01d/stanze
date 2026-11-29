@@ -3,9 +3,11 @@
 
  The rule is WorkAdventure's: a named area decides first. Two guests in the same
  meeting room talk at any distance, a guest over the capacity of an area has no
- company in it, and a silent area is no talk at all. Without a shared area it is
- the conversation bubble around the guest. Nothing else connects anybody:
- there is no room wide stream and no hidden subscription.
+ company in it, and a silent area is no talk at all. An area either guest stands
+ in widens the reach of the pair to its own radius, so two guests beside each
+ other talk wherever they stand; with no area at all it is the conversation
+ bubble around the guest. Nothing else connects anybody: there is no room wide
+ stream and no hidden subscription.
 
  The one thing that reaches past the bubble is the megaphone (`megaphone.ts`): a
  guest standing in a speaker zone of the map is heard by every other guest in the
@@ -29,7 +31,7 @@
 */
 
 import { legalPeerId } from './config.js';
-import { hearsSpeaker, speaksTo } from './megaphone.js';
+import { hearsSpeaker, silentPlace, speaksTo } from './megaphone.js';
 
 export type Point = { x: number; y: number };
 
@@ -59,38 +61,88 @@ function dist2(a: Point, b: Point): number {
   return dx * dx + dy * dy;
 }
 
+// An area both guests stand in, as the pair rule carries it: the id, and the two
+// sides' copy of the area (their kinds and radii are the author's, so the two
+// copies only differ when the pages loaded different maps, and then the widest
+// of the two wins, the same way the shared radius always did).
+type Shared = { id: string; a: Guest['zones'][number]; b: Guest['zones'][number] };
+
+// sharedAreas is every area both guests stand in, in one order (by id), so the
+// same pair is read the same way whichever end asks. It is the only list the
+// rule walks, and it is built from both guests at once: nothing here can see one
+// side without the other.
+function sharedAreas(mine: Guest, them: Guest): Shared[] {
+  const out: Shared[] = [];
+  for (const a of mine.zones) {
+    const b = them.zones.find((one) => one.id === a.id);
+    if (b) out.push({ id: a.id, a, b });
+  }
+  return out.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+}
+
+// Reach is how far a pair talks, in one expression for both halves of the rule.
+// `far` is the widest radius an area gives the pair; `talk` is what the rule
+// answers with. Areas the two guests share bound it — the widest radius among
+// them, so a small `desk` area still narrows a conversation the way its author
+// meant, and the bubble is not read over it. With no shared area an area either
+// guest stands in widens the bubble, and the bubble is the floor; the radii are
+// read from `mine` and `them` alike, so neither end can widen the pair alone.
+type Reach = { far: number; talk: number };
+
+function pairReach(mine: Guest, them: Guest, shared: Shared[]): Reach {
+  let widest = 0;
+  if (shared.length) {
+    for (const one of shared) widest = Math.max(widest, one.a.proximity, one.b.proximity);
+    return { far: widest, talk: widest };
+  }
+  for (const one of mine.zones) widest = Math.max(widest, one.proximity);
+  for (const one of them.zones) widest = Math.max(widest, one.proximity);
+  return { far: widest, talk: Math.max(BUBBLE, widest) };
+}
+
 // judge decides one pair from both guests as they stand now. It never reads a
 // word a peer sent about its own state, only the places, so a page that lies in
 // a frame can not make itself heard across the map.
 //
-// A speaker zone is the one area that reaches past distance. It is asked here,
-// first, through `megaphone.ts`, and `judge` is the one decider of who hears whom
-// for every path in this tree — so a room with a talk in it is still a room of
-// neighbours among everybody off the podium. The rule is not copied anywhere: the
-// same call has a second, named reader in `Proximity.build` below (`speaksTo`,
-// the stage's own half, which the sender gate needs), and both come from the one
-// `podiumReach` in `megaphone.ts`. Changing who the room hears means changing
-// that function, not this arm.
+// The answer is a property of the pair, not of the direction it is asked from:
+// both guests' areas are read together, so the two ends of one pair can not
+// disagree. The one exception is deliberate and is the megaphone: `hearsSpeaker`
+// is one way round, and its other half is `speaksTo`, read by `Proximity.build`
+// below for the sender gate. Both come from the one `podiumReach` in
+// `megaphone.ts`, so changing who the room hears means changing that function
+// and not this arm. Among everybody off the podium a room with a talk in it is
+// still a room of neighbours, judged as before.
 export function judge(mine: Guest, them: Guest): Pair {
+  // Silence first, on both sides: an author's "no talk here" is one statement
+  // about the pair, so it is read wherever either guest stands, before the
+  // podium and before any area.
+  if (silentPlace(mine) || silentPlace(them)) return { on: false, why: 'silent' };
   if (hearsSpeaker(mine, them)) return { on: true, why: 'speaker' };
-  for (const a of mine.zones) {
-    if (a.kind === 'silent') return { on: false, why: 'silent' };
-    const b = them.zones.find((one) => one.id === a.id);
-    if (!b) continue;
-    if (mine.full === a.id || them.full === a.id) return { on: false, why: 'full' };
-    // A meeting room talks at any distance; any other shared area still has to
-    // be close, the way a bubble follows the guest whatever floor it stands on.
-    if (a.kind === 'meeting' || b.kind === 'meeting') return { on: true, why: 'meeting' };
-    const r = Math.max(a.proximity, b.proximity);
-    return dist2(mine.at, them.at) <= r * r ? { on: true, why: 'near' } : { on: false, why: 'far' };
+  // Below this line there is no "this page" and "that guest": the two places are
+  // read as a pair, in one order, so `judge(a, b)` and `judge(b, a)` agree.
+  const shared = sharedAreas(mine, them);
+  // A cap mutes the area it caps and not the pair: an area either guest is over
+  // the capacity of is not company, so it is dropped and the rest still decides.
+  const open = shared.filter((one) => mine.full !== one.id && them.full !== one.id);
+  // A meeting room talks at any distance.
+  if (open.some((one) => one.a.kind === 'meeting' || one.b.kind === 'meeting')) {
+    return { on: true, why: 'meeting' };
   }
-  for (const a of them.zones) {
-    if (a.kind === 'silent') continue;
-    if (dist2(mine.at, them.at) <= a.proximity * a.proximity) return { on: true, why: 'near' };
-  }
-  return dist2(mine.at, them.at) <= BUBBLE * BUBBLE
-    ? { on: true, why: 'bubble' }
-    : { on: false, why: 'far' };
+  // Every area the two guests share is full for one of them: no company in any of
+  // it, which is the word the presence line already had for a capped room.
+  if (!open.length && shared.length) return { on: false, why: 'full' };
+  const reach = pairReach(mine, them, open);
+  if (dist2(mine.at, them.at) > reach.talk * reach.talk) return { on: false, why: 'far' };
+  // The word says which half of the reach answered: an area the two guests share
+  // is the author's room and says `near`; with no shared area, an area of either
+  // guest that actually reaches across the pair says `near`, and only the bubble
+  // covering them says `bubble`. A radius of zero reaches nobody, so a pair on
+  // open ground is never `near` for having stood at the same point.
+  if (open.length) return { on: true, why: 'near' };
+  return {
+    on: true,
+    why: reach.far > 0 && dist2(mine.at, them.at) <= reach.far * reach.far ? 'near' : 'bubble',
+  };
 }
 
 // Proximity holds one page's conversation set, and the one word the presence

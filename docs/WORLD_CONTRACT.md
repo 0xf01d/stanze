@@ -69,14 +69,17 @@ One function, two readers, and both halves of a pair:
   heard by that one") in one call, from `onPodium`, `silentPlace` and `inKind`.
   `hearsSpeaker` and `speaksTo` are its two named halves, each a read of one
   field of that call. Its only import is the zone kind.
-- `client/src/proximity.ts` — `judge` asks `hearsSpeaker` **first**, and an `on`
-  answer is reported as `why: 'speaker'`; `Proximity.build` asks `speaksTo` for
+- `client/src/proximity.ts` — `judge` asks silence **first, on both places**
+  (`silentPlace`, so an author's `silent` area is read wherever either guest
+  stands), then `hearsSpeaker`; an `on` answer is reported as `why: 'speaker'`.
+  Everything after that is one reading of the pair, symmetric in its two
+  arguments. `Proximity.build` asks `speaksTo` for
   the pairs `judge` did not route, which is the stage's outward half and what
   `voiceIds` → `setVoiceReach` → the sender gate in `devices.ts` `attach` reads.
   `judge` is the only decider of who hears whom for every path in this tree, and
   both readers read the same `podiumReach`, so this is a fifth **input** to the
-  routing rule and not a fifth copy of it. The two answers are not symmetric and
-  are not meant to be: the reach is one way.
+  routing rule and not a fifth copy of it. The two podium answers are not
+  symmetric and are not meant to be: the reach is one way.
 
 Nothing downstream changed. `isRouted` (`presence.ts`) is still the one answer
 every site reads; `attach` (`devices.ts`) is still the one place a track reaches
@@ -123,7 +126,7 @@ what a pair may carry once it is.
 |---|---|
 | `client/src/zones.ts` | `SPEAKER_KIND`, the word in `ZONE_KINDS`, `speakerZone()` |
 | `client/src/megaphone.ts` | `podiumReach`, `hearsSpeaker`, `speaksTo`, `onPodium`, `silentPlace`, `inKind` |
-| `client/src/proximity.ts` | `judge` asks `hearsSpeaker` first; `why: 'speaker'`; `build` asks `speaksTo` for the stage's half |
+| `client/src/proximity.ts` | `judge` asks silence on both places, then `hearsSpeaker`; `why: 'speaker'`; `build` asks `speaksTo` for the stage's half |
 | `client/src/presence.ts` | unchanged answer; the comment says routing ≠ gain |
 | `client/tools/megaphone-test.mjs` | the kind, the reach, the leaving, one direction, silence, capacity, the gain |
 
