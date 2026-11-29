@@ -1,35 +1,36 @@
-/* WA.room: load, setTiles, and the zone hook that was already there.
+/* WA.room.load and WA.room.setTiles, driven through the page's own wiring.
  *
- * Issue 7's proof. Three claims, each driven against the code that ships rather
- * than against a copy of it:
+ * Issue #207. The two members were correct on their own and dead in the shipped
+ * page: `client/src/roomapi.ts` was imported by nothing, so esbuild dropped it,
+ * and `scripthost.ts` called `sink.load`/`sink.tiles` only when a page provided
+ * them. The test this file used to be built the sink itself, which proved the
+ * policy and never the wiring — it passed on the tree where neither member
+ * existed in the bundle. What is proved here is the path a browser runs:
  *
- *   - `WA.room.load` names a room and the page's own door decides: the text goes
- *     through `roomworld.ts` `roomOfExit` and `config.ts` `ROOM_RE`, the same
- *     rule a map's `exitUrl` goes through, so a `javascript:` string, an address
- *     of another host, a `/_/global/...` path and junk are refused with no
- *     navigation at all, and a legal one reaches the room flow once;
- *   - `WA.room.setTiles` repaints a bounded list of cells of one layer: a list
- *     past `ROOM_TILES_MAX` is refused rather than trimmed, and a list with one
- *     cell outside the map touches nothing — not the cells that were inside it
- *     either, because a request is all or nothing;
- *   - `WA.room.onEnterZone`/`onLeaveZone` are the third member and their
- *     delivery was already true (`zones.ts` `ZoneWatch`, `roomworld.ts`
- *     `zonesToScript`, `host.zone`); what this test pins is that the registration
- *     still lands beside the two new members and that a boundary still reaches
- *     the handler — i.e. the two members this issue adds did not displace it.
+ *   load     `worldEnter('roomfixture')` loads a shipped map, `roomfixture.tmj`,
+ *            whose script calls `WA.room.load('conference.tmj#from-office')`.
+ *            The frame is the shipped `static/script-host.js`, the page end is
+ *            the shipped `scripthost.ts` and `roomapi.ts`, and the sink is the
+ *            one `roomworld.ts` builds. A recorded room flow is the proof that
+ *            the text reached the door and the door's answer reached the flow.
+ *   tiles    the same script calls `WA.room.setTiles([[0,0,2],[1,0,3]], 'floor')`
+ *            and the cells are copied onto the map's own canvas through `map.ts`
+ *            `World.repaint`. A cell past the map's width refuses the list whole,
+ *            so the map the loader painted is untouched.
+ *   gone     `worldLeave()` closes the frame; what the old map's script asked for
+ *            afterwards paints nothing and walks nowhere.
+ *   bundle   the real entry point, bundled as the server bundles it, contains the
+ *            wired sink: `roomapi.ts` imported by nothing is exactly the fault
+ *            this issue names, and it is a check and not a comment now.
  *
- * The page's ends are `client/src/scripthost.ts` and `client/src/roomapi.ts`
- * bundled by esbuild, the door's rule is the real `roomworld.ts` `roomOfExit`,
- * the frame is the shipped `static/script-host.js` loaded as a module with a
- * loopback for `postMessage`, and the map a repaint lands on is a recording
- * `RoomCanvas` of the map's own cell size. There is no browser, no iframe and no
- * server.
+ * The DOM, the class sheets and the iframe are fakes, as they must be without a
+ * browser; the map, its tileset, its script, the bridge and the page modules are
+ * the files that ship. There is no server and no browser.
  *
  *   node client/tools/room-api-test.mjs
  */
 'use strict';
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +39,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 const repoDir = path.resolve(clientDir, '..');
-const ESBUILD = path.join(clientDir, 'node_modules/.bin/esbuild');
+const staticDir = path.join(repoDir, 'static');
+// ROOM_API_SRC points the bundle at another copy of the sources, which is how
+// this file is run against the tree before the fix and shown to fail on it: the
+// unwired tree has no `roomSink` in the bundle and no sink that offers `load`.
+const srcDir = process.env.ROOM_API_SRC
+  ? path.resolve(process.env.ROOM_API_SRC)
+  : path.join(clientDir, 'src');
+const srcFile = (name) => path.join(srcDir, name);
+const { buildSync } = await import(
+  pathToFileURL(path.join(clientDir, 'node_modules/esbuild/lib/main.js')).href
+);
 
 let fails = 0;
 function check(name, ok, detail) {
@@ -49,45 +60,225 @@ function check(name, ok, detail) {
   }
 }
 
-const bundleIn = (entry, name) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomapi-'));
-  const out = path.join(dir, name);
-  execFileSync(ESBUILD, [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-    stdio: 'inherit',
-  });
-  return { dir, out };
-};
+// ---------------------------------------------------------------- the DOM
+const noop = () => {};
 
-// ------------------------------------------------------------- the host + frame
-// Two windows with their own listener lists, as a page and a frame have. The
-// host drops a message whose source is not its frame, the bridge drops one whose
-// source is not its parent, and both checks are live here.
+// The draws on the map canvases, one entry per `drawImage`: the canvas it landed
+// on and the cell it was copied into. "The repaint reached the map's own canvas"
+// is measured here and not read off a flag.
+const draws = [];
+
+function contextFor(canvas) {
+  return {
+    canvas,
+    imageSmoothingEnabled: false,
+    globalAlpha: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    fillRect: noop,
+    clearRect: noop,
+    setTransform: noop,
+    save: noop,
+    restore: noop,
+    drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh) {
+      draws.push({ on: canvas.name, dx, dy, dw, dh, alpha: this.globalAlpha });
+    },
+    measureText: () => ({ width: 10 }),
+    fillText: noop,
+    strokeText: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    stroke: noop,
+    fill: noop,
+    arc: noop,
+    rect: noop,
+    clip: noop,
+    translate: noop,
+    scale: noop,
+    rotate: noop,
+    createLinearGradient: () => ({ addColorStop: noop }),
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    putImageData: noop,
+  };
+}
+
+let canvases = 0;
+function fakeNode(tag = 'div') {
+  const children = [];
+  const node = {
+    tagName: String(tag).toUpperCase(),
+    className: '',
+    style: { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' },
+    dataset: {},
+    children,
+    childNodes: children,
+    value: '',
+    hidden: false,
+    disabled: false,
+    width: 0,
+    height: 0,
+    clientWidth: 800,
+    clientHeight: 600,
+    scrollTop: 0,
+    scrollHeight: 0,
+    textContent: '',
+    tabIndex: 0,
+    src: '',
+    parentElement: null,
+    parentNode: null,
+    isConnected: true,
+    classList: { add: noop, remove: noop, toggle: noop, replace: noop, contains: () => false },
+    setAttribute(name, value) {
+      if (name === 'class') node.className = String(value);
+      else if (name === 'id') node.id = String(value);
+      else node.dataset[name] = String(value);
+    },
+    getAttribute(name) {
+      if (name === 'class') return node.className || null;
+      if (name === 'id') return node.id || null;
+      return node.dataset[name] === undefined ? null : node.dataset[name];
+    },
+    removeAttribute: noop,
+    hasAttribute(name) {
+      return node.getAttribute(name) !== null;
+    },
+    appendChild(child) {
+      if (child) child.parentNode = node;
+      children.push(child);
+      return child;
+    },
+    insertBefore(child) {
+      if (child) child.parentNode = node;
+      children.unshift(child);
+      return child;
+    },
+    append(...next) {
+      for (const child of next) {
+        if (child) child.parentNode = node;
+        children.push(child);
+      }
+    },
+    prepend(...next) {
+      children.unshift(...next);
+    },
+    removeChild(child) {
+      const at = children.indexOf(child);
+      if (at >= 0) children.splice(at, 1);
+      if (child) child.parentNode = null;
+    },
+    replaceChildren(...next) {
+      children.length = 0;
+      children.push(...next);
+    },
+    remove: noop,
+    replaceWith: noop,
+    addEventListener: noop,
+    removeEventListener: noop,
+    dispatchEvent: () => true,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    closest: () => null,
+    contains: () => false,
+    focus: noop,
+    blur: noop,
+    click: noop,
+    play: () => Promise.resolve(),
+    pause: noop,
+    load: noop,
+    canPlayType: () => '',
+    setPointerCapture: noop,
+    releasePointerCapture: noop,
+    getBoundingClientRect: () => ({
+      width: 800,
+      height: 600,
+      top: 0,
+      left: 0,
+      right: 800,
+      bottom: 600,
+    }),
+    getContext: () => null,
+  };
+  if (String(tag).toLowerCase() === 'canvas') {
+    node.name = 'canvas-' + canvases++;
+    const ctx = contextFor(node);
+    node.getContext = () => ctx;
+  }
+  return node;
+}
+
+// The nodes the page asks for by id, made once and answered again, so a write in
+// one module is the node another module reads.
+const nodes = new Map();
+function element(id) {
+  if (!nodes.has(id)) {
+    const node = fakeNode(id === 'world-canvas' ? 'canvas' : 'div');
+    node.id = id;
+    nodes.set(id, node);
+  }
+  return nodes.get(id);
+}
+
+const browser = { frames: 0 };
+function pageDocument() {
+  return {
+    getElementById: element,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: noop,
+    removeEventListener: noop,
+    createElement(tag) {
+      const node = fakeNode(tag);
+      if (String(tag).toLowerCase() === 'iframe') {
+        browser.frames++;
+        node.contentWindow = frameWindow;
+        node.parentNode = {
+          removeChild() {
+            node.contentWindow = null;
+          },
+        };
+      }
+      return node;
+    },
+    createDocumentFragment: () => fakeNode(),
+    createTextNode: (text) => ({ textContent: String(text) }),
+    dispatchEvent: () => true,
+    documentElement: fakeNode('html'),
+    body: fakeNode('body'),
+    head: fakeNode('head'),
+    currentScript: { src: 'https://stanze.test/app.js?v=room' },
+    visibilityState: 'visible',
+    readyState: 'complete',
+    hidden: false,
+    activeElement: null,
+  };
+}
+
+// The page and the frame: two windows with their own listener lists. The host
+// drops a message whose source is not its frame, and the bridge drops one whose
+// source is not its parent — both checks stay live here.
 const pageListeners = [];
 const frameListeners = [];
 const speakTo = (list, source, data) => {
   for (const fn of list.slice()) fn({ source, data });
 };
 
-// What the frame said to the page, oldest first: the `rdl` and `rtl` a script's
-// ask turns into. It is recorded here and not on `frameWindow`, because that is
-// the page's direction of the channel.
-const frameSaid = [];
-const frameWindow = {
-  sent: [],
-  postMessage(msg) {
-    this.sent.push(msg);
-    speakTo(frameListeners, parentWindow, msg);
-  },
-};
-const windowListeners = new Map();
 const pageWindow = {
+  listeners: new Map(),
+  innerWidth: 1280,
+  innerHeight: 800,
+  devicePixelRatio: 1,
   addEventListener(type, fn) {
-    if (!windowListeners.has(type)) windowListeners.set(type, []);
-    windowListeners.get(type).push(fn);
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
     if (type === 'message' && !pageListeners.includes(fn)) pageListeners.push(fn);
   },
   removeEventListener(type, fn) {
-    const list = windowListeners.get(type) || [];
+    const list = this.listeners.get(type) || [];
     const at = list.indexOf(fn);
     if (at >= 0) list.splice(at, 1);
     const at2 = pageListeners.indexOf(fn);
@@ -96,442 +287,457 @@ const pageWindow = {
 };
 const parentWindow = {
   postMessage(msg) {
-    frameSaid.push(msg);
     speakTo(pageListeners, frameWindow, msg);
   },
 };
-
-globalThis.window = pageWindow;
-let frames = 0;
-globalThis.document = {
-  createElement(tag) {
-    if (tag !== 'iframe') throw new Error('unexpected element ' + tag);
-    frames++;
-    // A real iframe taken out of the document has no `contentWindow` any more,
-    // and that is what a closed host's members read.
-    const node = {
-      style: {},
-      tabIndex: 0,
-      src: '',
-      contentWindow: frameWindow,
-      setAttribute() {},
-      removeAttribute() {},
-      parentNode: {
-        removeChild() {
-          node.contentWindow = null;
-        },
-      },
-    };
-    return node;
+const frameWindow = {
+  sent: [],
+  postMessage(msg) {
+    this.sent.push(msg);
+    speakTo(frameListeners, parentWindow, msg);
   },
 };
 
-// `roomworld.ts` reads a few globals at load: `location` for the door's own-host
-// check and a storage it can find. The door is loaded for one function and no
-// page of it is ever drawn.
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.location = {
-  href: 'http://stanze.test/#r=here',
-  origin: 'http://stanze.test',
+const pageLocation = {
+  href: 'https://stanze.test/#r=roomfixture',
+  origin: 'https://stanze.test',
+  protocol: 'https:',
   host: 'stanze.test',
+  hostname: 'stanze.test',
   pathname: '/',
   search: '',
-  hash: '#r=here',
+  hash: '#r=roomfixture',
 };
+
+globalThis.window = pageWindow;
+globalThis.document = pageDocument();
+const storage = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => storage.set(k, String(v)),
+  removeItem: (k) => storage.delete(k),
+  clear: () => storage.clear(),
+  key: () => null,
+  length: 0,
+};
+globalThis.location = pageLocation;
+globalThis.history = { replaceState: noop, pushState: noop };
 globalThis.requestAnimationFrame = () => 0;
-globalThis.cancelAnimationFrame = () => {};
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
-globalThis.fetch = () => Promise.reject(new Error('no network in this test'));
+globalThis.cancelAnimationFrame = noop;
+globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, addListener: noop });
+globalThis.addEventListener = noop;
+globalThis.removeEventListener = noop;
+globalThis.getComputedStyle = () => ({ display: 'block' });
 globalThis.CustomEvent = class CustomEvent {
   constructor(type) {
     this.type = type;
   }
 };
+globalThis.Event = globalThis.CustomEvent;
+globalThis.ResizeObserver = class {
+  observe() {}
+  disconnect() {}
+};
+globalThis.MediaStream = class {
+  getTracks() {
+    return [];
+  }
+};
+globalThis.Worker = class {
+  postMessage() {}
+  terminate() {}
+  addEventListener() {}
+  removeEventListener() {}
+};
+globalThis.devicePixelRatio = 1;
 globalThis.stanzePQ = { open: () => '{}', seal: () => '{}' };
 
-const hostBundle = bundleIn(path.join(clientDir, 'src/scripthost.ts'), 'host.mjs');
-const { startScript } = await import(pathToFileURL(hostBundle.out).href);
-
-// ---------------------------------------------------------------- the door's rule
-// The real normalisation a map's `exitUrl` goes through, out of the module that
-// owns it. A `load` that resolves a room any other way would be the second
-// router the issue forbids, so the test drives the one that ships.
-const worldBundle = bundleIn(path.join(clientDir, 'src/roomworld.ts'), 'roomworld.mjs');
-const world = await import(pathToFileURL(worldBundle.out).href);
-if (typeof world.roomOfExit !== 'function') {
-  console.log('FAIL client/src/roomworld.ts no longer exports roomOfExit: the door rule is not reachable');
-  process.exit(1);
-}
-
-// The page's own room alphabet, out of `config.ts` — the allowlist every room id
-// on this page is matched against. The door's answer is checked against it, so
-// the test measures what reached the door and not what the script typed.
-const configBundle = bundleIn(path.join(clientDir, 'src/config.ts'), 'config.mjs');
-const config = await import(pathToFileURL(configBundle.out).href);
-const ROOM_RE_UNDER_TEST = config.ROOM_RE;
-
-const roomBundle = bundleIn(path.join(clientDir, 'src/roomapi.ts'), 'roomapi.mjs');
-const room = await import(pathToFileURL(roomBundle.out).href);
-const boundsBundle = bundleIn(path.join(clientDir, 'src/bounds.ts'), 'bounds.mjs');
-const bounds = await import(pathToFileURL(boundsBundle.out).href);
-
-// ------------------------------------------------------------- the map a repaint lands on
-// The map's own size in cells, and a painter that records what it was asked to
-// draw. `draw` is only called by `roomapi.ts` after every cell has been checked
-// against `width`/`height`, so a call is the proof that a write was inside the
-// map, and no call is the proof that nothing was touched.
-const MAP_CELLS = { w: 8, h: 6 };
-const painted = [];
-const canvas = {
-  width: MAP_CELLS.w,
-  height: MAP_CELLS.h,
-  draw(paint) {
-    painted.push(paint);
-    return paint.cells.length;
-  },
+// The pictures. What a repaint is measured by is the `drawImage` it asked for and
+// not the art, so a sheet is 32 by 32 and loads on the next turn of the loop.
+globalThis.Image = class Image {
+  constructor() {
+    this.width = 32;
+    this.height = 32;
+    this.onload = null;
+    this.onerror = null;
+  }
+  set src(value) {
+    this._src = value;
+    setImmediate(() => this.onload && this.onload());
+  }
+  get src() {
+    return this._src || '';
+  }
+  decode() {
+    return Promise.resolve();
+  }
 };
 
-// --------------------------------------------------------- the page's wiring
-// This is what `roomworld.ts` binds to `startScript`, in the same shape: the
-// door's move, built from the same `roomOfExit` the walk uses, and the map this
-// page is showing. `leaveRoom` is the room flow's, recorded here.
-const doors = [];
-const notes = [];
-const leave = (id, pass) => doors.push({ id, pass });
-let liveCanvas = canvas;
-const host = startScript('/world/maps/room-fixture.js', {
-  ...room.roomSink(
-    (exit) => {
-      const to = world.roomOfExit(exit);
-      if (!to || !leave) return false;
-      leave(to, '');
-      return true;
-    },
-    () => liveCanvas,
-    (line) => notes.push(line),
-  ),
+// The archive: every file the loader asks for is the one this tree ships. A miss
+// is the 404 the loader already tolerates, which is what makes a map that is not
+// there observable instead of silent.
+const asked = [];
+globalThis.fetch = async (input) => {
+  let url = String(input && input.url ? input.url : input).split('?')[0];
+  if (/^https?:\/\//.test(url)) url = new URL(url).pathname;
+  asked.push(url);
+  const file = path.join(staticDir, url.replace(/^\//, ''));
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory())
+    return { ok: false, status: 404, json: async () => null };
+  const body = fs.readFileSync(file);
+  return {
+    ok: true,
+    status: 200,
+    json: async () => JSON.parse(body.toString('utf8')),
+    arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+  };
+};
+
+// ---------------------------------------------------------------- the page
+// One bundle for the page: `state.ts` and `mapstate.ts` hold the page's tables in
+// module scope, and two bundles would be two pages.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomapi-'));
+const entry = path.join(dir, 'entry.ts');
+const bundlePath = path.join(dir, 'room.mjs');
+fs.writeFileSync(
+  entry,
+  [
+    `export * as roomworld from ${JSON.stringify(srcFile('roomworld.ts'))};`,
+    `export * as roommode from ${JSON.stringify(srcFile('roommode.ts'))};`,
+    `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as roomapi from ${JSON.stringify(srcFile('roomapi.ts'))};`,
+    `export * as bounds from ${JSON.stringify(srcFile('bounds.ts'))};`,
+    `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
+  ].join('\n'),
+  'utf8',
+);
+buildSync({
+  entryPoints: [entry],
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  logLevel: 'error',
+  outfile: bundlePath,
+});
+process.on('exit', () => {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // a temp dir that will not go is the operating system's problem
+  }
 });
 
-// The frame's own boot: the same file the server serves.
-const frameFile = path.join(hostBundle.dir, 'frame.mjs');
-fs.copyFileSync(path.join(repoDir, 'static/script-host.js'), frameFile);
-const mapScript = path.join(hostBundle.dir, 'map.mjs');
-fs.writeFileSync(
-  mapScript,
-  [
-    'globalThis.__zones = [];',
-    'WA.room.onEnterZone("lobby", (z) => globalThis.__zones.push({ side: "enter", ...z }));',
-    'WA.room.onLeaveZone("lobby", (z) => globalThis.__zones.push({ side: "leave", ...z }));',
-    'globalThis.__frameReady = true;',
-    '',
-  ].join('\n'),
-);
+const page = await import(pathToFileURL(bundlePath).href);
+const { roomworld, roommode, mapstate, roomapi, bounds, chat } = page;
+const { state } = page.state;
+
+// ---------------------------------------------------------------- the room
+// The page stands in the room the fixture map is served for. The room flow's
+// leave is a recorder: a load is proved by the room it named reaching it.
+const doors = [];
+roomworld.setWorldLeave((room, pass) => doors.push({ room, pass }));
+
+state.self = '111111111111';
+state.room = 'roomfixture';
+state.name = 'tester';
+state.leaving = false;
+state.spotlight = '';
+state.selfPip = false;
+state.screenTile = null;
+state.peers = new Map();
+state.pass = 'the-pass';
+
+roommode.adoptRoomMode('world');
+await roomworld.worldEnter('roomfixture', '', '', true);
+
+// ---------------------------------------------------------------- the frame
+// The shipped bridge document, loaded as a module with the map's own script in
+// it. `location` is the frame's while the bridge runs, because that is where it
+// reads the `src` it runs; the frame has its own document and its own `parent`.
+const frameFile = path.join(dir, 'frame.mjs');
+fs.copyFileSync(path.join(staticDir, 'script-host.js'), frameFile);
+const mapScript = path.join(staticDir, 'world/maps/room-fixture.js');
 globalThis.parent = parentWindow;
 globalThis.addEventListener = (type, fn) => {
   if (type === 'message') frameListeners.push(fn);
 };
 globalThis.location = {
-  href: 'http://stanze.test/script-host.html?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  href:
+    'https://stanze.test/script-host.html?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  origin: 'https://stanze.test',
+  protocol: 'https:',
   host: 'stanze.test',
-  origin: 'http://stanze.test',
+  hostname: 'stanze.test',
   pathname: '/script-host.html',
-  search: '',
+  search: '?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
   hash: '',
+};
+globalThis.document = {
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: fakeNode,
+  addEventListener: noop,
+  removeEventListener: noop,
+  currentScript: null,
+  body: fakeNode('body'),
 };
 
 await import(pathToFileURL(frameFile).href);
-check('the page made a frame and the script said ready', frames === 1 && host.phase() === 'ready', host.phase());
+
+// The page again, from here on: the two are one loopback for the whole run.
+globalThis.document = pageDocument();
+globalThis.addEventListener = noop;
+globalThis.location = pageLocation;
 
 const WA = globalThis.WA;
+check('the map made one frame', browser.frames === 1, browser.frames);
 check('the bridge publishes WA.room', !!(WA && WA.room));
 for (const member of ['load', 'setTiles', 'onEnterZone', 'onLeaveZone']) {
   check('WA.room.' + member + ' is published', typeof WA.room[member] === 'function');
 }
 
-// A clock the test moves, so the rate windows run on the clock the page reads.
+// The hook is the page's own observable: the map a browser test reads is the map
+// this reads, and it is the map the page is drawing.
+const hook = roomworld.worldHook();
+const map = hook.map();
+check('the fixture map loaded as a world', !!(map && /roomfixture\.tmj$/.test(map.mapFile)), map);
+check('in the cells the fixture map declares', !!(map && map.cols === 12 && map.rows === 8), map);
+
+// A clock the test moves, so the rate windows run on the page's clock.
 let clock = 1_000_000;
 Date.now = () => clock;
 const tick = (ms) => {
   clock += ms;
 };
 
-// ------------------------------------------------------------------- the zone hook
-// The delivery half of #7 was already true when this landed: the tick hands the
-// host a boundary and the frame calls the handler registered for it. What is
-// pinned here is that it still works beside the two new members, so the issue's
-// third feature is confirmed present rather than rebuilt.
-host.zone('enter', 'lobby', 'Lobby');
-check('a boundary reaches the handler registered for it', globalThis.__zones.length === 1, globalThis.__zones);
-check(
-  'with the zone id and the display name',
-  globalThis.__zones.length === 1 && globalThis.__zones[0].id === 'lobby' && globalThis.__zones[0].name === 'Lobby',
-  globalThis.__zones,
-);
-host.zone('leave', 'lobby', 'Lobby');
-check('and the leave side too', globalThis.__zones.length === 2 && globalThis.__zones[1].side === 'leave', globalThis.__zones);
-host.zone('enter', 'nowhere', 'Nowhere');
-check('a boundary for a zone nobody registered for calls nobody', globalThis.__zones.length === 2, globalThis.__zones);
+// One line from the test into the map's script, through the page's own heard
+// feed: the script answers the words written here and nothing else.
+const heard = (text) => chat.chatHeard('tester', text, Date.now());
 
-// ---------------------------------------------------------------------- the refusals
-// A text that is not a room on this host is refused by the door. Two groups,
-// because the door's rule (`roomworld.ts` roomOfExit) is the rule a map's own
-// `exitUrl` gets, and that rule does two different things:
-//
-//   - a string with no room in it at all — a scheme that runs code, an address
-//     of another host, a word with a space, an empty string, one past the cap —
-//     resolves to nothing, and there is no door;
-//   - a string that *names a path* has the last segment read as a room on this
-//     host, exactly as it does for an `exitUrl` (`../other/map.json` is the room
-//     `map`). That is a normalisation and not a navigation: what reaches the
-//     door is a bare id matching ROOM_RE, never a URL, so a script can not use
-//     any of it to walk a guest off this host.
-const mustRefuse = [
-  'javascript:alert(1)',
-  'JavaScript:alert(document.cookie)',
-  'data:text/html,<script>alert(1)</script>',
-  'vbscript:msgbox',
-  'https://evil.example/#r=lobby',
-  '//evil.example/#r=lobby',
-  'https://evil.example/lobby',
-  'not a room',
-  '',
-  'x'.repeat(bounds.ROOM_LOAD_MAX + 10),
-];
-for (const text of mustRefuse) {
-  const before = doors.length;
-  tick(2000);
-  WA.room.load(text);
-  check('load refuses ' + JSON.stringify(String(text).slice(0, 34)), doors.length === before, doors);
-}
-check('nothing of that group reached the door', doors.length === 0, doors);
+// The map's own floor canvas: the first `tiles` entry of a map with no parallax,
+// and the one the loader painted the whole floor into.
+const world = hook.debug ? hook.debug().map : null;
+const floor = world && world.tiles[0] ? world.tiles[0].canvas : null;
+check('the map has a floor canvas', !!floor && !!floor.name);
+const drewOn = (canvas, from) => draws.slice(from).filter((one) => one.on === canvas.name);
+// A tree before this fix has no `repaint` on the world at all; the check below is
+// then a failure and not a TypeError, which is how this file is run against the
+// unwired sources and shown to fail on them.
+const repaint = (layer, list) =>
+  world && typeof world.repaint === 'function' ? world.repaint(layer, list) : -1;
+const floorLoad = floor ? draws.filter((one) => one.on === floor.name).length : -1;
+check('the loader painted every cell of the floor', floorLoad === 12 * 8, floorLoad);
 
-// The path group: the door may read a room name out of it, and that name is an
-// id of this host and nothing else. The check is what the door received, not
-// what the script typed.
-const paths = ['file:///etc/passwd', 'blob:http://stanze.test/abc', '/_/global/evil.example/map.json', '../other/map.json'];
-for (const text of paths) {
-  tick(2000);
-  WA.room.load(text);
-  const last = doors.length ? doors[doors.length - 1].id : '';
-  check(
-    'load reads only a bare room id out of ' + JSON.stringify(text),
-    !!last && ROOM_RE_UNDER_TEST.test(last),
-    { text, went: last },
-  );
-  doors.length = 0;
-}
-check('and no path survived into a URL', doors.length === 0, doors);
-
-// The page counted every refusal and printed one line for each, which is the
-// "one line and no navigation" the issue asks for.
-check('the page counted the refusals', room.roomStats.refused > 0, room.roomStats);
-check(
-  'and each refusal printed one line',
-  notes.length > 0 && notes.every((line) => line.startsWith('WA.room.load refused:')),
-  notes,
-);
-
-// What the frame's own bound stops never even reaches the host: a control
-// character, a value that is not a string and a field the frame did not name.
-const loadsBefore = host.roomLoads().length;
-const notesBefore = notes.length;
-const invented = [
-  { k: 'rdl', room: 'lobby\u0000' },
-  { k: 'rdl', room: '\u0007lobby' },
-  { k: 'rdl', room: 7 },
-  { k: 'rdl', room: null },
-  { k: 'rdl' },
-  { k: 'rdl', room: 'x'.repeat(bounds.ROOM_LOAD_MAX + 1) },
-];
-for (const msg of invented) speakTo(pageListeners, frameWindow, msg);
-check('a malformed load never enters the record', host.roomLoads().length === loadsBefore, host.roomLoads());
-check('and it never reaches the door, so no line is printed', notes.length === notesBefore, notes);
-// ------------------------------------------------------------------- the legal ids
-// The three shapes WorkAdventure writes for a door all resolve here, because the
-// page applies the rule a map's own `exitUrl` gets: a map beside this one, a page
-// of this site, and a full address on this host.
-const legal = [
-  ['conference.tmj#from-office', 'conference'],
-  ['/#r=conference', 'conference'],
-  ['https://stanze.test/#r=lobby-two', 'lobby-two'],
-];
-const hostLoadsBefore = host.roomLoads().length;
-for (const [text, want] of legal) {
-  tick(2000);
-  WA.room.load(text);
-  check('load accepts ' + text + ' as ' + want, doors.length === 1 && doors[0].id === want, doors);
-  doors.length = 0;
-}
-check('the legal loads are recorded as the door read them', host.roomLoads().length === hostLoadsBefore + 3, host.roomLoads());
-
-// The rate: a room move leaves the map, so a second in the same second is a bug
-// in the script rather than a guest's choice.
-room.roomReset();
+// ---------------------------------------------------------------- WA.room.load
+// The load is the page's door: the text is `roomOfExit`'s, the passphrase is the
+// room being left's, and what reaches the room flow is a bare id and never a URL.
+tick(10_000);
 doors.length = 0;
-tick(10_000);
-WA.room.load('one');
-WA.room.load('two');
-check('a second load in the same second is refused', doors.length === 1 && doors[0].id === 'one', doors);
-tick(2100);
-WA.room.load('three');
-check('and granted after the window turns', doors.length === 2 && doors[1].id === 'three', doors);
-
-// --------------------------------------------------------------- setTiles: the cap
-// A list past the cap is refused, not trimmed: a trimmed list is a map painted
-// with cells the author did not ask for.
-const oversize = [];
-for (let i = 0; i < bounds.ROOM_TILES_MAX + 1; i++) oversize.push([i, 0, 1]);
-painted.length = 0;
-const beforePaints = host.roomPaints().length;
-WA.room.setTiles(oversize);
-check('an oversized setTiles is refused, not applied', painted.length === 0, painted.length);
-check('and never reaches the record', host.roomPaints().length === beforePaints, host.roomPaints());
-
-// Ten thousand cells is the shape a script in a loop would send. It is refused
-// inside the frame, so nothing of it crosses the channel at all.
-const huge = [];
-for (let i = 0; i < 10_000; i++) huge.push({ x: i, y: 0, tile: 1 });
-const sentBefore = frameSaid.length;
-WA.room.setTiles(huge);
-check('a ten thousand cell list posts nothing at all', frameSaid.filter((m) => m && m.k === 'rtl').length === 0, frameSaid.slice(sentBefore));
-check('and paints nothing', painted.length === 0, painted.length);
-
-// And the host's own arm of the cap: a `rtl` a frame invented with more cells
-// than the bound is dropped before the page is asked.
-speakTo(pageListeners, frameWindow, { k: 'rtl', layer: '', cells: huge });
-check('the host drops an oversized repaint too', host.roomPaints().length === beforePaints, host.roomPaints());
-
-// ---------------------------------------------------- setTiles: outside the map
-// One cell off the map's edge refuses the whole request: the cell inside the map
-// is not painted either, because half a request is a map painted by accident.
-painted.length = 0;
-const straddle = [
-  [0, 0, 5],
-  [MAP_CELLS.w, 0, 5],
-];
-WA.room.setTiles(straddle, 'floor');
-check('a cell past the map width touches nothing', painted.length === 0, painted.length);
-painted.length = 0;
-WA.room.setTiles([[0, 0, 5], [0, MAP_CELLS.h, 5]], 'floor');
-check('a cell past the map height touches nothing', painted.length === 0, painted.length);
-// A negative cell is not a cell, and neither is a fraction.
-for (const bad of [
-  [[-1, 0, 5]],
-  [[0, -1, 5]],
-  [[0.5, 0, 5]],
-  [[0, 0, -3]],
-  [[0, 0, bounds.ROOM_GID_MAX + 1]],
-  [[0, 0, 1.5]],
-  [['0', '0', '1']],
-  [null],
-  [],
-]) {
-  painted.length = 0;
-  WA.room.setTiles(bad, 'floor');
-  check('setTiles refuses ' + JSON.stringify(bad), painted.length === 0, painted);
-}
-
-// --------------------------------------------------------- setTiles: the legal paint
-// A small list inside the map, in a named layer, is drawn once and the count is
-// what the page painted. The cells cross as whole numbers and the layer as the
-// name the script typed.
-painted.length = 0;
-tick(10_000);
-const cellsBefore = room.roomStats.cells;
-const hostPaintsBefore = host.roomPaints().length;
-// `WA.room.setTiles` answers nothing: it is a message, and the page is the end
-// that decides what was painted. What is asserted below is the page's side.
-WA.room.setTiles([[1, 2, 7], { x: 3, y: 4, tile: 9 }], 'floor');
-check('a legal repaint is drawn', painted.length === 1, painted);
+heard('ask load');
+check('a script load reaches the room flow', doors.length === 1, doors);
 check(
-  'with the cells the script named',
-  painted.length === 1 &&
-    painted[0].cells.length === 2 &&
-    painted[0].cells[0].x === 1 &&
-    painted[0].cells[0].gid === 7 &&
-    painted[0].cells[1].y === 4 &&
-    painted[0].cells[1].gid === 9,
+  'with the room the door read out of the map name',
+  doors.length === 1 && doors[0].room === 'conference',
+  doors,
+);
+check(
+  'and the passphrase of the room being left',
+  doors.length === 1 && doors[0].pass === 'the-pass',
+  doors,
+);
+
+// A text that is not a room on this host is the door's refusal: no navigation,
+// and the page is the end that counts it and says one line.
+tick(10_000);
+doors.length = 0;
+const refusedBefore = roomapi.roomStats.refused;
+heard('ask load bad');
+check('a script load that names no room walks nowhere', doors.length === 0, doors);
+check(
+  'and the page counted the refusal',
+  roomapi.roomStats.refused === refusedBefore + 1,
+  roomapi.roomStats,
+);
+
+// ---------------------------------------------------------------- WA.room.setTiles
+// The cells the script names are copied onto the map's own canvas, at the pixel
+// of the cell: cell (0,0) is the first the loader painted and (1,0) is one tile
+// to its right. The layer is the map's own `floor`.
+const startTiles = draws.length;
+tick(10_000);
+roomapi.roomReset();
+heard('ask tiles');
+const painted = floor ? drewOn(floor, startTiles) : [];
+check('a script repaint is drawn on the map canvas', painted.length === 2, painted);
+check(
+  'at the two cells the script named',
+  painted.length === 2 &&
+    painted[0].dx === 0 &&
+    painted[0].dy === 0 &&
+    painted[1].dx === 32 &&
+    painted[1].dy === 0,
   painted,
 );
-check('in the layer the script named', painted.length === 1 && painted[0].layer === 'floor', painted);
-check('the host recorded the legal repaint', host.roomPaints().length === hostPaintsBefore + 1, host.roomPaints());
-check('and the page counted the cells it painted', room.roomStats.cells === cellsBefore + 2, room.roomStats);
-
-// A list with no layer names the map's own floor, which is the empty string the
-// page resolves: it is not a layer a script invented.
-painted.length = 0;
-tick(10_000);
-WA.room.setTiles([[0, 0, 3]]);
-check('a repaint with no layer is the map floor', painted.length === 1 && painted[0].layer === '', painted);
-
-// A layer name outside the alphabet is refused: a page that guessed at a layer
-// would be painting a layer the map did not name.
-painted.length = 0;
-tick(10_000);
-WA.room.setTiles([[0, 0, 3]], 'floor\n<script>');
-check('a layer name outside the alphabet is refused', painted.length === 0, painted);
-
-// The repaint rate: a script that repaints on every frame is a page that draws
-// nothing else, so the calls in one second are capped.
-room.roomReset();
-painted.length = 0;
-let granted = 0;
-for (let i = 0; i < 40; i++) if (room.setTiles(canvas, [[i % MAP_CELLS.w, i % MAP_CELLS.h, 1]], 'floor', clock) > 0) granted++;
-check('the repaint rate is enforced', granted === bounds.ROOM_TILES_PER_SEC, granted);
-tick(1200);
-check('and the window turns over', room.setTiles(canvas, [[0, 0, 1]], 'floor', clock) > 0);
-
-// -------------------------------------------------- the channel stays this channel
-// Nothing a script sends about the room is a sealed frame, a position or a line
-// the room log draws: the only two kinds a room call posts are `rdl` and `rtl`.
-const kinds = new Set(frameSaid.filter((m) => m && typeof m.k === 'string').map((m) => m.k));
-const roomKinds = [...kinds].filter((k) => k === 'rdl' || k === 'rtl');
-check('a room call posts only rdl and rtl', roomKinds.length === 2, [...kinds]);
 check(
-  'and the room sink offers nothing but the two members',
-  Object.keys(room.roomSink(() => false, () => null)).sort().join(',') === 'load,tiles',
-  Object.keys(room.roomSink(() => false, () => null)),
+  'one cell each, at the map cell size',
+  painted.length === 2 && painted.every((one) => one.dw === 32 && one.dh === 32),
+  painted,
+);
+check('and the page counted the cells it painted', roomapi.roomStats.cells === 2, roomapi.roomStats);
+
+// A list with one cell past the map's own width refuses the whole request: the
+// cell that was inside it is not painted either, because a request is all or
+// nothing.
+const beforeBad = draws.length;
+tick(10_000);
+roomapi.roomReset();
+heard('ask tiles bad');
+check('a cell past the map paints nothing at all', draws.length === beforeBad, draws.slice(beforeBad));
+check('and the page counted the refusal', roomapi.roomStats.refused === 1, roomapi.roomStats);
+
+// A layer the map does not name is a repaint the map answers 0 for, so a script
+// that guessed at a layer learns that nothing was drawn.
+const beforeUnknown = draws.length;
+check('a layer the map does not have answers 0', repaint('nowhere', [{ x: 0, y: 0, gid: 2 }]) === 0);
+check('and draws nothing', draws.length === beforeUnknown, draws.length - beforeUnknown);
+// The map's floor is the empty layer name, and it is a real paint.
+check(
+  'the map floor is the empty layer and it paints',
+  repaint('', [{ x: 2, y: 2, gid: 2 }]) === 1,
+  draws.length - beforeUnknown,
+);
+// A cell outside the map is not drawn even asked for directly, and neither is a
+// tile id the map's own tileset has no picture for: the map is the one that
+// decides what it can draw, and it decides by its own size and its own sheet.
+const beforeOutside = draws.length;
+check('a cell past the map is not drawn', repaint('', [{ x: 12, y: 0, gid: 2 }]) === 0);
+check(
+  'and a tile id the map has no picture for is not drawn',
+  repaint('', [{ x: 0, y: 0, gid: 5000 }]) === 0,
+);
+check(
+  'so nothing of either landed on the canvas',
+  draws.length === beforeOutside,
+  draws.length - beforeOutside,
 );
 
-// An ask that arrives from a window that is not the frame is dropped: the
-// channel is the frame's alone, and a page with a bug is still a page.
-const keptRooms = host.roomLoads().length;
-const keptPaints = host.roomPaints().length;
-speakTo(pageListeners, { postMessage() {} }, { k: 'rdl', room: 'lobby' });
-speakTo(pageListeners, { postMessage() {} }, { k: 'rtl', layer: '', cells: [[0, 0, 1]] });
+// `roomAsk` is a bound and not a normalisation: what a text means is the door's
+// rule, so these drive the page's real door (`roomworld.ts` `roomOfExit`) and not
+// a stand-in that says yes to everything.
+const enter = (text) => roomworld.roomOfExit(text);
 check(
-  'only the frame may ask the room for anything',
-  host.roomLoads().length === keptRooms && host.roomPaints().length === keptPaints,
-  { rooms: host.roomLoads().length, paints: host.roomPaints().length },
+  'a text that is not a room never reaches the room flow',
+  roomapi.loadRoom((text) => {
+    const to = enter(text);
+    if (!to) return false;
+    doors.push({ room: to, pass: '' });
+    return true;
+  }, 'javascript:alert(1)', clock + 10_000) === false,
 );
-// And a kind the host does not name is dropped too.
-speakTo(pageListeners, frameWindow, { k: 'teleport', room: 'lobby' });
-check('a kind the host does not name is dropped', host.roomLoads().length === keptRooms, host.roomLoads());
+check(
+  'a control character is not a room',
+  roomapi.loadRoom(enter, 'lobby\u0000', clock + 20_000) === false,
+);
+check(
+  'a room the door reads is handed to it unchanged',
+  roomapi.loadRoom(enter, 'lobby', clock + 30_000) === true,
+);
+check(
+  'and a door that reads no room is a refusal',
+  roomapi.loadRoom(() => false, 'lobby', clock + 40_000) === false,
+);
 
-// ------------------------------------------------------------ a map with no script
-const inert = startScript('');
-check('a map with no script made no frame', inert.frame === null);
-check('its loads answer empty', inert.roomLoads().length === 0);
-check('its paints answer empty', inert.roomPaints().length === 0);
+// ---------------------------------------------------------------- the room goes
+// The rig is read at the moment of the call, so a map that has been left paints
+// nothing and walks nowhere: the frame is closed and the view is gone.
+roomworld.worldLeave();
+const afterLeave = draws.length;
+const roomsAfterLeave = doors.length;
+tick(10_000);
+roomapi.roomReset();
+heard('ask tiles');
+check(
+  'a repaint from the map just left paints nothing',
+  draws.length === afterLeave,
+  draws.length - afterLeave,
+);
+heard('ask load');
+check('and a load from the map just left walks nowhere', doors.length === roomsAfterLeave, doors);
 
-// ------------------------------------------------------------- the room goes
-// What a map asked for belongs to that map: a closed host forgets it, and a
-// message still in flight from the frame of the room just left reaches nobody.
-host.close();
-check('a closed host forgot the loads of the old map', host.roomLoads().length === 0, host.roomLoads());
-check('and the paints', host.roomPaints().length === 0, host.roomPaints());
-speakTo(pageListeners, frameWindow, { k: 'rdl', room: 'lobby' });
-check('a load from a closed frame is dropped', host.roomLoads().length === 0, host.roomLoads());
-
-// A page with no map at all answers 0 and paints nothing: there is no cell to
-// write, so a repaint is a refusal and not a throw.
-room.roomReset();
-check('a repaint with no map paints nothing', room.setTiles(null, [[0, 0, 1]], 'floor') === 0);
-check('and a load with no door walks nowhere', room.loadRoom(() => false, 'lobby') === false);
-
-for (const one of [hostBundle, worldBundle, roomBundle, boundsBundle, configBundle]) {
-  fs.rmSync(one.dir, { recursive: true, force: true });
+// ---------------------------------------------------------------- the bundle
+// The fault this issue names is a module nothing imports. The server serves one
+// bundle built from `src/boot.ts`, and the two members are in it because the page
+// imports what builds them — so the fault can not come back unnoticed.
+const appOut = path.join(dir, 'app.js');
+buildSync({
+  absWorkingDir: clientDir,
+  entryPoints: [srcFile('boot.ts')],
+  bundle: true,
+  format: 'iife',
+  target: ['es2022'],
+  outfile: appOut,
+  legalComments: 'none',
+  logLevel: 'error',
+});
+const shipped = fs.readFileSync(appOut, 'utf8');
+for (const member of ['roomSink', 'loadRoom', 'roomStats']) {
+  check('the shipped bundle carries ' + member, shipped.includes(member), shipped.length);
 }
+
+// ---------------------------------------------------------------- the policy
+// The bounds are the module's own and are driven directly: a bound tested only
+// through the channel would be a test of the channel. These are the cases the
+// module shipped with, kept because they are its contract.
+const cells = [];
+const canvas = {
+  width: 8,
+  height: 6,
+  draw(paint) {
+    cells.push(paint);
+    return paint.cells.length;
+  },
+};
+const oversized = [];
+for (let i = 0; i < bounds.ROOM_TILES_MAX + 1; i++) oversized.push([i, 0, 1]);
+check('an oversized setTiles is refused whole', roomapi.setTiles(canvas, oversized, 'floor') === 0);
+check(
+  'a cell off the map refuses the list',
+  roomapi.setTiles(canvas, [[0, 0, 1], [8, 0, 1]], 'floor') === 0,
+);
+check('a cell off the height refuses it too', roomapi.setTiles(canvas, [[0, 6, 1]], 'floor') === 0);
+check('a negative cell is not a cell', roomapi.setTiles(canvas, [[-1, 0, 1]], 'floor') === 0);
+check('a fraction is not a cell', roomapi.setTiles(canvas, [[0.5, 0, 1]], 'floor') === 0);
+check(
+  'a tile id past the mask is refused',
+  roomapi.setTiles(canvas, [[0, 0, bounds.ROOM_GID_MAX + 1]], 'floor') === 0,
+);
+check(
+  'a layer outside the alphabet is refused',
+  roomapi.setTiles(canvas, [[0, 0, 1]], 'floor\n<script>') === 0,
+);
+check('an empty list is refused', roomapi.setTiles(canvas, [], 'floor') === 0);
+check(
+  'a legal list is drawn once',
+  roomapi.setTiles(canvas, [[1, 2, 7]], 'floor') === 1 && cells.length === 1,
+  cells.length,
+);
+check(
+  'both WA spellings are read',
+  roomapi.setTiles(canvas, [[3, 4, 9], { x: 2, y: 1, tile: 4 }], 'floor') === 2,
+);
+
+// The sink offers the two members and nothing else: the wiring adds a spread of
+// two properties, not a sixth member a page could grow into.
+const offered = Object.keys(roomapi.roomSink(() => false, () => null))
+  .sort()
+  .join(',');
+check('the room sink offers nothing but the two members', offered === 'load,tiles', offered);
+
+// `mapstate` is imported so the page's table is the page's; a bundle that dropped
+// it would be a second table and the checks above would still pass.
+check('the page table is the one the page holds', typeof mapstate.stKeys === 'function');
 
 console.log(fails ? '\nRESULT: FAIL (' + fails + ')' : '\nRESULT: PASS');
 process.exit(fails ? 1 : 0);

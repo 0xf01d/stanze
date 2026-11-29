@@ -362,20 +362,33 @@ A small, honest subset of WorkAdventure's call: repaint up to
   whole and non-negative.
 - `tile` is a gid inside `ROOM_GID_MAX` (`0x1fffffff`); the top three bits are
   Tiled's flip flags and a value past the mask is refused rather than masked into
-  a different tile.
+  a different tile. A gid the map's own tileset holds no picture for is not drawn
+  and not counted: the map decides what it can draw.
 - `layer` is matched against `ROOM_LAYER` (`/^[A-Za-z0-9 _-]{1,32}$/`) and never
-  repaired. An omitted layer means the map's own floor.
+  repaired. An omitted layer means the map's own floor, which is the canvas of
+  scroll factor 1; a name the map does not have answers 0 and draws nothing.
 - The page refuses the **whole** request when any cell is at or past the map's
   own width or height, so a repaint can not write outside the map, and a bad entry
   can not leave a map half painted. Nothing is clamped: a clamped cell is a cell
   the author did not name.
+- What is painted is the map's own canvas, through the loader's own blit
+  (`map.ts` `blit`, reached as `World.repaint`): a cell a script replaces is
+  copied by the same code that copied the map, at the map's tile size, and
+  nothing is cleared first — the layers of one scroll factor share one canvas, so
+  a clear would punch the floor out from under the tile being replaced. A cell
+  that the map's animation clock owns is still animated: the next frame of that
+  clip paints over the script's tile, which is the one thing a repaint does not
+  win.
 - The memory a script can cost is one array of `ROOM_TILES_MAX` cells per call, at
   most `ROOM_TILES_PER_SEC` (8) calls a second. There is no unbounded allocation:
   the list is refused before it is copied, and the host keeps at most
   `ROOM_TILES_KEPT` (20) records of what was asked.
-- A repaint never moves a guest, never changes collision as this tree stands
-  today, and never crosses a pair: it is a canvas draw on the map in front of the
-  guest who asked.
+- A repaint never moves a guest, never changes collision (the collision grid is
+  built once, at load, and a repaint does not rebuild it), and never crosses a
+  pair: it is a canvas draw on the map in front of the guest who asked.
+- The rate windows and the counters are the map's: `roomworld.ts` calls
+  `roomReset()` on the enter and on the leave, beside `navReset` and `uiReset`, so
+  a script of one map can not spend the next map's allowance.
 
 ### What the contract does not carry
 
@@ -385,6 +398,23 @@ A small, honest subset of WorkAdventure's call: repaint up to
 - No access to the sealed pair channel, to position frames, or to the audio
   routing. The two members above are all that `roomSink` offers, and a test
   (`client/tools/room-api-test.mjs`) asserts that shape.
+
+### How the two members reach the page (and how that is checked)
+
+The wiring is one spread in `roomworld.ts`, at the one `startScript(world.script,
+…)` sink: `...roomSink(enter, rig, proxNote)` beside `...navSink(...)` and
+`...uiSink()`. `enter` is `roomOfExit` plus the room flow's `leaveRoom` with the
+passphrase of the room being left; `rig` is read at the moment of the call off the
+view in front, so a map that has been left answers null and paints nothing.
+
+That spread is the thing that can silently go missing — it did once, and the
+shipped bundle held no `roomSink` at all while a comment and this section said the
+members worked. `client/tools/room-api-test.mjs` therefore drives the path a
+browser runs and not a sink built by the test: it loads a shipped fixture map
+(`roomfixture.tmj`, whose script calls both members) through `worldEnter`, reads
+the room the door handed to a recorded room flow, and measures the `drawImage`
+calls that landed on the map's own floor canvas. It also bundles `boot.ts` and
+fails if `roomSink`/`loadRoom`/`roomStats` are not in the shipped script.
 
 ---
 

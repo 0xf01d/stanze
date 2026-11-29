@@ -65,6 +65,11 @@
  same normalisation and the same allowlist, and a repaint is a small closed list
  of cells of the map in front of the guest, refused whole when one is outside it.
  Nothing a script sends here reaches the sealed pair channel or routes audio.
+ The page's ends are `roomapi.ts`, and the wiring that hands them to this file is
+ the spread `roomworld.ts` puts in the one `startScript` sink: this file calls a
+ member only when the page provided it, so a page without that spread has two
+ members that are published in the frame and dead in the page. That is what
+ `client/tools/room-api-test.mjs` checks against `boot.ts`'s bundle.
 */
 
 // HOST_PAGE is the document the frame loads: a file of this origin that hands
