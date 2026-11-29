@@ -89,8 +89,8 @@ export function chatStoreLine(entry: unknown, now: number): StoredLine | null {
   return { n: chatClean(one['n']).slice(0, CHAT_NAME_MAX), x: text, ts };
 }
 
-// keptLines normalises a list of entries to the lines this build would store,
-// bounded to the newest CHAT_STORE_MAX. An entry that is not a line is dropped.
+// keptLines normalises a list to the newest CHAT_STORE_MAX stored lines; an entry
+// that is not a line is dropped.
 function keptLines(list: unknown, now: number): StoredLine[] {
   const kept: StoredLine[] = [];
   for (const old of Array.isArray(list) ? list.slice(-CHAT_STORE_MAX) : []) {
@@ -110,9 +110,8 @@ export function chatStoreAppend(list: unknown, entry: unknown, now: number): Sto
   return kept.length > CHAT_STORE_MAX ? kept.slice(kept.length - CHAT_STORE_MAX) : kept;
 }
 
-// readDoc parses a stored value that is a document of this build's shape, or
-// answers null. The length bound is applied before the parse, so a value that is
-// not a document costs one comparison and not a parse of a megabyte.
+// readDoc parses a stored value into a document, or answers null. The length
+// bound comes before the parse, so a value that is not one costs no parse.
 function readDoc(raw: unknown): Record<string, unknown> | null {
   const text = typeof raw === 'string' ? raw : '';
   if (!text || text.length > CHAT_STORE_BYTES) return null;

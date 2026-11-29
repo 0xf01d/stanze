@@ -139,10 +139,9 @@ export type Top = { n: number; admins: string[]; by: string; sig: string };
 // prove it, cut at the step the page already holds.
 export type Proof = { claim: Top; chain: Link[] };
 
-// roleOf is the part of a step a chain link and an announced top share: the
-// counter in bounds, a role list of peer ids the signer is one of, and a
-// signature in the base64 shape. Null for anything that does not hold. One
-// reader, so a link and the step announced beside it are held to one rule.
+// roleOf is the part of a step a chain link and an announced top share, held to
+// one rule: the counter in bounds, a role list of peer ids the signer is one of,
+// and a signature in the base64 shape.
 function roleOf(obj: any): Top | null {
   if (!obj || typeof obj !== 'object') return null;
   const n = Number(obj.n);
@@ -156,8 +155,8 @@ function roleOf(obj: any): Top | null {
 }
 
 // linkOf is the shape of one link, checked before anything is remembered or
-// verified: the step itself, a fingerprint list the same length as its role
-// list, and the signer's key as base64. Null for anything that does not hold.
+// verified: the step, a fingerprint list the same length as its role list, and
+// the signer's key as base64.
 export function linkOf(obj: any): Link | null {
   const role = roleOf(obj);
   if (!role) return null;

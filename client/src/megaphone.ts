@@ -225,11 +225,10 @@ export type PodiumReach = { hears: boolean; heard: boolean };
 // it is the same number, so neither end can be widened by the other's claim.
 //
 // The seats are the one exemption (`inAudience`), and it is read on the
-// listener's end both
-// times because a seat is where the listener is: on `hears` it is this page's own
-// place, read off its own walker, which is the most trustworthy number in this
-// file; on `heard` it is the listener's claim, which the stage's page can only
-// believe. Believing it costs the stage nothing it was not already giving away —
+// listener's end both times because a seat is where the listener is: on `hears`
+// it is this page's own place, read off its own walker, which is the most
+// trustworthy number in this file; on `heard` it is the listener's claim, which
+// the stage's page can only believe. Believing it costs the stage nothing it was not already giving away —
 // before this bound the stage's voice reached every listener in the room at any
 // distance whatever place it claimed, and it still does, because the stage speaks
 // to the room. What the bound closes is the other direction: a listener's

@@ -151,10 +151,8 @@ export async function capVideoSender(sender, ceiling?: number) {
   }
 }
 
-// isCamSender answers whether one sender carries the camera: the raw track or
-// the track the drawn pipeline publishes from it. It is the one spelling of that
-// question, so a cap applied at the join and one applied on a quality change
-// can not disagree about which senders are the camera.
+// isCamSender answers whether one sender carries the camera: the raw track or the
+// track the drawn pipeline publishes from it.
 function isCamSender(sender, track, drawn): boolean {
   return !!sender.track && (sender.track === track || sender.track === drawn);
 }

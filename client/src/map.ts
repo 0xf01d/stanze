@@ -176,16 +176,14 @@ function scrollOf(layer: any): { sx: number; sy: number } {
   };
 }
 
-// dirOf is the folder of a file's own path, with its trailing slash; the root
-// folder is its own answer.
+// dirOf is the folder of a file's own path, with its trailing slash.
 function dirOf(path: string): string {
   return path.slice(0, path.lastIndexOf('/') + 1);
 }
 
-// beside resolves a path an author wrote against the folder of the file that
-// wrote it: an absolute path stays as it is, and one leading `./` is dropped so
-// the two halves join with one slash. It is the one spelling of that rule in
-// this file, so a tileset, a script and a `.wam`'s map all resolve alike.
+// beside joins an author's path to the folder of the file that wrote it: an
+// absolute path stays as it is and one leading `./` is dropped, so a tileset, a
+// script and a `.wam`'s map all resolve by one rule.
 function beside(path: string, base: string): string {
   return path.startsWith('/') ? path : base + path.replace(/^\.\//, '');
 }
