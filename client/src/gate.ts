@@ -1349,27 +1349,23 @@ export function refreshCodeCard(host, peer) {
 
 // paintState is the one place a tile says how far the link is. A ready link
 // reads unverified, in red, until its fingerprint is pinned; then the words go
-// away and the tile carries the guest's label and a green chip.
+// away and the tile carries the guest's label and a green chip. The two answers
+// — the data flag and the text — are one table read twice, so a state the flag
+// knows and the text does not can not be drawn.
+const STATE_WORD = {
+  ready: ['unverified', 'e2e unverified'],
+  failed: ['failed', 'e2e FAILED'],
+};
+
 export function paintState(peer) {
   if (!peer.tile) return;
   const badge = peer.tile.querySelector('.state');
   if (!badge) return;
   const known = peer.ready === 'ready' && pinState(peer) === 'known';
+  const [flag, text] = (known ? ['known', ''] : STATE_WORD[peer.ready]) || ['', peer.ready || ''];
   badge.hidden = known;
-  badge.dataset.e2e = known
-    ? 'known'
-    : peer.ready === 'ready'
-      ? 'unverified'
-      : peer.ready === 'failed'
-        ? 'failed'
-        : '';
-  badge.textContent = known
-    ? ''
-    : peer.ready === 'ready'
-      ? 'e2e unverified'
-      : peer.ready === 'failed'
-        ? 'e2e FAILED'
-        : peer.ready || '';
+  badge.dataset.e2e = flag;
+  badge.textContent = text;
 }
 
 // sealedCodePanel builds the code card of one guest: a heading, the six OpenMoji
