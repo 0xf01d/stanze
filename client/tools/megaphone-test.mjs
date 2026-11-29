@@ -64,6 +64,7 @@ fs.writeFileSync(
     `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
     `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
     `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
     `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
   ].join('\n'),
   'utf8',
@@ -77,6 +78,9 @@ execFileSync(
 
 const api = await import(bundleOut);
 const { presence, volume, proximity, zones } = api;
+// The rule itself, exported by the entry as its own namespace so the bound and the
+// predicate can be asked directly and not inferred from a fixture.
+const megaphone = api.megaphone;
 const state = api.clientState.state;
 
 process.on('exit', () => {
@@ -92,10 +96,15 @@ const MINE = '111111111111';
 const SPEAKER = '222222222222';
 const NEIGHBOUR = '333333333333';
 
-// A map corner each: (40,40) and (1200,900) are as far apart as a room gets, so
-// nothing below passes by being inside a conversation bubble.
+// A map corner each: (40,40) and (2400,1900) are as far apart as two parts of one
+// long room get, so nothing below passes by being inside a conversation bubble.
+// FLOOR is the front of the room: further than a bubble from the podium and inside
+// `megaphone.ts` SPEAKER_REACH, which is where a listener to a talk stands (#188).
+// FAR is the far corner and is outside that reach on purpose: it is the case the
+// issue is about.
 const PODIUM = { x: 40, y: 40 };
-const FAR = { x: 1200, y: 900 };
+const FAR = { x: 2400, y: 1900 };
+const FLOOR = { x: 520, y: 40 };
 const NEAR = { x: 40, y: 90 };
 
 // ------------------------------------------------------------------ the kind
@@ -189,9 +198,11 @@ state.deaf = false;
   const guest = peerFor(NEIGHBOUR, 100);
   const peers = [them, guest];
 
-  // The speaker is on the podium and this page is not: across the map, routed.
+  // The speaker is on the podium and this page is at the front of the room, well
+  // outside the bubble: the stage is heard at a distance, and since #188 that
+  // distance is a room. The far corner is checked on its own below.
   const onPodium = new Map([
-    [MINE, guestAt(FAR, [plain])],
+    [MINE, guestAt(FLOOR, [plain])],
     [SPEAKER, guestAt(PODIUM, [podium])],
   ]);
   const heard = judgeAll(MINE, onPodium);
@@ -219,6 +230,49 @@ state.deaf = false;
   });
   applyRoute(peers, notHeard.ids);
   check('and the presence module agrees it is out', presence.isRouted(SPEAKER) === false);
+}
+
+// -------------------------------------------------- #188: the place is a number
+// The reach above is a room. This block is the case the issue measured: the same
+// speaker zone, the same two pages, and a listener at the far corner of the map —
+// outside `megaphone.ts` SPEAKER_REACH. Before #188 the answer came from the zone
+// alone, so a page that sealed a frame naming a pixel inside a speaker rectangle
+// was heard from wherever it actually stood, with no distance and no shared area.
+// The bound is the listener's own place, so the far corner is `far`, and it is
+// `far` from both ends: a rule is one distance and not two opinions.
+{
+  peerFor(SPEAKER, 100);
+  const farPair = new Map([
+    [MINE, guestAt(FAR, [plain])],
+    [SPEAKER, guestAt(PODIUM, [podium])],
+  ]);
+  const far = judgeAll(MINE, farPair);
+  check('a stage claim across the map is not heard', !far.ids.includes(SPEAKER), {
+    heard: far.ids,
+    why: far.reason(SPEAKER),
+  });
+  check('and the word is a distance, not the megaphone', far.reason(SPEAKER) === 'far', {
+    why: far.reason(SPEAKER),
+  });
+  check('nothing is routed for it', presence.isRouted(SPEAKER) === false);
+  // The other end of the same pair: the page that claims the stage does not reach
+  // the far corner either, so the claim buys no voice across the room.
+  const fromStage = judgeAll(SPEAKER, farPair);
+  check('a stage does not reach the far corner in either direction', !fromStage.ids.includes(MINE), {
+    heard: fromStage.ids,
+    why: fromStage.reason(MINE),
+  });
+  // The bound itself, asked of the two places, so the number is pinned and not
+  // inferred from a fixture: one pixel past it is out, one pixel inside it is in.
+  const at = (x) => ({ at: { x, y: 0 }, zones: [], full: '' });
+  const edge = megaphone.SPEAKER_REACH;
+  check(
+    'the bound is the number it says it is, and it is a number',
+    Number.isSafeInteger(edge) && edge > proximity.BUBBLE,
+    { reach: edge, bubble: proximity.BUBBLE },
+  );
+  check('a pair at the bound is on the stage pair', megaphone.inStageEarshot(at(0), at(edge)) === true);
+  check('a pair one pixel past it is not', megaphone.inStageEarshot(at(0), at(edge + 1)) === false);
 }
 
 // --------------------------------------------- the podium does not hear back
@@ -267,7 +321,7 @@ state.deaf = false;
 {
   const them = peerFor(SPEAKER, 100);
   const before = new Map([
-    [MINE, guestAt(FAR, [plain])],
+    [MINE, guestAt(FLOOR, [plain])],
     [SPEAKER, guestAt(PODIUM, [podium])],
   ]);
   const on = judgeAll(MINE, before);
@@ -380,7 +434,7 @@ state.deaf = false;
 {
   const them = peerFor(SPEAKER, 40);
   const guests = new Map([
-    [MINE, guestAt(FAR, [plain])],
+    [MINE, guestAt(FLOOR, [plain])],
     [SPEAKER, guestAt(PODIUM, [podium])],
   ]);
   const answer = judgeAll(MINE, guests);
