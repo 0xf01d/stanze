@@ -43,7 +43,7 @@ module in `src` has no row yet.
 | [src/signaling.ts](src/signaling.ts) | 261 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 400 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 1446 | The room gate: the passphrase, the member list and the sealed claims. |
-| [src/claimchain.ts](src/claimchain.ts) | 460 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
+| [src/claimchain.ts](src/claimchain.ts) | 490 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
