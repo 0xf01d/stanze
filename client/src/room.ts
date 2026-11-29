@@ -28,12 +28,11 @@ import { b64d, b64e, cleanSealedName, pqModule, sealingAvailable } from './seale
 import { deviceNote, roomRoot, updatePinCount } from './identity.js';
 import { banLoad } from './bans.js';
 import { deriveRoomW, paintGate, passBudgetLoad, wipeIdentity } from './handshake.js';
-import { rootFingerprint, setRoot } from './gate.js';
+import { roomW, rootFingerprint, setRoot } from './gate.js';
 import { startSealedWorker } from './frame.js';
 import { ensureReady } from './wasm.js';
 import { asrStop, omniStop } from './asr.js';
 import { canary } from './audit.js';
-import { roomW } from './gate.js';
 import { applyImmersive } from './phone.js';
 import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
