@@ -17,7 +17,7 @@ const root = join(here, '..');
 const readmePath = join(root, 'README.md');
 const srcDir = join(root, 'src');
 
-const row = /^(\| \[src\/([^\]/]+)\]\(src\/[^)]+\) \| )(\d+)( \|.*)$/;
+const row = /^(\| \[src\/([^\]]+)\]\(src\/[^)]+\) \| )(\d+)( \|.*)$/;
 
 const countLines = (path) => {
   const text = readFileSync(path, 'utf8');
