@@ -31,6 +31,11 @@ const TARGET = { lines: 700, fn: 120, complexity: 20 };
 // 20, at target) and keeps only its line pin; scripthost.ts is 545 lines and
 // keeps only its function pin; asr.ts, boot.ts, lab.ts and room.ts each shed a
 // metric they no longer break.
+//
+// map.ts is the first module to leave this list by the refactor rather than by
+// the measurement: its pins were the whole-module ceiling standing in for one
+// function, and #209 split that function. The pins below are re-measured after
+// the split, not inherited from it.
 const PINS = {
   // lines: files a 700-line ceiling would red on arrival.
   // fn: the worst function in the module, when it is over 120 lines.
@@ -38,7 +43,12 @@ const PINS = {
   'src/look.ts': { lines: 2100, fn: 220, complexity: 35 },
   'src/roomworld.ts': { lines: 1175, fn: 255, complexity: 50 },
   'src/asr.ts': { lines: 1090, fn: 320 },
-  'src/map.ts': { lines: 990, fn: 365, complexity: 105 },
+  // The split took `loadWorld` from complexity 100 in 343 lines to 17 in 74, and
+  // the function pin went with it: nothing in map.ts is over 120 lines now (the
+  // worst is 42), so that metric is retired rather than inherited. Complexity
+  // falls 105 to 35 on the module's own new worst — `wamZones` at 30, which is
+  // #209's next one and not this refactor's to fix.
+  'src/map.ts': { lines: 980, complexity: 35 },
   'src/files.ts': { lines: 980, complexity: 30 },
   'src/fawkes.ts': { lines: 925, fn: 220, complexity: 35 },
   'src/boot.ts': { lines: 905 },
