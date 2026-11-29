@@ -69,7 +69,10 @@ const pads = listFromSource('PAD_NAMES');
 const fetched = [...names, ...pads];
 
 // The extensions the page will ask for, in `pickSfxExt`'s order of preference.
-const EXTS = ['ogg', 'webm', 'mp3'];
+// It is `SFX_TYPES` in sfx.ts read out of the source: two containers, and no
+// third. `client/tools/sfx-ext-test.mjs` reads the same table and is the test
+// that says two is the whole set; this one says every name has each of them.
+const EXTS = ['ogg', 'webm'];
 
 const files = readdirSync(dir);
 const byBase = new Map();
