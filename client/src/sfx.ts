@@ -216,10 +216,7 @@ export function setSounds(on) {
   const box = $('sounds');
   if (box) box.checked = on;
   if (!on) {
-    if (state.sfxSource) {
-      stopQuietly(state.sfxSource);
-      state.sfxSource = null;
-    }
+    stopSfx();
     // Cut the pad but keep the wish for it.
     const wanted = state.lostWanted;
     stopLost();
