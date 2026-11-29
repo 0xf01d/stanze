@@ -948,38 +948,33 @@ function sealedAlarms() {
   return out;
 }
 
+// SELF_CHECKS is the ten answers of the crypto self test: the label the panel
+// prints, the field of `state.wasmTest` it reads, and the word a failure shows.
+// Only the failing rows are ever printed, so this table is the failure list, and
+// `wasmTestOk` — the whole test — is read off the same keys rather than spelled a
+// second time.
+const SELF_CHECKS = [
+  ['sas ', 'sasMatch', 'no'],
+  ['confirm ', 'confirm', 'no'],
+  ['open ', 'open', 'no'],
+  ['padding ', 'pad', 'BROKEN'],
+  ['wrong key ', 'wrongKeyRefused', 'OPENED'],
+  ['identity ', 'idSign', 'BROKEN'],
+  ['unsigned ', 'idUnsigned', 'ACCEPTED'],
+  ['fingerprint ', 'idFp', 'BROKEN'],
+  ['room key ', 'passGood', 'BROKEN'],
+  ['wrong key ', 'passBad', 'ACCEPTED'],
+] as const;
+
 function wasmTestOk(wt) {
-  return !!(
-    wt.sasMatch &&
-    wt.confirm &&
-    wt.open &&
-    wt.wrongKeyRefused &&
-    wt.idSign &&
-    wt.idUnsigned &&
-    wt.idFp &&
-    wt.pad &&
-    wt.passGood &&
-    wt.passBad
-  );
+  return SELF_CHECKS.every(([, key]) => !!wt[key]);
 }
 
 // wasmTestFaults lists only the failed checks; the whole list belongs in the test
 // output, not on a screen a guest reads during a call.
 function wasmTestFaults(wt) {
-  const bad = [
-    ['sas ', wt.sasMatch ? 'match' : 'no', !!wt.sasMatch],
-    ['confirm ', wt.confirm ? 'ok' : 'no', !!wt.confirm],
-    ['open ', wt.open ? 'ok' : 'no', !!wt.open],
-    ['padding ', wt.pad ? 'ok' : 'BROKEN', !!wt.pad],
-    ['wrong key ', wt.wrongKeyRefused ? 'refused' : 'OPENED', !!wt.wrongKeyRefused],
-    ['identity ', wt.idSign ? 'signs' : 'BROKEN', !!wt.idSign],
-    ['unsigned ', wt.idUnsigned ? 'refused' : 'ACCEPTED', !!wt.idUnsigned],
-    ['fingerprint ', wt.idFp ? 'ok' : 'BROKEN', !!wt.idFp],
-    ['room key ', wt.passGood ? 'ok' : 'BROKEN', !!wt.passGood],
-    ['wrong key ', wt.passBad ? 'refused' : 'ACCEPTED', !!wt.passBad],
-  ];
   const out = [['', 'FAIL', false]];
-  for (const b of bad) if (!b[2]) out.push(b);
+  for (const [label, key, word] of SELF_CHECKS) if (!wt[key]) out.push([label, word, false]);
   return out;
 }
 
@@ -992,7 +987,10 @@ function sealedCards() {
   const seal = [
     ['media ', available ? 'sealed, every frame' : 'NO SEALING, no media is sent', available],
   ];
-  if (wt) seal.push(['self test ', wasmTestOk(wt) ? 'pass' : 'FAIL', wasmTestOk(wt)]);
+  if (wt) {
+    const ok = wasmTestOk(wt);
+    seal.push(['self test ', ok ? 'pass' : 'FAIL', ok]);
+  }
   out.push(statsRow('crypto', seal));
 
   let refused = 0;
