@@ -4,6 +4,12 @@
  on each map of each room.
 */
 
+// The cell a place is in: `path.ts`'s, because a place is judged against the map's
+// own grid and a second spelling of "which cell" is a second answer to a question
+// the walk itself asks.
+import { cellAt } from './path.js';
+import type { Nav } from './path.js';
+
 // ---------------------------------------------------------------- preferences
 // Small strings under a rooms. prefix: name, room, devices, denoise, and
 // each peer's volume under its key fingerprint. A storage that throws keeps nothing.
@@ -147,5 +153,46 @@ export function placeDrop(room: unknown, part: unknown) {
 export function placeDropRoom(room: unknown) {
   const id = typeof room === 'string' ? room : '';
   if (!id) return;
-  for (const key of keys(PLACE_PREFIX + id + '.')) placeDrop(id, key.slice(PLACE_PREFIX.length + id.length + 1));
+  for (const key of keys(PLACE_PREFIX + id + '.'))
+    placeDrop(id, key.slice(PLACE_PREFIX.length + id.length + 1));
+}
+
+// PlaceKeeper is the writer of one page's place: the room, map and cell it last
+// wrote, and the two calls the landing and the world tick make. It is an object and
+// not module state so a caller holds the only copy.
+export type PlaceKeeper = {
+  save(room: unknown, part: unknown, nav: Nav | null, x: number, y: number): void;
+  seed(room: unknown, part: unknown, x: number, y: number): void;
+};
+
+// placeKeeper is the one writer of the stored place. A save is compared by cell and
+// not by pixel: a walk is 30 frames a second, and the place a reload needs is the
+// cell the guest stands in, so a guest that crosses a tile writes once and a guest
+// that stands still writes nothing at all. `seed` is the write a fresh map owes, and
+// it forgets the last one first: a page that lands a guest owns the place it landed
+// on, whether that is the spawn, the saved place or the fallback from a wall drawn
+// over it, and the map under its feet is a new one either way.
+export function placeKeeper(): PlaceKeeper {
+  let key = '';
+  let cx = Number.NaN;
+  let cy = Number.NaN;
+  return {
+    save(room, part, nav, x, y) {
+      if (!nav) return;
+      const at = cellAt(nav, x, y);
+      const next = placeKey(room, part);
+      if (!next) return;
+      if (next === key && at.cx === cx && at.cy === cy) return;
+      key = next;
+      cx = at.cx;
+      cy = at.cy;
+      placeSave(room, part, x, y);
+    },
+    seed(room, part, x, y) {
+      key = '';
+      cx = Number.NaN;
+      cy = Number.NaN;
+      placeSave(room, part, x, y);
+    },
+  };
 }
