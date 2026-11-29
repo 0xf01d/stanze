@@ -477,16 +477,26 @@ export function statusLine(peerId: string, now: number): string {
   return idleNow(peerId, now) ? 'idle' : '';
 }
 
-// paintPresence draws the one line.
+// paintPresence draws the one line. It is called on the world tick, five times a
+// second and for the whole of a session, so every write here is compared first:
+// an unchanged word costs no DOM write at all (#173). The comparison is per
+// node and not one flag for the line, because the room count, the names and the
+// talks note change on different events and a flag would repaint all three for
+// any of them. What this does NOT skip is the walk: `statusLine` is asked on
+// every call, so a guest going idle on this page's own clock still turns up in
+// the line on the tick it happened.
+function putText(node: HTMLElement, text: string) {
+  if (node.textContent !== text) node.textContent = text;
+  if (node.title !== text) node.title = text;
+}
+
 export function paintPresence() {
   const room = $('presence-room') as HTMLElement | null;
   const near = $('presence-near') as HTMLElement | null;
   const via = $('presence-via') as HTMLElement | null;
   if (!room || !near) return;
   const total = state.peers.size;
-  room.textContent = total
-    ? 'room: ' + total + ' other' + (total === 1 ? '' : 's')
-    : 'room: you alone';
+  putText(room, total ? 'room: ' + total + ' other' + (total === 1 ? '' : 's') : 'room: you alone');
   const mine: string[] = [];
   const theirs: string[] = [];
   for (const id of [...routed.keys()].sort()) {
@@ -512,16 +522,15 @@ export function paintPresence() {
     }
     if (list.length) theirs.push(name + ' with ' + list.join(', '));
   }
-  near.textContent = mine.length
-    ? 'hearing: ' + mine.join(' · ')
-    : 'hearing: nobody, walk closer or into an area';
   // The line is cut with an ellipsis rather than wrapped, so the box never grows
   // and the column below it never moves. The whole sentence stays on the title.
-  near.title = near.textContent;
-  room.title = room.textContent;
+  putText(
+    near,
+    mine.length ? 'hearing: ' + mine.join(' · ') : 'hearing: nobody, walk closer or into an area',
+  );
   if (via) {
-    via.textContent = theirs.length ? 'also: ' + theirs.join('; ') : '';
-    via.title = via.textContent;
-    via.hidden = !theirs.length;
+    putText(via, theirs.length ? 'also: ' + theirs.join('; ') : '');
+    const hidden = !theirs.length;
+    if (via.hidden !== hidden) via.hidden = hidden;
   }
 }

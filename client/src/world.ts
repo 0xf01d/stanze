@@ -107,6 +107,10 @@ export const HALO_RY = 4;
 
 // The four facings, in the order a position frame carries them.
 export const DIR = ['down', 'left', 'right', 'up'];
+// The name tag's font, and the one `measureText` is asked with. It is a
+// constant, so a label's width is a property of the label and not of the frame
+// (#173): `labelWidth` below keeps it.
+const LABEL_FONT = '8px sans-serif';
 
 // One character sheet: the cell size, and per facing the column of the idle
 // cell and the columns of the walk cycle, in the sheet's own row order or in
@@ -545,6 +549,13 @@ export class WorldView {
   // ctx, scale and the camera are read by the browser test, which judges a
   // pixel of this canvas against the map under it; nothing else reads them.
   ctx: CanvasRenderingContext2D;
+  // widths is the name tag's cache: label -> the box width the last
+  // `measureText` answered for it (#173). A width depends on the label and the
+  // font, and the font is constant, so an entry only goes stale when its own
+  // label changes — which is a new key, not an invalidation. A page that has
+  // drew a name once asks the shaper nothing more for it, however many frames
+  // go by.
+  private widths = new Map<string, number>();
   private held = new Set<string>();
   private dirty = true;
   private raf = 0;
@@ -1124,22 +1135,43 @@ export class WorldView {
       );
     }
     ctx.setTransform(this.scale, 0, 0, this.scale, -this.camX, -this.camY);
+    // The name tag's three context properties are the same for every guest on
+    // every repaint — an 8 px sans label, centred, sitting on its baseline — so
+    // they are written once here instead of once per avatar (#173). `font` is
+    // also the one thing `measureText` reads, which is what makes the width
+    // cache below valid across repaints.
+    ctx.font = LABEL_FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
     // The sort is by foot line, and the overhead paint goes between the guests:
     // the band of a map row is drawn before the first guest whose foot line has
     // left that row, so a plant covers the guest behind it and never the guest
     // standing in front of it. A guest's foot line is its `y`: that is the
     // bottom of the cell, which is where the feet are drawn (CHAR_ORIGIN_Y).
     // With no overhead layer one plain loop runs.
-    const list = [...this.avatars.values()]
-      .filter(
-        (one) =>
-          one.x + CHAR_W >= view.x0 &&
-          one.x - CHAR_W <= view.x1 &&
-          one.y >= view.y0 &&
-          one.y - CHAR_H <= view.y1,
-      )
-      .sort((a, b) => a.y - b.y || (a.id < b.id ? -1 : 1));
+    const list = [...this.avatars.values()].filter(
+      (one) =>
+        one.x + CHAR_W >= view.x0 &&
+        one.x - CHAR_W <= view.x1 &&
+        one.y >= view.y0 &&
+        one.y - CHAR_H <= view.y1,
+    );
     const above = this.world.above;
+    // One sort either way (#173). With no overhead layer the foot line is the
+    // whole of the order. With one, the band is the first key and the foot line
+    // the second: `cover` is monotone non-decreasing in `y` (a floor of an
+    // increasing function, clamped to the map's last band), so this orders by
+    // exactly the key (foot line, id) did — it just asks `cover` while it
+    // compares instead of building a Map for a second, stable no-op sort over
+    // the answer. The clamp only merges guests into the last band, where the
+    // foot line and the id still decide. `bands-test.mjs` pins both orders
+    // against the two-pass one this replaces, and that no Map is built.
+    const cover = above ? (one: Avatar) => above.cover(one.x, one.y, CHAR_H, HALO_RY) : null;
+    list.sort(
+      cover
+        ? (a, b) => cover(a) - cover(b) || a.y - b.y || (a.id < b.id ? -1 : 1)
+        : (a, b) => a.y - b.y || (a.id < b.id ? -1 : 1),
+    );
     if (!above) {
       for (const one of list) this.drawAvatar(one);
     } else {
@@ -1171,25 +1203,17 @@ export class WorldView {
           band++;
         }
       };
-      // A guest is drawn before the band its sprite ends in, so the overhead
-      // paint goes down first and the guest lands on top of whatever it stands
-      // in front of. Sorting by the foot cannot say this: two guests in one band
-      // at different foot lines still have to be on the same side of the band
-      // between them. Band by band, then by foot line, is what a guest sees.
-      // The band is worked out once per guest, not once per comparison.
-      const where = new Map<Avatar, number>();
-      for (const one of list) where.set(one, above.cover(one.x, one.y, CHAR_H, HALO_RY));
-      // One sort, and it only decides the band. `list` arrives sorted by
-      // (foot line, id) and `cover` is monotone non-decreasing in the foot line
-      // — a floor of an increasing function, clamped to the map's last band —
-      // so a stable sort by band alone leaves the same order as sorting by
-      // (band, foot line, id) from scratch, which is what the second sort here
-      // used to re-decide (#173). Array#sort is stable, so the tie break inside
-      // a band is the foot line the first sort already settled. The clamp only
-      // merges guests into the last band, where they stay in foot line order.
-      const ordered = [...list].sort((a, b) => (where.get(a) as number) - (where.get(b) as number));
-      for (const one of ordered) {
-        flush(where.get(one) as number);
+      // The list already arrives in the order a guest sees: band, foot line, id.
+      // It used to be sorted twice — by foot line, then a Map of `cover` per
+      // guest and a second sort by band over that Map — and both passes decided
+      // the same order, so the second one could not change the picture (#173).
+      // `flush` still walks a band at a time down the map: `cover` is
+      // non-decreasing along the list, so the bands are copied in map order and
+      // never twice.
+      for (const one of list) {
+        // A list with no overhead layer never reaches here, so `cover` is a
+        // function at every step of this loop.
+        flush((cover as (one: Avatar) => number)(one));
         this.drawAvatar(one);
       }
       // The bands of the map, and not one more. `above.row(0, heightPx) + 1` is
@@ -1229,9 +1253,15 @@ export class WorldView {
     const dx = Math.round(one.x - CHAR_W / 2);
     const dy = Math.round(one.y - CHAR_ORIGIN_Y);
     // A guest this page is not in a conversation with is drawn grey: the media
-    // is not routed and the map says so without a word.
+    // is not routed and the map says so without a word. Of the pass's four text
+    // properties this is the only one that depends on the avatar, so it is not
+    // hoisted with them — but the reset is: the tag under a grey sprite is drawn
+    // unfiltered, so a grey guest writes the filter before its sprite and `none`
+    // after it, and a guest this page can hear writes neither. The pass always
+    // ends clear, so nothing is left for the next guest to reset (#173).
     const heard = one.local || this.near.has(one.id);
-    if (!heard) ctx.filter = 'grayscale(1) brightness(0.72)';
+    const grey = !heard;
+    if (grey) ctx.filter = 'grayscale(1) brightness(0.72)';
     if (one.local) {
       // A soft disc under the foot: this one is you.
       ctx.globalAlpha = 0.35;
@@ -1252,15 +1282,14 @@ export class WorldView {
       sheet.cellW,
       sheet.cellH,
     );
-    ctx.filter = 'none';
+    if (grey) ctx.filter = 'none';
     // The name is drawn in map pixels, so it scales with the avatar and never
-    // blurs differently from it.
+    // blurs differently from it. The font, the alignment and the baseline were
+    // set once for the whole pass in `draw`; the width is asked of the shaper
+    // once per label and kept (#173).
     const label = String(one.name || '').trim() || String(one.id || '').slice(0, 6);
-    ctx.font = '8px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
     const top = dy - 2;
-    const wide = Math.ceil(ctx.measureText(label).width) + 4;
+    const wide = this.labelWidth(label);
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = '#000000';
     ctx.fillRect(Math.round(one.x - wide / 2), top - 9, wide, 9);
@@ -1287,6 +1316,20 @@ export class WorldView {
       ctx.fillStyle = statusColour(one.status);
       ctx.fillRect(Math.round(one.x - wide / 2) - 13, top - 8, 5, 5);
     }
+  }
+
+  // labelWidth is the width of a name tag's box: the shaper's answer for the
+  // label, rounded up, plus the four pixels of padding on either side. `font` is
+  // a constant set once per pass, so the width is a function of the label alone
+  // and is kept the first time it is asked. A rename is a new label and so a new
+  // key; nothing has to invalidate an old one, and a guest that walks off the
+  // map keeps its four bytes.
+  private labelWidth(label: string): number {
+    const known = this.widths.get(label);
+    if (known !== undefined) return known;
+    const wide = Math.ceil(this.ctx.measureText(label).width) + 4;
+    this.widths.set(label, wide);
+    return wide;
   }
 
   // debug hands the map and the view to the browser test, so a pixel of the
