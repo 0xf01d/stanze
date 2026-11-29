@@ -12,8 +12,8 @@ import { scriptURL, withScriptSink } from './trust.js';
 import { drawFawkes } from './fawkes.js';
 import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } from './backdrop.js';
 
-// The lookOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The lookOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const lookOwn = {
   freezeSource: null as HTMLCanvasElement | null, // a copy of the frozen picture, drawn into the canvas again
   freezeTimer: null as number | null, // redraws the frozen canvas so late peers get a frame

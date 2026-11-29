@@ -16,8 +16,8 @@ import {
 } from './sealed.js';
 import { deviceWord, pinState } from './identity.js';
 
-// The statsOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The statsOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 // One second of the stats graph.
 type StatsSample = { down: number; rtt: number | null; loss: number | null };
 

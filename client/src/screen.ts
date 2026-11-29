@@ -12,8 +12,8 @@ import { resumeAudio, sendState, updateButtons } from './audio.js';
 import { sealingAvailable } from './sealed.js';
 import { attach } from './devices.js';
 
-// The screenOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The screenOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const screenOwn = {
   screenSource: null as unknown as MediaStreamAudioSourceNode | null,
 };

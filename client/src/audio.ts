@@ -14,8 +14,8 @@ import { forEachReachable, reachable } from './sealed.js';
 import { statusLive, statusMark } from './status.js';
 import { scriptURL } from './trust.js';
 
-// The micOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The micOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const micOwn = {
   denoiseFeId: 0 as number, // worker lane of the microphone filter when FastEnhancer owns it
   feStats: new Map<number, { frames: number; dropped: number; ms: number }>(),

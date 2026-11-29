@@ -9,8 +9,8 @@ import { deviceNote, ensureIdentity } from './identity.js';
 import { padRoundTripOk } from './seal.js';
 import { scriptURL } from './trust.js';
 
-// The wasmOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The wasmOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const wasmOwn = {
   wasmOk: false, // /pq.wasm loaded and the self test passed once
 };

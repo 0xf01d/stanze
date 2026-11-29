@@ -6,8 +6,8 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { waterReset, waterTick } from './water.js';
 
-// The clockOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The clockOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const clockOwn = {
   callTimer: null as number | null,
 };

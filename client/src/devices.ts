@@ -34,8 +34,8 @@ import { playSfx } from './sfx.js';
 import { pairLabel, sealingAvailable } from './sealed.js';
 import { paintMenuChoice } from './menu.js';
 
-// The devOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The devOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const devOwn = {
   micBeforeDeaf: false, // the microphone state to restore when deaf mode ends
   micAway: false, // the tab mute is in force, and the return turns it back on

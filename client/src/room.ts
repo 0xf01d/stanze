@@ -39,8 +39,8 @@ import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
 import { clearChat, chatRestore } from './chat.js';
 
-// The roomOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The roomOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const roomOwn = {
   warmed: false, // the module is loaded and the room key derived
 };

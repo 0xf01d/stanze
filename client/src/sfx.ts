@@ -7,8 +7,8 @@ import { state } from './state.js';
 import { disconnectQuietly, clamp, say, stopQuietly } from './util.js';
 import { newAudioCtx } from './audio.js';
 
-// The sfxOwn object is this module's own: each field here was read by no
-// other module, so it is a local variable that used to live in the page state.
+// The sfxOwn object is this module's own: no other module reads a field of it,
+// so it lives here and not in the page state.
 const sfxOwn = {
   lostSource: null as unknown as AudioBufferSourceNode | null, // the loop that plays while the socket is down
   lostGain: null as unknown as GainNode | null,
