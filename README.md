@@ -262,9 +262,19 @@ appears in a path or a query.
   with `sealed-only`, which only a page from before this change can send.
 - **Fixed sizes.** Every sealed payload is padded to 128, 512, 2048 or 8192 bytes,
   or a whole multiple of 8192, before it is sealed, so the frame size does not
-  say whether a chat line or a file offer went by. 128 is the floor because a
-  short frame — a hand raise, a name, a one-word chat — is the commonest on the
-  wire and the one a 512 floor made three times too big.
+  name what was sent. 128 is the floor because a short frame — a hand raise, a
+  name, a one-word chat — is the commonest on the wire and the one a 512 floor
+  made three times too big. The floor has a price and it is a known one: on 512
+  the relay saw a single size for every application frame, and on 128 it sees two
+  classes — short (a hand raise, a name, a file accept, a chat line up to 71
+  characters, a host candidate, a four-id talks frame) and long (a server-reflexive
+  candidate, a long chat, a sixteen-id talks frame, a state frame, a long
+  recogniser line). A relay can therefore tell a hand raise from a paragraph. That
+  is accepted as the cost of the three-times cut on the traffic a room actually
+  sends, and it is a property of the relay's view alone: no other observer gains
+  anything, and the position channel is not part of this trade, because position
+  frames ride each pair's own data channel and never reach the relay at all.
+  Within a class no kind can be named.
 - **Short code.** Both sides show the same 13-character code and six emoji per
   tile, for comparison over the call, next to a fingerprint badge that reads
   `verified N of M`.
