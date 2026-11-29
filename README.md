@@ -60,7 +60,10 @@ page, so nothing of a real room is in the pictures.
   be held outside until that page lets it in, and the page holding the door can
   open the room to everybody at once. The right moves to the oldest guest still
   inside if its holder leaves, so a room is never shut with nobody able to open
-  it.
+  it. The switch reaches the room as a seat like every other decision: shutting
+  it announces the seat the door hangs on, and a guest that knocks at the shut
+  door is announced held before the room is told it knocked, so no page has to
+  guess the door from a switch that never heard it move.
 - **A passphrase that can change.** The value the lobby holds becomes a gate the
   members carry, so an admin can set or change it during the call. The change is
   one sealed commit per pair with a counter; a pair that is already open keeps
@@ -307,6 +310,7 @@ Server to client:
 | `peer-joined`, `peer-left` | `peer`, `from` |
 | `ice` | `ice[]`: the credential for the pair the request named. One per connection, in the TURN REST form |
 | `admit` | `admit`: `right` (the page that may admit), `of` (one guest), `in` (whether that guest may speak). One frame per seat and never a list, so the record reaches the guests without a roster |
+| `admit` | `admit`: `right` (the page that may admit), `of` (one guest), `in` (whether that guest may speak). One frame per seat and never a list, so the record reaches the guests without a roster. A switch that moves the door announces a seat too: the seat the door hangs on when it shuts, and every seat it lets in when it opens. A guest that knocks at a shut door is announced in `in: false` before `peer-joined`, so the record speaks before the knock |
 | `enc` | `from`, `b` (forwarded verbatim) |
 | `error`, `pong` | `code` / – |
 
