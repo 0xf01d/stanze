@@ -114,6 +114,13 @@ function routeBy(selfId, guests, peers) {
     if (client.presence.isRouted(peer.id) !== heard.has(peer.id))
       client.presence.setRouted(peer.id, heard.has(peer.id));
   }
+  // The stage's outward half, on the same judgement. `roomworld.ts` `step` makes
+  // these two calls in this order, so a test that only made the first would be
+  // measuring a page that does not exist. The guard is for a run against the tree
+  // before this change, where the answer does not exist yet: the podium checks
+  // below then fail on their own terms instead of crashing on a missing name.
+  if (typeof rule.voiceIds === 'function' && client.presence.setVoiceReach)
+    client.presence.setVoiceReach(rule.voiceIds());
   return heard;
 }
 
@@ -350,6 +357,60 @@ const ELSEWHERE = { x: 1200, y: 40 };
     'the same guest off the stage carries no kind at all',
     !after.has(OTHER) && sent(peer, 'audio') === 'none' && sent(peer, 'video') === 'none',
     { audio: sent(peer, 'audio'), video: sent(peer, 'video'), routed: client.presence.isRouted(OTHER) },
+  );
+}
+
+// ---- the podium from the stage's own side: the voice crosses, nothing else
+// This is the half the block above does not reach. `hearsSpeaker` reads `them`
+// only, so the page standing on the stage judges the same pair 'far' and routes
+// nothing — the reach goes outward from the stage and the stage gains no
+// audience. Gating the voice on `isRouted` alone therefore left the talk with no
+// track on the far end, which is a worse bug than the one this file was written
+// for: a talk nobody can hear. The stage's outward half is `voiceIds`, and what
+// this block pins is that it opens the microphone and nothing else, so a talk is
+// heard and still not seen and the stage still hears nothing back.
+{
+  const peer = wired(OTHER);
+  state.micTrack = track('audio');
+  state.camTrack = track('video');
+  state.outStream = {
+    getTracks: () => [state.micTrack, state.camTrack],
+    getVideoTracks: () => [state.camTrack],
+  };
+  // This page is on the stage; the guest is a listener across the room.
+  const guests = new Map([
+    [MINE, guestAt(PODIUM, [stage])],
+    [OTHER, guestAt(ACROSS, [lobby])],
+  ]);
+  client.presence.setRouted(OTHER, false);
+  const heard = routeBy(MINE, guests, [peer]);
+  await settle();
+  check(
+    'the stage itself routes nothing: the audience is what hears it',
+    !heard.has(OTHER) && client.presence.isRouted(OTHER) === false,
+    { heard: heard.has(OTHER), routed: client.presence.isRouted(OTHER) },
+  );
+  check(
+    'and the talk still carries the voice, so the audience has something to play',
+    sent(peer, 'audio') === 'audio',
+    { audio: sent(peer, 'audio') },
+  );
+  check(
+    'the stage offers no picture and no screen on that pair',
+    sent(peer, 'video') === 'none' && sent(peer, 'screen') === 'none',
+    { video: sent(peer, 'video'), screen: sent(peer, 'screen') },
+  );
+
+  // A guest this page is not on a stage for gets nothing at all: the outward
+  // half is the stage, not a second route for everybody.
+  const away = wired('333333333333');
+  state.peers.set('333333333333', away);
+  const off = routeBy(MINE, new Map([[MINE, guestAt(PODIUM, [lobby])], ['333333333333', guestAt(ACROSS, [yard])]]), [away]);
+  await settle();
+  check(
+    'off the stage the same page carries no voice to a stranger',
+    !off.has('333333333333') && sent(away, 'audio') === 'none',
+    { routed: client.presence.isRouted('333333333333'), audio: sent(away, 'audio') },
   );
 }
 

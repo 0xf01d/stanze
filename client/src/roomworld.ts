@@ -65,10 +65,12 @@ import { layoutStage, ownTile, paintRowPart, paintStatusFor, rowOf } from './til
 import { updateCount } from './host.js';
 import { statusMark, statusOf } from './status.js';
 import {
+  forgetVoiceReach,
   isRouted,
   paintPresence,
   proxNote,
   setRouted,
+  setVoiceReach,
   stageLayoutSoon,
   statusHook,
 } from './presence.js';
@@ -608,6 +610,9 @@ export function worldLeave(keep = false) {
   // for the old map finds nobody.
   if (host) host.close();
   host = null;
+  // The stage of the old map goes with it: a voice reachable there must not still
+  // be reachable in the next room.
+  forgetVoiceReach();
   playerReset();
   // A hold and an offer belong to the map that took them: the keys come back and
   // the button goes away with the room, so a guest who walks out of a map is not
@@ -1113,6 +1118,11 @@ function step() {
   const changed = next.length !== near.length || next.some((id, i) => id !== near[i]);
   near = next;
   worldStats.near = next.length;
+  // The stage's outward half, from the same judgement: a pair the rule routes
+  // only from the far end because this page stands on a speaker zone still has to
+  // carry the voice, or the audience would hold a pair with no track on it. It is
+  // the voice alone — the camera and the screen stay on the route.
+  setVoiceReach(proximity.voiceIds());
   route(peers, next);
   // The proximity decision as one log line, at most every 1.5 s: the own
   // place, every remote place, the area the own guest stands in, and the pairs
