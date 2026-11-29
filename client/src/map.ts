@@ -410,11 +410,10 @@ function ellipseRects(obj: any): { x: number; y: number; w: number; h: number }[
 }
 
 // propertyBag reads the property bag of one map object or .wam area by its
-// author words,
-// never by a property: Tiled writes an area as a rectangle beside an L, so a
-// word of this code is also a property name of a map. `personal` is the one bit
-// WorkAdventure marks by the type of its property rather than by a name, so the
-// type is the only place a desk is written.
+// author words, never by a property: Tiled writes an area as a rectangle beside
+// an L, so a word of this code is also a property name of a map. `personal` is
+// the one bit WorkAdventure marks by the type of its property rather than by a
+// name, so the type is the only place a desk is written.
 function propertyBag(obj: any): { bag: Record<string, any>; personal: boolean } {
   const bag: Record<string, any> = {};
   let personal = false;

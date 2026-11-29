@@ -228,11 +228,10 @@ export type PodiumReach = { hears: boolean; heard: boolean };
 // listener's end both times because a seat is where the listener is: on `hears`
 // it is this page's own place, read off its own walker, which is the most
 // trustworthy number in this file; on `heard` it is the listener's claim, which
-// the stage's page can only believe. Believing it costs the stage nothing it was not already giving away —
-// before this bound the stage's voice reached every listener in the room at any
-// distance whatever place it claimed, and it still does, because the stage speaks
-// to the room. What the bound closes is the other direction: a listener's
-// microphone. Nobody's claim of a seat ever gets a page heard by the room.
+// the stage's page can only believe. Believing it costs the stage nothing it was
+// not already giving away — the stage speaks to the room either way. What the
+// bound closes is the other direction: a listener's microphone. Nobody's claim
+// of a seat ever gets a page heard by the room.
 export function podiumReach(mine: Place | null, them: Place | null): PodiumReach {
   if (silentPlace(mine) || silentPlace(them)) return { hears: false, heard: false };
   const here = onPodium(mine);
