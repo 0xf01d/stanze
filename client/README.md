@@ -99,7 +99,7 @@ module in `src` has no row yet.
 | [src/uiapi.ts](src/uiapi.ts) | 359 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/chatstore.ts](src/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 | [src/roomworld.ts](src/roomworld.ts) | 1834 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
-| [src/presence.ts](src/presence.ts) | 460 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/presence.ts](src/presence.ts) | 471 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/sidepanel.ts](src/sidepanel.ts) | 347 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/status.ts](src/status.ts) | 205 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
@@ -109,7 +109,7 @@ module in `src` has no row yet.
 | [src/fawkes.ts](src/fawkes.ts) | 1097 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2596 | The drawn camera: the face mesh, the masks and the custom effect. |
 | [src/devices.ts](src/devices.ts) | 921 | The device pickers of the join card and the toolbar. |
-| [src/files.ts](src/files.ts) | 1097 | File offers and the data channel that carries the bytes. |
+| [src/files.ts](src/files.ts) | 1154 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory
 
@@ -124,6 +124,7 @@ module in `src` has no row yet.
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
 | [tools/derive-room-test.mjs](tools/derive-room-test.mjs) | Pins the room key derivation: the call returns to the page at once while a worker derives, the worker answer equals the synchronous `roomW`, and a superseded derivation never installs its scalar. |
+| [tools/file-offer-cap-test.mjs](tools/file-offer-cap-test.mjs) | Pins the two caps on held inbound file offers, per peer and for the page: N+1 offers keep the first few and add no row past them, and an honest offer still arrives while others wait. |
 
 ## Checks
 

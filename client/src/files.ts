@@ -377,6 +377,59 @@ export function fileOnMessage(peer, msg) {
   }
 }
 
+// A held offer is the cheapest thing a peer can leave on this page: one sealed
+// frame, one record in `filesIn`, one row in the chat log. Every field of the
+// offer is bounded above; the count was not. A fresh `x` on every frame means
+// the dedupe below never fires, and nothing ever cancels an offer that is not
+// accepted (`fileArmIn` is armed on accept), so a peer in a loop grew the map
+// and the log for as long as it cared to keep sending.
+//
+// These are the bounds that were missing, and they are the two the rest of the
+// tree uses: FILE_IN_PEER offers one peer may leave held, FILE_IN_MAX over the
+// whole page, because a room of guests must not get five times the allowance and
+// one peer must not take the whole of it. The numbers are small on purpose: a
+// guest sends a picture and maybe another, not a folder, and each held record is
+// a row somebody is meant to read.
+//
+// Over a cap the *new* offer is refused and the oldest are kept. Dropping the
+// oldest is the cheaper rule and the worse one: a flood would then evict the
+// offers a guest is reading and may be about to accept, so the attacker would
+// take the slots and the rows both, and an honest offer already on screen would
+// disappear under a stranger's traffic. A refusal keeps what the guest can see
+// stable, costs an honest sender nothing it can not send again once the guest
+// has answered one, and is checked before any record or row exists - which is
+// the whole point, since the row is half of what the flood was growing.
+const FILE_IN_PEER = 4;
+const FILE_IN_MAX = 12;
+
+// Offers this page refused for want of room. A refusal is silent, like every
+// other bound on this channel, and it adds no row: the count is the only trace
+// it leaves, so a flood of offers can not become a flood of lines. Nothing on
+// the page reads it yet - the stats panel would need a field beside
+// `state.fileRefused` - so the harness is the reader that keeps it honest.
+let fileInRefused = 0;
+
+// fileInRefusedCount answers how many offers this page has refused for want of
+// room, over the life of the page.
+export function fileInRefusedCount() {
+  return fileInRefused;
+}
+
+// fileInRoom answers whether one more offer from `peerId` may be held: that
+// peer's share and the page's total, counted over the records the map holds.
+// Every record that ends is deleted from `filesIn` (fileFinishIn), so the map is
+// exactly the set still waiting on the guest and there is no second counter to
+// drift out of step with it.
+function fileInRoom(peerId) {
+  let mine = 0;
+  let all = 0;
+  for (const rec of state.filesIn.values()) {
+    all += 1;
+    if (rec.peerId === peerId) mine += 1;
+  }
+  return mine < FILE_IN_PEER && all < FILE_IN_MAX;
+}
+
 function fileOnOffer(peer, msg) {
   const x = String(msg.x || '').slice(0, 32);
   const name = cleanFileName(msg.n);
@@ -385,6 +438,10 @@ function fileOnOffer(peer, msg) {
   if (!x || !name || !Number.isSafeInteger(size) || size < 0) return;
   const key = peer.id + '|' + x;
   if (state.filesIn.has(key)) return;
+  if (!fileInRoom(peer.id)) {
+    fileInRefused += 1;
+    return;
+  }
   const rec = {
     key,
     x,
