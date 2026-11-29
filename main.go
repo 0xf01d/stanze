@@ -178,6 +178,10 @@ func main() {
 
 // buildHandler wires the page, the socket, the two docs and the drawings. Everything else is a 404, so there
 // is no path that could list, count or reveal rooms.
+//
+// It is a list of steps and nothing else: which archive to read, the table of assets and their background
+// gzip, the four things the mux answers (the socket, the page, the named files, the folder trees), and the
+// two optional transcription folders. The order the mux is fed is the order below and has not moved.
 func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 	assets, err := loadAssets(cfg.StaticDir)
 	if err != nil {
@@ -187,14 +191,40 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", srv.handleWS)
 
+	files := assetTable(assets)
+	warmGzip(files)
+	serve := assetServer(files)
+	selfHash := binaryHash()
+	mux.HandleFunc("/", pageHandler(serve, selfHash))
+	for _, name := range assetNames() {
+		mux.Handle("/"+name, serve(name))
+	}
+	for _, name := range folderRoutes() {
+		mux.HandleFunc("/"+name+"/", folderHandler(serve))
+	}
+	mux.HandleFunc("/version.txt", commitHandler(commitID))
+	mux.HandleFunc("/vosk/", voskHandler(cfg.VoskDir))
+	mux.HandleFunc("/omni/", omniHandler(cfg.OmniDir))
+
+	// A local run is plain http and a local run is never behind the proxy, so
+	// BehindProxy is the flag that says the public name is https.
+	return securityHeaders(mux, srv.log, cfg.VoskDir != "" || cfg.OmniDir != "", cfg.BehindProxy), nil
+}
+
+// assetTable pairs every archived file with the tag and the encoder its serve step needs.
+func assetTable(assets map[string][]byte) map[string]*asset {
 	files := make(map[string]*asset, len(assets))
 	for name, body := range assets {
 		files[name] = newAsset(name, body)
 	}
-	// The gzip copies are made in the background at start, so the first guest
-	// does not wait for the wasm to compress. A request that comes first makes
-	// the copy itself; each asset is compressed once and never under a shared
-	// lock, so one slow file does not hold up the others.
+	return files
+}
+
+// warmGzip makes the gzip copies in the background at start, so the first guest
+// does not wait for the wasm to compress. A request that comes first makes
+// the copy itself; each asset is compressed once and never under a shared
+// lock, so one slow file does not hold up the others.
+func warmGzip(files map[string]*asset) {
 	go func() {
 		for _, a := range files {
 			if a.gzTag != "" {
@@ -202,11 +232,15 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 			}
 		}
 	}()
-	serve := func(name string) http.HandlerFunc {
+}
+
+// assetServer hands back the per-name handler: the method gate first, then the
+// lookup, then the bytes. A POST to a name the archive does not hold is still
+// the 405, because the method is refused before anything is looked up.
+func assetServer(files map[string]*asset) func(string) http.HandlerFunc {
+	return func(name string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				w.Header().Set("Allow", "GET, HEAD")
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			if rejectMethod(w, r) {
 				return
 			}
 			a, ok := files[name]
@@ -214,45 +248,66 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 				http.NotFound(w, r)
 				return
 			}
-			// The copy is a copy, not a transform: the bytes a client gets are
-			// the bytes of the file, so the sha256 of a download and the sha256
-			// of the file agree. The page is 6.5 MB of source and 1.7 MB on the
-			// wire, and the wasm alone loses 3.9 MB.
-			body, tag, h := a.body, a.tag, w.Header()
-			gz := a.gzTag != "" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
-			if a.gzTag != "" {
-				h.Set("Vary", "Accept-Encoding")
-			}
-			if gz {
-				body, tag = a.gzip(), a.gzTag
-			}
-			// The files are public code and carry nothing of a room, so the
-			// browser may keep them; no-cache makes it ask first, and an
-			// unchanged file is a 304 with no body. A new binary has new tags.
-			if h.Get("Cache-Control") == "" {
-				h.Set("Cache-Control", "no-cache")
-			}
-			h.Set("ETag", tag)
-			if etagMatch(r.Header.Get("If-None-Match"), tag) {
-				w.WriteHeader(http.StatusNotModified)
-				return
-			}
-			// A text file is for reading, not for saving: the build stamp is
-			// opened by hand as often as it is fetched, and a default type of
-			// octet-stream would turn that into a download.
-			if strings.HasSuffix(name, ".txt") {
-				h.Set("Content-Disposition", "inline")
-			}
-			h.Set("Content-Type", a.ctype)
-			if gz {
-				h.Set("Content-Encoding", "gzip")
-			}
-			h.Set("Content-Length", strconv.Itoa(len(body)))
-			w.Write(body)
+			writeAsset(w, r, name, a)
 		}
 	}
-	selfHash := binaryHash()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+}
+
+// rejectMethod answers the methods the file routes do not serve and says so.
+func rejectMethod(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return true
+	}
+	return false
+}
+
+// writeAsset writes one archived file and its headers.
+//
+// The copy is a copy, not a transform: the bytes a client gets are the bytes of
+// the file, so the sha256 of a download and the sha256 of the file agree. The
+// page is 6.5 MB of source and 1.7 MB on the wire, and the wasm alone loses
+// 3.9 MB.
+//
+// The files are public code and carry nothing of a room, so the browser may
+// keep them; no-cache makes it ask first, and an unchanged file is a 304 with
+// no body. A new binary has new tags.
+func writeAsset(w http.ResponseWriter, r *http.Request, name string, a *asset) {
+	body, tag, h := a.body, a.tag, w.Header()
+	gz := a.gzTag != "" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+	if a.gzTag != "" {
+		h.Set("Vary", "Accept-Encoding")
+	}
+	if gz {
+		body, tag = a.gzip(), a.gzTag
+	}
+	if h.Get("Cache-Control") == "" {
+		h.Set("Cache-Control", "no-cache")
+	}
+	h.Set("ETag", tag)
+	if etagMatch(r.Header.Get("If-None-Match"), tag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	// A text file is for reading, not for saving: the build stamp is
+	// opened by hand as often as it is fetched, and a default type of
+	// octet-stream would turn that into a download.
+	if strings.HasSuffix(name, ".txt") {
+		h.Set("Content-Disposition", "inline")
+	}
+	h.Set("Content-Type", a.ctype)
+	if gz {
+		h.Set("Content-Encoding", "gzip")
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.Write(body)
+}
+
+// pageHandler is the single page, and the only path that is not a file in the
+// archive. No SPA fallback: anything that is not "/" is a 404.
+func pageHandler(serve func(string) http.HandlerFunc, selfHash string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		// No SPA fallback: anything that is not the single page is a 404.
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -267,36 +322,30 @@ func buildHandler(cfg *Config, srv *server) (http.Handler, error) {
 		// a shared machine and nothing a reload needs.
 		w.Header().Set("Cache-Control", "no-store")
 		serve("index.html")(w, r)
-	})
-	for _, name := range assetNames() {
-		mux.Handle("/"+name, serve(name))
 	}
-	// The drawings of the short code, the landmarker, the art a mask wears and
-	// the sound cues are their own folders. The map holds only the listed
-	// names, so any other path under a folder is still a 404 and nothing comes
-	// from outside another folder in the archive.
+}
+
+// folderHandler serves one folder tree out of the same archive, by the path the
+// request already carries.
+func folderHandler(serve func(string) http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		serve(strings.TrimPrefix(r.URL.Path, "/"))(w, r)
+	}
+}
+
+// folderRoutes is the folder trees the archive has, plus the drawings of the
+// short code, which the archive may hold under its own folder only.
+//
+// The drawings of the short code, the landmarker, the art a mask wears and the
+// sound cues are their own folders. The map holds only the listed names, so any
+// other path under a folder is still a 404 and nothing comes from outside
+// another folder in the archive.
+func folderRoutes() []string {
 	routes := folderNames()
 	if !slices.Contains(routes, "openmoji") {
 		routes = append(routes, "openmoji")
 	}
-	for _, name := range routes {
-		mux.HandleFunc("/"+name+"/", func(w http.ResponseWriter, r *http.Request) {
-			serve(strings.TrimPrefix(r.URL.Path, "/"))(w, r)
-		})
-	}
-	// The commit the page reports, from the binary itself and not from a file
-	// in the archive: the archive stays a pure function of static/, so two
-	// builds of one tree give one archive and a deploy can be matched to a
-	// commit without regenerating anything.
-	mux.HandleFunc("/version.txt", commitHandler(commitID))
-	// Optional transcription files, served from disk only when an operator
-	// provides them; otherwise 404.
-	mux.HandleFunc("/vosk/", voskHandler(cfg.VoskDir))
-	mux.HandleFunc("/omni/", omniHandler(cfg.OmniDir))
-
-	// A local run is plain http and a local run is never behind the proxy, so
-	// BehindProxy is the flag that says the public name is https.
-	return securityHeaders(mux, srv.log, cfg.VoskDir != "" || cfg.OmniDir != "", cfg.BehindProxy), nil
+	return routes
 }
 
 // asset is one served client file with what a response needs, made once at
