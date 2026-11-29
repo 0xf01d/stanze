@@ -172,9 +172,15 @@ type Sample = {
   fy: OneEuro | null;
 };
 
+// Mark is the high-water number of one direction of one session, with the
+// session it belongs to beside it.
+type Mark = { sid: string; n: number };
+
+// seqOut is keyed `self|peerId`, seqIn by `peerId`. Both hold the high-water
+// number of one session, and `posForget` is the one place they are given back.
 const remotes = new Map<string, Sample>();
-const seqOut = new Map<string, number>();
-const seqIn = new Map<string, number>();
+const seqOut = new Map<string, Mark>();
+const seqIn = new Map<string, Mark>();
 
 export function posReset() {
   remotes.clear();
@@ -182,8 +188,75 @@ export function posReset() {
   seqIn.clear();
 }
 
+// markOf answers the number this page accepted from this session on this key,
+// and answers undefined both for a key it has never seen and for a number that
+// belongs to another session. The session is the pair's session id: one guest,
+// one call, one key agreement, one stream of numbers. It is the same word the
+// handshake already restarts a pair on (`sealedOnPub`), because it is the same
+// fact: a guest that comes back on a new session is a new stream, and the id
+// the server minted for it is only a name the two of them share. So a pair that
+// has just been seated is measured against nothing however much the table
+// remembers under its old name, while a repeat within a live session is still
+// the number this page already took.
+//
+// A pair with no session id is measured the old way, on the number alone. That
+// costs nothing and refuses more rather than less, and no real pair reaches it:
+// `posOnMessage` needs `peer.keys` and `posSend` needs the same, and the keys
+// are installed from the bundle that carries `sid`.
+function sessionOf(peer: any): string {
+  const sid = peer && peer.pub && peer.pub.sid;
+  return typeof sid === 'string' ? sid : '';
+}
+
+function markOf(table: Map<string, Mark>, key: string, peer: any): number | undefined {
+  const mark = table.get(key);
+  if (!mark) return undefined;
+  const sid = sessionOf(peer);
+  if (!sid || !mark.sid || mark.sid === sid) return mark.n;
+  return undefined;
+}
+
+// markSet writes a number on the session that asked. The entry is updated in
+// place, so a walk does not allocate a row per frame.
+function markSet(table: Map<string, Mark>, key: string, peer: any, n: number) {
+  const sid = sessionOf(peer);
+  const mark = table.get(key);
+  if (mark) {
+    if (sid) mark.sid = sid;
+    mark.n = n;
+    return;
+  }
+  table.set(key, { sid, n });
+}
+
+// posForget forgets one peer as it leaves, and it is the single place the
+// counters are given back: the place it was drawn at, the numbers this page
+// accepted from it, and the numbers it sent on its pair. Both halves matter.
+// The place is a pixel of a map the next session may not stand on, and the
+// numbers grew by a row per id per join and never shrank, which is the leak the
+// issue measured at about a hundred bytes a cycle.
+//
+// The outbound key is swept by its tail and not rebuilt from `self`: the page's
+// own id changes under a reconnect, so a key written by the old session would
+// outlive the peer it names.
+//
+// Clearing here is safe because a forget is only ever reached by a pair that is
+// going (a drop, a kick, a withdraw) or by a sweep that has already found both
+// tables empty for that id. What keeps a rejoin free is not this clear but
+// `markOf`: a returning guest speaks on a new pair, and a pair that is new is
+// judged by no number at all, even in the same call that forgot the old one.
 export function posForget(peerId: string) {
   remotes.delete(peerId);
+  seqIn.delete(peerId);
+  const tail = '|' + peerId;
+  for (const key of seqOut.keys()) if (key.endsWith(tail)) seqOut.delete(key);
+}
+
+// posSeqCounts is how many rows the three tables hold. It is the observable a
+// harness reads to prove a join cycle gives its bytes back, instead of leaving
+// a row per id per cycle the way the tables used to.
+export function posSeqCounts(): { in: number; out: number; places: number } {
+  return { in: seqIn.size, out: seqOut.size, places: remotes.size };
 }
 
 // posAt is where a remote avatar is drawn now: the filtered place, stepped to
@@ -328,7 +401,7 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
     const dc = peer && peer.dc;
     if (!dc || dc.readyState !== 'open' || !peer.keys) continue;
     const key = state.self + '|' + peer.id;
-    const n = seqOut.get(key) || 0;
+    const n = markOf(seqOut, key, peer) || 0;
     const body = { k: 'pos', ...frame, n };
     // The counter is part of the plaintext and of the associated data, so a
     // receiver opens the frame with the number the payload names and the
@@ -357,7 +430,7 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
       // tick's problem.
       continue;
     }
-    seqOut.set(key, n + 1);
+    markSet(seqOut, key, peer, n + 1);
   }
 }
 
@@ -373,10 +446,13 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
   if (!Number.isSafeInteger(body.x) || !Number.isSafeInteger(body.y)) return null;
   if (body.x < 0 || body.x > POS_MAX_POINT || body.y < 0 || body.y > POS_MAX_POINT) return null;
   // The channel is ordered and every frame is sealed with its own counter, so
-  // a repeat is a replay or a bug and is not news.
-  const seen = seqIn.get(peer.id);
+  // a repeat is a replay or a bug and is not news. The number is the session's
+  // own: a pair that has just been seated is measured against nothing, and a
+  // frame of the live pair is still measured against the last one accepted of
+  // it. This is what lets a guest that rejoined move on its first frame.
+  const seen = markOf(seqIn, peer.id, peer);
   if (seen !== undefined && n <= seen) return null;
-  seqIn.set(peer.id, n);
+  markSet(seqIn, peer.id, peer, n);
   const frame: PosFrame = {
     x: body.x,
     y: body.y,
@@ -425,7 +501,7 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
 // pair expects, then the last accepted one (a duplicate the counter refuses),
 // then zero (a pair whose channel was rebuilt).
 function openBody(peer: any, blob: string): any {
-  const last = seqIn.get(peer.id);
+  const last = markOf(seqIn, peer.id, peer);
   const next = last === undefined ? 0 : last + 1;
   return (
     openWith(peer, blob, next) ||

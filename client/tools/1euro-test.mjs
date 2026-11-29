@@ -46,7 +46,19 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = join(here, '..', 'src', 'positions.ts');
+const srcDir = process.env.PAIR_SRC ? process.env.PAIR_SRC : join(here, '..', 'src');
+const src = join(srcDir, 'positions.ts');
+
+// The entry is a file of this test's own so the page's shared state is bundled
+// beside the module under test: the leave path builds its outbound key from the
+// page's own id, so a check of that path has to be able to seed one.
+const entryDir = mkdtempSync(join(tmpdir(), 'stanze-1euro-entry-'));
+const entryFile = join(entryDir, 'entry.ts');
+writeFileSync(
+  entryFile,
+  `export * as positions from ${JSON.stringify(src)};\n` +
+    `export { state } from ${JSON.stringify(join(srcDir, 'state.ts'))};\n`,
+);
 
 // The sealed module answers plaintext instead of ciphertext, so a frame can be
 // handed in as the object it is. `pqCall` keeps the shape the real one has: the
@@ -67,7 +79,7 @@ export function pqCall(fn: any, input: any) {
 
 const { build } = await import('esbuild');
 const out = await build({
-  entryPoints: [src],
+  entryPoints: [entryFile],
   bundle: true,
   write: false,
   format: 'esm',
@@ -90,8 +102,13 @@ const dir = mkdtempSync(join(tmpdir(), 'stanze-1euro-'));
 const file = join(dir, 'positions.mjs');
 writeFileSync(file, out.outputFiles[0].text);
 
-const positions = await import(pathToFileURL(file).href);
-const { posAt, posForget, posOnMessage, posReset, remoteMoving, remotePoints } = positions;
+const bundle = await import(pathToFileURL(file).href);
+const positions = bundle.positions;
+const { posAt, posForget, posOnMessage, posReset, posSend, posSeqCounts, remoteMoving, remotePoints } = positions;
+// The page's own id: the leave path builds its outbound key from it, and the
+// module is loaded the way the page loads it, so the state is the one it reads.
+bundle.state.self = '111111111111';
+bundle.state.room = '1euro';
 
 const PEER = '222222222222';
 // The cadence a walking guest sends at, and the speed the filter's constants
@@ -120,6 +137,7 @@ let answer = null;
 globalThis.stanzePQ = {
   open: () =>
     JSON.stringify({ pt: Buffer.from(JSON.stringify(answer), 'utf8').toString('base64') }),
+  seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
 };
 
 // peer is the one pair: keys, an identity. The filter reads only the id.
@@ -355,4 +373,131 @@ test('the frame series is refused, not drawn, when it is not a legal one', () =>
   answer = { k: 'pos', x: 500, y: 500, d: 3, a: 1, f: 0, n: seq - 1 };
   assert.equal(posOnMessage(peer(), { s: 'c2VhbGVk' }), null);
   assert.deepEqual({ x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y }, { x: 100, y: Y });
+});
+
+// ------------------------------------------- the leave path, and a rejoin
+//
+// Issue 172. `seqIn` was keyed by peer id and cleared only by `posReset`, which
+// only a room change calls; a leave is `worldDrop` -> `posForget`, which
+// touched the remote sample alone. The server mints one id per socket, so a
+// guest that comes back is handed the same id with a NEW session id
+// (`handshake.ts` `sealedOnPub` restarts a pair on exactly that change) and its
+// numbers start again at zero. Measured against the old high-water mark, every
+// frame of the returning guest was "a repeat": the avatar stayed where it left
+// for as long as it had stood there, and the tables grew a row per join.
+//
+// The two halves of the rule, and both are checked below:
+//
+//   a rejoin moves     the same peer id, a new session, frame 0 accepted at once
+//   a replay does not  a duplicate of a frame of the LIVE session is still refused
+
+// session is one pair of the page: an id, the session id the handshake agreed
+// on, and a data channel that counts what was put on it.
+let sidSeq = 0;
+function session(id = PEER, sid) {
+  const sent = [];
+  const tag = sid || 'sid-' + ++sidSeq;
+  return {
+    id,
+    dc: { readyState: 'open', send: (raw) => sent.push(JSON.parse(raw)) },
+    keys: { sendChat: new Uint8Array(32), recvChat: new Uint8Array(32) },
+    pub: { id: 'peer-key', sid: tag },
+    sent,
+  };
+}
+
+// speak hands one session one frame with this number.
+function speak(one, n, x = 100) {
+  answer = { k: 'pos', x, y: Y, d: 3, a: 1, f: 0, n };
+  return posOnMessage(one, { s: 'c2VhbGVk' });
+}
+
+test('a guest that rejoins is not frozen for as long as it had stayed', () => {
+  posReset();
+  const first = session();
+  // A guest standing still sends one frame a second, so thirty frames is the
+  // half-minute before it left: the old code froze the next visit for all of it.
+  for (let i = 0; i < 30; i++) assert.ok(speak(first, i), 'the first stay was refused at ' + i);
+  posForget(PEER);
+  const back = session();
+  assert.ok(speak(back, 0, 4000), 'the rejoined guest was refused frame 0: it is frozen');
+  assert.deepEqual(
+    { x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y },
+    { x: 4000, y: Y },
+    'the rejoined guest is not drawn where it says',
+  );
+  posForget(PEER);
+});
+
+test('the freeze did not grow with the length of the stay', () => {
+  // Ten minutes of standing still is 600 heartbeat frames. Nothing about one
+  // stay may be owed by the next one, however long the first was.
+  posReset();
+  const first = session();
+  for (let i = 0; i < 600; i++) assert.ok(speak(first, i), 'the first stay was refused at ' + i);
+  posForget(PEER);
+  assert.ok(speak(session(), 0, 4000), 'a ten minute stay froze the next one');
+  posForget(PEER);
+});
+
+test('a replayed frame of the live session is still refused', () => {
+  posReset();
+  const live = session();
+  assert.ok(speak(live, 0), 'frame 0 of the live session was refused');
+  assert.ok(speak(live, 1, 140), 'frame 1 of the live session was refused');
+  // The other half of the rule, and the reason the fix is not "clear on leave":
+  // a number this live session already sent is a replay, and a page that drew
+  // it would rewind an avatar onto an older place.
+  assert.equal(speak(live, 0), null, 'a replayed frame 0 was accepted');
+  assert.equal(speak(live, 1, 140), null, 'a replayed frame 1 was accepted');
+  assert.ok(speak(live, 2, 180), 'the next real frame was refused');
+  assert.deepEqual(
+    { x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y },
+    { x: 180, y: Y },
+    'a replay moved the avatar',
+  );
+  posForget(PEER);
+});
+
+test('one peer leaving does not give another peer its numbers back', () => {
+  posReset();
+  const kept = session('333333333333');
+  assert.ok(speak(kept, 0), 'the kept pair was refused');
+  assert.ok(speak(kept, 1), 'the kept pair was refused');
+  assert.ok(speak(session(PEER), 0), 'the other pair was refused');
+  posForget(PEER);
+  assert.equal(speak(kept, 0), null, 'a forget of one peer cleared another peer');
+  assert.equal(speak(kept, 1), null, 'a forget of one peer cleared another peer');
+  assert.ok(speak(kept, 2), 'the kept pair could not go on');
+  posForget('333333333333');
+});
+
+test('a join cycle gives its bytes back instead of leaving a row', () => {
+  // The leak, as a size: a cycle that spoke in both directions must end with
+  // the tables exactly as it found them, not one row per id larger.
+  posReset();
+  const before = posSeqCounts();
+  for (let i = 0; i < 50; i++) {
+    const one = session();
+    assert.ok(speak(one, 0, 10 + i), 'frame 0 of cycle ' + i + ' was refused');
+    assert.ok(speak(one, 1, 10 + i), 'frame 1 of cycle ' + i + ' was refused');
+    posSend([one], { x: 10, y: 20, d: 0, a: 1, f: 0, n: 0 });
+    posForget(PEER);
+  }
+  assert.deepEqual(posSeqCounts(), before, 'the tables kept a row per join cycle');
+});
+
+test('the outbound count restarts for a rejoined guest, and its key is swept', () => {
+  posReset();
+  const first = session();
+  for (let i = 0; i < 4; i++) posSend([first], { x: 10, y: 20, d: 0, a: 1, f: 0, n: 0 });
+  assert.equal(first.sent.length, 4, 'the first session sent ' + first.sent.length);
+  posForget(PEER);
+  // The row the old key left is gone, so only the rejoined pair's own remains.
+  const back = session();
+  posSend([back], { x: 10, y: 20, d: 0, a: 1, f: 0, n: 0 });
+  assert.equal(back.sent.length, 1, 'the rejoined pair did not send');
+  assert.deepEqual(posSeqCounts(), { in: 0, out: 1, places: 0 }, 'the old outbound row survived');
+  posForget(PEER);
+  assert.deepEqual(posSeqCounts(), { in: 0, out: 0, places: 0 }, 'the outbound key was not swept');
 });
