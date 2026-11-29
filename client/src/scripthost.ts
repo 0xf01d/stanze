@@ -1132,15 +1132,21 @@ function portGuest(box: Box, pump: Pump): Pick<ScriptHost, 'pick' | 'close'> {
       clearTimeout(pump.timer);
       window.removeEventListener('message', pump.onMessage);
       if (frame.parentNode) frame.parentNode.removeChild(frame);
-      box.pending.length = 0;
-      box.pendingState.length = 0;
-      box.moves.length = 0;
-      box.offers.length = 0;
-      box.roomsAsked.length = 0;
-      box.roomLoadsAsked.length = 0;
-      box.roomPaintsAsked.length = 0;
-      box.holdsAsked.length = 0;
-      box.picksHeld.length = 0;
+      // Every queue the frame was holding goes with it: a page that outlives its
+      // map must not keep a single line a script asked for.
+      for (const list of [
+        box.pending,
+        box.pendingState,
+        box.moves,
+        box.offers,
+        box.roomsAsked,
+        box.roomLoadsAsked,
+        box.roomPaintsAsked,
+        box.holdsAsked,
+        box.picksHeld,
+      ]) {
+        list.length = 0;
+      }
       box.lastPos = '';
       box.lastTags = '';
       box.phase = 'idle';
@@ -1151,23 +1157,26 @@ function portGuest(box: Box, pump: Pump): Pick<ScriptHost, 'pick' | 'close'> {
 // portReads is the read side as one object: every record copied out, and the
 // phase as the status line reads it.
 function portReads(box: Box): Reads {
-  const { said, npcs, events, zonesSent, moves, offers, roomsAsked, roomLoadsAsked } = box;
-  const { roomPaintsAsked, holdsAsked, picksHeld } = box;
   return {
     phase: () => box.phase,
-    says: () => said.slice(),
-    first: () => said[0] || '',
-    npcs: () => npcs.map((one) => ({ ...one })),
-    events: () => events.map((one) => ({ ...one })),
-    zones: () => zonesSent.map((one) => ({ ...one })),
-    moves: () => moves.map((one) => ({ ...one })),
-    offers: () => offers.map((one) => ({ ...one })),
-    rooms: () => roomsAsked.map((one) => ({ ...one })),
-    roomLoads: () => roomLoadsAsked.map((one) => ({ ...one })),
+    // One copy per record and none of the state itself, so a caller can read
+    // every message a script asked for and write back into none of them.
+    says: () => [...box.said],
+    first: () => box.said[0] || '',
+    npcs: () => box.npcs.map((one) => ({ ...one })),
+    events: () => box.events.map((one) => ({ ...one })),
+    zones: () => box.zonesSent.map((one) => ({ ...one })),
+    moves: () => box.moves.map((one) => ({ ...one })),
+    offers: () => box.offers.map((one) => ({ ...one })),
+    rooms: () => box.roomsAsked.map((one) => ({ ...one })),
+    roomLoads: () => box.roomLoadsAsked.map((one) => ({ ...one })),
     roomPaints: () =>
-      roomPaintsAsked.map((one) => ({ layer: one.layer, cells: one.cells.map((c) => ({ ...c })) })),
-    holds: () => holdsAsked.map((one) => ({ ...one })),
-    picked: () => picksHeld.map((one) => ({ ...one })),
+      box.roomPaintsAsked.map((one) => ({
+        layer: one.layer,
+        cells: one.cells.map((c) => ({ ...c })),
+      })),
+    holds: () => box.holdsAsked.map((one) => ({ ...one })),
+    picked: () => box.picksHeld.map((one) => ({ ...one })),
   };
 }
 
