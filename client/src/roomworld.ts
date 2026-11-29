@@ -335,14 +335,53 @@ function tapGuest(id: string): boolean {
 // key a guest has to know. A page that follows nobody paints the walking line
 // back and nothing else, which is the state every map starts and ends in.
 //
+// Two more sentences, both issue #251 and both about a silence a guest would
+// otherwise mistake for a broken microphone. A follow that has ended says why it
+// ended (`follow.ts` `FollowEnd`), because a follow that stops on a wall, on a
+// chase past FOLLOW_MAX_PX or on a hand on the keys leaves the pair exactly as far
+// apart as it was: the guest has to read that the walk stopped, not watch the
+// audio do the same thing. A follow that is still on but standing outside the
+// earshot the pair rule gives it says *that*, so a pair parked one pixel too far
+// is a sentence and not a mystery. Neither sentence is a routing decision: audio
+// is `proximity.ts`'s, and this line only names what it already decided.
+//
 // One node and no new markup: the note is where a page already speaks about the
 // map, and a second line over it would fight it for the same corner.
 const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the presence line';
+
+// END_NOTE is the sentence for each end `follow.ts` can report. It is written out
+// here rather than in `follow.ts` because a word for a guest is this file's
+// business — the follow's is the camera-side fact of *why* — and because the
+// reason a follow ended is the reason a page says it, one sentence each.
+const END_NOTE: { [end: string]: (label: string) => string } = {
+  hand: (label) => 'stopped following ' + label + ': your hands are on the keys',
+  reach: (label) => 'stopped following ' + label + ': too far behind to catch up',
+  beyond: (label) => 'stopped following ' + label + ': they left the room',
+  blocked: (label) => 'stopped following ' + label + ': no way through to them',
+  far: (label) => 'stopped following ' + label + ': no path that gets any closer',
+  foreign: (label) => 'stopped following ' + label + ': you walked somewhere else',
+  refused: (label) => 'stopped following ' + label + ': nothing to stand beside',
+};
+
+// followLine answers the note line for one follow: the walking line when nobody
+// is followed, the end sentence when the last follow stopped, and otherwise whom
+// is followed, with the out-of-earshot word when that is true.
+function followLine(label: string): string {
+  if (!follow.on) {
+    const end = END_NOTE[follow.end];
+    if (end) return end(label || 'them');
+    return WALK_NOTE;
+  }
+  const word = 'following ' + label + ', tap them again to stop';
+  if (!follow.out) return word;
+  return word + ' — out of earshot, walk closer';
+}
+
 function paintFollow() {
   const who = follow.on ? follow.id : null;
   const peer = who && state.peers ? state.peers.get(who) : null;
   const label = peer ? peerName(peer) : who ? String(who).slice(0, 6) : '';
-  const word = who ? 'following ' + label + ', tap them again to stop' : WALK_NOTE;
+  const word = followLine(label);
   if (word === followNote) return;
   followNote = word;
   const note = document.getElementById('world-note');
@@ -1120,6 +1159,16 @@ function tickHold(v: WorldView) {
 // The line is painted after the follow ran and after it may have ended, on every
 // tick: its own comparison keeps a still follow from writing the same text five
 // times a second, and puts the walking line back on the tick a follow ended.
+//
+// The radius the pair is judged by is read from `proximity` and handed in, never
+// worked out here or in `follow.ts` (issue #251): `reachOf` answers the number
+// `judge` measured the last pair against, so the place a follower stops at and
+// the reach that decides whether it hears are one rule read once. The judgement
+// of *this* tick runs a few lines below, so the number is one tick old — a fifth
+// of a second, during which a guest walking 200 px/s covers 40 px; the follow's
+// own gap carries that: `parkGap` takes the slack off the radius, and a radius
+// that appeared under the guest's feet is followed on the next tick, before the
+// follower has finished its route.
 function tickFollow(v: WorldView, w: Walker) {
   if (!follow.on) {
     paintFollow();
@@ -1133,6 +1182,7 @@ function tickFollow(v: WorldView, w: Walker) {
     w,
     v.world.nav,
     v.keys.size > 0,
+    proximity ? proximity.reachOf(String(follow.id)) : Number.POSITIVE_INFINITY,
   );
   paintFollow();
 }
