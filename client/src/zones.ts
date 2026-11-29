@@ -38,17 +38,15 @@ export const SPEAKER_KIND = 'speaker';
 export const AUDIENCE_KIND = 'audience';
 export const ZONE_KINDS = ['meeting', 'silent', 'desk', SPEAKER_KIND, AUDIENCE_KIND] as const;
 
-// speakerZone is the one predicate the megaphone rule reads. It takes the kind
-// of a zone and not a word a page sent: the kind comes off the map, through
-// `map.ts`, and is checked against ZONE_KINDS above before it survives.
+// speakerZone and audienceZone are the two halves of the podium: a guest standing
+// in a speaker zone is heard across the map, and one in an audience zone hears it
+// and is listen-only. The kind comes off the map, through `map.ts`, and is
+// checked against ZONE_KINDS above before it survives, so this is a word test and
+// not a word a page sent. The rules that read them are `megaphone.ts`'s.
 export function speakerZone(zone: { kind: string }): boolean {
   return !!zone && zone.kind === SPEAKER_KIND;
 }
 
-// audienceZone is the same question for the other half of a podium: this zone
-// is a place whose guests listen and do not speak. The rule that reads it is
-// `megaphone.ts` `hearsAudience`; this file only says the word is a kind, so a
-// map can not reach either rule with a spelling the table does not carry.
 export function audienceZone(zone: { kind: string }): boolean {
   return !!zone && zone.kind === AUDIENCE_KIND;
 }
@@ -265,9 +263,5 @@ export class ZoneWatch {
 
   ids(): string[] {
     return [...this.inside];
-  }
-
-  reset() {
-    this.inside = new Set();
   }
 }
