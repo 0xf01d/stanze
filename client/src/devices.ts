@@ -32,6 +32,7 @@ import { lookRestart, lookStop, lookTrack } from './look.js';
 import { stopShare, capScreenSenders } from './screen.js';
 import { playSfx } from './sfx.js';
 import { pairLabel, sealingAvailable } from './sealed.js';
+import { paintMenuChoice } from './menu.js';
 
 // ---------------------------------------------------------------- devices
 //
@@ -158,29 +159,6 @@ function deviceRows(kind) {
 
 function qualityRows() {
   return Object.keys(QUALITY).map((value) => ({ value, label: QUALITY_LABEL[value] || value }));
-}
-
-// paintMenuChoice rewrites one submenu: a button row per choice, ticked on the
-// choice in force, with one callback per row.
-function paintMenuChoice(list, rows, current, pick) {
-  if (!list) return;
-  const frag = document.createDocumentFragment();
-  for (const row of rows) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'menu-item menu-choice';
-    button.setAttribute('aria-pressed', String(row.value === current));
-    const tick = document.createElement('span');
-    tick.className = 'menu-tick';
-    tick.setAttribute('aria-hidden', 'true');
-    const text = document.createElement('span');
-    text.className = 'menu-text';
-    text.textContent = row.label;
-    button.append(tick, text);
-    button.addEventListener('click', () => pick(row.value));
-    frag.appendChild(button);
-  }
-  list.replaceChildren(frag);
 }
 
 // paintDeviceMenu rebuilds the four lists: microphone, camera, camera quality and

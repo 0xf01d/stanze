@@ -17,6 +17,7 @@ import {
   roomLink,
   suggestRoom,
   wireMenuBar,
+  wirePicks,
   wireSubmenus,
 } from './menu.js';
 import {
@@ -397,7 +398,7 @@ win().e2eApp = {
     for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset['mask']);
     return lookRestart();
   },
-  // The water meter in the header, at a rate a test can shorten: the reading
+  // The water meter over the map, at a rate a test can shorten: the reading
   // the tick would paint for a stretch of the call, the press, and the rate in
   // force. A person only ever presses the button.
   water: waterState,
@@ -890,6 +891,7 @@ function wirePanels() {
   wireMenuBar();
   wirePipDrag();
   wireSubmenus();
+  wirePicks();
   // The room passphrase can be set or changed during the call. The new value
   // goes sealed to every pair, and a guest that joins later must know it.
   const gateBtn = document.getElementById('gate-pick');

@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1196 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 1198 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/follow.ts](src/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/megaphone.ts](src/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 229 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
@@ -47,7 +47,7 @@ module in `src` has no row yet.
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
-| [src/menu.ts](src/menu.ts) | 271 | The drop-down menu bar. |
+| [src/menu.ts](src/menu.ts) | 369 | The drop-down menu bar. |
 | [src/phone.ts](src/phone.ts) | 37 | The phone frame: the stylesheet folds the app frame away and a tap brings it back. |
 
 ## Media
@@ -61,7 +61,7 @@ module in `src` has no row yet.
 | [src/volume.ts](src/volume.ts) | 179 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 244 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 43 | The call clock. |
-| [src/water.ts](src/water.ts) | 124 | The hydration meter beside the clock: the millilitres a call costs, and the drink that starts it again. |
+| [src/water.ts](src/water.ts) | 126 | The hydration meter over the map: the millilitres a call costs, and the drink that starts it again. |
 | [src/badge.ts](src/badge.ts) | 39 | The relay badge, read from the transport stats. |
 
 ## The sealed channel
@@ -110,10 +110,10 @@ module in `src` has no row yet.
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
 | [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
 | [src/stats.ts](src/stats.ts) | 1046 | The stats panel: media metrics per guest and the wire and crypto counters. |
-| [src/asr.ts](src/asr.ts) | 1290 | Local transcription, one language and many. |
+| [src/asr.ts](src/asr.ts) | 1292 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1104 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2598 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 1006 | The device pickers of the join card and the toolbar. |
+| [src/devices.ts](src/devices.ts) | 984 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1246 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

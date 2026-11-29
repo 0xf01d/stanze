@@ -1,6 +1,8 @@
 /*
- The hydration meter beside the call clock: how much water a body loses sitting
- in a call, and the drink press that starts the count again.
+ The hydration meter over the map: how much water a body loses sitting in a
+ call, and the drink press that starts the count again. It is a panel in the
+ corner of the world and not a strip in the header, and a call room draws no map
+ and so draws no meter; the node guards below hold for both.
 */
 
 import { $ } from './dom.js';
