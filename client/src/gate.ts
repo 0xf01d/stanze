@@ -669,15 +669,19 @@ export function resetAdmission() {
 // doing it.
 //
 // It is also the one place the record reaches the flag beside it. `peer.waiting`
-// is seeded at the knock (peers.ts, off the switch) and used to mean "held" for
+// is seeded at the knock (peers.ts, `heldOutside`) and used to mean "held" for
 // the whole call, because the only clearing path was admitPeer(state.self):
 // a guest the server had let in kept the flag, so on every other page it stayed
 // mute and invisible — no track (devices.ts, attach), "not in this room" in the
 // presence line, not reachable for sealed news, dropped by a whisper. The two
 // answers must not disagree, and where they do the record decides, so the flag
 // is derived from the seat here: peer.waiting = !inside on the peer the frame
-// names. The two `of === state.self` branches below are left as they are: this
-// page's own admission is more than the flag, and admitPeer already clears it.
+// names. The flag is not the whole seat, either: a pair prepared while held has
+// no track on any of its senders, so the seat that lets a remote guest in hands
+// the media over through `admitPeer` in the same frame, and the fingerprint is
+// remembered for the re-admit after a link drop. The two `of === state.self`
+// branches below are left as they are: this page's own admission is more than
+// the flag, and admitPeer already clears it.
 export function applySeat(of, right, inside) {
   if (typeof right === 'string') doorId = right;
   if (!of) return;
