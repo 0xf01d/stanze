@@ -136,8 +136,10 @@ export function roomModeSettled(): Promise<void> {
   });
 }
 
-function settle() {
-  settled = true;
+// clearWait stops the one timer and lets every parked call go. It is the whole of
+// both ends of a room's wait — the answer that arrived and the reset that says it
+// is not coming — so neither can leave a timer or a waiter behind.
+function clearWait() {
   if (settleTimer !== null) {
     clearTimeout(settleTimer);
     settleTimer = null;
@@ -145,6 +147,11 @@ function settle() {
   const waiting = waiters;
   waiters = [];
   for (const resolve of waiting) resolve();
+}
+
+function settle() {
+  settled = true;
+  clearWait();
 }
 
 /**
@@ -156,13 +163,7 @@ export function roomModeReset() {
   mode = ROOM_MODE_DEFAULT;
   wanted = null;
   settled = false;
-  if (settleTimer !== null) {
-    clearTimeout(settleTimer);
-    settleTimer = null;
-  }
   // Anyone parked on the previous room's answer is let go: it is not coming, and
   // a stale promise would hold the next room's map until the timeout.
-  const waiting = waiters;
-  waiters = [];
-  for (const resolve of waiting) resolve();
+  clearWait();
 }
