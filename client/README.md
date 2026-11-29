@@ -42,12 +42,14 @@ module in `src` has no row yet.
 | [src/roommode.ts](src/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 267 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 401 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
+| [src/wire.ts](src/wire.ts) | 29 | The socket address and the one send path: every frame leaves the page here, so the audit sees all of them. |
+| [src/audioctx.ts](src/audioctx.ts) | 15 | The one way this page builds an AudioContext, both the standard and the prefixed constructor. |
 | [src/gate.ts](src/gate.ts) | 1214 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 391 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/lobby.ts](src/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
-| [src/menu.ts](src/menu.ts) | 369 | The drop-down menu bar. |
+| [src/menu.ts](src/menu.ts) | 353 | The drop-down menu bar. |
 | [src/phone.ts](src/phone.ts) | 37 | The phone frame: the stylesheet folds the app frame away and a tap brings it back. |
 
 ## Media
@@ -56,7 +58,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/media.ts](src/media.ts) | 188 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
 | [src/backdrop.ts](src/backdrop.ts) | 392 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
-| [src/audio.ts](src/audio.ts) | 730 | The talking light, the remote audio graph and the noise suppression worklet. |
+| [src/audio.ts](src/audio.ts) | 719 | The talking light, the remote audio graph and the noise suppression worklet. |
 | [src/screen.ts](src/screen.ts) | 223 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 179 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 252 | The page's own sound effects, decoded once and cached. |
@@ -113,7 +115,7 @@ module in `src` has no row yet.
 | [src/asr.ts](src/asr.ts) | 1368 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1164 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
 | [src/look.ts](src/look.ts) | 2644 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/devices.ts](src/devices.ts) | 996 | The device pickers of the join card and the toolbar. |
+| [src/devices.ts](src/devices.ts) | 990 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1252 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

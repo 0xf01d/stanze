@@ -5,7 +5,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { disconnectQuietly, clamp, say, stopQuietly } from './util.js';
-import { newAudioCtx } from './audio.js';
+import { newAudioCtx } from './audioctx.js';
 
 // The sfxOwn object is this module's own: no other module reads a field of it,
 // so it lives here and not in the page state.

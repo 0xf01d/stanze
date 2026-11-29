@@ -4,7 +4,7 @@
 
 import { state } from './state.js';
 import { isAdmin, say } from './util.js';
-import { send } from './menu.js';
+import { send } from './wire.js';
 import { paintVolume, storedVolume } from './volume.js';
 import { disableMic, preparePeer } from './devices.js';
 import { sealedSendState, setHand } from './audio.js';

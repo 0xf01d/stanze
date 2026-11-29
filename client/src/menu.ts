@@ -6,7 +6,6 @@ import { ROOM_RE } from './config.js';
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { newRoomID } from './util.js';
-import { auditWire } from './audit.js';
 import { roomMode } from './roommode.js';
 
 const MENUS = [
@@ -351,19 +350,4 @@ export function roomLink(room) {
 export function setHash(room) {
   const link = room ? roomLink(room) : '';
   history.replaceState(null, '', link || location.pathname);
-}
-
-export function wsURL() {
-  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-  return proto + location.host + '/ws';
-}
-
-export function send(msg) {
-  const raw = JSON.stringify(msg);
-  // The audit sees every frame the relay sees, in both directions: the client
-  // half of the proof that a name or a chat line never goes clear.
-  auditWire('out', raw);
-  // Every frame follows the join frame of an open socket; one that meets a
-  // closed socket names a peer that the close already dropped.
-  if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(raw);
 }

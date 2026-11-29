@@ -5,7 +5,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { clamp, isAdmin, say, setAdmins } from './util.js';
-import { send } from './menu.js';
+import { send } from './wire.js';
 import { ownTile, paintName, paintRowDeaf, paintStatusFor, rowOf } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { admitPeer, hostMenu, markAdmins, paintWaiting } from './host.js';

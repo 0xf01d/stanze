@@ -17,17 +17,11 @@ import {
 } from './tiles.js';
 import { applyFlags, paintVolume } from './volume.js';
 import { SPEAK_FFT } from './audio.js';
+import { newAudioCtx } from './audioctx.js';
 import { hearsOnly, isRouted, reachesVoice, stageLayoutSoon } from './presence.js';
 import { paintWaiting } from './host.js';
 import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.js';
-import {
-  applyMirror,
-  newAudioCtx,
-  resumeAudio,
-  sendState,
-  setNoise,
-  updateButtons,
-} from './audio.js';
+import { applyMirror, resumeAudio, sendState, setNoise, updateButtons } from './audio.js';
 import { lookRestart, lookStop, lookTrack } from './look.js';
 import { stopShare, capScreenSenders } from './screen.js';
 import { playSfx } from './sfx.js';

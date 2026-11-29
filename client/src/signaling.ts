@@ -4,7 +4,7 @@
 
 import { state } from './state.js';
 import { say, setAdmins } from './util.js';
-import { send, wsURL } from './menu.js';
+import { send, wsURL } from './wire.js';
 import { markAdmins, paintWaiting, updateCount } from './host.js';
 import { paintHandQueue, sendState } from './audio.js';
 import { dropPeer, ensurePeer, rtcConfig } from './peers.js';

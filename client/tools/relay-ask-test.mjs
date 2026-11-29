@@ -30,7 +30,7 @@
 
 import { check, client, deliver, element, pair, report, state, useState } from './pair-harness.mjs';
 
-// The socket is a recorder: `send` in menu.ts writes to `state.ws` when it is
+// The socket is a recorder: `send` in wire.ts writes to `state.ws` when it is
 // open, which is the whole of the wire this file needs.
 const frames = [];
 const socket = {

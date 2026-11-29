@@ -4,7 +4,7 @@
 
 import { B32 } from './config.js';
 import { state } from './state.js';
-import { send } from './menu.js';
+import { send } from './wire.js';
 import { connectPeer, onCandidate, onDescription } from './peers.js';
 import { sealedSetE2E } from './gate.js';
 
