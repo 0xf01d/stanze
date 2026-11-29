@@ -22,7 +22,7 @@
  */
 'use strict';
 
-import { check, client, pair, report, state, useState } from './pair-harness.mjs';
+import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
 
 const ROOT = 'aaaa-aaaa-aaaa-aaaa-aaaa';
 const ROOT_ROOM = ROOT + '-room';
@@ -213,42 +213,173 @@ function proved(id) {
   );
 }
 
-// ---- delivery is not the whole of #86: a guest page adopts no claim at all
+// ---- a guest page adopts the claim a proved root delivered, and the three
+// admin-gated frames work on it once it has
 //
-// This is the part the issue's diagnosis misses, and it is why the browser
-// assertion cannot pass on delivery alone. Step 0 and step 1 in sealedOnClaim
-// both require this page to be the room's own root: `isRootOwner(root)` for
-// step 0, and `state.auth.by === state.self` for step 1. A page that joined a
-// room somebody else made is neither, so it refuses every step and stays at
-// n = -1 however many claims reach it.
+// This is the part the issue names, and the check this file used to carry stood
+// here asserting the opposite. The step rule in sealedOnClaim asked this page to
+// *be* the room's root at every step, so a page that joined a room somebody else
+// made refused every step and stayed at n = -1 however many claims reached it —
+// and because isAdmin reads the list adoptClaim writes, every admin-gated frame
+// was dead on that page.
 //
-// The check below pins the current rule rather than changing it: the root check
-// and the counter rule are an authorization decision, and a delivery fix is not
-// the place to move them. When the rule is widened on purpose, this check is
-// the one that has to be rewritten.
+// The rule the fix rests on is that a page ADOPTS a delivered claim or AUTHORS
+// its own, and the two need different things. Adopting is anchored on the one
+// fact the room id carries: the signer of the step must be the identity the room
+// id names. peer.fp is fingerprint(peer.pub.id) over the room id's 100 bits, and
+// sealedProved is the only writer of it, so it is not a field a stranger picks.
+// Authorship is still the root's alone, which the block after this one pins.
 {
-  roomAs(GUEST); // a guest in the root's room, proved pair, claim arrives
-  const rootPeer = pair('222222222222');
+  roomAs(GUEST); // a guest in the root's room, a proved pair, a claim arrives
+  const rootPeer = proved(OTHER);
   rootPeer.proven = true;
   rootPeer.fp = ROOT;
   rootPeer.pub = { id: 'root-key', m: 'peer-m', sid: 'peer-sid' };
   const verify = globalThis.stanzePQ.idverify;
   globalThis.stanzePQ.idverify = () => JSON.stringify({ ok: true });
 
-  gate.sealedOnClaim(rootPeer, { n: 0, admins: ['222222222222'], by: '222222222222', sig: 'c2ln' });
-  gate.sealedOnClaim(rootPeer, {
-    n: 1,
-    admins: ['222222222222', GUEST],
-    by: '222222222222',
-    sig: 'c2ln',
-  });
-  globalThis.stanzePQ.idverify = verify;
+  // The root's own seed, then its handover of the room to the members. Both are
+  // signed by the identity the room id names, which is the whole of the anchor.
+  gate.sealedOnClaim(rootPeer, { n: 0, admins: [OTHER], by: OTHER, sig: 'c2ln' });
+  check('a guest page adopts the root step it is delivered', state.auth.n === 0, state.auth);
 
+  gate.sealedOnClaim(rootPeer, { n: 1, admins: [OTHER, GUEST], by: OTHER, sig: 'c2ln' });
   check(
-    'a guest page in a rooted room still adopts no claim: the gate, not the delivery',
+    'a guest page follows the handover to the next step',
+    state.auth.n === 1 && state.auth.admins.join(',') === OTHER + ',' + GUEST,
+    state.auth,
+  );
+  // isAdmin is `state.admins.has(id)`, and state.admins is the set adoptClaim
+  // fills, so this is the reading every gated frame below makes.
+  check(
+    'the adopted list makes an admin out of the guest the root named',
+    state.admins.has(GUEST) && state.admins.has(OTHER),
+    [...state.admins],
+  );
+
+  // The frames the issue names, each through the real dispatcher rather than a
+  // direct call, so what is pinned is the wire path a guest page actually takes.
+  // Every one of them began `if (!isAdmin(peer.id)) return;` and so dropped
+  // everything while the list was empty.
+
+  // gate.ts sealedOnWait: the waiting switch. Two pages disagreeing about this
+  // was the concrete consequence — the root moved it and every guest ignored it.
+  state.wait = { on: false, n: 0 };
+  state.waitingRoom = false;
+  deliver(OTHER, 1, { k: 'wait', on: true, n: 1 });
+  check(
+    'the waiting switch an admin sent lands on the guest page',
+    state.waitingRoom === true && state.wait.on === true && state.wait.n === 1,
+    { wait: state.wait, waitingRoom: state.waitingRoom },
+  );
+
+  // handshake.ts sealedOnGate: the passphrase change, the same isAdmin rule on
+  // the value that gates the door. adoptGate derives the scalar in a worker and
+  // this harness has none, so only the value and its counter are read here.
+  state.gate = { v: 'one', n: 0 };
+  deliver(OTHER, 2, { k: 'gate', v: 'two', n: 1 });
+  check(
+    'the passphrase change an admin sent lands on the guest page',
+    state.gate.v === 'two' && state.gate.n === 1,
+    state.gate,
+  );
+
+  // handshake.ts, the `lower` frame: an admin takes a raised hand down.
+  state.hand = true;
+  deliver(OTHER, 3, { k: 'lower' });
+  check('an admin can lower the guest hand on the guest page', state.hand === false, {
+    hand: state.hand,
+  });
+
+  globalThis.stanzePQ.idverify = verify;
+}
+
+// ---- ...and the same guest page still cannot author a claim of its own
+//
+// Adoption is the whole of the widening. Neither shape of authorship is
+// reachable from a page that joined the room: issueClaim refuses step 0 and
+// step 1 to anything but the identity the room id names, and a claim a non-root
+// pair delivers is refused for having no anchor to the room id. This is the
+// half that stops a hostile guest from minting itself the role, so it is pinned
+// beside the adoption rather than trusted to survive a later edit.
+{
+  roomAs(GUEST); // a guest with no step, in the root's room
+  state.idKey = { pub: 'own-key', kind: 'ed25519', fp: 'guest-fp', sign: () => Promise.resolve('c2ln') };
+
+  const seed = await gate.issueClaim(0, [GUEST]);
+  const hand = await gate.issueClaim(1, [GUEST, OTHER]);
+  check('a guest page seeds no step 0 for itself', seed === false && state.auth.n === -1, {
+    seed,
+    auth: state.auth,
+  });
+  check('a guest page hands itself no step 1', hand === false && state.auth.n === -1, state.auth);
+
+  // The other route a hostile guest has: sign a claim itself and deliver it over
+  // its own pair. It verifies — it is its own key over its own text — and is
+  // still refused, because that pair's fingerprint is not the room's.
+  const own = pair(OTHER);
+  own.proven = true;
+  own.fp = 'guest-fp';
+  own.pub = { id: 'own-key', m: 'peer-m', sid: 'peer-sid' };
+  const verify = globalThis.stanzePQ.idverify;
+  globalThis.stanzePQ.idverify = () => JSON.stringify({ ok: true });
+
+  gate.sealedOnClaim(own, { n: 0, admins: [OTHER], by: OTHER, sig: 'c2ln' });
+  check(
+    'a claim a page signs for itself is refused without the room id anchor',
     state.auth.n === -1 && state.admins.size === 0,
     { auth: state.auth, admins: [...state.admins] },
   );
+  globalThis.stanzePQ.idverify = verify;
+}
+
+// ---- the edges of the adoption rule, so widening it did not widen these
+//
+// The anchor gets a guest onto the chain. It does not let it in at a seed that
+// carries a roster, at a step the room's own identity did not sign, or at a step
+// that jumps the counter. Each is one way the old root rule could be relaxed
+// into a hole by a later edit, so each is read here.
+{
+  roomAs(GUEST); // a guest with no step, in the root's room
+  const rootPeer = proved(OTHER);
+  rootPeer.proven = true;
+  rootPeer.fp = ROOT;
+  rootPeer.pub = { id: 'root-key', m: 'peer-m', sid: 'peer-sid' };
+  const stranger = proved('333333333333');
+  stranger.proven = true;
+  stranger.fp = 'stranger-fp';
+  stranger.pub = { id: 'stranger-key', m: 'peer-m', sid: 'peer-sid' };
+  const verify = globalThis.stanzePQ.idverify;
+  globalThis.stanzePQ.idverify = () => JSON.stringify({ ok: true });
+
+  // A seed is the room's own identity and nobody else: it can not smuggle a
+  // roster past a page that has no list to check it against yet.
+  gate.sealedOnClaim(rootPeer, { n: 0, admins: [OTHER, GUEST], by: OTHER, sig: 'c2ln' });
+  check('a seed that names a second admin is refused', state.auth.n === -1, state.auth);
+
+  // Nor does the anchor reach a step the root did not sign. This is the one
+  // shape a cold joiner can not check today — it holds nothing, so a delegated
+  // admin's step and a guest's own look alike — so it is refused rather than
+  // trusted: an unreachable recovery step is worse than a closed one.
+  gate.sealedOnClaim(stranger, {
+    n: 2,
+    admins: [stranger.id, GUEST],
+    by: stranger.id,
+    sig: 'c2ln',
+  });
+  check(
+    'a step above the seed from a pair the room id does not name is refused',
+    state.auth.n === -1,
+    state.auth,
+  );
+
+  // Onto the chain at the root's own seed, then a step that skips a counter:
+  // only the next one is taken.
+  gate.sealedOnClaim(rootPeer, { n: 0, admins: [OTHER], by: OTHER, sig: 'c2ln' });
+  gate.sealedOnClaim(rootPeer, { n: 2, admins: [OTHER, GUEST], by: OTHER, sig: 'c2ln' });
+  check('a step that skips a counter is refused', state.auth.n === 0, state.auth);
+
+  globalThis.stanzePQ.idverify = verify;
 }
 
 report();

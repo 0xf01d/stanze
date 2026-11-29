@@ -269,53 +269,86 @@ export function onHandover(peer) {
   void issueClaim(1, stepOneAdmins(peer.id));
 }
 
-// sealedOnClaim checks one claim. Every claim is a signature by one identity
-// over the claim text, and the sender must be that identity; what follows is
-// the step rule:
-//   step 0 must be signed by the page whose fingerprint the room id names, so
-//     the first admin is the page that made the room, never whoever joined
-//     first;
-//   step 1 must be signed by that same root and start from its own step 0, so
-//     the handover to members is still the root's decision;
-//   every later step goes up by one from the step this page holds, is signed
-//     by an admin of that step, and names that admin in its list.
-// A page that already holds a claim never takes a foreign one in place of it
-// except as the next step, so a second root claim can not overwrite the list.
-export function sealedOnClaim(peer, obj) {
-  if (!peer.proven || !peer.pub || !peer.pub.id) return;
+// claimOf is the shape of one claim, checked the same way wherever it lands: the
+// counter and the list are in bounds, every entry is a peer id, the sender is
+// the signer and names itself in the list, and the signature holds over the text
+// that binds this room, this step, the root and this list. Null for anything
+// that does not. The sender is the signer, so a claim never arrives second hand:
+// a frame copied off another pair is refused whatever its signature says.
+function claimOf(peer, obj) {
   const n = Number(obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return;
-  if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return;
-  if (obj.admins.some((id) => !legalPeerId(id))) return;
-  if (typeof obj.sig !== 'string' || !obj.sig) return;
-  // The sender is the signer: a page signs only for its own identity, so a
-  // claim in another's name is refused whatever its bytes say.
-  if (obj.by !== peer.id || !obj.admins.includes(peer.id)) return;
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return null;
+  if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return null;
+  if (obj.admins.some((id) => !legalPeerId(id))) return null;
+  if (typeof obj.sig !== 'string' || !obj.sig) return null;
+  // A page signs only for its own identity, so a claim in another's name is
+  // refused whatever its bytes say.
+  if (obj.by !== peer.id || !obj.admins.includes(peer.id)) return null;
   // The signed text names the signer too, so a signature made over another
   // step cannot be lifted into this one.
-  if (!botVerify(peer.pub.id, claimText(n, obj.admins, obj.by), obj.sig)) return;
-  const root = rootFingerprint(state.room);
+  if (!botVerify(peer.pub.id, claimText(n, obj.admins, obj.by), obj.sig)) return null;
+  return { n, admins: obj.admins.slice(), by: obj.by, sig: obj.sig };
+}
 
-  if (n === 0) {
-    if (!root || !isRootOwner(root)) return; // no root here, or not the root's page
-    if (peer.fp !== root) return; // step 0 belongs to the room's identity only
-    if (obj.by !== state.self || obj.admins.length !== 1 || obj.admins[0] !== state.self) return;
-    if (state.auth.n >= 0) return; // this page holds its own seed already
-    adoptClaim(obj);
+// joinsChain answers whether a page that holds no step yet may take this one,
+// which is where a guest joins the chain. Such a page has no list to follow and
+// no step to take next, so the one thing it can check is the anchor the room id
+// itself carries: the sender's own identity must be the fingerprint the room id
+// names. peer.fp is that fingerprint and it means nothing before the pair proved
+// the room, which is why the caller checks peer.proven first. The signature then
+// says this step was signed by that identity, and followsStep carries the page
+// forward one step at a time against the list it just adopted.
+//
+// That is adoption, and not authorship. Adopting needs a delivered claim signed
+// by the room's own identity; issueClaim still refuses step 0 and step 1 to
+// anything but that identity, and any later step to anything but an admin of the
+// step it follows, so a guest page can hold a role and can never mint one.
+// A step 0 is the seed: it names its signer and nobody else.
+//
+// The limit, stated rather than papered over: a room named without a root in its
+// id (a typed name, a link from an older build) keeps its root in the local
+// record of the browser that made it, and no other browser holds that record. A
+// guest of such a room has no anchor, joins no chain and stays at n = -1, so the
+// role there still only exists on the creator's page.
+function joinsChain(peer, claim, root) {
+  if (!root || peer.fp !== root) return false;
+  if (claim.n !== 0) return true;
+  return claim.admins.length === 1 && claim.admins[0] === claim.by;
+}
+
+// followsStep is the rule for a page that already holds a claim: the next step
+// and no other, signed by an admin of the step it holds, naming a list that is
+// not the one that step names. A page never takes a foreign claim in place of
+// the one it holds, so a second step at the same counter cannot overwrite it.
+function followsStep(peer, claim) {
+  if (claim.n !== state.auth.n + 1) return false;
+  if (!state.admins.has(peer.id)) return false;
+  return claim.admins.join(',') !== state.auth.admins.join(',');
+}
+
+// sealedOnClaim checks one claim and, if it holds up, adopts it. Every claim is
+// a signature by one identity over the claim text, and the sender must be that
+// identity; what follows is who may adopt which step:
+//   a page that holds no step yet joins the chain at a claim signed by the
+//     identity the room id names (joinsChain), which is how a guest in a rooted
+//     room learns the role at all: the root delivers step 0 and every step after
+//     it, and refusing them is what left a guest at n = -1 for the whole call;
+//   a page that holds a step takes the next one, signed by an admin of the step
+//     it holds (followsStep).
+// The role list is the room's own on every page in it, which is what makes an
+// admin-gated frame mean the same thing on a guest page as on the root's:
+// isAdmin reads this list, and the waiting switch, the lowered hand, the mute
+// and the passphrase change all read it in turn.
+export function sealedOnClaim(peer, obj) {
+  if (!peer.proven || !peer.pub || !peer.pub.id) return;
+  const claim = claimOf(peer, obj);
+  if (!claim) return;
+  if (state.auth.n < 0) {
+    if (!joinsChain(peer, claim, rootFingerprint(state.room))) return;
+  } else if (!followsStep(peer, claim)) {
     return;
   }
-  if (n === 1) {
-    if (!root || !isRootOwner(root) || peer.fp !== root) return;
-    if (state.auth.n !== 0 || state.auth.by !== state.self) return;
-    if (obj.by !== state.self) return;
-    adoptClaim(obj);
-    return;
-  }
-  if (state.auth.n < 0) return; // a step above the seed needs a step to follow
-  if (n !== state.auth.n + 1) return;
-  if (!state.admins.has(peer.id)) return;
-  if (obj.admins.join(',') === state.auth.admins.join(',')) return;
-  adoptClaim(obj);
+  adoptClaim(claim);
 }
 
 // startAuthSeed gives a rooted room a first admin before anyone else joins: the
