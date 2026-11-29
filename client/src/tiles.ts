@@ -441,8 +441,27 @@ export function layoutStage() {
   const spot = spotlightTile();
   if (state.spotlight && !spot) state.spotlight = '';
   const self = ownTile();
-  // The own picture is a small preview while the switch is on. The node is
-  // moved, not copied, so the preview keeps the own stream and the mirror.
+  const pip = layoutPip(main, pipBox, self);
+  const bigs = layoutTiles(spot, self, pip);
+  const alone = bigs.length === 1 ? 'yes' : 'no';
+  if (main.dataset['alone'] !== alone) main.dataset['alone'] = alone;
+  // The world keeps the frame while it is in front, so the grid stays hidden
+  // and a grid that hid on its own never takes the width from the list beside
+  // it.
+  const world = document.getElementById('world-view');
+  const worldOn = !!world && !world.hidden;
+  main.hidden = bigs.length === 0 || worldOn;
+  // The map is in front: the pictures that would take the large area go to the
+  // strip beside it instead of vanishing. The node is moved, not copied, so a
+  // guest keeps its stream and its controls across the switch.
+  layoutWorldRail(worldOn, bigs);
+}
+
+// layoutPip places the own picture: a small preview while the switch is on, the
+// stage otherwise. The node is moved, not copied, so the preview keeps the own
+// stream and the mirror. It answers whether the preview is on, which is what
+// decides where the own tile belongs in the pass below.
+function layoutPip(main: HTMLElement, pipBox: HTMLElement | null, self: any): boolean {
   const pip = !!(self && pipBox && state.selfPip);
   if (pipBox) {
     pipBox.hidden = !pip;
@@ -450,7 +469,16 @@ export function layoutStage() {
   }
   if (self && pip && self.parentElement !== pipBox) pipBox.appendChild(self);
   if (self && !pip && self.parentElement !== main) main.appendChild(self);
-  const bigs = [];
+  return pip;
+}
+
+// layoutTiles decides which tiles the large area holds, and answers them in the
+// order of the stage. A tile keeps its node, so its video keeps its stream:
+// every branch below hides or shows the tile it already has. Without a spotlight
+// the tiles with a picture, or the voice tiles, take the area; a waiting guest
+// and a screen tile without a picture stay out of it.
+function layoutTiles(spot: HTMLElement | null, self: any, pip: boolean): HTMLElement[] {
+  const bigs: HTMLElement[] = [];
   for (const tile of stageTiles()) {
     const inPip = pip && tile === self;
     // A screen tile without a picture has nothing to show: it leaves the stage
@@ -470,18 +498,7 @@ export function layoutStage() {
       zoom.title = on ? 'back to the grid' : 'enlarge';
     }
   }
-  const alone = bigs.length === 1 ? 'yes' : 'no';
-  if (main.dataset['alone'] !== alone) main.dataset['alone'] = alone;
-  // The world keeps the frame while it is in front, so the grid stays hidden
-  // and a grid that hid on its own never takes the width from the list beside
-  // it.
-  const world = document.getElementById('world-view');
-  const worldOn = !!world && !world.hidden;
-  main.hidden = bigs.length === 0 || worldOn;
-  // The map is in front: the pictures that would take the large area go to the
-  // strip beside it instead of vanishing. The node is moved, not copied, so a
-  // guest keeps its stream and its controls across the switch.
-  layoutWorldRail(worldOn, bigs);
+  return bigs;
 }
 
 // layoutWorldRail keeps the small strip of pictures at one edge of the map. A

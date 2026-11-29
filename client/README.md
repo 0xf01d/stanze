@@ -68,7 +68,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/handshake.ts](src/handshake.ts) | 1307 | The post-quantum handshake of a pair. |
+| [src/handshake.ts](src/handshake.ts) | 1324 | The post-quantum handshake of a pair. |
 | [src/curtain.ts](src/curtain.ts) | 133 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/curtain.ts](src/curtain.ts) | 133 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
@@ -85,7 +85,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/tiles.ts](src/tiles.ts) | 616 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
+| [src/tiles.ts](src/tiles.ts) | 633 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
 | [src/world.ts](src/world.ts) | 1386 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/map.ts](src/map.ts) | 1429 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
 | [src/mapdraw.ts](src/mapdraw.ts) | 317 | The drawing half of the map loader: the canvases a map is painted onto, the gid lookup, the stack every painted cell keeps and the clock that repairs an animated one. |
@@ -93,7 +93,7 @@ module in `src` has no row yet.
 | [src/keys.ts](src/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/zones.ts](src/zones.ts) | 273 | The named rectangles of a map (meeting or silent), the cell cached hit test and the enter and leave of a walk. |
 | [src/proximity.ts](src/proximity.ts) | 275 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
-| [src/positions.ts](src/positions.ts) | 574 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
+| [src/positions.ts](src/positions.ts) | 606 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/scripthost.ts](src/scripthost.ts) | 980 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
 | [src/playerapi.ts](src/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
 | [src/events.ts](src/events.ts) | 120 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
