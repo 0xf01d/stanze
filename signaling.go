@@ -560,6 +560,24 @@ func (s *server) handleEnc(p *Peer, m clientMsg) bool {
 	return true
 }
 
+// refill is the relay account of the peer's room, created full and brought up
+// to now: the frame and the byte bucket both fill from the same clock, so a
+// flood of small frames and a flood of large ones each hit their own wall. The
+// caller holds budgetMu.
+func (s *server) refill(p *Peer, now time.Time) *relayBudget {
+	key := budgetKey(p)
+	b := s.budgets[key]
+	if b == nil {
+		b = &relayBudget{tokens: roomBudget.burst, bytes: roomBudget.bytes, last: now}
+		s.budgets[key] = b
+	}
+	dt := now.Sub(b.last).Seconds()
+	b.last = now
+	b.tokens = min(b.tokens+dt*roomBudget.perSecond, roomBudget.burst)
+	b.bytes = min(b.bytes+dt*roomBudget.bytes, roomBudget.bytes)
+	return b
+}
+
 // spend charges one frame to the room and reports whether it fits. Bytes get
 // their own bucket so a flood of small frames and a flood of large ones both
 // hit a wall. A sender whose frames have reached nobody for lostFrameBudget is
@@ -567,19 +585,10 @@ func (s *server) handleEnc(p *Peer, m clientMsg) bool {
 // problem. The loss mark is the sender's own, so another sender in the same
 // room keeps relaying on the room's tokens while one of them is refused.
 func (s *server) spend(p *Peer, size int) bool {
-	key := budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	b := s.budgets[key]
-	if b == nil {
-		b = &relayBudget{tokens: roomBudget.burst, bytes: roomBudget.bytes, last: time.Now()}
-		s.budgets[key] = b
-	}
 	now := time.Now()
-	dt := now.Sub(b.last).Seconds()
-	b.last = now
-	b.tokens = min(b.tokens+dt*roomBudget.perSecond, roomBudget.burst)
-	b.bytes = min(b.bytes+dt*roomBudget.bytes, roomBudget.bytes)
+	b := s.refill(p, now)
 	// A sender that reached nobody keeps its loss mark for as long as it keeps
 	// failing; a frame that gets through again clears it. The mark belongs to
 	// the sender, so only that sender is refused here.
@@ -729,19 +738,9 @@ func (s *server) admitRecord(room *Room, of string) *admitFrame {
 // mark is not consulted, because a decision that reached nobody is a slow room
 // and not a sender spending its own budget on a flood.
 func (s *server) spendFan(p *Peer, n int) bool {
-	key := budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	b := s.budgets[key]
-	if b == nil {
-		b = &relayBudget{tokens: roomBudget.burst, bytes: roomBudget.bytes, last: time.Now()}
-		s.budgets[key] = b
-	}
-	now := time.Now()
-	dt := now.Sub(b.last).Seconds()
-	b.last = now
-	b.tokens = min(b.tokens+dt*roomBudget.perSecond, roomBudget.burst)
-	b.bytes = min(b.bytes+dt*roomBudget.bytes, roomBudget.bytes)
+	b := s.refill(p, time.Now())
 	if b.tokens < float64(n) {
 		return false
 	}
