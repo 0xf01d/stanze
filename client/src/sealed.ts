@@ -224,7 +224,7 @@ export function verifyText(code) {
 // captured from one pair therefore can not be opened by a pair with any other
 // identity, even one that shares a peer id, and the order can not be swapped on
 // a receiver that is not sure who is who.
-function identityNames(peerId, selfId, peerIdKey) {
+function identityNames(selfId, peerIdKey) {
   const a = String(selfId || '?');
   const b = String(peerIdKey || '?');
   return a < b ? a + ' ' + b : b + ' ' + a;
@@ -237,12 +237,7 @@ function identityNames(peerId, selfId, peerIdKey) {
 // different identity.
 export function chatAAD(peerId, seq, selfId, peerIdKey) {
   return sealUtf8.encode(
-    'pq-e2e v2 chat ' +
-      pairLabel(peerId) +
-      ' id ' +
-      identityNames(peerId, selfId, peerIdKey) +
-      ' ' +
-      seq,
+    'pq-e2e v2 chat ' + pairLabel(peerId) + ' id ' + identityNames(selfId, peerIdKey) + ' ' + seq,
   );
 }
 
@@ -257,7 +252,7 @@ export function fileAAD(peerId, fromId, xfer, seq, selfId, peerIdKey) {
     'pq-e2e v2 file ' +
       pairLabel(peerId) +
       ' id ' +
-      identityNames(peerId, selfId, peerIdKey) +
+      identityNames(selfId, peerIdKey) +
       ' from ' +
       String(fromId) +
       ' ' +

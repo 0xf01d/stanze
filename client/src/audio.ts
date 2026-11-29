@@ -217,10 +217,8 @@ export function feDrops() {
   return { frames, dropped };
 }
 
-// filterNote paints the frame time and the drop rate of the filters that run
-// now: the outgoing one next to its model choice, the incoming ones summed over
-// every peer that asks for a filter. A filter that is off shows off, so the row
-// never keeps a number from a stream that stopped.
+// noteLine is one filter's row: its frame time and the share of frames a queue
+// threw away. A filter that has not reported a frame yet is warming up.
 function noteLine(label, frames, ms, dropped) {
   if (!frames) return `${label}, warming up`;
   const per = ms / frames;
@@ -228,6 +226,10 @@ function noteLine(label, frames, ms, dropped) {
   return `${label} ${per.toFixed(per < 1 ? 2 : 1)} ms/frame${drop}`;
 }
 
+// paintFilterNote paints the frame time and the drop rate of the filters that run
+// now: the outgoing one next to its model choice, the incoming ones summed over
+// every peer that asks for a filter. A filter that is off shows off, so the row
+// never keeps a number from a stream that stopped.
 export function paintFilterNote() {
   const out = $('noise-note-out');
   const inc = $('noise-note-in');
@@ -268,7 +270,6 @@ export function paintFilterNote() {
       ? noteLine(engines > 1 ? `${engines} streams` : 'in', frames, ms, dropped)
       : 'off';
   }
-  return undefined;
 }
 
 // makeFastEnhancerNode builds one node for one stream and attaches it to the

@@ -207,12 +207,10 @@ function worldPainted() {
   document.dispatchEvent(new CustomEvent('worldview'));
 }
 
-// paintNav is the one place a map's offer and a map's hold reach the document:
-// the link as a button carrying its host, and a hold as a line counting down.
-// Both are written with textContent and neither is ever innerHTML, so a host a
-// map named can not be markup. A map that offers nothing hides the button, and a
-// hold that has ended hides the line, so the map of a room that uses neither of
-// these members looks exactly as it did before.
+// paintNav is the one place a map's offer reaches the document: the link as a
+// button carrying its host. It is written with textContent and never innerHTML,
+// so a host a map named can not be markup, and a map that offers nothing hides
+// the button. The hold is `paintHold`'s, a line of its own.
 //
 // The button is wired once, here, to `openArmed`: the tab of a map's link opens
 // on the guest's click and on nothing else, which is the promise
@@ -1174,7 +1172,7 @@ function tickFollow(v: WorldView, w: Walker) {
 // here, from the same hit test the walk just made, and not from a stored flag,
 // because it is a place and not a preference — a map may be reloaded under the
 // guest's feet and the next tick is the truth.
-function tickZones(v: WorldView, w: Walker) {
+function tickZones(w: Walker) {
   const walked = watch ? watch.update(w.x, w.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
   pagesOn(walked.enter, walked.leave);
@@ -1304,7 +1302,7 @@ function step() {
   syncOwn(v, w);
   tickHold(v);
   tickFollow(v, w);
-  tickZones(v, w);
+  tickZones(w);
   const peers = [...state.peers.values()];
   const points = herePoints();
   const { next, changed, guests } = judgePairs(prox, w, points, peers);
@@ -1322,11 +1320,10 @@ function step() {
   paintTick(v, peers);
 }
 
-// paintStatusMarks writes the availability marks of every tile and row: this
-// page's own status from its own byte, and a call grid row is not part of the
-// world so the stage is `stageTiles` and not the view's avatars. The marks are
-// painted on the world tick (five a second) and only where they changed, so a
-// still room pays one comparison per guest.
+// paintStatusMarks writes the availability marks of every tile and row — this
+// page's own from its own byte, and each peer's — plus the part a peer stands on.
+// `paintStatusFor` remembers the last word per tile, so the tick paints only what
+// changed and a still room pays one comparison per guest.
 //
 // The two words are the guest's own: the word it picked, carried on its position
 // byte and its sealed state frame, and `idle` is measured here, on this page's
