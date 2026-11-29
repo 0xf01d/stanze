@@ -92,6 +92,50 @@ The wire carries no name and no chat field at all:
 - logs carry paths, status, an eight-hex room fingerprint and peer counts, but
   no names, no room id, and no chat text.
 
+## The role claim
+
+The role — who may admit, mute, remove and change the passphrase — is a signed
+list of peer ids, and it travels sealed over the pairs. Its wire format is
+`claim/3`, and the frame around it is a `k: "claim"` sealed message.
+
+A step signs `stanze/claim/3|<room>|<n>|<root>|<by>|<admins,>|<fps,>|`. The
+`fps` list is one fingerprint per admin, in the same order: the fingerprint of
+the identity key that admin signs the *next* step with. That list is inside the
+signed text, so a step is an endorsement of the keys that may follow it rather
+than a claim about them.
+
+The seed (`n = 0`) names the room's own identity and nobody else, and endorses
+exactly the fingerprint the room id carries. Every later step is signed by an
+admin of the step below it, with the key that step endorsed for it. Because the
+room id pins the seed, a page that holds no claim at all can walk the chain of
+signatures from that anchor to the step on top and verify it — it does not need
+to trust the page that relayed the frame, and it does not need any page that
+holds the role to be in the room.
+
+The frame therefore carries the provenance, not just the current step:
+`c` is the chain from the seed, `cn` is the counter of the step on top, and
+`ci`/`ct` number the slice and how many slices there are. A chain is cut into
+contiguous slices of at most 12 KiB of plaintext so one frame stays well inside
+the relay's per-frame bound (the page measures the sealed, padded, base64 form
+against its own 96 KiB limit); a receiver assembles them per pair and adopts
+nothing until the whole run is in, because a prefix of a chain is not a shorter
+chain.
+
+An empty string in `fps` means the signer did not know that admin's key when it
+signed the step. It endorses nobody, which narrows what a step may do and never
+widens it.
+
+`claim/2` — the same step without the `fps` list — is still signed and still
+accepted for a frame that carries no chain and arrives over a proved pair, so a
+room with an older page in it keeps working. A frame that carries a chain is
+verified by the walk alone.
+
+Adopting is not authoring: a page that holds a step still only moves forward on
+the word of a page this room made an admin, so a guest can verify a chain and
+can not mint one. A room id with no fingerprint in it has no anchor at all, so
+its role still exists only on the page that created the room; giving such a room
+a root needs a record on the server and is not part of this format.
+
 ## Deployment
 
 The proof first ran as its own deployment and route, next to the classic
