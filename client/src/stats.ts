@@ -527,8 +527,9 @@ function statLine(key, value, mark, sub, meter) {
 }
 
 // statsRow is one card: a name and lines of [key, value, mark, sub, meter]; mark
-// true is green, false red; sub true indents, 'mono' reads by letter.
-function statsRow(title, pairs, mark = null, badge = null) {
+// true is green, false red; sub true indents, 'mono' reads by letter. A line that
+// names no mark keeps the card's own, and a card that names none draws plain.
+function statsRow(title, pairs, badge = null) {
   const row = document.createElement('div');
   row.className = 'srow';
   const head = document.createElement('div');
@@ -548,7 +549,7 @@ function statsRow(title, pairs, mark = null, badge = null) {
   row.appendChild(head);
   for (const p of pairs) {
     row.appendChild(
-      statLine(p[0], p[1], p.length > 2 ? p[2] : mark, p.length > 3 ? p[3] : false, p[4]),
+      statLine(p[0], p[1], p.length > 2 ? p[2] : null, p.length > 3 ? p[3] : false, p[4]),
     );
   }
   return row;
@@ -878,7 +879,7 @@ export async function updateStats() {
       seen.add(peer.id);
       let row = keptRows.get(peer.id);
       if (!row) {
-        row = statsRow(peerName(peer), pairs, undefined, level ? { level, text: level } : null);
+        row = statsRow(peerName(peer), pairs, level ? { level, text: level } : null);
         keptRows.set(peer.id, row);
       }
       writeGuestRow(row, pairs, level);
