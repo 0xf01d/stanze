@@ -24,7 +24,7 @@ import { forgetRoute, paintPresence, routeNow } from './presence.js';
 // ---------------------------------------------------------------- peers
 // A direct only path drops the TURN servers. A relay path needs no filter:
 // the transport policy already drops every other candidate.
-export function iceServers() {
+function iceServers() {
   const all = state.ice || [];
   if (state.path !== 'p2p') return all;
   return all.filter((server) => !/^turns?:/i.test(String(server.urls)));

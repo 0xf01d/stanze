@@ -15,22 +15,22 @@ import { $ } from './dom.js';
 // sitting still, so the meter counts from that figure. The readout moves in
 // 50 ml steps, one every twelve minutes: a number that moves every second reads
 // as noise while a guest talks, and one that never moves reads as decoration.
-export const WATER_ML_PER_HOUR = 250;
-export const WATER_STEP_ML = 50;
+const WATER_ML_PER_HOUR = 250;
+const WATER_STEP_ML = 50;
 // Three litres is where the meter stops being a nudge about one afternoon, so
 // the readout holds there and carries a plus. It is a nudge, never advice.
-export const WATER_CAP_ML = 3000;
+const WATER_CAP_ML = 3000;
 // The glass is full at a litre and stays full above it. A drawing 15 px tall
 // cannot show the difference between one litre and three, and a glass that is
 // still a sliver after an hour reads as broken instead of as a nudge.
-export const WATER_GLASS_ML = 1000;
+const WATER_GLASS_ML = 1000;
 
 const HOUR_MS = 3600000;
 
 // The card the meter draws on: the box, its number and the fill of its glass.
 type MeterNodes = { box: HTMLElement; num: HTMLElement | null; fill: HTMLElement | null };
 
-export class WaterMeter {
+class WaterMeter {
   // The rate the meter counts at: the constant above, unless a browser test
   // lowers it so a step arrives in seconds instead of twelve minutes.
   rate = WATER_ML_PER_HOUR;

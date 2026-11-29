@@ -65,7 +65,7 @@ function where(peer: any): string {
   const y = Number.isFinite(peer.y) ? Math.round(peer.y) : -1;
   return ' at ' + x + ',' + y + (peer.waiting ? ' waiting' : '');
 }
-export function presenceDebug(text: string) {
+function presenceDebug(text: string) {
   if (!proxDebugOn()) return;
   addChatLine('debug', text, Date.now());
 }
@@ -207,7 +207,7 @@ export function setPodium(ids: unknown) {
 // markup `tiles.ts` builds and are owned by it; this writes one class on each of
 // them and the stylesheet draws the word, so the stage never grows a panel of its
 // own and a guest with no tile (a call room, a held guest) is silently skipped.
-export function paintPodium() {
+function paintPodium() {
   const names: string[] = [];
   for (const id of podiumIds()) {
     const peer = state.peers.get(id);
@@ -411,20 +411,20 @@ export function channelOf(peerId: string): string {
 // statusDeclared is the word the guest says about itself, for anything that
 // names a guest by id: the sealed state word when it sent one and the position
 // byte otherwise, and nothing at all for a pair that never spoke.
-export function statusDeclared(peerId: string): string {
+function statusDeclared(peerId: string): string {
   return statusChip(statusOfId(peerId));
 }
 
 // idleNow answers whether a guest has stood still long enough to read as idle.
 // `now` is the drawing clock of the caller, so a test can move the clock.
-export function idleNow(peerId: string, now: number): boolean {
+function idleNow(peerId: string, now: number): boolean {
   return remoteIdle(peerId, now);
 }
 
 // SET_STATUS maps the menu's words to the bits of the frozen status byte. The
 // map is the whole vocabulary: a word that is not a key here is not a status,
 // and the guest's own stored number is masked to these bits before it travels.
-export const SET_STATUS: Record<string, number> = {
+const SET_STATUS: Record<string, number> = {
   online: 0,
   busy: FLAG_DND,
   away: FLAG_BACK_SOON,

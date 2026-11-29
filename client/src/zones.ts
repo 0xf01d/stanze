@@ -55,7 +55,7 @@ export function audienceZone(zone: { kind: string }): boolean {
 
 // DEFAULT_PROXIMITY is the bubble of a zone that names none: WorkAdventure's
 // own conversation bubble.
-export const DEFAULT_PROXIMITY = 96;
+const DEFAULT_PROXIMITY = 96;
 
 // A rect is axis aligned map pixels. A zone holds a flat list of them, so a
 // polygon or an L shape is several rects and nothing downstream sees a polygon.
@@ -102,7 +102,7 @@ export const ZONE_ID_MAX = 32;
 export const ZONE_NAME_MAX = 64;
 
 // zoneCleanId makes a legal id out of whatever an author typed.
-export function zoneCleanId(raw: string): string {
+function zoneCleanId(raw: string): string {
   return String(raw || '')
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
@@ -113,7 +113,7 @@ export function zoneCleanId(raw: string): string {
 // zoneCleanName keeps the display name printable and short, cut where the frame
 // cuts it (zones.ts ZONE_NAME_MAX, which is the frame's size too), so a name is
 // never shortened after the trip into a map's script.
-export function zoneCleanName(raw: string): string {
+function zoneCleanName(raw: string): string {
   return String(raw || '')
     .replace(/[^\p{L}\p{N}\p{P}\p{Zs}]+/gu, ' ')
     .trim()

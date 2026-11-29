@@ -27,7 +27,7 @@ export const CHAT_STORE_MAX = CHAT_MAX;
 export { CHAT_NAME_MAX, CHAT_TEXT_MAX };
 // The version of the stored shape, so a later build refuses an older document
 // instead of guessing at what it meant.
-export const CHAT_STORE_V = 1;
+const CHAT_STORE_V = 1;
 // How many rooms' logs one browser keeps. A guest who visits a hundred rooms is
 // not owed a hundred logs: over the cap the least recently written room goes.
 // Declared in bounds.ts; re-exported here because this module is what a sweep

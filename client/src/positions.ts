@@ -35,8 +35,8 @@ import type { Point } from './proximity.js';
 // under that and the clock would take a third frame, which is 20 Hz and reads
 // as a stutter. The threshold therefore sits under the pair, so any two frames
 // count and 30 Hz holds at 60, 90 and 120 Hz alike.
-export const MOVING_DELAY = 30;
-export const IDLE_DELAY = 1000;
+const MOVING_DELAY = 30;
+const IDLE_DELAY = 1000;
 
 // ------------------------------------------------------------ the 1 euro filter
 // A remote avatar is drawn from a filter, not from a slide between two frames.
@@ -51,9 +51,9 @@ export const IDLE_DELAY = 1000;
 // The three constants are the paper's, in the map's own pixels: at this map's
 // scale a guest walks at about 200 px a second. A still guest sits at
 // MIN_CUTOFF, and a walk lifts the cutoff with the speed of its motion.
-export const MIN_CUTOFF = 1.2;
+const MIN_CUTOFF = 1.2;
 export const BETA = 0.02;
-export const D_CUTOFF = 1.0;
+const D_CUTOFF = 1.0;
 
 // OneEuro is the filter of one axis: the filtered place and the filtered speed,
 // stepped forward in time by the drawing frame. It is never stepped backwards,
@@ -390,7 +390,7 @@ export function remotePart(id: string): string | null {
 // about thirty a second, and one frame per pair, so the cost grows with the
 // room. A guest standing still sends once a second, which is all a late
 // joiner needs to learn where everybody is.
-export function posDelay(moving: boolean): number {
+function posDelay(moving: boolean): number {
   return moving ? MOVING_DELAY : IDLE_DELAY;
 }
 

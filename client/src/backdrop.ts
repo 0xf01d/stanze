@@ -32,7 +32,7 @@ import { withScriptSink } from './trust.js';
 // The two shapes this issue asks for, on one compositor: a blurred room, or a
 // flat one. A picture behind the person is the same step with an `drawImage`
 // where the fill is, so #36 is configuration and not a second compositor.
-export const BACKDROPS = ['none', 'blur', 'flat'];
+const BACKDROPS = ['none', 'blur', 'flat'];
 
 // backdropOn is true when a background is chosen. lookOn reads it, so the
 // drawn pipeline starts for a background the same way it starts for a look.
@@ -54,7 +54,7 @@ export function backdropSet(value) {
 // The one asset this feature is missing. It is looked for at the path the
 // landmarker already comes from, so a file dropped in beside it is picked up
 // with no other change: no Go, no packer, no config.
-export const BACKDROP_MODEL = 'selfie_segmenter.tflite';
+const BACKDROP_MODEL = 'selfie_segmenter.tflite';
 
 const MODEL_URL = MESH_DIR + BACKDROP_MODEL;
 
@@ -363,7 +363,7 @@ export function backdropDrop(p) {
 // segClose is for a page that is leaving a call for good. Nothing in the call
 // path calls it: the segmenter is small and reopening it is a fetch of the
 // model, which is the one thing worth keeping.
-export function segClose() {
+function segClose() {
   const task = segTask;
   segTask = null;
   segTried = false;

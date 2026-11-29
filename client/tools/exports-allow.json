@@ -1,0 +1,20 @@
+{
+  "look.meshOpenForTest": "a browser test seam: the headless mesh test opens the landmarker by name through the bundle",
+  "look.meshNoteForTest": "a browser test seam, the pair of meshOpenForTest",
+  "floor.createFloor": "floor-test builds a queue per case with it; the page uses the handFloor singleton",
+  "metrics.Counter": "the exported shape of one counter, for a caller that wants to hold one",
+  "hooks.wired": "asks whether the page filled its slots; read by a test, not by an import",
+  "zones.zoneFromObject": "a browser test reads it out of the bundle by name",
+  "chatstore.CHAT_STORE_MAX": "a browser test reads it out of the bundle by name",
+  "chatstore.chatStoreLine": "a browser test reads it out of the bundle by name",
+  "gate.ROOTED": "a browser test reads it out of the bundle by name",
+  "world.panClamp": "a browser test reads it out of the bundle by name",
+  "world.CHAR_H": "a browser test reads it out of the bundle by name",
+  "world.HALO_RY": "a browser test reads it out of the bundle by name",
+  "world.panStarts": "a browser test reads it out of the bundle by name",
+  "roommode.ROOM_MODES": "a browser test reads it out of the bundle by name",
+  "roommode.ROOM_MODE_WAIT": "a browser test reads it out of the bundle by name",
+  "look.lookPublish": "a browser test reads it out of the bundle by name",
+  "positions.IDLE_AFTER": "a browser test reads it out of the bundle by name",
+  "signaling.handle": "a browser test reads it out of the bundle by name"
+}

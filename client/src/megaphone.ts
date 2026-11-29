@@ -116,7 +116,7 @@ import { AUDIENCE_KIND, SPEAKER_KIND } from './zones.js';
 // SILENT_KIND is the author's word for no talk at all. It is spelled here
 // because this module is what says the megaphone loses to it, and because a word
 // compared in two files should not be typed twice.
-export const SILENT_KIND = 'silent';
+const SILENT_KIND = 'silent';
 
 // SPEAKER_REACH is how far a podium is honoured, in map pixels: one room. It is
 // fifty tiles of this tree's 32 px map, which is wider than the diagonal of every
@@ -146,7 +146,7 @@ export type Place = { at: { x: number; y: number }; zones: PlaceZone[]; full: st
 
 // inKind answers whether a place stands in an area of one kind. It reads the list
 // the loader built for this page and never a word a peer sent.
-export function inKind(place: Place | null, kind: string): boolean {
+function inKind(place: Place | null, kind: string): boolean {
   if (!place || !Array.isArray(place.zones)) return false;
   return place.zones.some((zone) => !!zone && zone.kind === kind);
 }

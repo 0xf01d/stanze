@@ -60,7 +60,7 @@ import { clamp, rateWindow, type RateCounter } from './util.js';
 // from reaching back through `window.opener` and navigating this one, which is
 // the reverse-tabnabbing hole, and `noreferrer` keeps this page's address out of
 // the request the other site sees. A map can not ask for a different string.
-export const NAV_TAB_FEATURES = 'noopener,noreferrer';
+const NAV_TAB_FEATURES = 'noopener,noreferrer';
 
 // One link as the page shows it: where it goes and the host, because a guest
 // deciding whether to follow a link is entitled to see both. The url is the
@@ -134,7 +134,7 @@ export function navBindPaint(fn: ((link: NavLink | null) => void) | null) {
 // against this tree's own alphabet and never repaired: a path, a link or a
 // WorkAdventure `/_/global/...` address is not a room id here, and cleaning one
 // into an id would send a guest somewhere the author did not name.
-export function navRoom(raw: unknown): string {
+function navRoom(raw: unknown): string {
   return typeof raw === 'string' && ROOM_RE.test(raw) ? raw : '';
 }
 

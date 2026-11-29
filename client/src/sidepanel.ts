@@ -58,7 +58,7 @@ type PageTab = {
 // pageStats is what the panel did, in the shape a test reads: the ids of the
 // zones whose page is open, the ones whose URL was refused, and the offers a
 // guest pressed. It is the observable of `client/tools/sidepanel-test.mjs`.
-export const pageStats = {
+const pageStats = {
   opened: 0,
   closed: 0,
   refused: 0,
@@ -88,7 +88,7 @@ function originHere(): string {
 // kind of page `frame-src 'self'` lets this page frame. A URL of another origin
 // gets the offer instead; that is a decision about a beacon and not a fallback
 // for a missing feature.
-export function pageOwn(url: string, origin: string = originHere()): boolean {
+function pageOwn(url: string, origin: string = originHere()): boolean {
   if (!url || !origin) return false;
   try {
     return new URL(url).origin.toLowerCase() === origin;
@@ -292,7 +292,7 @@ export function pageFront(zoneId: string): boolean {
 // answered, in a new tab with the features string `navapi.ts` owns. It is the
 // only window this module opens and it takes no URL from a caller — the one it
 // opens is the one the panel holds and painted.
-export function pageFollow(zoneId: string): boolean {
+function pageFollow(zoneId: string): boolean {
   const tab = pages.find((one) => one.zone === zoneId);
   if (!tab) return false;
   const url = navUrl(tab.url);

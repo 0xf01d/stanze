@@ -111,7 +111,7 @@ export const PLAYER_MOVES_KEPT = 20;
 // guest's own list may carry. A tag is a short role word this page derived
 // itself (`admin` from the sealed claim): the frame never accepts one from a
 // script, so these two are sizes and not alphabets a sender could exploit.
-export const PLAYER_HANDLERS = 8;
+const PLAYER_HANDLERS = 8;
 export const PLAYER_TAGS_MAX = 4;
 export const PLAYER_TAG_MAX = 16;
 
@@ -121,8 +121,8 @@ export const PLAYER_TAG_MAX = 16;
 // cuts a name to these sizes, and `npcs.ts` does the same on the way to the
 // draw: one figure is one record on both sides of the channel.
 export const NPC_MAX = 8;
-export const NPC_ID_MAX = 24;
-export const NPC_NAME_MAX = 24;
+const NPC_ID_MAX = 24;
+const NPC_NAME_MAX = 24;
 
 // npcSlug is the one id normalisation of this page: lowercase, everything
 // outside `[a-z0-9-]` collapsed to one dash, the dashes at either end dropped so
@@ -184,8 +184,8 @@ export const STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
 // A value is one scalar: a finite number within this ceiling, a boolean, or a
 // string of at most this many characters. A script that wants to move a document
 // wants a file, not a variable.
-export const STATE_TEXT_MAX = 256;
-export const STATE_NUM_MAX = 1e9;
+const STATE_TEXT_MAX = 256;
+const STATE_NUM_MAX = 1e9;
 
 // stateScalar answers the bounded scalar a variable may carry, or undefined for
 // anything this tree will not: an object, an array, a function, NaN, an infinity,
@@ -246,7 +246,7 @@ export const NAV_URL_MAX = 2048;
 // `file:` reads the guest's disk and `blob:` names an object only the maker can
 // resolve: all four are refused by match and never repaired, and a relative path
 // is refused with them because it names nothing a guest could be shown.
-export const NAV_SCHEMES = /^https?:\/\//i;
+const NAV_SCHEMES = /^https?:\/\//i;
 
 // navUrl is the one rule a link crosses this tree by, and it lives here for the
 // same reason `npcSlug` does: two modules apply it to the same message. The host
@@ -355,7 +355,7 @@ export const UI_ROWS_MAX = 5;
 // name one row for removal and the id a test reads. It is the same alphabet as a
 // shared variable's key, so a map that already names variables has a spelling
 // for this too.
-export const UI_ID = /^[A-Za-z0-9_.-]{1,32}$/;
+const UI_ID = /^[A-Za-z0-9_.-]{1,32}$/;
 
 // ------------------------------------------------------------ WA.room
 // The bounds of the two members a script uses to change the room it is standing
@@ -388,7 +388,7 @@ export const ROOM_GID_MAX = 0x1fffffff;
 // by the map's own author in the Tiled file, and the frame sends the name the
 // script typed: it is matched, never repaired, so a script that means the
 // floor layer has to spell it the way the map does.
-export const ROOM_LAYER = /^[A-Za-z0-9 _-]{1,32}$/;
+const ROOM_LAYER = /^[A-Za-z0-9 _-]{1,32}$/;
 
 // ROOM_TILES_PER_SEC is how many repaints one page forwards in a second. A
 // repaint of thirty-two cells costs a canvas draw each, so a script in a loop
@@ -406,7 +406,7 @@ export const ROOM_LOADS_PER_SEC = 1;
 // door's own rule (`roomworld.ts` roomOfExit) reads it. WorkAdventure names a
 // door as a map beside this one, as a page of this site, or as a full address,
 // so this is the length of a short path and not of a document.
-export const ROOM_LOAD_MAX = 256;
+const ROOM_LOAD_MAX = 256;
 
 // How many of each request a page keeps for a test to read. A script that loads
 // a room in a loop or repaints on every frame must not grow this page's memory:
@@ -423,7 +423,7 @@ export type RoomPaint = { layer: string; cells: RoomCell[] };
 // roomLayer answers the layer a repaint names, or an empty string. It is the
 // same rule as `uiId`: a name outside the alphabet is not repaired into one,
 // because a layer a page guessed at is a layer the map did not name.
-export function roomLayer(raw: unknown): string {
+function roomLayer(raw: unknown): string {
   return typeof raw === 'string' && ROOM_LAYER.test(raw) ? raw : '';
 }
 

@@ -101,7 +101,7 @@ export function placeKey(room: unknown, part: unknown): string {
 // coordinates, or null. It never repairs a field: a torn or hostile value reads as
 // no place at all, and the guest lands where the map says, which is the same place
 // a browser that has never been here lands.
-export function placeOf(raw: unknown): { x: number; y: number } | null {
+function placeOf(raw: unknown): { x: number; y: number } | null {
   const text = typeof raw === 'string' ? raw : '';
   const at = text.indexOf(',');
   if (at <= 0) return null;
@@ -113,7 +113,7 @@ export function placeOf(raw: unknown): { x: number; y: number } | null {
 }
 
 // placeText is the other half: the one string `placeOf` reads back.
-export function placeText(x: unknown, y: unknown): string {
+function placeText(x: unknown, y: unknown): string {
   const px = Math.round(Number(x));
   const py = Math.round(Number(y));
   if (!Number.isInteger(px) || !Number.isInteger(py)) return '';

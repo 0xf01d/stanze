@@ -63,7 +63,7 @@ function settle(job: Job, w: string, err: unknown) {
   else job.resolve(w);
 }
 
-export class RoomKey {
+class RoomKey {
   // The run in flight and the request waiting for the timer. One of each,
   // because only the newest word is worth deriving.
   private run: Run | null = null;

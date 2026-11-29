@@ -235,7 +235,7 @@ function sealedGapReset(peer) {
 // passphrase costs one handshake. Only a member kicks, and only an admin kicks
 // at all; a page that waits outside stays. A spakeok from a pair that proved no
 // passphrase is never a reason to leave the room.
-export function sealedRefusePass(peer) {
+function sealedRefusePass(peer) {
   // A failed proof is not an identity failure: it must not read as an attack on
   // the identity pins, so it closes the pair without touching the pin count.
   if (!state.peers.has(peer.id)) return;

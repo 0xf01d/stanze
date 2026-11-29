@@ -247,7 +247,7 @@ export function closeMenus() {
 // paints it. Every visitor keeps its own hand bit, so the list is rebuilt and
 // never appended to: a hand that went down leaves, and the order of the rest is
 // the room's, not this repaint's.
-export function repaintFloor() {
+function repaintFloor() {
   const rows = [];
   for (const peer of state.peers.values()) {
     if (peer.hand) rows.push({ id: String(peer.id), name: peer.name || '', ts: peer.handTs || 0 });

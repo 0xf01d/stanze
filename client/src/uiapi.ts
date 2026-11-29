@@ -46,7 +46,7 @@ import {
 // uiStats is what this page did with what a map asked for: the boxes it drew,
 // the boxes it took down, the rows it added and the rows it dropped. It is the
 // observable a headless test reads, the way `navStats` is for a link.
-export const uiStats = {
+const uiStats = {
   boxes: 0,
   closed: 0,
   rows: 0,
@@ -148,7 +148,7 @@ export function uiRows(): { id: string; text: string }[] {
 // than WA, and it is deliberate: a box that refused to open because its
 // rectangle was not parsed would be a map that works in WA and shows nothing
 // here.
-export function uiBox(id: unknown, message: unknown, buttons: unknown, link: unknown): string {
+function uiBox(id: unknown, message: unknown, buttons: unknown, link: unknown): string {
   const key = uiId(id);
   const text = uiText(message);
   if (!key || !text) {
@@ -251,7 +251,7 @@ function pickClick(boxId: string, buttonId: string) {
 }
 
 // uiClose is `WA.ui.closePopup`: it answers whether there was a box to close.
-export function uiClose(id: unknown): boolean {
+function uiClose(id: unknown): boolean {
   const key = uiId(id);
   if (!key) return false;
   const at = boxes.findIndex((one) => one.id === key);
@@ -265,7 +265,7 @@ export function uiClose(id: unknown): boolean {
 }
 
 // uiCloseAll takes every box down and answers how many went.
-export function uiCloseAll(): number {
+function uiCloseAll(): number {
   const n = boxes.length;
   for (const one of boxes) one.root.remove();
   boxes = [];
@@ -277,7 +277,7 @@ export function uiCloseAll(): number {
 // uiMenu is `WA.ui.registerMenuCommand`: one row under a slot this page already
 // has, with the id a map removes it by. It answers the id, or an empty string
 // when no row can be added (no text, or over the cap).
-export function uiMenu(id: unknown, text: unknown): string {
+function uiMenu(id: unknown, text: unknown): string {
   const key = uiId(id);
   const words = uiLabel(text);
   if (!key || !words) {
@@ -323,7 +323,7 @@ function rowClick(id: string) {
 
 // uiRemove is the `remove()` half of the handle WA hands back. It answers
 // whether there was a row to remove.
-export function uiRemove(id: unknown): boolean {
+function uiRemove(id: unknown): boolean {
   const key = uiId(id);
   if (!key) return false;
   const at = rows.findIndex((one) => one.id === key);

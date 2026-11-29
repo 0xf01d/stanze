@@ -43,7 +43,7 @@ import { clamp } from './util.js';
 // microphone it gated; this page never picks it and never derives it, but a word
 // it cannot name is a mark that goes missing, so it is drawn like the rest. The
 // three a guest may pick are the menu's, in `presence.ts` SET_STATUS.
-export const WIRE_STATUS = ['online', 'busy', 'away', 'silent'] as const;
+const WIRE_STATUS = ['online', 'busy', 'away', 'silent'] as const;
 
 export type StatusWord = (typeof WIRE_STATUS)[number];
 
@@ -187,7 +187,7 @@ export function statusIdleAt(now: number = Date.now()): boolean {
 // statusIdleStep is one look at the clock that also tells every pair when the
 // answer moved. A page that is not in a call sends nothing: the state frame
 // returns early with no room, and the word is painted again on the next join.
-export function statusIdleStep(now: number = Date.now()): boolean {
+function statusIdleStep(now: number = Date.now()): boolean {
   if (!statusIdleAt(now)) return false;
   statusPush();
   return true;

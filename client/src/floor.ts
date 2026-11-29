@@ -59,7 +59,7 @@ function order(a: Hand, b: Hand): number {
   return a.id < b.id ? -1 : 1;
 }
 
-export class HandFloor {
+class HandFloor {
   // The hands up, by id, and the names they were raised under. A name outlives
   // its hand on purpose: the panel names a holder that no longer has a hand.
   private readonly hands = new Map<string, Hand>();

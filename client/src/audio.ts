@@ -131,7 +131,7 @@ export function micLevelCells(peak) {
 
 // noiseWasm fetches the model once; every processor builds its module from the
 // same copy.
-export function noiseWasm() {
+function noiseWasm() {
   if (!own.noiseWasm) {
     own.noiseWasm = fetch('/gtcrn.wasm').then((res) => {
       if (!res.ok) throw new Error('gtcrn.wasm ' + res.status);

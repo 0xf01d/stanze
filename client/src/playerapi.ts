@@ -82,7 +82,7 @@ export function playerReset() {
 // for a map that claims to be larger. Every field came off a frame, so a value
 // that is not a finite number is answered as the nearest edge and never
 // trusted to be arithmetic.
-export function clampPoint(world: PlayerWorld | null, x: number, y: number): PlayerPlace {
+function clampPoint(world: PlayerWorld | null, x: number, y: number): PlayerPlace {
   const width =
     world && Number.isFinite(world.widthPx) && world.widthPx > 0
       ? Math.min(world.widthPx, PLAYER_POS_MAX)

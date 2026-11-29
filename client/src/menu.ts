@@ -179,7 +179,7 @@ const painters: Array<() => void> = [];
 // without a change event (the transcription languages, which are written after
 // the join) is caught here, on the open, and never shown once with the ticks of
 // the list it used to hold.
-export function paintPicks() {
+function paintPicks() {
   for (const paint of painters) paint();
 }
 

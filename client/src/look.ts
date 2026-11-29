@@ -376,7 +376,7 @@ const FRAME_MARK_FRESH_MS = 300;
 // lapsed, so an engine that reports a frozen count for a live srcObject stream
 // gave about three detections a second, and a mask that steps after the head.
 // Two skips and the third tick measures, whatever the counter says.
-export const MESH_SKIP_MAX = 2;
+const MESH_SKIP_MAX = 2;
 
 // MESH_STRIDE_MAX is the stride the governor may reach, and it carries the same
 // bound as the skip rule on purpose: MESH_SKIP_MAX skips between detections is

@@ -88,13 +88,13 @@ let inWindow: RateCounter = { start: 0, count: 0 };
 
 // stKey answers a key this tree accepts, or an empty string. A key is never
 // trimmed or case-folded: two scripts that spell one differently never meet.
-export function stKey(name: unknown): string {
+function stKey(name: unknown): string {
   return typeof name === 'string' && STATE_KEY.test(name) ? name : '';
 }
 
 // stValue answers a bounded scalar, or undefined for anything this tree will not
 // carry: an object, an array, a function, NaN, an infinity, an over-long string.
-export function stValue(raw: unknown): StateValue | undefined {
+function stValue(raw: unknown): StateValue | undefined {
   return stateScalar(raw) as StateValue | undefined;
 }
 

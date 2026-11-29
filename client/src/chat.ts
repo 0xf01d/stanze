@@ -125,7 +125,7 @@ export function chatEmpty(log) {
 // chatRow builds one line: the time, the speaker and the text with the links a
 // posted address becomes. The room log and the whisper log use the same row, so
 // a line reads alike wherever it is and only the box it lands in differs.
-export function chatRow(name, text, ts) {
+function chatRow(name, text, ts) {
   const li = document.createElement('li');
   const when = document.createElement('span');
   when.className = 'when';
@@ -194,7 +194,7 @@ export function chatSay(name, text, ts) {
 //
 // The room is a field, and the two edges that open and close a copy — `restore`
 // and `forget` — are the only methods that assign it.
-export class ChatBook {
+class ChatBook {
   // The room this copy belongs to, '' when it belongs to none. Read once at the
   // join, so a write after a switch can not land the lines of one room under
   // another's key.

@@ -348,7 +348,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
 // joins the room the door named, with the passphrase of the room it left. The
 // second join runs after leave finishes, so it never meets the guard that stops
 // a double submit.
-export function leaveFor(room: string, pass: string) {
+function leaveFor(room: string, pass: string) {
   if (state.leaving) return;
   const was = state.name;
   leave('');

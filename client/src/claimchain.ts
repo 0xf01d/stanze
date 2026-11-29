@@ -273,7 +273,7 @@ export function topOf(obj: any): Top | null {
 // it is. The frame repeats the step for a reader that can not walk; the repeat is
 // only a courtesy, and this is where it is made to agree with the chain or be
 // refused.
-export function topMatches(links: Link[], top: Top): boolean {
+function topMatches(links: Link[], top: Top): boolean {
   const last = links[links.length - 1];
   if (!last) return false;
   return (
@@ -287,7 +287,7 @@ export function topMatches(links: Link[], top: Top): boolean {
 // heldAt is the index of the link that is the step a page already holds, or -1.
 // A page that holds a step and is offered a chain must find its own step inside
 // it, or the chain describes a different history and nothing in it applies here.
-export function heldAt(links: Link[], held: Top): number {
+function heldAt(links: Link[], held: Top): number {
   return links.findIndex(
     (link) =>
       link.n === held.n && link.sig === held.sig && link.admins.join(',') === held.admins.join(','),
@@ -449,7 +449,7 @@ export function sliceFits(links: Link[]): boolean {
 // buffer as well (it does), but a refusal that left the buffer holding the run it
 // has just refused would be the same hole at a smaller size, so the drop lives
 // with the bound instead of in every caller.
-export function partsDrop(buf: Parts) {
+function partsDrop(buf: Parts) {
   buf.parts = buf.parts.map(() => null);
   buf.links = 0;
   buf.bytes = 0;

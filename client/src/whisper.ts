@@ -128,7 +128,7 @@ function sideSay(name, text, ts) {
 // sideNoteTo is the one note that is not a line: who is in the whisper, or the
 // word that it ended. It replaces the note and never the lines, so the reason a
 // conversation closed outlives the last thing said in it.
-export function sideNoteTo(text: string) {
+function sideNoteTo(text: string) {
   sideNote = String(text || '');
   const empty = document.getElementById('side-empty');
   const log = document.getElementById('side-log');
@@ -151,7 +151,7 @@ export function sideClose(reason: string) {
 // the conversation. The same bounds are applied here as on the sending side, so
 // a page that sends a longer list gets what the bounds allow and not what it
 // asked for. A guest that is not in the list it was sent drops the whisper.
-export function sideApply(owner: string, ids: unknown) {
+function sideApply(owner: string, ids: unknown) {
   const members = sideSet(state.self, owner, ids);
   if (!members.includes(state.self)) {
     sideClose('closed by ' + sideName(owner));

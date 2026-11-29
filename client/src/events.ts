@@ -53,14 +53,14 @@ export function eventBind(host: Target | null) {
 // eventName answers a name this tree accepts, or an empty string. A name is not
 // trimmed or transliterated: a handler registered under the name a map wrote is
 // the only handler that ever runs.
-export function eventName(name: unknown): string {
+function eventName(name: unknown): string {
   return typeof name === 'string' && EVENT_NAME.test(name) ? name : '';
 }
 
 // eventWire is the pair a sealed frame carries. The payload is text, so the
 // receiver's bound is a length check on a string it already holds and never a
 // walk of a nested object whose shape the sender chose.
-export function eventWire(name: unknown, payload: unknown): { n: string; d: string } | null {
+function eventWire(name: unknown, payload: unknown): { n: string; d: string } | null {
   const n = eventName(name);
   if (!n || typeof payload !== 'string' || !payload || payload.length > EVENT_DATA_MAX) return null;
   return { n, d: payload };

@@ -33,14 +33,14 @@ import type { Nav } from './path.js';
 // a full address) and every one of them still means "leave this room": a part is a
 // fourth spelling and nothing else is read as one, so a map ported from there keeps
 // behaving exactly as it did.
-export const PART_PREFIX = 'part:';
+const PART_PREFIX = 'part:';
 
 // PART_RE is the shape of a part name: a plain slug, no scheme, no query, no
 // fragment, no dot and no slash that could climb, and nothing that is not a map of
 // this tree's own world folder. It is stricter than ROOM_RE on purpose — a part is
 // resolved under `/world/maps/` and nowhere else, and a name with a folder in it is
 // the one way out of that folder.
-export const PART_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const PART_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 // PART_MAX is the longest part name PART_RE accepts, as a number. The part field of
 // a position frame is bounded by it, so a page that names a part longer than this

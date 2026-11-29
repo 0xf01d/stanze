@@ -169,7 +169,7 @@ const END_NOTE: { [end: string]: (label: string) => string } = {
 };
 
 // endNote is the one sentence for one end of a follow, ready to be painted.
-export function endNote(end: FollowEnd, label: string): string {
+function endNote(end: FollowEnd, label: string): string {
   const say = END_NOTE[end];
   if (!say) return '';
   return say(label || 'them');
@@ -181,7 +181,7 @@ export function endNote(end: FollowEnd, label: string): string {
 // It is here with `endNote` so the whole vocabulary of the note line is one file's,
 // and so a page that adds a reason to stop does not have to find a second place to
 // spell it.
-export function followWord(label: string, out: boolean): string {
+function followWord(label: string, out: boolean): string {
   const word = 'following ' + (label || 'them') + ', tap them again to stop';
   return out ? word + ' — out of earshot, walk closer' : word;
 }

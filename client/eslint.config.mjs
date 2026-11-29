@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import js from '@eslint/js';
 import globals from 'globals';
 import security from 'eslint-plugin-security';
@@ -14,6 +15,16 @@ import tseslint from 'typescript-eslint';
 // The target is 700 lines a file, 120 lines a function, complexity 20. The
 // modules not named in PINS already meet all three.
 const TARGET = { lines: 700, fn: 120, complexity: 20 };
+
+// The recorded dead names, as one alternation. The file is the record; this is
+// only how the lint reads it.
+const DEAD_PATTERN =
+  '^(' +
+  JSON.parse(readFileSync(new URL('./tools/dead-code.json', import.meta.url), 'utf8'))
+    .dead.map((d) => d.id.split('.')[1])
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|') +
+  ')$';
 
 // Each entry pins the metrics that module actually exceeds, at the value it was
 // measured at plus a ratchet margin, and nothing else. The margin is 5 percent,
@@ -159,6 +170,19 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       // An empty catch is how a lost device or a closed socket is ignored.
       'no-empty': ['error', { allowEmptyCatch: true }],
+
+      // A name nothing calls is a question, not a style fault: was it forgotten,
+      // or is it load-bearing in a way no import shows? tools/dead-code.json
+      // records each one with its reason, so the list is a decision to keep the
+      // code rather than a hole in the lint. A new dead name is still an error,
+      // and tools/exports-test.mjs fails when one appears.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          varsIgnorePattern: DEAD_PATTERN,
+          argsIgnorePattern: '^_',
+        },
+      ],
 
       // Security rules. Everything the client writes into the document goes
       // through textContent or a DOM builder, so an HTML sink is a finding and

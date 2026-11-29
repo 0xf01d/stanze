@@ -169,7 +169,7 @@ let generation = 0;
 let near: string[] = [];
 // worldStats counts the maps that loaded and the frames that went and came, so
 // a browser test can prove the world drew before it walks.
-export const worldStats = {
+const worldStats = {
   loaded: 0,
   sent: 0,
   recv: 0,
@@ -908,7 +908,7 @@ export function roomOfExit(exit: string): string | null {
 
 // openDoor is one door, by hand: the browser test stands a guest in a zone and
 // the same code a step runs fires. Nothing else in the page calls it.
-export function openDoor(zone: Zone | null): boolean {
+function openDoor(zone: Zone | null): boolean {
   if (!zone || !zone.exit) return false;
   door([zone], []);
   return true;
@@ -1991,7 +1991,7 @@ export function worldHook() {
 // talksFrame is the app frame a guest sends about its own conversation: the ids
 // it talks to, sealed to the pair that receives it. It never routes media; the
 // receiver's own rule decides that.
-export function talksFrame(ids: string[]): { k: 'talks'; ids: string[] } {
+function talksFrame(ids: string[]): { k: 'talks'; ids: string[] } {
   return { k: 'talks', ids };
 }
 
