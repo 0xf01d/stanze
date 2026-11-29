@@ -54,7 +54,7 @@ const PINS = {
   'src/boot.ts': { lines: 905 },
   'src/stats.ts': { lines: 890, complexity: 35 },
   'src/world.ts': { lines: 880, complexity: 35 },
-  'src/handshake.ts': { lines: 825, complexity: 45 },
+  'src/handshake.ts': { lines: 825 },
   'src/gate.ts': { lines: 835 },
   'src/devices.ts': { lines: 770, complexity: 30 },
   'src/scripthost.ts': { fn: 400 },
