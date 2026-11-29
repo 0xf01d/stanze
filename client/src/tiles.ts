@@ -45,10 +45,22 @@ function paintRowName(row, name, local) {
 // The node is made with the rest of the row and starts hidden, so a room whose
 // guests all stand on one map is laid out and painted exactly as it was. An empty
 // word hides it again, which is what a guest walking back into this part does.
+//
+// The last word is remembered per row, the way `paintStatusFor` remembers the
+// status of a tile: a part changes when a guest walks through a door, a handful
+// of times a session, but the world tick asks every row five times a second. A
+// word that did not change is a row that is not touched at all, and `makeRow`
+// builds the tag hidden and empty, so the first tick of a room on one map writes
+// nothing either.
+const partOf = new WeakMap<HTMLElement, string>();
+
 export function paintRowPart(row, part) {
-  const tag = row && row.querySelector('.row-part');
-  if (!tag) return;
+  if (!row) return;
   const word = String(part || '');
+  if (partOf.get(row) === word) return;
+  partOf.set(row, word);
+  const tag = row.querySelector('.row-part');
+  if (!tag) return;
   if (tag.textContent !== word) tag.textContent = word;
   tag.hidden = !word;
   tag.title = word ? 'this guest is on another part of the room: ' + word : '';

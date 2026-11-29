@@ -82,7 +82,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/tiles.ts](src/tiles.ts) | 608 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
+| [src/tiles.ts](src/tiles.ts) | 620 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
 | [src/world.ts](src/world.ts) | 1388 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
 | [src/map.ts](src/map.ts) | 1440 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
 | [src/path.ts](src/path.ts) | 407 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
