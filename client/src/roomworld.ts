@@ -82,7 +82,7 @@ import {
   statusHook,
 } from './presence.js';
 import { sealedSend } from './gate.js';
-import { peerName, reachable } from './sealed.js';
+import { peerName, reachable, shortPeer } from './sealed.js';
 // A fed place is held to the map, and the band is the page's `clamp` in
 // `util.ts` rather than a second spelling of the arithmetic here.
 import { clamp } from './util.js';
@@ -349,7 +349,7 @@ const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the prese
 
 function paintFollow() {
   const peer = follow.on && state.peers ? state.peers.get(String(follow.id)) : null;
-  const label = peer ? peerName(peer) : follow.on ? String(follow.id).slice(0, 6) : '';
+  const label = peer ? peerName(peer) : follow.on ? shortPeer(follow.id) : '';
   const word = noteLine(follow, label, WALK_NOTE);
   if (word === followNote) return;
   followNote = word;
@@ -530,9 +530,7 @@ export async function worldEnter(room: string, start?: string, part = '', join =
         ...navSink(
           (id) => {
             if (!leaveRoom) return;
-            const st = state as unknown as Record<string, unknown>;
-            const pass = st['pass'];
-            leaveRoom(id, typeof pass === 'string' ? pass : '');
+            leaveRoom(id, roomPass());
           },
           // The hold's clock is the view's: it is the one place a held key is
           // spent, so it is the one place a hold can be believed. A map still
@@ -557,9 +555,7 @@ export async function worldEnter(room: string, start?: string, part = '', join =
           (exit) => {
             const to = roomOfExit(exit);
             if (!to || !leaveRoom) return false;
-            const st = state as unknown as Record<string, unknown>;
-            const pass = st['pass'];
-            leaveRoom(to, typeof pass === 'string' ? pass : '');
+            leaveRoom(to, roomPass());
             return true;
           },
           () => {
@@ -754,11 +750,6 @@ export function worldSet(on: boolean) {
   worldPainted();
 }
 
-// worldToggle is gone. A room is one kind or the other, decided when it was made
-// and carried by its record, so there is no second view to toggle into: the map
-// of a world and the grid of a call are the room's, not a preference of the
-// visitor. boot.ts paints the switch disabled, with the room's kind on it.
-
 // ---------------------------------------------------------------- the loop
 // JUDGE_DELAY is the world tick: five a second, the rate the zone test, the
 // conversation judgement and the drawing of remotes run at. The position send
@@ -766,7 +757,6 @@ export function worldSet(on: boolean) {
 // routes the media the moment somebody walks into earshot.
 const JUDGE_DELAY = 200;
 
-// ---------------------------------------------------------------- the loop
 // startLoop runs three clocks on one animation frame. The position send goes out
 // at the walker's own cadence. The remotes are moved on every frame, because a
 // slide is measured in animation frames and a 5 Hz move would hold a 30 Hz send
@@ -906,6 +896,14 @@ export function roomOfExit(exit: string): string | null {
   return ROOM_RE.test(target) ? target : null;
 }
 
+// roomPass is the passphrase of the room this page is in, which opens the room a
+// door enters. The field is not on the typed state, so the read is cast once
+// here rather than at each of the three doors that ask for it.
+function roomPass(): string {
+  const pass = (state as unknown as Record<string, unknown>)['pass'];
+  return typeof pass === 'string' ? pass : '';
+}
+
 // openDoor is one door, by hand: the browser test stands a guest in a zone and
 // the same code a step runs fires. Nothing else in the page calls it.
 export function openDoor(zone: Zone | null): boolean {
@@ -972,9 +970,7 @@ function door(enter: Zone[], leave: Zone[]) {
   }
   // The passphrase of the room being left opens the room being entered. It is
   // read here and never carried by a map or a position frame.
-  const st = state as unknown as Record<string, unknown>;
-  const pass = st['pass'];
-  leaveRoom(to.room, typeof pass === 'string' ? pass : '');
+  leaveRoom(to.room, roomPass());
 }
 
 // partHere is the map this page stands on by the name its file answers to, and it
@@ -1257,7 +1253,7 @@ function proxLine(
   const hereZones = zones ? zones.at(w.x, w.y) : [];
   if (partFrom && !hereZones.some((z) => !!z.exit)) partFrom = '';
   const ownZones = hereZones.map((z) => z.id).join('+');
-  const heard = next.length ? next.map((id) => String(id).slice(0, 6)).join(',') : 'nobody';
+  const heard = next.length ? next.map(shortPeer).join(',') : 'nobody';
   const where = Math.round(w.x) + ',' + Math.round(w.y) + (ownZones ? ' [' + ownZones + ']' : '');
   const seen = ' | peers ' + peers.length + ' | seen ' + points.size;
   return 'prox self ' + where + seen + ' | near ' + heard;
@@ -1644,25 +1640,38 @@ function aboveFilled(above: Above): number {
   return filled;
 }
 
+// routeOf is the walk this page is on as the hook reports it: the waypoint being
+// walked to now, how many are left, and the place the guest asked for. A tap, a
+// script's move and a re-plan each start one, and a held key ends it.
+function routeOf() {
+  if (!walker) return null;
+  const at = walker.route.at();
+  const goal = walker.route.goal;
+  return {
+    on: walker.route.on,
+    left: walker.route.left,
+    at: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
+    goal: goal ? { x: Math.round(goal.x), y: Math.round(goal.y) } : null,
+  };
+}
+
+// ownPlace is the drawn place of this page's own avatar in whole map pixels: the
+// three hook members that report it read it here, so `pos`, `step` and `walk` can
+// not round it three ways.
+function ownPlace(): { x: number; y: number } | null {
+  if (!view || !view.local) return null;
+  return { x: Math.round(view.local.x), y: Math.round(view.local.y) };
+}
+
 // worldHook is the object the browser test drives. It never changes what the
 // world does: it reads and it walks.
 export function worldHook() {
   return {
     stats: () => ({ ...worldStats, frames: view ? view.frames : 0, eventsSent: eventStats.sent }),
-    pos: () =>
-      view && view.local
-        ? {
-            x: Math.round(view.local.x),
-            y: Math.round(view.local.y),
-            dir: view.local.dir,
-            moving: !!view.local.moving,
-          }
-        : null,
-    // sheetOf and mySheet let a browser test prove the character a guest picked
-    // is the character every window draws.
-    sheetOf: (id: string) =>
-      view?.avatars.get(id) ? sheets.indexOf(view.avatars.get(id)!.sheet) : -1,
-    mySheet: () => avatarIndex(),
+    pos: () => {
+      const at = ownPlace();
+      return at ? { x: at.x, y: at.y, dir: view.local.dir, moving: !!view.local.moving } : null;
+    },
     // player is what WA.player reads on this page: the place the walker is at
     // (the same one a script is told), the tags it carries, and the goal a move
     // is walking toward. It is the observable a test reads for a script's walk:
@@ -1736,9 +1745,7 @@ export function worldHook() {
     // of a second later.
     step: () => {
       step();
-      return view && view.local
-        ? { x: Math.round(view.local.x), y: Math.round(view.local.y) }
-        : null;
+      return ownPlace();
     },
     // walk holds one key for a number of milliseconds, the way a person holds
     // it, so the walker takes real steps through real collision.
@@ -1750,9 +1757,7 @@ export function worldHook() {
       await new Promise((done) => setTimeout(done, ms));
       held.delete(key);
       view?.mark();
-      return view && view.local
-        ? { x: Math.round(view.local.x), y: Math.round(view.local.y) }
-        : null;
+      return ownPlace();
     },
     // goTo puts this page at a place the way a teleport would: it is for the
     // browser test to stand two pages on a known spot, never a person's move.
@@ -1770,22 +1775,11 @@ export function worldHook() {
     // waypoint being walked to now, how many are left, and the place the guest
     // asked for. A tap, a script's move and a re-plan each start one, and a held
     // key ends it.
-    route: () => {
-      if (!walker) return null;
-      const at = walker.route.at();
-      const goal = walker.route.goal;
-      return {
-        on: walker.route.on,
-        left: walker.route.left,
-        at: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
-        goal: goal ? { x: Math.round(goal.x), y: Math.round(goal.y) } : null,
-      };
-    },
+    route: () => routeOf(),
     // follow is the follow of issue #18 as a browser test reads it: whom this
-    // page follows, how many routes it has planned, and whether it is on. `gap` is
-    // the distance it is parking at — the pair's own, not a constant (#251) — and
-    // `out`/`end` are what the note line says. The two writers are the two a guest
-    // has: `follow` is the tap on a guest, and `unfollow` the way out.
+    // page follows, how many routes it has planned, whether it is on, and what
+    // the note line says. `gap` is the distance it is parking at — the pair's
+    // own, not a constant (#251).
     follow: () => ({
       id: follow.id,
       on: follow.on,
@@ -1793,13 +1787,6 @@ export function worldHook() {
       note: followNote,
       gap: follow.stopGap,
     }),
-    followGuest: (id: string) => tapGuest(String(id || '')),
-    unfollow: () => {
-      if (!follow.on) return false;
-      follow.stop();
-      paintFollow();
-      return true;
-    },
     // walkTo plans a route to one map point and takes it, the way a tap on the
     // map does once the pointer handler has turned the press into a place. It
     // answers the route that was planned, so a test can see the way round a wall
@@ -1808,15 +1795,7 @@ export function worldHook() {
       if (!walker) return null;
       const ok = walker.walkTo(Number(x) || 0, Number(y) || 0);
       view?.mark();
-      if (!ok) return null;
-      const at = walker.route.at();
-      const goal = walker.route.goal;
-      return {
-        on: walker.route.on,
-        left: walker.route.left,
-        at: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
-        goal: goal ? { x: Math.round(goal.x), y: Math.round(goal.y) } : null,
-      };
+      return ok ? routeOf() : null;
     },
     // grid is the route grid of the map: its cells, how many of them a body fits
     // in, and the priced kinds, so a browser test can see that a walled map was
@@ -1988,14 +1967,10 @@ export function worldHook() {
   };
 }
 
-// talksFrame is the app frame a guest sends about its own conversation: the ids
+// sendTalks is the app frame a guest sends about its own conversation: the ids
 // it talks to, sealed to the pair that receives it. It never routes media; the
 // receiver's own rule decides that.
-export function talksFrame(ids: string[]): { k: 'talks'; ids: string[] } {
-  return { k: 'talks', ids };
-}
-
 function sendTalks(peer: any, ids: string[]) {
   if (!reachable(peer)) return;
-  sealedSend(peer, talksFrame(ids));
+  sealedSend(peer, { k: 'talks', ids });
 }
