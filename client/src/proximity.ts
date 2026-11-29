@@ -11,23 +11,27 @@
 
  The one thing that reaches past the bubble is the megaphone (`megaphone.ts`): a
  guest standing in a speaker zone of the map is heard by every other guest in the
- room, at any distance, and nothing hears it from them in return. It is read here,
- in two places and for two questions about the same pair: `judge` asks
- `hearsSpeaker` ("does this page hear that guest") and `build` asks `speaksTo`
- ("is this page heard by that one", the stage's own half, which the sender gate in
- `devices.ts` `attach` needs). Both are one call of `podiumReach` in
- `megaphone.ts`, so a fifth input belongs in that function and not in a fifth copy
- of it. The order below is the whole of the rule: a silent area is read before the
- speaker zone, on either side, so an author's silence beats a podium however the
- two overlap.
+ room, one way, and nothing hears it from them in return. It reaches one room and
+ no further (`megaphone.ts` SPEAKER_REACH, issue #188), because the place it is
+ computed from is a number the sender writes. It is read here, in two places and
+ for two questions about the same pair: `judge` asks `hearsSpeaker` ("does this
+ page hear that guest") and `build` asks `speaksTo` ("is this page heard by that
+ one", the stage's own half, which the sender gate in `devices.ts` `attach`
+ needs). Both are one call of `podiumReach` in `megaphone.ts`, so a fifth input
+ belongs in that function and not in a fifth copy of it. The order below is the
+ whole of the rule: a silent area is read before the speaker zone, on either side,
+ so an author's silence beats a podium however the two overlap.
 
  A side conversation (a whisper) is not part of this rule and must not be bent
- into it. `judge` is decided by place alone, so a page that lies in a frame can
- not make itself heard; a whisper is decided by consent, so it is a second and
- narrower thing: text only, on the sealed pair channel that already exists, to
- the guests that joined it. It never routes a frame of audio or video, so the
- answer below stays the only decider of who hears whom. `SIDE_MAX` and
- `sideSet` are the whole of what a whisper borrows from this file.
+ into it. `judge` is decided by place alone, and a place is a claim: a page can
+ lie about where it stands, so every reach below is bounded by what standing
+ somewhere is worth — a bubble, an area, one room. What a lie cannot do is buy a
+ reach no honest guest could have, which is the promise the megaphone broke and
+ #188 restored. A whisper is decided by consent, so it is a second and narrower
+ thing: text only, on the sealed pair channel that already exists, to the guests
+ that joined it. It never routes a frame of audio or video, so the answer below
+ stays the only decider of who hears whom. `SIDE_MAX` and `sideSet` are the whole
+ of what a whisper borrows from this file.
 */
 
 import { legalPeerId } from './config.js';
@@ -101,8 +105,11 @@ function pairReach(mine: Guest, them: Guest, shared: Shared[]): Reach {
 }
 
 // judge decides one pair from both guests as they stand now. It never reads a
-// word a peer sent about its own state, only the places, so a page that lies in
-// a frame can not make itself heard across the map.
+// word a peer sent about its own state, only the places — and a place is itself a
+// claim the peer wrote (`positions.ts` `posOnMessage` is the sender's word about
+// itself), so the megaphone's reach is bounded to one room rather than to the map
+// (`megaphone.ts` `inStageEarshot`, issue #188). Nothing else needs the bound: a
+// bubble, an area and a neighbour are what standing somewhere is worth anyway.
 //
 // The answer is a property of the pair, not of the direction it is asked from:
 // both guests' areas are read together, so the two ends of one pair can not

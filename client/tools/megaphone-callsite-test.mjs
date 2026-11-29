@@ -102,14 +102,20 @@ const plain = { id: 'lobby', kind: '', proximity: 96 };
 const PLACES = [
   { name: 'podium', at: { x: 40, y: 40 }, zones: [speaker], full: '' },
   { name: 'podium-full', at: { x: 40, y: 40 }, zones: [speaker], full: 'stage' },
-  { name: 'podium-over-silent', at: { x: 1300, y: 40 }, zones: [speaker, silent], full: '' },
-  { name: 'podium-over-audience', at: { x: 1300, y: 900 }, zones: [speaker, audience], full: '' },
-  { name: 'audience', at: { x: 700, y: 700 }, zones: [audience], full: '' },
-  { name: 'silent', at: { x: 700, y: 40 }, zones: [silent], full: '' },
-  { name: 'meeting', at: { x: 40, y: 700 }, zones: [meeting], full: '' },
-  { name: 'plain-floor', at: { x: 1300, y: 470 }, zones: [plain], full: '' },
-  { name: 'plain-far', at: { x: 700, y: 1300 }, zones: [plain], full: '' },
-  { name: 'nowhere', at: { x: 40, y: 1300 }, zones: [], full: '' },
+  { name: 'podium-over-silent', at: { x: 2600, y: 40 }, zones: [speaker, silent], full: '' },
+  { name: 'podium-over-audience', at: { x: 2600, y: 1900 }, zones: [speaker, audience], full: '' },
+  { name: 'audience', at: { x: 1400, y: 1400 }, zones: [audience], full: '' },
+  { name: 'silent', at: { x: 2600, y: 40 }, zones: [silent], full: '' },
+  { name: 'meeting', at: { x: 40, y: 1400 }, zones: [meeting], full: '' },
+  { name: 'plain-floor', at: { x: 2600, y: 470 }, zones: [plain], full: '' },
+  { name: 'plain-far', at: { x: 1400, y: 2600 }, zones: [plain], full: '' },
+  { name: 'nowhere', at: { x: 40, y: 2600 }, zones: [], full: '' },
+  // The front of the room, inside `megaphone.ts` SPEAKER_REACH (1600) of the
+  // podium at (40,40) and outside every bubble: the place a listener to a talk
+  // stands, and the only plain place a stage is heard from since #188. Every other
+  // plain place above is further away than the bound allows, which is what keeps
+  // the grid honest about the reach being a room.
+  { name: 'plain-near', at: { x: 520, y: 40 }, zones: [plain], full: '' },
 ];
 
 // A guest as the tick builds one: the same shape `roomworld.ts` `guestOf` makes,
@@ -210,19 +216,46 @@ check(
 
 // ------------------------------------------------------ both halves are still read
 // The agreement above would also hold if nobody asked the rule at all, so the two
-// readers are named here: the room hears a podium across the map, and the stage's
-// own page carries the voice on that same pair without routing it.
+// readers are named here: the room hears a podium across the room, and the stage's
+// own page carries the voice on that same pair without routing it. The listener is
+// the front of the room (`plain-near`) and not the far corner, because since #188
+// the reach is a room: the far corner is the case the issue measured and it is
+// pinned as `far` in the block after this one.
 {
-  const room = PLACES.find((place) => place.name === 'plain-far');
+  const room = PLACES.find((place) => place.name === 'plain-near');
   const stage = PLACES.find((place) => place.name === 'podium');
   const listener = page(room, stage);
   const fromStage = page(stage, room);
-  check('the room hears the podium across the map', listener.hears && listener.why === 'speaker', {
+  check('the room hears the podium across the room', listener.hears && listener.why === 'speaker', {
     why: listener.why,
   });
   check('the stage routes nothing back: it gains no listener', fromStage.hears === false, { why: fromStage.why });
   check('and the stage still carries the voice, which is the half #183 is about', fromStage.voice === true);
   check('the room itself carries no voice: it is not the one speaking', listener.voice === false);
+}
+
+// ------------------------------------------------- #188: the reach is a room
+// The far corner, both ends: the stage is not heard from there and the stage does
+// not reach there, so a sealed frame that claims a pixel inside the speaker
+// rectangle buys the front of the room and not the map.
+{
+  const far = PLACES.find((place) => place.name === 'plain-far');
+  const stage = PLACES.find((place) => place.name === 'podium');
+  const listener = page(far, stage);
+  const fromStage = page(stage, far);
+  check('the far corner does not hear the podium', !listener.hears, { why: listener.why });
+  check('and the stage does not reach the far corner', fromStage.voice === false);
+  check('so neither reader says `speaker` across the map', listener.why !== 'speaker' && fromStage.why !== 'speaker', {
+    listener: listener.why,
+    stage: fromStage.why,
+  });
+  // The seats are the exemption and it is the author's: a guest in an audience
+  // area at the far corner still hears the stage, which is what §7.3 draws a
+  // rectangle for and why the bound does not need to be a bigger number.
+  const seats = page(PLACES.find((place) => place.name === 'audience'), stage);
+  check('a guest in the seats hears the stage from anywhere, and that is a map word', seats.hears, {
+    why: seats.why,
+  });
 }
 
 // A silent place on either end stops both halves, because silence is read first.
@@ -248,7 +281,7 @@ check(
 // half of the argument.
 {
   const stage = guestOf(PLACES.find((place) => place.name === 'podium'));
-  const room = guestOf(PLACES.find((place) => place.name === 'plain-far'));
+  const room = guestOf(PLACES.find((place) => place.name === 'plain-near'));
   const forward = reachOf(room, stage);
   const backward = reachOf(stage, room);
   check(
@@ -269,8 +302,12 @@ check(
   check(
     'megaphone.ts is the rule, and `podiumReach` answers both questions in one call',
     /export function podiumReach\s*\(/.test(megaText) &&
-      /hears:\s*onPodium\(them\)/.test(megaText) &&
-      /heard:\s*onPodium\(mine\)/.test(megaText),
+      /hears:\s*there\s*&&/.test(megaText) &&
+      /heard:\s*here\s*&&/.test(megaText),
+    {
+      hears: (megaText.match(/hears:.*/) || [''])[0].trim(),
+      heard: (megaText.match(/heard:.*/) || [''])[0].trim(),
+    },
   );
   check(
     'the two halves are named and neither re-implements the rule',

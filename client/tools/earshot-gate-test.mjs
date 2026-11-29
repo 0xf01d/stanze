@@ -133,8 +133,12 @@ const stage = { id: 'stage', kind: 'speaker', proximity: 96 };
 const lobby = { id: 'lobby', kind: '', proximity: 96 };
 const yard = { id: 'yard', kind: '', proximity: 96 };
 const PODIUM = { x: 40, y: 40 };
-const ACROSS = { x: 1200, y: 900 };
-const ELSEWHERE = { x: 1200, y: 40 };
+const ACROSS = { x: 2400, y: 1900 };
+const ELSEWHERE = { x: 2400, y: 40 };
+// AUDIENCE_FLOOR is the middle of the room: further than any bubble from the
+// stage, and inside `megaphone.ts` SPEAKER_REACH (1600), so the pair is a stage
+// pair and not a neighbour pair. It is where a listener sits for a talk (#188).
+const AUDIENCE_FLOOR = { x: 520, y: 40 };
 
 // ---- a camera that comes on while the pair is out of earshot
 {
@@ -329,7 +333,11 @@ const ELSEWHERE = { x: 1200, y: 40 };
   };
   const guests = new Map([
     [OTHER, guestAt(PODIUM, [stage])],
-    [MINE, guestAt(ACROSS, [lobby])],
+    // The listener is across the room, inside `SPEAKER_REACH` and outside any
+    // bubble: a stage is heard at a distance, and since #188 that distance is one
+    // room rather than the map. (1200,900) is the far corner and is a separate
+    // block below, which is the case the issue is about.
+    [MINE, guestAt(AUDIENCE_FLOOR, [lobby])],
   ]);
   // The block starts from a pair nobody has routed, so the only thing that can
   // put a track on it is the route below.
@@ -377,10 +385,11 @@ const ELSEWHERE = { x: 1200, y: 40 };
     getTracks: () => [state.micTrack, state.camTrack],
     getVideoTracks: () => [state.camTrack],
   };
-  // This page is on the stage; the guest is a listener across the room.
+  // This page is on the stage; the guest is a listener across the room, inside
+  // `SPEAKER_REACH` and outside any bubble (#188: the reach is a room, not a map).
   const guests = new Map([
     [MINE, guestAt(PODIUM, [stage])],
-    [OTHER, guestAt(ACROSS, [lobby])],
+    [OTHER, guestAt(AUDIENCE_FLOOR, [lobby])],
   ]);
   client.presence.setRouted(OTHER, false);
   const heard = routeBy(MINE, guests, [peer]);
@@ -411,6 +420,45 @@ const ELSEWHERE = { x: 1200, y: 40 };
     'off the stage the same page carries no voice to a stranger',
     !off.has('333333333333') && sent(away, 'audio') === 'none',
     { routed: client.presence.isRouted('333333333333'), audio: sent(away, 'audio') },
+  );
+}
+
+// ---- #188: the podium is a place, and the place is a number the sender writes
+// The half above is the honest room. This block is the same page, the same track
+// and the same stage, with the listener at the far corner of the map: outside
+// `megaphone.ts` SPEAKER_REACH. Before #188 the reach came from the zone alone, so
+// a peer that sealed a frame naming a pixel inside a speaker rectangle was heard
+// from wherever it actually stood. The bound is the listener's own place, so the
+// far corner is silence — and the voice never reaches a sender, which is the
+// track and not a gain.
+{
+  const peer = wired(OTHER);
+  state.micTrack = track('audio');
+  state.camTrack = track('video');
+  state.outStream = {
+    getTracks: () => [state.micTrack, state.camTrack],
+    getVideoTracks: () => [state.camTrack],
+  };
+  client.presence.setRouted(OTHER, false);
+  // The stage's own page, with a listener at the far corner: nothing crosses.
+  const fromStage = routeBy(MINE, new Map([[MINE, guestAt(PODIUM, [stage])], [OTHER, guestAt(ACROSS, [lobby])]]), [peer]);
+  await settle();
+  check(
+    'a listener across the map is not on the stage pair (#188)',
+    !fromStage.has(OTHER) && sent(peer, 'audio') === 'none',
+    { routed: client.presence.isRouted(OTHER), audio: sent(peer, 'audio') },
+  );
+  // And the listener's own page, hearing a stage that claims a place across the
+  // map: a claim of a far stage is a claim this page bounds, so the pair is not
+  // routed and the microphone of the claimant does not cross.
+  const claim = wired('444444444444');
+  state.peers.set('444444444444', claim);
+  const heard = routeBy(MINE, new Map([[MINE, guestAt(ACROSS, [lobby])], ['444444444444', guestAt(PODIUM, [stage])]]), [claim]);
+  await settle();
+  check(
+    'a stage claim across the map is not heard (#188)',
+    !heard.has('444444444444') && client.presence.isRouted('444444444444') === false,
+    { routed: client.presence.isRouted('444444444444') },
   );
 }
 
