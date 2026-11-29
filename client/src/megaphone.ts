@@ -40,6 +40,21 @@
  any other, so a guest over its cap is not on the podium and is heard by nobody
  across the map: the author asked for a stage for N, not for a way around the cap.
 
+ The other half of a podium is the audience (`zones.ts` AUDIENCE_KIND), and it is
+ read here because it is the same pair seen from the listener's end. A guest
+ standing in an audience area is **listen-only**: it hears the podium — the reach
+ above already carries a stage into the whole room, so nothing new is routed —
+ and it *is* nothing. An audience area drawn over a speaker zone makes the guest
+ in it no podium, for the same reason the silent zone does: the author said this
+ place listens, and a place that listens does not also speak. Its microphone is
+ held off by `devices.ts` while it stands there, which is the visible half of the
+ same sentence; the routing half is that no pair in the room finds it on a stage.
+
+ Silence is read before both halves and is not argued with. A guest in a silent
+ zone in an audience area hears nothing and is nothing, exactly as it would be
+ without the audience area at all: the audience kind narrows who may speak, it
+ never widens who may listen.
+
  The rule is asked from exactly one place, `judge` in `proximity.ts`, which is the
  only decider of who hears whom. Everything downstream — `isRouted`, the gain the
  listener set, the send gate, the presence line — already asks that one answer, so
@@ -53,7 +68,7 @@
  invented here.
 */
 
-import { SPEAKER_KIND } from './zones.js';
+import { AUDIENCE_KIND, SPEAKER_KIND } from './zones.js';
 
 // SILENT_KIND is the author's word for no talk at all. It is spelled here
 // because this module is what says the megaphone loses to it, and because a word
@@ -86,15 +101,27 @@ export function silentPlace(place: Place | null): boolean {
 // onPodium is the half of the rule that reads the speaker kind: this guest stands
 // in a speaker zone that has room for it, and it is not standing in a silent one.
 // `full` is the area the judge already found over its capacity for that guest, so
-// a capped stage caps the megaphone with it.
+// a capped stage caps the megaphone with it. An audience area is read here too: a
+// place that listens is not a place that speaks, so the guest in one is no podium
+// even if a speaker rectangle was drawn over it.
 export function onPodium(place: Place | null): boolean {
-  if (!place || silentPlace(place) || !Array.isArray(place.zones)) return false;
+  if (!place || !Array.isArray(place.zones)) return false;
+  if (silentPlace(place) || inAudience(place)) return false;
   for (const zone of place.zones) {
     if (!zone || zone.kind !== SPEAKER_KIND) continue;
     if (place.full === zone.id) continue;
     return true;
   }
   return false;
+}
+
+// inAudience answers whether a place stands in a zone of the audience kind: the
+// listen-only half of a podium. The rule it carries is one sentence — this guest
+// is not the one speaking — and it is read by `onPodium` above, so an audience
+// area and a speaker area drawn over each other resolve to silence from the
+// stage's end, and the judge's one answer for the pair still comes from here.
+export function inAudience(place: Place | null): boolean {
+  return inKind(place, AUDIENCE_KIND);
 }
 
 // hearsSpeaker is the whole megaphone rule, asked the way `judge` asks it: `mine`

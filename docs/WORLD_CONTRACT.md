@@ -440,6 +440,80 @@ A stage for N is a stage for N: a guest over the `capacity` of its speaker zone 
 `full` for that zone, so `onPodium` is false for it, it is not heard across the
 room, and it is not marked on the stage.
 
+### The audience area: the floor listens, and does not speak
+
+A talk has two rectangles, and this is the second one. It is **one more kind** of
+zone and **two sentences**, and neither of them grants a reach:
+
+```
+kind: "audience"
+```
+
+- It is a value of `Zone.kind` beside `meeting`, `silent`, `desk` and `speaker`
+  (`client/src/zones.ts` `ZONE_KINDS`, `AUDIENCE_KIND`, `audienceZone`). It is an
+  **author word and only that**, exactly as §7.1's `speaker` is: `zoneFromObject`
+  keeps a word the table carries and drops every other one, and a Tiled object
+  layer, a sidecar entry and a `.wam` area all go through it. Nothing on the wire
+  carries it, and no script call sets it.
+- **Both parsers already carry it.** `map.ts` `zoneObjects` and `wamZones` copy
+  the author's `kind` into the zone body and hand it to `zoneFromObject`, which is
+  the one place a kind survives. So the parsing half of this section is one entry
+  in a table, and `map.ts` does not name the word — which is why this change
+  touches no parser.
+
+The two sentences:
+
+1. **The reach is the stage's, not the floor's.** A guest standing in an audience
+   area hears a podium in the same room at any distance, because §7.1's rule
+   already reaches the whole room and an audience area is a place inside it. The
+   audience kind adds **no reach of its own**: it does not connect two listeners,
+   it does not connect a listener to a neighbour, and a guest far from the floor
+   is still far from it. That is what makes a large area fill: the reach was
+   always room-wide, and the audience area is where the room's guests stand.
+2. **A place that listens is not a place that speaks.** An audience area drawn
+   over a speaker rectangle makes the guest in it **no podium** — `onPodium`
+   reads `inAudience` beside `silentPlace`, in the same first line — so the room
+   does not hear it across the map, its pair is not opened as a `hear` pair, and
+   it is not marked on the stage. The author said this place listens; a stage and
+   a floor in the same pixels is a stage that listens, not a stage that talks.
+
+**Silence still wins and is still read first**, on both sides and against both
+halves: a guest in a `silent` zone that also holds an audience area hears no
+podium, is no podium, and its microphone is off twice over. The audience kind
+narrows who may speak; it never widens who may listen, and it never argues with
+an author's "no talk here".
+
+### The floor's microphone: a place, not a preference
+
+`devices.ts` `disableMic` is the guest's own mute, and a mute the guest chose is
+**remembered** (`store('mic', 0)`), because the next call should open the way the
+last one was left. An audience area must not use that path: a guest who crossed a
+map's talk once would join every later call muted, and would have no way to know
+why. So the place has a second path:
+
+- `devices.ts` `setMicPlace(inArea)` — called from `roomworld.ts` `step`, from the
+  **same hit test** the walk just made, so it is judged from the place and not
+  from a flag a page could hold. It **stores nothing**.
+- Entering: it remembers whether the microphone was live and holds it off
+  (`disableMic(false)`), puts the reason on the microphone button's `title` and in
+  the stage notice, and `enableMic` refuses a press inside the area with that
+  same sentence instead of turning the track on for one tick.
+- Leaving: it gives the microphone back **only if it was on before the guest
+  walked in**, and only if a live device is still there. A guest that entered
+  muted leaves muted; a guest that muted by hand while inside has made a choice
+  the place does not overrule.
+- `micPlaceBlocked()` is the question a caller asks; a room left
+  (`roomworld.ts` `worldLeave`) drops the hold, so a hold can not be carried into
+  the next call.
+
+The **track**, not the gain: `devices.ts` `attach` refuses `kind === 'audio'`
+while the place holds it, on the one path every track takes to a sender, so
+nothing is encoded, sealed or relayed for a guest in the audience and no receiver
+has audio to drop. The **pictures are untouched** — a camera and a screen still
+cross an ordinary pair, because a talk is not a blindfold. The microphone is
+also unaffected in the other direction: an audience area says nothing about what
+the guest hears.
+
 ### The stage is seen
 
 A speaker on a stage is **named and marked**, and the answer is derived — never a
@@ -477,7 +551,8 @@ routing rule reads:
 |---|---|
 | `client/src/presence.ts` | `RouteDir`, `setRouted(…, dir)`, `hearsOnly`, `setPodium`, `paintPodium`, `podiumLine`, `isPodium` |
 | `client/src/volume.ts` | `remoteGain` unchanged; the comment says why the direction never reaches it |
-| `client/src/devices.ts` | `attach` holds video and screen off a `hear` pair |
-| `client/src/roomworld.ts` | `route` reads `why === 'speaker'`; `step` feeds `setPodium` from `onPodium` |
+| `client/src/devices.ts` | `attach` holds video and screen off a `hear` pair, and the voice off while `micPlaceHeld` |
+| `client/src/roomworld.ts` | `route` reads `why === 'speaker'`; `step` feeds `setPodium` from `onPodium`, and `setMicPlace` from the same hit test |
 | `static/style.css` | `.hq-podium`, `.hq-podium-row`, `.tile.podium`, `.plist-row.podium` |
 | `client/tools/podium-test.mjs` | direction, gain, silence, capacity, the panel, and the shapes |
+| `client/tools/audience-test.mjs` | the audience kind, the reach from the floor, silence, the microphone hold and its release, and the shapes |
