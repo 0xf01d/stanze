@@ -260,6 +260,12 @@ globalThis.Worker = function (url) {
 //
 // A second gate change while the first derives must not be undone by the slower
 // answer: the older worker's scalar, and a late error from it, are both dropped.
+//
+// The two changes are one turn apart, because a burst inside one turn is one
+// derivation by design (roomkey.ts starts its worker on a timer, so a change
+// before that timer fires replaces the request instead of adding a run). A turn
+// apart is the case this section is about: two workers, and the older one
+// answering last.
 {
   state.leaving = false;
   const held = [];
@@ -270,9 +276,11 @@ globalThis.Worker = function (url) {
   };
 
   adoptGate('prima', 1);
+  await settle();
   adoptGate('dopo', 2);
+  await settle();
   const ready = held.length === 2;
-  check('two changes open two derivations', ready, held.length);
+  check('two changes a turn apart open two derivations', ready, held.length);
   check('the page holds no scalar while both derive', state.w === '', state.w);
   check(
     'the gate in force is the newer one',
