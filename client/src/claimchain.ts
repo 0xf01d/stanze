@@ -139,25 +139,35 @@ export type Top = { n: number; admins: string[]; by: string; sig: string };
 // prove it, cut at the step the page already holds.
 export type Proof = { claim: Top; chain: Link[] };
 
-// linkOf is the shape of one link, checked before anything is remembered or
-// verified: the counter in bounds, a role list of peer ids, a fingerprint list
-// the same length as that list, and the signer and its key as base64. Null for
-// anything that does not hold.
-export function linkOf(obj: any): Link | null {
+// roleOf is the part of a step a chain link and an announced top share: the
+// counter in bounds, a role list of peer ids the signer is one of, and a
+// signature in the base64 shape. Null for anything that does not hold. One
+// reader, so a link and the step announced beside it are held to one rule.
+function roleOf(obj: any): Top | null {
   if (!obj || typeof obj !== 'object') return null;
   const n = Number(obj.n);
   if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return null;
   const admins = obj.admins;
   if (!Array.isArray(admins) || !admins.length || admins.length > 64) return null;
   if (admins.some((id) => !legalPeerId(id))) return null;
+  if (typeof obj.sig !== 'string' || !B64.test(obj.sig)) return null;
   if (!legalPeerId(obj.by) || !admins.includes(obj.by)) return null;
+  return { n, admins, by: obj.by, sig: obj.sig };
+}
+
+// linkOf is the shape of one link, checked before anything is remembered or
+// verified: the step itself, a fingerprint list the same length as its role
+// list, and the signer's key as base64. Null for anything that does not hold.
+export function linkOf(obj: any): Link | null {
+  const role = roleOf(obj);
+  if (!role) return null;
+  const { n, admins, by, sig } = role;
   const fps = obj.fps;
   if (!Array.isArray(fps) || fps.length !== admins.length) return null;
   // A fingerprint, or the empty string an admin the signer did not know gets.
   if (fps.some((fp) => fp !== '' && !fpShapeOne(fp))) return null;
-  if (typeof obj.sig !== 'string' || !B64.test(obj.sig)) return null;
   if (typeof obj.pub !== 'string' || !B64.test(obj.pub)) return null;
-  return { n, admins: admins.slice(), fps: fps.slice(), by: obj.by, sig: obj.sig, pub: obj.pub };
+  return { n, admins: admins.slice(), fps: fps.slice(), by, sig, pub: obj.pub };
 }
 
 // linksOf checks a list of raw links. Null if any one of them does not hold: a
@@ -260,13 +270,8 @@ export function chainWalk(raw: unknown, walk: Walk): boolean {
 // rest of the gate reads a claim in. Null when the announced fields are not
 // themselves a legal claim.
 export function topOf(obj: any): Top | null {
-  const n = Number(obj && obj.n);
-  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return null;
-  if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return null;
-  if (obj.admins.some((id) => !legalPeerId(id))) return null;
-  if (typeof obj.sig !== 'string' || !B64.test(obj.sig)) return null;
-  if (!legalPeerId(obj.by) || !obj.admins.includes(obj.by)) return null;
-  return { n, admins: obj.admins.slice(), by: obj.by, sig: obj.sig };
+  const role = roleOf(obj);
+  return role ? { ...role, admins: role.admins.slice() } : null;
 }
 
 // topMatches answers whether the top link of a chain is the step the frame says
