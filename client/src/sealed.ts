@@ -132,10 +132,14 @@ export function pairLabel(peerId) {
 //                                 event, a name of whom we talk to.
 //   announceable keys             the pair can be sealed to at all: the
 //                                 handshake, the name, the negotiation and the
-//                                 gate's own control frames (held, admit, in,
-//                                 wait, gateq, claimq) must reach a guest the
+//                                 door's own frames (held, admit, in, wait,
+//                                 gate, claim, kick) must reach a guest the
 //                                 room is still holding out, or it could never
-//                                 be let in.
+//                                 be let in - or be told that the role it is
+//                                 reading names the page that may let it in.
+//                                 The dispatcher's guard names exactly that
+//                                 list (WAITING_OK, handshake.ts) and refuses
+//                                 every other kind to a held peer.
 //   eligible     keys && proof && !waiting
 //                                 the pair proved the room passphrase and is
 //                                 inside, so a room-control frame may be handed

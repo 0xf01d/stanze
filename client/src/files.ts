@@ -9,6 +9,7 @@ import { CHAT_MAX, addChatLine, chatEmpty, chatTime } from './chat.js';
 import { b64d, b64e, fileAAD, forEachReachable, peerName, pqCall, pqModule } from './sealed.js';
 import { canary } from './audit.js';
 import { sealedSend } from './gate.js';
+import { hearsOnly, isRouted } from './presence.js';
 import { posOnMessage } from './positions.js';
 import { worldOnPos } from './roomworld.js';
 
@@ -30,6 +31,27 @@ const FILE_BUFFER = 256 * 1024;
 const FILE_LOW = 64 * 1024;
 
 const FILE_OPEN_WAIT = 15000;
+
+// FILE_MAX is the largest file one offer may name, and it is the one number this
+// path had that a peer could choose. The offer used to be bounded in its name, its
+// type and its id and not in its size: a proved guest sealed `z: 40 GB` and this
+// page held the record, drew the row, and on accept booked whatever its disk path
+// allowed — which on Firefox and Safari, with no `showSaveFilePicker`, is the
+// whole declared size in `rec.chunks`. The size was the only field of an offer
+// that could grow the page's memory after a click.
+//
+// The number is a hundred MiB: a picture, a document, a chat-sized video, whole
+// and sealed, and nothing that a chat is not. It sits two orders above PIC_MAX, so
+// no preview an honest page takes without a click can come near it, and two orders
+// below what a disk-to-disk transfer would want, which is not what this is: the
+// bytes go one sealed frame at a time over the same data channel as the call, and
+// they are held in this tab when there is no file picker.
+//
+// It is applied on both sides of the boundary and it is exported for the sender
+// that names it in its own message. A receiver that trusts the sender's number is
+// the receiver the issue is about: `fileOnOffer` asks this before a record exists,
+// so an oversize offer costs one frame and not one row.
+export const FILE_MAX = 100 * 1024 * 1024; // bytes one offer may name
 
 // A transfer in one of these states has ended, so a peer that leaves can not
 // change it again.
@@ -324,8 +346,27 @@ function fileSetBar(el, show, frac) {
   el.fill.style.width = clamp(Math.round(frac * 100), 0, 100) + '%';
 }
 
-// fileOffer announces one file to every sealed peer; each peer keeps its own
-// state, so one refusal never stops another transfer.
+// inConversation is the pair rule a file offer shares with a camera frame: the
+// pair is in this page's conversation (`isRouted`) and it is not the podium's
+// listening pair (`hearsOnly`), which receives and gives nothing back. It is the
+// same two calls `attach` makes in `devices.ts` and it is deliberately asked at
+// the offer, on the pair as the judge left it, with no second copy of the answer
+// kept here.
+function inConversation(peerId) {
+  return isRouted(peerId) && !hearsOnly(peerId);
+}
+
+// fileOffer announces one file to every pair this page is in a conversation with;
+// each peer keeps its own state, so one refusal never stops another transfer.
+//
+// The pair rule is `attach`'s, asked here rather than copied: a file is a picture
+// or a document from somebody this page is talking to, which is the same rule as a
+// camera frame, and the bytes travel over the data channel, so the sender gate in
+// `devices.ts` does not see them at all. `isRouted` is the conversation and
+// `hearsOnly` is the podium's listening pair, which gives this page a speaker's
+// voice and gets nothing back — an offer is a thing given back. The judge is asked
+// on every offer and nothing is cached: a pair that walked out of earshot a tick
+// ago must not be handed an offer because a copy of the answer went stale.
 export function fileOffer(file) {
   if (!file || !state.self || state.leaving || state.waiting) return;
   const size = Number(file.size);
@@ -333,11 +374,18 @@ export function fileOffer(file) {
     say('that file cannot be read');
     return;
   }
+  // The ceiling is asked here, before the id, the row or the offer exists, so an
+  // honest page never arms the pump for a file it would have to cancel.
+  if (size > FILE_MAX) {
+    say('that file is over the ' + fileBytes(FILE_MAX) + ' limit for a chat file');
+    return;
+  }
   const name = cleanFileName(file.name) || 'file';
   const type = String(file.type || '').slice(0, 64);
   const x = fileID();
   const out = { x, file, name, size, type, peers: new Map(), cancelled: false, el: null };
   forEachReachable(state.peers, (peer) => {
+    if (!inConversation(peer.id)) return;
     out.peers.set(peer.id, { peer, status: 'offered', sent: 0, dead: false, wake: null });
     sealedSend(peer, { k: 'file', a: 'offer', x, n: name, z: size, m: type });
   });
@@ -435,7 +483,12 @@ function fileOnOffer(peer, msg) {
   const name = cleanFileName(msg.n);
   const size = Number(msg.z);
   const type = String(msg.m || '').slice(0, 64);
-  if (!x || !name || !Number.isSafeInteger(size) || size < 0) return;
+  // FILE_MAX is asked beside the safe-integer test and not on accept: the record,
+  // the row and the armed timers are what an offer costs, so an oversize one is
+  // refused while this page holds a frame and no state at all. The sender was
+  // asked the same number (`fileOffer`), and that is the point of asking twice —
+  // a modified client sends the frame anyway.
+  if (!x || !name || !Number.isSafeInteger(size) || size < 0 || size > FILE_MAX) return;
   const key = peer.id + '|' + x;
   if (state.filesIn.has(key)) return;
   if (!fileInRoom(peer.id)) {
