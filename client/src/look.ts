@@ -809,6 +809,26 @@ function roundPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// ovalEdge fades what a scratch canvas holds out at its rim, along an ellipse of
+// the canvas's own shape: solid to `solid` of the way in, then nothing. A patch
+// cut this way sits on the face as skin and not as a pasted block, and every
+// warp and every moved feature uses the one fade so no two of them show a
+// different edge.
+function ovalEdge(ctx, w, h, solid) {
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(1, h / w);
+  const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, w / 2);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(solid, 'rgba(0,0,0,1)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(-w / 2, -w / 2, w, w);
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
 // gap is the distance between two points in pixels.
 export function gap(p, q) {
   return Math.hypot(p[0] - q[0], p[1] - q[1]);
@@ -1087,18 +1107,7 @@ function lookSmall(p, a, filter) {
   fc.globalCompositeOperation = 'source-over';
   fc.drawImage(p.video, vx(cx - frx), vy(fcy - fry), vx(2 * frx), vy(2 * fry), 0, 0, fw, fh);
   // A soft edge, so the small middle sits on the pad and not as a pasted block.
-  fc.globalCompositeOperation = 'destination-in';
-  fc.save();
-  fc.translate(fw / 2, fh / 2);
-  fc.scale(1, fh / fw);
-  const soft = fc.createRadialGradient(0, 0, 0, 0, 0, fw / 2);
-  soft.addColorStop(0, 'rgba(0,0,0,1)');
-  soft.addColorStop(0.72, 'rgba(0,0,0,1)');
-  soft.addColorStop(1, 'rgba(0,0,0,0)');
-  fc.fillStyle = soft;
-  fc.fillRect(-fw / 2, -fw / 2, fw, fw);
-  fc.restore();
-  fc.globalCompositeOperation = 'source-over';
+  ovalEdge(fc, fw, fh, 0.72);
   cc.drawImage(
     f,
     0,
@@ -1113,18 +1122,7 @@ function lookSmall(p, a, filter) {
   // The pad keeps the shape of a face and not of a box: the edge is an ellipse
   // that fades over the last part of the cheek, so no corner and no straight
   // line shows.
-  cc.globalCompositeOperation = 'destination-in';
-  cc.save();
-  cc.translate(iw / 2, ih / 2);
-  cc.scale(1, ih / iw);
-  const edge = cc.createRadialGradient(0, 0, 0, 0, 0, iw / 2);
-  edge.addColorStop(0, 'rgba(0,0,0,1)');
-  edge.addColorStop(0.84, 'rgba(0,0,0,1)');
-  edge.addColorStop(1, 'rgba(0,0,0,0)');
-  cc.fillStyle = edge;
-  cc.fillRect(-iw / 2, -iw / 2, iw, iw);
-  cc.restore();
-  cc.globalCompositeOperation = 'source-over';
+  ovalEdge(cc, iw, ih, 0.84);
   if (filter && filter !== 'none') p.ctx.filter = filter;
   p.ctx.drawImage(c, 0, 0, iw, ih, pcx - prx, pcy - pry, 2 * prx, 2 * pry);
   if (filter && filter !== 'none') p.ctx.filter = 'none';
@@ -1302,18 +1300,7 @@ function featureCopy(p, slot, src) {
   if (c.height < sh) c.height = sh;
   cc.clearRect(0, 0, c.width, c.height);
   cc.drawImage(p.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-  cc.globalCompositeOperation = 'destination-in';
-  cc.save();
-  cc.translate(sw / 2, sh / 2);
-  cc.scale(1, sh / sw);
-  const grad = cc.createRadialGradient(0, 0, 0, 0, 0, sw / 2);
-  grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(0.62, 'rgba(0,0,0,1)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  cc.fillStyle = grad;
-  cc.fillRect(-sw / 2, -sw / 2, sw, sw);
-  cc.restore();
-  cc.globalCompositeOperation = 'source-over';
+  ovalEdge(cc, sw, sh, 0.62);
   return { w: sw, h: sh };
 }
 
@@ -1482,19 +1469,8 @@ function warpPatch(p, cx, cy, rx, ry, kx, ky, filter) {
   cc.globalCompositeOperation = 'source-over';
   cc.drawImage(p.video, sx, sy, (2 * rx * vw) / W, (2 * ry * vh) / H, 0, 0, iw, ih);
   // The edge fades out, so the enlarged patch sits on the face and not on it
-  // as a pasted oval. The gradient is stretched to the patch shape.
-  cc.globalCompositeOperation = 'destination-in';
-  cc.save();
-  cc.translate(iw / 2, ih / 2);
-  cc.scale(1, ih / iw);
-  const grad = cc.createRadialGradient(0, 0, 0, 0, 0, iw / 2);
-  grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(0.72, 'rgba(0,0,0,1)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  cc.fillStyle = grad;
-  cc.fillRect(-iw / 2, -iw / 2, iw, iw);
-  cc.restore();
-  cc.globalCompositeOperation = 'source-over';
+  // as a pasted oval.
+  ovalEdge(cc, iw, ih, 0.72);
   if (filter && filter !== 'none') p.ctx.filter = filter;
   p.ctx.drawImage(c, 0, 0, iw, ih, cx - dw / 2, cy - dh / 2, dw, dh);
   if (filter && filter !== 'none') p.ctx.filter = 'none';
