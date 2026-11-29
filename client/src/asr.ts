@@ -25,6 +25,11 @@ const ASR_CACHE = 'stanze-vosk';
 
 const ASR_LINE_MAX = 400;
 
+// ASR_ON_NOTE is the one line a guest reads when transcription starts in this
+// tab, for either engine: what goes out, under whose name, and what does not.
+const ASR_ON_NOTE =
+  'You transcribe this meeting. The text goes to the chat under your name, and your own voice is not transcribed.';
+
 // The multilingual engine is the sherpa-onnx OfflineRecognizer wasm build with
 // one Omnilingual model for every language. /omni/models lists the five files of
 // the bundle, the model, its tokens, the API layer, the emscripten glue and the
@@ -587,9 +592,7 @@ async function asrStart() {
     asr.busy = false;
     asr.abort = null;
     paintAsr();
-    asrNote(
-      'You transcribe this meeting. The text goes to the chat under your name, and your own voice is not transcribed.',
-    );
+    asrNote(ASR_ON_NOTE);
     asrSay({ s: 'on' });
     asrSync();
     asr.timer = setInterval(asrSync, 2000);
@@ -754,9 +757,7 @@ function omniOnWorker(msg) {
       asrStats.ready = true;
       asrStats.initMs = Number(msg.ms) || null;
       paintAsr();
-      asrNote(
-        'You transcribe this meeting. The text goes to the chat under your name, and your own voice is not transcribed.',
-      );
+      asrNote(ASR_ON_NOTE);
       asrSay({ s: 'on' });
       omniSync();
       omni.timer = setInterval(omniSync, 2000);
