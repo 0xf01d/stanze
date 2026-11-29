@@ -956,7 +956,7 @@ export function sealedHandleOpaque(from, b) {
   if (!peer) {
     // With no roster a member is known only by the frame it sent. The id is
     // minted by the server, and the payload stays opaque until the handshake
-    // has proved who is behind it.
+    // has proved who is behind it. Our own id and an illegal one name no pair.
     if (from === state.self || !legalPeerId(from)) return;
     peer = ensurePeer(from);
   }
@@ -966,6 +966,17 @@ export function sealedHandleOpaque(from, b) {
   } catch {
     return;
   }
+  // A frame names exactly one kind: the kinds a pair says before it is proved,
+  // and then the application frame that follows. Each kind is answered by its
+  // own step, so this is a choice and not a precedence.
+  if (msg.k === 'app') sealedOnAppFrame(peer, msg);
+  else sealedOnControlFrame(peer, msg, from);
+}
+
+// sealedOnControlFrame answers the handshake kinds: the bundle, the identity, the
+// hello and the proof, and the one ask a proved pair may make. Every other kind
+// falls through the switch and is left alone.
+function sealedOnControlFrame(peer, msg, from) {
   switch (msg.k) {
     case 'pub':
       sealedOnPub(peer, msg);
@@ -976,21 +987,20 @@ export function sealedHandleOpaque(from, b) {
       sealedOnIdentity(peer, msg).catch(() => {});
       break;
     case 'hello':
-      // The identity frame and the hello are two frames, and the identity one
-      // opens asynchronously (curtainKey is a WebCrypto promise), so a hello can
-      // land while the id it must be checked against is still being unwrapped.
-      // That is a hold, not a refusal: sealedOnIdentity drains what waits here.
-      if (!peer.pub || !peer.pub.id) return sealedHoldCtl(peer, msg);
-      if (String(state.self) < String(from)) return; // we are the initiator
-      if (peer.keys || peer.keyPromise) return; // duplicate hello, keys already set
-      sealedRespond(peer, msg).catch(() => sealedRefuse(peer, 'handshake failed'));
+      // The identity and the hello are two frames, and the identity one opens
+      // asynchronously (curtainKey is a WebCrypto promise), so a hello can land
+      // while the id it is checked against is still unwrapping. That is a hold,
+      // not a refusal: sealedOnIdentity drains this queue.
+      if (!peer.pub || !peer.pub.id) sealedHoldCtl(peer, msg);
+      else if (String(state.self) >= String(from) && !peer.keys && !peer.keyPromise)
+        sealedRespond(peer, msg).catch(() => sealedRefuse(peer, 'handshake failed'));
       break;
     case 'ok':
       // The initiator sends its hello and its own proof back to back. Both
       // proofs need the keys of our side, and those are agreed only when the
       // hello is answered, so an early one is held, never dropped.
-      if (!peer.keys || !peer.pub || !peer.transcript) return sealedHoldCtl(peer, msg);
-      sealedOnProof(peer, msg).catch(() => sealedRefuse(peer, 'handshake failed'));
+      if (!peer.keys || !peer.pub || !peer.transcript) sealedHoldCtl(peer, msg);
+      else sealedOnProof(peer, msg).catch(() => sealedRefuse(peer, 'handshake failed'));
       break;
     case 'key':
       // One request, one answer: ask this page's worker for a key frame on the
@@ -1000,44 +1010,46 @@ export function sealedHandleOpaque(from, b) {
       if (proved(peer) && state.worker)
         state.worker.postMessage({ type: 'keyframe', pair: pairLabel(peer.id) });
       break;
-    case 'app': {
-      if (!msg.b) return;
-      // A frame can arrive while our own keys are still being installed. It is
-      // the only copy, and a drop would desync both counters for the whole
-      // pair, so hold it and fire it once the keys are in.
-      if (!peer.keys || !peer.keysInstalled) {
-        // A full queue is a gap the pair can not recover from: the frame is
-        // lost and every later counter of the pair is out of step. The pair
-        // restarts here, before the frames after this one pile up.
-        if (!peer.appPending) peer.appPending = [];
-        if (peer.appPending.length < 64) peer.appPending.push(msg);
-        else sealedGapReset(peer);
-        return;
-      }
-      // Both directions have their own counter. The socket is ordered, so the
-      // next number is the only one that can be current. A number the pair has
-      // already read is a replay or a reorder and is dropped before decryption.
-      const seq = Number(msg.q);
-      if (!Number.isSafeInteger(seq) || seq <= peer.seqIn) {
-        state.replayDrops++;
-        return;
-      }
-      if (seq !== peer.seqIn + 1) {
-        // A gap is not a replay: one frame went missing on the way, and every
-        // later frame of the pair would fail this counter for the rest of the
-        // call, so the pair itself would be silently dead. The pair restarts
-        // instead (new keys in the worker, a fresh handshake over the live
-        // socket), and this frame is dropped with the generation it belongs to.
-        state.seqGaps++;
-        sealedGapReset(peer);
-        return;
-      }
-      sealedOnApp(peer, msg.b, seq);
-      break;
-    }
-    default:
-      break;
   }
+}
+
+// sealedOnAppFrame takes one application frame: hold it until the keys are in,
+// drop a replay, restart the pair on a gap, and hand the rest to sealedOnApp.
+function sealedOnAppFrame(peer, msg) {
+  if (!msg.b) return;
+  // A frame can arrive while our own keys are still being installed. It is the
+  // only copy, and a drop would desync both counters for the whole pair, so hold
+  // it and fire it once the keys are in.
+  if (!peer.keys || !peer.keysInstalled) return sealedHoldAppFrame(peer, msg);
+  // Both directions have their own counter. The socket is ordered, so the next
+  // number is the only one that can be current. A number the pair has already
+  // read is a replay or a reorder and is dropped before decryption.
+  const seq = Number(msg.q);
+  if (!Number.isSafeInteger(seq) || seq <= peer.seqIn) {
+    state.replayDrops++;
+    return;
+  }
+  // A gap is not a replay: one frame went missing on the way, and every later
+  // frame of the pair would fail this counter for the rest of the call, so the
+  // pair itself would be silently dead. The pair restarts instead (new keys in
+  // the worker, a fresh handshake over the live socket), and this frame is
+  // dropped with the generation it belongs to.
+  if (seq !== peer.seqIn + 1) {
+    state.seqGaps++;
+    sealedGapReset(peer);
+    return;
+  }
+  sealedOnApp(peer, msg.b, seq);
+}
+
+// sealedHoldAppFrame queues a frame that arrived before this side's keys. A full
+// queue is a gap the pair can not recover from: the frame is lost and every later
+// counter of the pair is out of step, so the pair restarts here rather than meet
+// that gap later.
+function sealedHoldAppFrame(peer, msg) {
+  if (!peer.appPending) peer.appPending = [];
+  if (peer.appPending.length < 64) peer.appPending.push(msg);
+  else sealedGapReset(peer);
 }
 
 function sealedOnApp(peer, b, seq) {
