@@ -308,6 +308,11 @@ if (fs.existsSync(srcFile('claimchain.ts'))) {
   entries.push(`export * as claimchain from ${JSON.stringify(srcFile('claimchain.ts'))};`);
 }
 
+// curtain.ts arrives with issue #226, so the tree before it has no such file.
+if (fs.existsSync(srcFile('curtain.ts'))) {
+  entries.push(`export * as curtain from ${JSON.stringify(srcFile('curtain.ts'))};`);
+}
+
 fs.writeFileSync(bundleEntry, entries.join('\n'), 'utf8');
 
 execFileSync(
