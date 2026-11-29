@@ -216,15 +216,7 @@ export function paintPodium() {
   }
   const panel = $('hand-queue') as HTMLElement | null;
   const list = $('hand-queue-list') as HTMLElement | null;
-  let line = $('hq-podium') as HTMLElement | null;
-  if (!line && panel && list) {
-    // The line is created here rather than in the markup, so a page of an older
-    // build and a build that never saw a podium carry the same document.
-    line = document.createElement('div');
-    line.id = 'hq-podium';
-    line.className = 'hq-podium';
-    panel.insertBefore(line, list);
-  }
+  const line = podiumLineEl(panel, list);
   if (line) {
     line.textContent = podiumLine(names);
     line.hidden = !names.length;
@@ -233,21 +225,40 @@ export function paintPodium() {
   // The panel shows while somebody is on the stage, the way it shows while a
   // floor is held, so a podium with no hands up is still a named stage.
   if (panel && names.length) panel.hidden = false;
-  if (list) {
-    // The queue's rows carry the name they were drawn with and no id, so the mark
-    // is matched on the label the panel writes: the guest's own row is the only
-    // one that ends in " (you)".
-    const labels = new Set<string>();
-    for (const name of names) {
-      labels.add(name);
-      labels.add(name + ' (you)');
-    }
-    for (const row of Array.from(list.children || [])) {
-      const label = row.querySelector ? row.querySelector('.hq-name') : null;
-      const text = label ? String(label.textContent || '') : '';
-      if (row.classList) row.classList.toggle('hq-podium-row', labels.has(text));
-    }
+  markQueueRows(list, names);
+  markTiles();
+}
+
+// The line is created here rather than in the markup, so a page of an older
+// build and a build that never saw a podium carry the same document.
+function podiumLineEl(panel: HTMLElement | null, list: HTMLElement | null): HTMLElement | null {
+  const found = $('hq-podium') as HTMLElement | null;
+  if (found || !panel || !list) return found;
+  const line = document.createElement('div');
+  line.id = 'hq-podium';
+  line.className = 'hq-podium';
+  panel.insertBefore(line, list);
+  return line;
+}
+
+function markQueueRows(list: HTMLElement | null, names: string[]) {
+  if (!list) return;
+  // The queue's rows carry the name they were drawn with and no id, so the mark
+  // is matched on the label the panel writes: the guest's own row is the only
+  // one that ends in " (you)".
+  const labels = new Set<string>();
+  for (const name of names) {
+    labels.add(name);
+    labels.add(name + ' (you)');
   }
+  for (const row of Array.from(list.children || [])) {
+    const label = row.querySelector ? row.querySelector('.hq-name') : null;
+    const text = label ? String(label.textContent || '') : '';
+    if (row.classList) row.classList.toggle('hq-podium-row', labels.has(text));
+  }
+}
+
+function markTiles() {
   const self = ownTile();
   if (self) self.classList.toggle('podium', podium.has(String(state.self || '')));
   for (const peer of state.peers.values()) {
