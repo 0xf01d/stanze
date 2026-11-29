@@ -133,21 +133,6 @@ export function setRoot(fp) {
   if (fp && !state.root) state.root = fp;
 }
 
-// claimText is the exact byte string a role claim signs. The room id binds the
-// claim to this room (salt is the whole id), the counter orders two admins that
-// act at once, and ROOT binds a step to the identity that made the room, so a
-// claim signed for a rooted room can never be replayed into another one. The
-// signer is inside the text as well as in the signature, so a step names who
-// signed it even after that page is gone.
-// The text is UTF-8; sign() always takes base64 of these bytes (see botSign),
-// and the module decodes it once before it checks the signature, so the two
-// sides agree on exactly these bytes and on nothing else.
-export function claimText(n, admins, by = '') {
-  const who = by ? String(by) : '';
-  const root = rootFingerprint(state.room) || '-';
-  return `stanze/claim/2|${state.room}|${n}|${root}|${who}|${admins.join(',')}|`;
-}
-
 // stepTextOf is the byte string a claim/3 step signs: claim/2 plus the
 // fingerprint list the step endorses for the admins that may sign the next one.
 // It is the shape claimchain.ts walks, written here because the room id and the
@@ -242,7 +227,9 @@ async function makeClaim(n, admins) {
   // signed this way is not one a cold page could ever walk: keep the old text so
   // the room still works, and send it without provenance.
   const fps = pub ? adminFps(admins) : admins.map(() => '');
-  const text = pub ? stepTextOf(n, admins, fps, state.self) : claimText(n, admins, state.self);
+  const text = pub
+    ? stepTextOf(n, admins, fps, state.self)
+    : legacyText(state.room, claimRoot(), n, admins, state.self);
   const sig = await botSign(text);
   if (!sig) return null;
   return { n, admins: admins.slice(), fps, by: state.self, sig, pub };
@@ -429,8 +416,7 @@ function claimOf(peer, obj) {
 }
 
 // claimRoot is the root the claim text binds to: the fingerprint the room id
-// names, or the '-' an unrooted room writes. It is what rootFingerprint answers,
-// spelled once for the text builders.
+// names, or the '-' an unrooted room writes. It is what rootFingerprint answers.
 function claimRoot() {
   return rootFingerprint(state.room) || '-';
 }
