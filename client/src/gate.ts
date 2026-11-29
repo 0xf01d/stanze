@@ -580,8 +580,17 @@ export function resealOnLeave(id) {
   void issueClaim(state.auth.n + 1, rest);
 }
 
-// sealedOnWait takes the room switch from an admin's pair. The counter orders
-// two changes, and the peer id breaks a tie, the same rule as the gate value.
+// sealedOnWait takes the room switch's value and counter from an admin's pair.
+// The counter orders two changes, and the peer id breaks a tie, the same rule as
+// the gate value.
+//
+// It does not write `state.waitingRoom`. That field has one writer, `applySeat`,
+// which derives it from the seats the server sent; a sealed frame that also
+// wrote it gave the field two owners and the record no way to win, because
+// `sealedPassDone` re-sends this frame on every proof (issue #184). What this
+// frame is for now is the ordering alone: the value a page re-sends to its pairs
+// so a later joiner inherits the highest counter it can see, and never a stale
+// one. So the room the record describes is the room the door obeys.
 export function sealedOnWait(peer, obj) {
   if (!isAdmin(peer.id)) return;
   const n = Number(obj.n);
@@ -590,10 +599,8 @@ export function sealedOnWait(peer, obj) {
   if (n < state.wait.n) return;
   if (n === state.wait.n && (on === state.wait.on || String(peer.id) >= String(state.self))) return;
   state.wait = { on, n };
-  state.waitingRoom = on;
-  paintWaiting();
-  // The switch itself is the server's now: a sealed frame says what an admin
-  // asked for, and the record is what the room obeys. Nothing is admitted here.
+  // The switch itself is the server's: a sealed frame says what an admin asked
+  // for, and the record is what the room obeys. Nothing is admitted here.
 }
 
 // setWaitingRoom is the admin switch. The decision is the server's — it keeps
@@ -660,10 +667,27 @@ export function resetAdmission() {
 // applySeat installs one seat off the server's record. It is the only writer of
 // seats and doorId, so no path can move the door except the server's frame
 // doing it.
+//
+// It is also the one place the record reaches the flag beside it. `peer.waiting`
+// is seeded at the knock (peers.ts, off the switch) and used to mean "held" for
+// the whole call, because the only clearing path was admitPeer(state.self):
+// a guest the server had let in kept the flag, so on every other page it stayed
+// mute and invisible — no track (devices.ts, attach), "not in this room" in the
+// presence line, not reachable for sealed news, dropped by a whisper. The two
+// answers must not disagree, and where they do the record decides, so the flag
+// is derived from the seat here: peer.waiting = !inside on the peer the frame
+// names. The two `of === state.self` branches below are left as they are: this
+// page's own admission is more than the flag, and admitPeer already clears it.
 export function applySeat(of, right, inside) {
   if (typeof right === 'string') doorId = right;
   if (!of) return;
   seats.set(of, !!inside);
+  // The flag follows the record, in that one direction: a page the server let in
+  // is not waiting, and a page it holds is. Nothing here writes seats from the
+  // flag, so a stale flag can never re-seat anybody, and no frame can arrive
+  // with the flag as its evidence.
+  const seated = state.peers.get(of);
+  if (seated) seated.waiting = !inside;
   // The switch reads off the record: a room that is holding somebody is a room
   // whose door is shut, and nothing else says so. So the box follows the server
   // and not the click that asked for it.
@@ -1067,23 +1091,29 @@ export function sealedSendCand(peer, cand) {
 // where it costs no sequence number and no pair restart.
 export const ENC_MAX = 96 * 1024 + 2;
 
-// sealedSend seals one object for one pair and writes it. A frame the relay
-// would refuse is stopped here: spending a sequence number on it would desync
-// both counters for the rest of the call, and the restart that follows would
-// report a link that keeps failing rather than a payload that is too large.
-// `padPayload` rounds a large payload up, so the check runs on the sealed
+// sealedPlain is the half of a seal that depends on the object alone: the
+// padding, the JSON text the padding leaves, and the base64 of its bytes. A
+// broadcast pays for it once and hands the same string to every pair, because
+// the plaintext of one broadcast is the same bytes for every guest.
+function sealedPlain(obj: any) {
+  return b64e(sealUtf8.encode(padPayload(obj)));
+}
+
+// sealedWrite seals one encoded plaintext for one pair and writes it. A frame
+// the relay would refuse is stopped here: spending a sequence number on it would
+// desync both counters for the rest of the call, and the restart that follows
+// would report a link that keeps failing rather than a payload that is too
+// large. `padPayload` rounds a large payload up, so the check runs on the sealed
 // result and not on the object it was made from.
-export function sealedSend(peer, obj) {
-  // The sink asks whether the blob can be sealed at all, not whether the room
-  // wants it sent: `admit` and `held` travel to a pair the room holds out, so
-  // this must stay the keys-only rule. The decision about room content belongs
-  // to the caller, which asks `reachable`.
-  if (!announceable(peer)) return;
+//
+// The key, the AAD and the sequence number are built here, per pair: they are
+// the only part of a frame that differs between the guests of one broadcast.
+function sealedWrite(peer: any, pt: string) {
   const seq = peer.seqOut + 1;
   const out = pqCall((json) => pqModule().seal(json), {
     key: b64e(peer.keys.sendChat),
     aad: b64e(chatAAD(peer.id, seq, state.idKey && state.idKey.pub, peer.pub && peer.pub.id)),
-    pt: b64e(sealUtf8.encode(padPayload(obj))),
+    pt,
   });
   if (!out || !out.b) return;
   if (out.b.length > ENC_MAX) {
@@ -1097,11 +1127,34 @@ export function sealedSend(peer, obj) {
   sealedSendOpaque(peer.id, { k: 'app', q: seq, b: out.b });
 }
 
+// sealedSend seals one object for one pair and writes it, for a caller that has
+// one recipient: a name, an SDP, a candidate, a file notice. A broadcast goes
+// through `toSealed`, which pays for the padding once.
+export function sealedSend(peer, obj) {
+  // The sink asks whether the blob can be sealed at all, not whether the room
+  // wants it sent: `admit` and `held` travel to a pair the room holds out, so
+  // this must stay the keys-only rule. The decision about room content belongs
+  // to the caller, which asks `reachable`.
+  if (!announceable(peer)) return;
+  sealedWrite(peer, sealedPlain(obj));
+}
+
 // toSealed sends one sealed message to every guest the room has let in. A guest
 // the room still holds out keeps its keys from the handshake, so this is the
 // second rule and not a missing key: news of the room is for the room.
+//
+// Only the pair half of a frame differs between guests. Padding and encoding
+// the payload inside the loop paid for the same 16 KiB of plaintext once per
+// recipient, so it is worked out on the first reachable pair and handed to the
+// rest. It stays lazy on purpose: a payload the padding refuses throws where it
+// threw before, on the first pair that would have been sent to, and never on a
+// broadcast that reaches nobody.
 export function toSealed(obj) {
-  forEachReachable(state.peers, (peer) => sealedSend(peer, obj));
+  let pt: string | null = null;
+  forEachReachable(state.peers, (peer) => {
+    if (pt === null) pt = sealedPlain(obj);
+    sealedWrite(peer, pt);
+  });
 }
 
 export function sendSealedChat() {
