@@ -1,0 +1,369 @@
+/*
+ The provenance of a role claim: the steps between the room's seed and the step
+ a page holds, and the walk that checks them.
+
+ A claim used to travel as one step, and a page that arrived after a delegated
+ admin issued that step held nothing to check it against: its only anchor was
+ the fingerprint the room id names, so a step signed by anybody else was refused
+ and the page stayed at n = -1. The provenance is what closes that: the frame
+ carries the steps from the seed, and a receiver walks the signatures from the
+ anchor the room id names to the step on top of them instead of trusting the
+ page that relayed it.
+
+ The walk needs more than signatures, because a cold page holds no key but the
+ root's. Each step therefore names, for every admin in it, the fingerprint of
+ the identity key that admin signs the next step with. That list is inside the
+ signed text (`stanze/claim/3`), so it is an endorsement and not a claim: step
+ n+1 is only accepted from a key whose fingerprint step n names for the peer id
+ that signed n+1. The seed endorses exactly the root, and the root is already in
+ the room id, so the chain of endorsements starts from a fact the receiver can
+ check on its own.
+
+   seed   admins [root], fps [root], signed by the root's key
+   step k admins [a, b, ...], fps [fp(a), fp(b), ...], signed by an admin of
+          step k-1 whose fingerprint step k-1 names for it
+
+ A fingerprint of '' means this page did not know that admin's key when it
+ signed the step (that page had left already). Such an entry endorses nobody:
+ that admin can not sign the next step, and the chain continues without it. It
+ never widens what a step may do, it only narrows it.
+*/
+
+import { COUNT_MAX } from './bounds.js';
+import { legalPeerId } from './config.js';
+
+// SLICE_BYTES is the plaintext budget of one claim frame. A frame is sealed and
+// then padded to the bucket below it, so this is the number that decides the
+// encoded size; claim-provenance-test.mjs measures the real frame against the
+// relay's bound (`ENC_MAX`, 96 KiB of base64) and asserts it fits.
+//
+// 12 KiB is chosen from the relay's own arithmetic rather than guessed: a 12 KiB
+// plaintext pads to 16 KiB, AES-GCM adds 28 bytes, and base64 of that is about
+// 21.9 KiB -- a fifth of ENC_MAX, which leaves the rest of the frame (the step
+// repeated on top, the counters) and a whole slice of slack. At the longest
+// legal roster a link is ~2.1 KiB, so a slice still carries five of them, and at
+// a two-admin step it carries the 32-link cap instead.
+export const SLICE_BYTES = 12 * 1024;
+
+// CHAIN_SLICE is the most links one slice carries, whatever their size, so the
+// per-slice work stays small even when every link names a short roster.
+export const CHAIN_SLICE = 32;
+
+// CHAIN_STEPS is the most steps a page assembles, holds or accepts as one
+// chain. It bounds both what this page can be made to remember by a relay and
+// the walk's cost; a chain longer than this is refused, not truncated, because
+// a gap is unverifiable.
+export const CHAIN_STEPS = 128;
+
+// CHAIN_SLICES is the most slices one claim may be spread over, which is what
+// bounds the assembly buffer a single peer can open here. It is derived from the
+// two caps above rather than picked: 128 steps at 32 links a slice is four
+// slices at best, and at the longest roster five links a slice is 26, so 32
+// leaves room for a roster-heavy room without ever being the limit that hides a
+// chain. A chain that really would need more than 32 slices is longer than
+// CHAIN_STEPS and refused as too long, which is a stated limit and not a silent
+// truncation.
+export const CHAIN_SLICES = 32;
+
+// FW_FP is the shape of an identity fingerprint: 100 bits of the identity hash
+// in base32, five groups of four, which is what the room id carries too. It is
+// checked one character at a time rather than with a nested quantifier, which
+// the security lint reads (rightly) as a possible backtracking hole.
+const FP_CHAR = 'abcdefghijklmnopqrstuvwxyz234567';
+
+function fpShapeOne(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length !== 24) return false;
+  for (let i = 0; i < 24; i++) {
+    const ch = value[i];
+    if ((i + 1) % 5 === 0 ? ch !== '-' : !FP_CHAR.includes(ch)) return false;
+  }
+  return true;
+}
+
+// B64 is the shape of one base64 field: a public key is 32 bytes, a signature
+// 64, and neither is ever a free string. It bounds what is remembered, not what
+// is believed: the signature check is the gate, and a field that is not a key
+// simply fails it. The cap is what keeps a relay from making this page hold a
+// megabyte it will only throw away.
+const B64 = /^[A-Za-z0-9+/=_-]{1,512}$/;
+
+// One link of the chain: a step, the key that signed it, and the fingerprints
+// that step endorses for the steps after it.
+export type Link = {
+  n: number;
+  admins: string[];
+  fps: string[];
+  by: string;
+  sig: string;
+  pub: string;
+};
+
+// The facts a walk needs to check one chain, all of them already known: the
+// room the ids are bound to, the anchor its id names, and the two functions of
+// the identity module. Nothing here comes off the wire.
+export type Walk = {
+  room: string;
+  root: string;
+  verify: (pub: string, msg: string, sig: string) => boolean;
+  fpOf: (pub: string) => string;
+};
+
+// What a claim frame announces about the step on top of its chain.
+export type Top = { n: number; admins: string[]; by: string; sig: string };
+
+// What a walked chain is worth to a page: the step to adopt and the links that
+// prove it, cut at the step the page already holds.
+export type Proof = { claim: Top; chain: Link[] };
+
+// linkOf is the shape of one link, checked before anything is remembered or
+// verified: the counter in bounds, a role list of peer ids, a fingerprint list
+// the same length as that list, and the signer and its key as base64. Null for
+// anything that does not hold.
+export function linkOf(obj: any): Link | null {
+  if (!obj || typeof obj !== 'object') return null;
+  const n = Number(obj.n);
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return null;
+  const admins = obj.admins;
+  if (!Array.isArray(admins) || !admins.length || admins.length > 64) return null;
+  if (admins.some((id) => !legalPeerId(id))) return null;
+  if (!legalPeerId(obj.by) || !admins.includes(obj.by)) return null;
+  const fps = obj.fps;
+  if (!Array.isArray(fps) || fps.length !== admins.length) return null;
+  // A fingerprint, or the empty string an admin the signer did not know gets.
+  if (fps.some((fp) => fp !== '' && !fpShapeOne(fp))) return null;
+  if (typeof obj.sig !== 'string' || !B64.test(obj.sig)) return null;
+  if (typeof obj.pub !== 'string' || !B64.test(obj.pub)) return null;
+  return { n, admins: admins.slice(), fps: fps.slice(), by: obj.by, sig: obj.sig, pub: obj.pub };
+}
+
+// linksOf checks a list of raw links. Null if any one of them does not hold: a
+// chain with a missing or malformed link is not a shorter chain, it is a
+// different and unverifiable object.
+export function linksOf(raw: unknown): Link[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > CHAIN_STEPS) return null;
+  const out: Link[] = [];
+  for (const one of raw) {
+    const link = linkOf(one);
+    if (!link) return null;
+    out.push(link);
+  }
+  return out;
+}
+
+// stepText is the exact byte string a claim/3 step signs. It is claim/2 plus
+// the fingerprint list, because the endorsement means nothing unless the signer
+// is bound to it.
+export function stepText(room: string, root: string, link: Link): string {
+  return (
+    'stanze/claim/3|' +
+    room +
+    '|' +
+    link.n +
+    '|' +
+    root +
+    '|' +
+    link.by +
+    '|' +
+    link.admins.join(',') +
+    '|' +
+    link.fps.join(',') +
+    '|'
+  );
+}
+
+// legacyText is claim/2: the same step without the fingerprint list. This build
+// still signs and checks that text on a live pair, which is what keeps a room
+// with an older page in it behaving the way it did before the change.
+export function legacyText(
+  room: string,
+  root: string,
+  n: number,
+  admins: string[],
+  by: string,
+): string {
+  return 'stanze/claim/2|' + room + '|' + n + '|' + root + '|' + by + '|' + admins.join(',') + '|';
+}
+
+// seedOk is the one link a cold page checks against something it already knows:
+// the seed names its signer and nobody else, that signer is the fingerprint the
+// room id carries, and the step endorses that same fingerprint.
+function seedOk(link: Link, walk: Walk): boolean {
+  if (link.n !== 0 || link.admins.length !== 1 || link.admins[0] !== link.by) return false;
+  if (link.fps[0] !== walk.root) return false;
+  if (walk.fpOf(link.pub) !== walk.root) return false;
+  return walk.verify(link.pub, stepText(walk.room, walk.root, link), link.sig);
+}
+
+// nextOk is one link on top of the one before it: the counter advances by one,
+// the signer is an admin of the step below and signs with the key that step
+// endorses for it, and the step changes the roster. The roster has to change
+// because a step that changes nothing has no reason to be a step, and two pages
+// could otherwise fill the counter with identical ones.
+function nextOk(prev: Link, next: Link, walk: Walk): boolean {
+  if (next.n !== prev.n + 1) return false;
+  const at = prev.admins.indexOf(next.by);
+  if (at < 0 || !prev.fps[at]) return false;
+  if (prev.fps[at] !== walk.fpOf(next.pub)) return false;
+  if (next.admins.join(',') === prev.admins.join(',')) return false;
+  return walk.verify(next.pub, stepText(walk.room, walk.root, next), next.sig);
+}
+
+// chainWalk answers whether the links are a chain from the room's seed to the
+// last one, in order and without a gap. A page that holds the whole run and a
+// page that holds nothing both call this, and neither believes a step because
+// of where it arrived from.
+export function chainWalk(raw: unknown, walk: Walk): boolean {
+  if (!walk.root) return false;
+  const links = linksOf(raw);
+  if (!links) return false;
+  if (!seedOk(links[0], walk)) return false;
+  for (let i = 1; i < links.length; i++) if (!nextOk(links[i - 1], links[i], walk)) return false;
+  return true;
+}
+
+// topOf reads the step a frame announces on top of its chain, in the shape the
+// rest of the gate reads a claim in. Null when the announced fields are not
+// themselves a legal claim.
+export function topOf(obj: any): Top | null {
+  const n = Number(obj && obj.n);
+  if (!Number.isSafeInteger(n) || n < 0 || n > COUNT_MAX) return null;
+  if (!Array.isArray(obj.admins) || !obj.admins.length || obj.admins.length > 64) return null;
+  if (obj.admins.some((id) => !legalPeerId(id))) return null;
+  if (typeof obj.sig !== 'string' || !B64.test(obj.sig)) return null;
+  if (!legalPeerId(obj.by) || !obj.admins.includes(obj.by)) return null;
+  return { n, admins: obj.admins.slice(), by: obj.by, sig: obj.sig };
+}
+
+// topMatches answers whether the top link of a chain is the step the frame says
+// it is. The frame repeats the step for a reader that can not walk; the repeat is
+// only a courtesy, and this is where it is made to agree with the chain or be
+// refused.
+export function topMatches(links: Link[], top: Top): boolean {
+  const last = links[links.length - 1];
+  if (!last) return false;
+  return (
+    last.n === top.n &&
+    last.by === top.by &&
+    last.sig === top.sig &&
+    last.admins.join(',') === top.admins.join(',')
+  );
+}
+
+// heldAt is the index of the link that is the step a page already holds, or -1.
+// A page that holds a step and is offered a chain must find its own step inside
+// it, or the chain describes a different history and nothing in it applies here.
+export function heldAt(links: Link[], held: Top): number {
+  return links.findIndex(
+    (link) =>
+      link.n === held.n && link.sig === held.sig && link.admins.join(',') === held.admins.join(','),
+  );
+}
+
+// chainProof is the whole decision a page makes about a delivered chain, given
+// red the step it already holds (n = -1 when it holds none): the chain walks, the
+// top is the announced step, and it goes one step past what is held — from the
+// seed for a page that holds nothing, and from its own step otherwise.
+// Null for everything else, which is every tampered, dropped, wrong-anchor and
+// non-advancing chain there is.
+export function claimProof(raw: unknown, walk: Walk, top: Top, red: Top): Proof | null {
+  if (!chainWalk(raw, walk)) return null;
+  const links = linksOf(raw) as Link[];
+  if (!topMatches(links, top)) return null;
+  if (red.n < 0) return { claim: top, chain: links };
+  if (top.n !== red.n + 1) return null;
+  const at = heldAt(links, red);
+  if (at < 0) return null;
+  return { claim: top, chain: links.slice(at) };
+}
+
+// --------------------------------------------------------------- the page's own
+//
+// held is the chain this page can vouch for: the steps from the seed to the
+// claim in state.auth. It is set by exactly the two paths that install a claim
+// (a step this page signed, and a chain it walked), so it is never a guess and
+// never outlives what it describes. A page that holds no step (n = -1) sends no
+// frame at all, and the first claim it adopts rewrites this.
+let held: Link[] = [];
+
+export function claimHeld(): Link[] {
+  return held;
+}
+
+export function claimSet(links: Link[] | null) {
+  held = Array.isArray(links) ? links.slice() : [];
+}
+
+// claimNext is the chain one step further on: what this page holds, when that
+// ends at the step below the new one, plus the new link. A page that adopted a
+// step whose provenance it never saw starts over from the new link alone, which
+// is honest: it can not show what it never had.
+export function claimNext(link: Link): Link[] {
+  const tail = held.length && held[held.length - 1].n === link.n - 1 ? held : [];
+  if (tail.length + 1 > CHAIN_STEPS) return [];
+  return [...tail, link];
+}
+
+// claimFor is the chain to send for one claim, or nothing when what this page
+// holds is not that claim. Sending a chain that ends at another step would
+// describe somebody else's claim as this page's.
+export function claimFor(top: Top): Link[] {
+  const last = held[held.length - 1];
+  if (!last || !top || last.n !== top.n || last.sig !== top.sig) return [];
+  if (last.admins.join(',') !== top.admins.join(',')) return [];
+  return held;
+}
+
+// claimSlices cuts a chain into frames, contiguously and oldest first, each at
+// most SLICE_BYTES of plaintext and CHAIN_SLICE links. The cut is by measured
+// bytes on the encoded link, so a slice of long rosters is shorter than one of
+// two-admin steps and both fit the same frame budget.
+export function claimSlices(links: Link[]): Link[][] {
+  const out: Link[][] = [];
+  if (!Array.isArray(links) || !links.length) return out;
+  let at = 0;
+  while (at < links.length && out.length < CHAIN_SLICES) {
+    const slice: Link[] = [];
+    let bytes = 0;
+    while (at < links.length && slice.length < CHAIN_SLICE) {
+      const size = JSON.stringify(links[at]).length + 1;
+      if (slice.length && bytes + size > SLICE_BYTES) break;
+      slice.push(links[at]);
+      bytes += size;
+      at++;
+    }
+    out.push(slice);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------- an assembly
+//
+// A receiver of a sliced chain collects the slices of one claim before it walks
+// anything, because a prefix of a chain is not a smaller chain. One buffer per
+// peer, keyed on the claim it belongs to, so a second claim arriving in the
+// middle replaces the first instead of interleaving with it.
+export type Parts = { top: Top; ct: number; parts: (Link[] | null)[] };
+
+export function partsFor(top: Top, ct: number): Parts {
+  return { top, ct, parts: new Array(ct).fill(null) };
+}
+
+// partsPut files one slice and answers the whole chain once the last slice is
+// in, or null while the run is still incomplete. A slice that repeats one
+// already held is ignored; a slice with any bad link poisons the whole buffer,
+// which is what stops a chain with a dropped link from being walked as if the
+// drop were the end of it.
+export function partsPut(buf: Parts, ci: number, raw: unknown): { chain: Link[] } | null {
+  if (!buf || ci < 0 || ci >= buf.ct) return null;
+  if (buf.parts[ci]) return null;
+  const links = linksOf(raw);
+  if (!links) return { chain: [] };
+  buf.parts[ci] = links;
+  if (buf.parts.some((one) => !one)) return null;
+  const chain: Link[] = [];
+  for (const one of buf.parts as Link[][]) {
+    if (chain.length + one.length > CHAIN_STEPS) return { chain: [] };
+    chain.push(...one);
+  }
+  return { chain };
+}
