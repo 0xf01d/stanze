@@ -171,6 +171,17 @@ function waitingText() {
   return `${lead}${mid}Use the buttons below to turn them off if you do not want that. You can not see or hear the meeting, or chat, until a member lets you in.`;
 }
 
+// paintFlags writes the microphone, camera and admin lamps of every tile and its
+// row, this page's own included. Two callers repaint the whole stage — the
+// waiting banner and the role — and each used to spell the same three lines.
+function paintFlags() {
+  for (const peer of state.peers.values()) {
+    applyFlags(peer.tile, peer.mic, peer.cam, isAdmin(peer.id));
+    if (peer.screenTile) applyFlags(peer.screenTile, peer.mic, true, isAdmin(peer.id));
+  }
+  applyFlags(ownTile(), state.mic, state.cam, isAdmin(state.self));
+}
+
 // paintWaiting draws what depends on the waiting room: the notice, the admin
 // switch, the chat lock and the peer count.
 export function paintWaiting() {
@@ -186,12 +197,7 @@ export function paintWaiting() {
   $('chat-text').disabled = state.waiting;
   $('file-btn').disabled = state.waiting;
   $('chat-text').placeholder = state.waiting ? 'chat opens when you are let in' : 'say something';
-  for (const peer of state.peers.values()) {
-    if (peer.tile) applyFlags(peer.tile, peer.mic, peer.cam, isAdmin(peer.id));
-    if (peer.screenTile) applyFlags(peer.screenTile, peer.mic, true, isAdmin(peer.id));
-  }
-  const self = ownTile();
-  if (self) applyFlags(self, state.mic, state.cam, isAdmin(state.self));
+  paintFlags();
   updateCount();
   repaintFloor();
 }
@@ -267,12 +273,7 @@ export function markAdmins() {
   // The queue's own host check is this page's answer, so the menu row and the
   // panel entry follow the same list that paints the chips.
   handFloor.setHost((id) => isAdmin(id));
-  for (const peer of state.peers.values()) {
-    applyFlags(peer.tile, peer.mic, peer.cam, isAdmin(peer.id));
-    if (peer.screenTile) applyFlags(peer.screenTile, peer.mic, true, isAdmin(peer.id));
-  }
-  const self = ownTile();
-  applyFlags(self, state.mic, state.cam, mine);
+  paintFlags();
   repaintFloor();
   // The role is half of who sees the present list, and it can arrive after the
   // room has drawn itself: the panel follows the same answer as the chips.
