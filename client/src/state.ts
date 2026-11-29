@@ -141,7 +141,6 @@ export const state = {
   passTries: 0, // passphrase guesses this browser has spent in this room, kept across loads
   passRecorded: 0, // the tries this page has already stored, so a write is skipped when nothing rose
   passRefusals: 0, // pairs closed for exceeding that budget
-  passLast: 0, // when this page last started an exchange, for the pacing
   seqGaps: 0, // sealed frames that arrived with a gap in their counter
   wait: { on: false, n: 0 }, // the sealed waiting-room switch, with a counter
   kickedFps: new Set(), // identities this page removed for good in this call
