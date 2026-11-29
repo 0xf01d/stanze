@@ -1,15 +1,37 @@
-/* No picture reaches a pair this page is not in a conversation with.
+/* No track reaches a pair this page is not in a conversation with — the voice
+ * included, and that is the case this file was written for.
  *
  * The rule is the opsec one: a guest out of earshot must not be able to receive
- * this page's camera or screen at all, so no frame is ever encoded for it,
- * sealed for it, or handed to the relay on its behalf. Gating it at the
- * receiver only would be a mute, not a rule — the bytes would still arrive.
+ * this page's voice, camera or screen at all, so no frame is ever encoded for
+ * it, sealed for it, or handed to the relay on its behalf. Gating it at the
+ * receiver only would be a mute, not a rule — the bytes would still arrive, and
+ * `remoteGain` in `volume.ts` is a receiver side number a modified client can
+ * set back to 1. Audio being exempt from this gate was issue 167: the one kind
+ * where the bytes are the product.
  *
  * `sendGate` keeps the rule when the conversation changes, but the track is
  * attached from four other places: the admission of a held guest, a camera or
  * screen device that comes on later, the publish of a new track, and the look
  * that hands the camera back. Each is driven here on a proved pair that is out
  * of earshot, and each has to leave the sender with no track.
+ *
+ * The three audio blocks are the finding, the trap and the return path:
+ *
+ *   no track     an out of earshot pair has NO audio on its sender, not a zero
+ *                gain. This is the difference between routing and loudness and
+ *                it failed on the code before the change;
+ *   prepared     a pair prepared while un-routed and routed a tick later ends
+ *                with a live audio track. It failed when only the earshot arm
+ *                was changed, because `isAttached` called an un-negotiated
+ *                sender attached and nothing re-attached after the description;
+ *   the return   a routed pair that walks out and back gets the track again, on
+ *                the same transceiver and with no new negotiation;
+ *   the podium   the megaphone routes a whole pair, and now the voice follows
+ *                that route exactly as the pictures always did: a pair the stage
+ *                turns on carries voice and camera, a pair it leaves off carries
+ *                neither. Routing was already pair-level, so a podium sounds the
+ *                same as before; audio simply stops being the one kind that
+ *                skipped the sender-side rule.
  *
  *   node client/tools/earshot-gate-test.mjs
  */
@@ -40,11 +62,20 @@ function routed(id, on) {
 // which is the state preparePeer leaves a pair in when it is out of earshot.
 // sender is one RTCRtpSender as the code under test reads it: the track it
 // carries, the parameters that say whether it has negotiated, and the one call
-// that changes the track.
-function sender(peer, kind) {
+// that changes the track. `encodings` empty is the sender of a pair that has not
+// negotiated yet — the shape `preparePeer` leaves behind, and the one the
+// `isAttached` hole was about.
+function sender(peer, kind, encodings = [{ maxBitrate: 0 }]) {
   return {
     track: null,
-    getParameters: () => ({ encodings: [{ maxBitrate: 0 }] }),
+    encodings,
+    getParameters() {
+      return { encodings: this.encodings.map((enc) => ({ ...enc })) };
+    },
+    setParameters(params) {
+      this.encodings = params.encodings.map((enc) => ({ ...enc }));
+      return Promise.resolve();
+    },
     replaceTrack(t) {
       peer.tx[kind].sender.track = t;
       return Promise.resolve();
@@ -52,10 +83,11 @@ function sender(peer, kind) {
   };
 }
 
-function wired(id) {
+function wired(id, encodings) {
   const peer = pair(id);
   peer.tx = {};
-  for (const kind of ['audio', 'video', 'screen']) peer.tx[kind] = { sender: sender(peer, kind) };
+  for (const kind of ['audio', 'video', 'screen'])
+    peer.tx[kind] = { sender: sender(peer, kind, encodings) };
   peer.pass = { done: true, finished: true, peerOk: true };
   peer.waiting = false;
   peer.sealed = true;
@@ -66,6 +98,36 @@ const sent = (peer, kind) => {
   const tr = peer.tx[kind];
   return tr && tr.sender && tr.sender.track ? tr.sender.track.kind : 'none';
 };
+
+// settle lets one attachment land: `attach` calls `replaceTrack` and does not
+// wait for it, so a check reads the sender one turn later.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// routeBy walks every pair through the real routing rule — `proximity.ts`
+// `judge`, the one decider — and then asks `setRouted` the way `roomworld.ts`
+// `route` does. It is here for the podium block: the megaphone must reach the
+// senders through the same two calls as an ordinary near pair.
+function routeBy(selfId, guests, peers) {
+  const rule = new client.proximity.Proximity();
+  const heard = new Set(rule.build(selfId, guests));
+  for (const peer of peers) {
+    if (client.presence.isRouted(peer.id) !== heard.has(peer.id))
+      client.presence.setRouted(peer.id, heard.has(peer.id));
+  }
+  return heard;
+}
+
+const guestAt = (at, zonesHere) => ({
+  at: { x: at.x, y: at.y },
+  zones: zonesHere.map((z) => ({ id: z.id, kind: z.kind, proximity: z.proximity })),
+  full: '',
+});
+const stage = { id: 'stage', kind: 'speaker', proximity: 96 };
+const lobby = { id: 'lobby', kind: '', proximity: 96 };
+const yard = { id: 'yard', kind: '', proximity: 96 };
+const PODIUM = { x: 40, y: 40 };
+const ACROSS = { x: 1200, y: 900 };
+const ELSEWHERE = { x: 1200, y: 40 };
 
 // ---- a camera that comes on while the pair is out of earshot
 {
@@ -130,6 +192,165 @@ const sent = (peer, kind) => {
   check('the camera handed back out of earshot is not attached', sent(peer, 'video') === 'none', {
     sent: sent(peer, 'video'),
   });
+}
+
+// ---- the finding: a pair out of earshot has no voice on its sender
+// Not a zero gain. `remoteGain` is a receiver side number; a modified client can
+// set it back to 1, and then it hears the voice of a guest the map moved it away
+// from. The sender is where the bytes are decided, so that is what is read.
+{
+  const peer = wired(OTHER);
+  routed(OTHER, false);
+  state.mic = true;
+  state.micTrack = track('audio');
+  state.outStream = { getTracks: () => [state.micTrack], getVideoTracks: () => [] };
+  devices.attach(peer, 'audio');
+  check(
+    'a voice attached to a pair out of earshot leaves no track on the sender',
+    peer.tx.audio.sender.track === null,
+    { track: peer.tx.audio.sender.track && peer.tx.audio.sender.track.kind },
+  );
+
+  // The control: the same track, the same pair, in the conversation.
+  routed(OTHER, true);
+  devices.attach(peer, 'audio');
+  check('the same voice reaches a pair in earshot', sent(peer, 'audio') === 'audio', {
+    sent: sent(peer, 'audio'),
+  });
+}
+
+// ---- the trap: prepared while un-routed, routed on a later tick
+// This is the real path: `preparePeer` builds the three transceivers on a pair
+// the proof has just released, and the route tick may only reach it afterwards.
+// The senders of a fresh transceiver have no encodings yet, so `isAttached` must
+// not read that as "already holds the track": nothing re-attaches after the
+// description, and a pair that joined this way would hold video and no voice for
+// ever. `setRouted` is what gives it the voice, and it is the same call that
+// gives it the picture.
+{
+  const peer = pair(OTHER);
+  routed(OTHER, false);
+  peer.pass = { done: true, finished: true, peerOk: true };
+  peer.waiting = false;
+  state.micTrack = track('audio');
+  state.camTrack = track('video');
+  state.outStream = {
+    getTracks: () => [state.micTrack, state.camTrack],
+    getVideoTracks: () => [state.camTrack],
+  };
+  // The fake connection's senders do not hold what they are given, so they are
+  // made to store it here; that is the one thing this block adds to the fixture.
+  devices.preparePeer(peer);
+  for (const kind of ['audio', 'video', 'screen']) {
+    const send = peer.tx[kind].sender;
+    send.track = null;
+    send.encodings = [];
+    send.replaceTrack = (t) => {
+      send.track = t;
+      return Promise.resolve();
+    };
+  }
+  check(
+    'a pair prepared while un-routed is built with no voice on its senders',
+    peer.tx.audio.sender.track === null && peer.tx.video.sender.track === null,
+    { audio: peer.tx.audio.sender.track, video: peer.tx.video.sender.track },
+  );
+
+  // The tick that discovers the pair is inside: no renegotiation, no new
+  // transceiver, just the one path every other attach site uses.
+  const transceiver = peer.tx.audio;
+  const added = peer.pc.added;
+  routed(OTHER, true);
+  await settle();
+  check(
+    'a pair prepared un-routed and then routed ends with a live voice track',
+    sent(peer, 'audio') === 'audio',
+    { sent: sent(peer, 'audio'), encodings: peer.tx.audio.sender.encodings.length },
+  );
+  check(
+    'and it is the transceiver the prepare built, with no new negotiation',
+    peer.tx.audio === transceiver && peer.pc.added === added,
+    { same: peer.tx.audio === transceiver, added: peer.pc.added, before: added },
+  );
+}
+
+// ---- the return path: out of earshot and back, without a renegotiation
+{
+  const peer = wired(OTHER);
+  state.micTrack = track('audio');
+  state.outStream = { getTracks: () => [state.micTrack], getVideoTracks: () => [] };
+  const transceiver = peer.tx.audio;
+  routed(OTHER, true);
+  devices.attach(peer, 'audio');
+  check('a routed pair carries the voice', sent(peer, 'audio') === 'audio', {
+    sent: sent(peer, 'audio'),
+  });
+
+  routed(OTHER, false);
+  check('walking out of earshot takes the voice off the sender', peer.tx.audio.sender.track === null, {
+    track: peer.tx.audio.sender.track,
+  });
+
+  routed(OTHER, true);
+  await settle();
+  check('walking back into earshot puts the same voice back', sent(peer, 'audio') === 'audio', {
+    sent: sent(peer, 'audio'),
+  });
+  check(
+    'the return costs no new transceiver and no new negotiation',
+    peer.tx.audio === transceiver && peer.tx.audio.sender.track === state.micTrack,
+    { same: peer.tx.audio === transceiver, track: sent(peer, 'audio') },
+  );
+}
+
+// ---- the podium: the megaphone routes a pair, and voice follows that route
+// `megaphone.ts` puts a `speaker` zone into `judge` as a fifth input to the one
+// rule, so a pair the stage turns on is routed exactly as a near pair is. What
+// this block pins is that the voice is now on that route and not beside it: a
+// guest heard from the stage gets the voice and the camera on its senders, and
+// a guest the stage does not reach gets neither — the same answer for all three
+// kinds, which is what audio was missing. The asymmetry the megaphone header
+// admits is untouched: a route is a property of a pair, so the page on the stage
+// offers its camera on that pair too, as it always has.
+{
+  const peer = wired(OTHER);
+  state.micTrack = track('audio');
+  state.camTrack = track('video');
+  state.outStream = {
+    getTracks: () => [state.micTrack, state.camTrack],
+    getVideoTracks: () => [state.camTrack],
+  };
+  const guests = new Map([
+    [OTHER, guestAt(PODIUM, [stage])],
+    [MINE, guestAt(ACROSS, [lobby])],
+  ]);
+  // The block starts from a pair nobody has routed, so the only thing that can
+  // put a track on it is the route below.
+  client.presence.setRouted(OTHER, false);
+  const heard = routeBy(MINE, guests, [peer]);
+  check(
+    'the stage routes the pair, as the megaphone rule says',
+    heard.has(OTHER) && client.presence.isRouted(OTHER),
+    { heard: heard.has(OTHER), routed: client.presence.isRouted(OTHER) },
+  );
+  await settle();
+  check(
+    'a guest heard from the podium gets the voice and the camera on its senders',
+    sent(peer, 'audio') === 'audio' && sent(peer, 'video') === 'video',
+    { audio: sent(peer, 'audio'), video: sent(peer, 'video') },
+  );
+
+  // The speaker steps off the stage and walks to the far corner: the pair is
+  // judged again as two neighbours, and every kind leaves together. Had audio
+  // kept its exemption it would still be crossing here.
+  guests.set(OTHER, guestAt(ELSEWHERE, [yard]));
+  const after = routeBy(MINE, guests, [peer]);
+  await settle();
+  check(
+    'the same guest off the stage carries no kind at all',
+    !after.has(OTHER) && sent(peer, 'audio') === 'none' && sent(peer, 'video') === 'none',
+    { audio: sent(peer, 'audio'), video: sent(peer, 'video'), routed: client.presence.isRouted(OTHER) },
+  );
 }
 
 void element;
