@@ -1054,6 +1054,8 @@ function fileStop(st) {
   if (st.wake) st.wake();
 }
 
+const IN_WORDS = { refused: 'refused', cancelled: 'cancelled', gone: 'the sender left' };
+
 function fileInText(rec) {
   if (rec.status === 'offered') return 'waiting for you';
   if (rec.status === 'receiving') {
@@ -1062,18 +1064,18 @@ function fileInText(rec) {
     return 'receiving ' + pct + ' percent' + (rate ? ', ' + rate : '');
   }
   if (rec.status === 'done') return fileInDone(rec);
-  if (rec.status === 'refused') return 'refused';
-  if (rec.status === 'cancelled') return 'cancelled';
-  if (rec.status === 'gone') return 'the sender left';
-  return '';
+  return IN_WORDS[rec.status] || '';
 }
 
 // fileInDone is the last line of a transfer that landed: a picture says it is
 // drawn and keeps the save link beside it, anything else keeps the words it had.
 function fileInDone(rec) {
-  if (rec.disk) return 'saved to disk' + (rec.avg ? ', ' + rec.avg : '');
-  if (rec.kind) return 'inline, save to keep it' + (rec.avg ? ', ' + rec.avg : '');
-  return 'ready, click save' + (rec.avg ? ', ' + rec.avg : '');
+  const word = rec.disk
+    ? 'saved to disk'
+    : rec.kind
+      ? 'inline, save to keep it'
+      : 'ready, click save';
+  return word + (rec.avg ? ', ' + rec.avg : '');
 }
 
 function filePaintIn(rec) {
