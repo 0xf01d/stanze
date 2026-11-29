@@ -489,17 +489,22 @@ function liveTrack(kind: string) {
   return (state.outStream && state.outStream.getTracks().find((t) => t.kind === kind)) || null;
 }
 
-// attach is the one place a track is put on a sender, so the two rules a picture
-// has to pass are asked once and no caller can forget them:
+// attach is the one place a track is put on a sender, so the three rules a
+// frame has to pass are asked once and no caller can forget them:
 //
-//   the proof  — nothing is attached to a pair that has not proved the room, so
-//                an unproven peer never gets media, and a prepare held behind
-//                the proof picks its tracks up when the proof lands;
-//   the earshot — the camera and the screen go only to a guest this page is in a
-//                conversation with. A pair out of earshot is never handed the
-//                track at all, so nothing is encoded, nothing is sealed and
-//                nothing crosses the relay for it. The receiver would still be
-//                getting the bytes if the rule were only a mute.
+//   the proof   — nothing is attached to a pair that has not proved the room, so
+//                 an unproven peer never gets media, and a prepare held behind
+//                 the proof picks its tracks up when the proof lands;
+//   the room    — nothing is attached to a pair the waiting room is still
+//                 holding, so a guest that has not been let in gets no media;
+//   the earshot — every kind, the voice as well as the camera and the screen,
+//                 goes only to a guest this page is in a conversation with. A
+//                 pair out of earshot is never handed the track at all, so
+//                 nothing is encoded, nothing is sealed and nothing crosses the
+//                 relay for it. The receiver would still be getting the bytes if
+//                 the rule were only a mute, which is what a receiver side gain
+//                 is: `remoteGain` silences the playback of a stream the far side
+//                 already sent, and a modified client can set it back to 1.
 //
 // The earshot has a direction. A pair this page opened to *hear* a speaker on a
 // podium (`presence.ts` `hearsOnly`) is in the conversation and gives nothing
@@ -508,8 +513,10 @@ function liveTrack(kind: string) {
 // pair out of earshot, on every path that attaches one — a camera that comes on
 // later, a publish, an admission — and not only at the moment the pair was made.
 //
-// Audio is not gated by earshot: its gain is what silences it, and its
-// transceiver has to stay live so the return is one gain change.
+// The voice is gated the same way and for the same reason. A gain is a receiver
+// side mute, and a modified client sets it back: the only way a pair out of
+// earshot carries no voice is the track never reaching its sender. The return
+// into earshot re-attaches it in `setRouted`, which does not renegotiate.
 //
 // `track` set to null takes the track off, which is how a pair that walked out
 // of earshot is stopped and how a stopped share leaves the sender.
@@ -517,14 +524,11 @@ export function attach(peer, kind: string, track = liveTrack(kind)) {
   if (!peer || !peer.tx) return;
   const tr = peer.tx[kind];
   if (!tr || !tr.sender) return;
-  if (kind !== 'audio' && !track) {
-    // Nothing to send, and nothing to take away on a pair that never had it.
-    if (!tr.sender.track) return;
-  }
   if (track && (peer.sealed === false || peer.waiting)) return;
   if (track && (!peer.pass || !peer.pass.done)) return;
-  if (track && kind !== 'audio' && (!isRouted(peer.id) || hearsOnly(peer.id))) return;
+  if (track && (!isRouted(peer.id) || hearsOnly(peer.id))) return;
   if (track && isAttached(peer, kind, track)) return;
+  // Nothing to send, and nothing to take away on a pair that never had it.
   if (!track && !tr.sender.track) return;
   tr.sender.replaceTrack(track).catch(() => {});
   if (track && kind === 'video') capVideoSender(tr.sender);
@@ -583,17 +587,20 @@ function publishTrack(track) {
   }
 }
 
-// isAttached answers whether the senders of that kind already carry the track.
-// A Firefox sender that is given the track it already holds raises a rejected
-// replaceTrack instead of doing nothing, and the picture blink it would cause
-// is not wanted anyway, so that call is not made. A sender without encodings
-// has not negotiated yet, and its track is installed with the description, so
-// it counts as attached too.
+// isAttached answers whether the sender of that kind already carries this exact
+// track. A Firefox sender that is given the track it already holds raises a
+// rejected replaceTrack instead of doing nothing, and the picture blink it would
+// cause is not wanted anyway, so that call is not made.
+//
+// The track on the sender is the whole answer, and it has to be: a sender whose
+// `encodings` is empty has not negotiated yet but it does not hold a track
+// either, and nothing re-attaches one after the description. Reading an empty
+// encodings list as "already attached" used to hand that belief to every caller
+// and would now silently skip the attach this file relies on — a pair prepared
+// while out of earshot and routed a tick later would hold no voice for ever.
 function isAttached(peer, kind, track) {
   const tr = peer.tx && peer.tx[kind];
   if (!tr) return true;
-  const params = tr.sender.getParameters();
-  if (!params || !Array.isArray(params.encodings) || params.encodings.length === 0) return true;
   return tr.sender.track === track;
 }
 

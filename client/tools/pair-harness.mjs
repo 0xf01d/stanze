@@ -299,6 +299,7 @@ fs.writeFileSync(
     `export * as media from ${JSON.stringify(srcFile('media.ts'))};`,
     `export * as status from ${JSON.stringify(srcFile('status.ts'))};`,
     `export * as files from ${JSON.stringify(srcFile('files.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
   ].join('\n'),
   'utf8',
 );

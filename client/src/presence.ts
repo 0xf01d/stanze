@@ -129,10 +129,11 @@ export function setRouted(peerId: string, on: boolean, dir: RouteDir = 'both') {
   );
   if (!peer) return;
   applyGain(peer);
-  // The same one path the senders use: on gives the pair what it may have, off
-  // takes the picture away. Audio is left to its gain.
+  // The same one path the senders use, for every kind: on gives the pair what it
+  // may have, off takes the track away. A listening pair sends nothing back, so
+  // `send` is false for it and its voice leaves the sender with the pictures.
   const send = on && direction === 'both';
-  for (const kind of ['video', 'screen']) attach(peer, kind, send ? undefined : null);
+  for (const kind of ['audio', 'video', 'screen']) attach(peer, kind, send ? undefined : null);
   paintPeerVideo(peer);
   paintPeerScreen(peer);
   stageLayoutSoon();
