@@ -79,7 +79,14 @@ const PINS = {
   // #209's next one and not this refactor's to fix.
   'src/map.ts': { lines: 980, complexity: 35 },
   'src/files.ts': { lines: 980, complexity: 30 },
-  'src/fawkes.ts': { lines: 925, fn: 220, complexity: 35 },
+  // #209 flattened `drawFawkes` from 28 in 205 lines into ten named steps in
+  // the same module, and the function pin falls with it: nothing here is over
+  // 120 lines now (the worst is `formOf` at 59), so that metric is retired
+  // rather than inherited. The line and complexity pins drop to the module's
+  // own new worst — 921 lines and `formOf` at 30 — because `drawFawkes` was
+  // what stood both of them up and both numbers are now measured, not aimed at.
+  // `formOf` is #209's next one in this file and not this refactor's to split.
+  'src/fawkes.ts': { lines: 921, complexity: 30 },
   'src/boot.ts': { lines: 905 },
   'src/stats.ts': { lines: 890, complexity: 35 },
   'src/world.ts': { lines: 880, complexity: 35 },

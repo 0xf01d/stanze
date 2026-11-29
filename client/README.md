@@ -110,9 +110,9 @@ module in `src` has no row yet.
 | [src/chat.ts](src/chat.ts) | 340 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
 | [src/whisper.ts](src/whisper.ts) | 329 | A private side conversation between a few named guests: one sealed `side` frame on the pair channel the room already opened, text only, never routed as audio, and an `open` is applied only from the pair that is the owner it names. |
 | [src/stats.ts](src/stats.ts) | 1046 | The stats panel: media metrics per guest and the wire and crypto counters. |
-| [src/asr.ts](src/asr.ts) | 1366 | Local transcription, one language and many. |
+| [src/asr.ts](src/asr.ts) | 1292 | Local transcription, one language and many. |
 | [src/fawkes.ts](src/fawkes.ts) | 1104 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
-| [src/look.ts](src/look.ts) | 2636 | The drawn camera: the face mesh, the masks and the custom effect. |
+| [src/look.ts](src/look.ts) | 2598 | The drawn camera: the face mesh, the masks and the custom effect. |
 | [src/devices.ts](src/devices.ts) | 984 | The device pickers of the join card and the toolbar. |
 | [src/files.ts](src/files.ts) | 1246 | File offers and the data channel that carries the bytes. |
 
