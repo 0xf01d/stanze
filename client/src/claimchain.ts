@@ -361,7 +361,13 @@ export function claimSlices(links: Link[]): Link[][] {
 // slice that would break the bound rather than at the last slot with the whole
 // buffer thrown away afterwards -- the difference between holding a megabyte it
 // will never use and not allocating it (#219).
-export type Parts = { top: Top; ct: number; parts: (Link[] | null)[]; bytes: number; links: number };
+export type Parts = {
+  top: Top;
+  ct: number;
+  parts: (Link[] | null)[];
+  bytes: number;
+  links: number;
+};
 
 export function partsFor(top: Top, ct: number): Parts {
   return { top, ct, parts: new Array(ct).fill(null), bytes: 0, links: 0 };
@@ -386,6 +392,16 @@ export function sliceFits(links: Link[]): boolean {
   return links.length <= CHAIN_SLICE && sliceText(links) <= SLICE_BYTES;
 }
 
+// partsDrop empties one assembly in place. The caller is expected to forget the
+// buffer as well (it does), but a refusal that left the buffer holding the run it
+// has just refused would be the same hole at a smaller size, so the drop lives
+// with the bound instead of in every caller.
+export function partsDrop(buf: Parts) {
+  buf.parts = buf.parts.map(() => null);
+  buf.links = 0;
+  buf.bytes = 0;
+}
+
 // partsPut files one slice and answers the whole chain once the last slice is
 // in, or null while the run is still incomplete. A slice that repeats one
 // already held is ignored; a slice with any bad link poisons the whole buffer,
@@ -395,18 +411,27 @@ export function sliceFits(links: Link[]): boolean {
 // A slice that claimSlices could not have produced is refused before it is
 // filed: over CHAIN_SLICE links, over SLICE_BYTES of link text, or one that
 // would take the run over CHAIN_STEPS links or CHAIN_BYTES of text. The answer
-// is the same empty chain as a poisoned assembly, and the buffer is dropped, so
-// an over-long run is refused rather than allocated and discarded at the end.
-// A legal widest chain is unaffected: claimSlices already cuts it at these two
-// numbers, so every slice it emits passes this check.
+// is the same empty chain as a poisoned assembly, and the buffer is emptied
+// first, so the page is not left holding what it has just refused: an over-long
+// run costs one slice's worth of parsing and then nothing, instead of being
+// accumulated and discarded at the last slot (#219).
+//
+// A legal widest chain is unaffected: claimSlices already cuts at exactly these
+// numbers, so every slice it emits passes.
 export function partsPut(buf: Parts, ci: number, raw: unknown): { chain: Link[] } | null {
   if (!buf || ci < 0 || ci >= buf.ct) return null;
   if (buf.parts[ci]) return null;
   const links = linksOf(raw);
-  if (!links) return { chain: [] };
-  if (!sliceFits(links)) return { chain: [] };
-  const bytes = sliceText(links);
-  if (buf.links + links.length > CHAIN_STEPS || buf.bytes + bytes > CHAIN_BYTES) return { chain: [] };
+  const bytes = links ? sliceText(links) : 0;
+  if (
+    !links ||
+    !sliceFits(links) ||
+    buf.links + links.length > CHAIN_STEPS ||
+    buf.bytes + bytes > CHAIN_BYTES
+  ) {
+    partsDrop(buf);
+    return { chain: [] };
+  }
   buf.parts[ci] = links;
   buf.links += links.length;
   buf.bytes += bytes;
