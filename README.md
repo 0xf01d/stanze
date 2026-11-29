@@ -98,6 +98,14 @@ page, so nothing of a real room is in the pictures.
   anchor for anybody but the browser that created it, so role enforcement there
   is only on that page. That is a known limit and it needs a record on the server
   to close, not a client change.
+- **A list of who is here now, and no record of it.** The page that holds the
+  door, or the room's role, sees a panel naming the guests inside at this moment:
+  the pairs it already holds, less the ones the admission record is holding
+  outside, plus itself. It is drawn from that state on every paint and stored
+  nowhere — no arrival time, no count history, nothing that survives the room —
+  and no frame and no server change carries it, so the relay still hands out no
+  peer list. There is deliberately no durable attendance log: that is a record of
+  who was where and when, which is the one thing this design does not keep.
 - **Optional transcription.** Vosk (per-language models) or a single
   multilingual Omnilingual ASR model, both running in the guest's tab. Off
   unless the server is given the model directory.

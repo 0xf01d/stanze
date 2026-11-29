@@ -50,6 +50,8 @@ export interface Elements {
   'world-page-tabs': HTMLElement;
   'world-page-close': HTMLButtonElement;
   'world-page-body': HTMLElement;
+  visitors: HTMLElement;
+  'visitors-list': HTMLElement;
   'mic-btn': HTMLButtonElement;
   'chat-panel': HTMLElement;
   'file-btn': HTMLButtonElement;
