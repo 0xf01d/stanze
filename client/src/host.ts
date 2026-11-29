@@ -17,6 +17,7 @@ import { sideOn, sideOpen } from './whisper.js';
 import { asrAnnounce } from './asr.js';
 import {
   admitAllHeld,
+  holdsDoor,
   issueClaim,
   sealedAdmit,
   sealedCodePanel,
@@ -273,6 +274,9 @@ export function markAdmins() {
   const self = ownTile();
   applyFlags(self, state.mic, state.cam, mine);
   repaintFloor();
+  // The role is half of who sees the present list, and it can arrive after the
+  // room has drawn itself: the panel follows the same answer as the chips.
+  paintVisitors();
 }
 
 export function updateCount() {
@@ -288,4 +292,100 @@ export function updateCount() {
       (held && !state.waiting ? `, ${held} waiting` : '');
   }
   updatePinCount();
+  // Membership is the one thing this panel is about, and every path that moves
+  // it already lands here: a pair is made, a seat is painted, a peer leaves.
+  paintVisitors();
+}
+
+// ------------------------------------------------------------- who is here
+//
+// A host needs one answer that the room's admission record already gives: who
+// is in the room *now*. The page holds it and does not have to be told: a pair
+// exists for every guest the socket announced, and `peer.waiting` is that
+// guest's own seat — set from the server's frame in `gate.ts` `applySeat`, and
+// from the knock before the frame arrives. So the panel reads what is here.
+//
+// What it is not, and this is the whole of the decision (#145, "TAKE, narrowly"):
+//
+// - **not a log.** A row exists while the guest is inside and goes when it
+//   leaves. Nothing is appended to a list that survives the room, there is no
+//   count kept over time, no clock and no timestamp, and the panel holds no
+//   state of its own beyond the node it draws (#41 is refused: a durable record
+//   of attendance has no shape that is not one);
+// - **not stored.** Nothing here touches `prefs.ts` or `indexedDB`: the list is
+//   derived on every paint from `state`, so a reload starts a new list and a
+//   room that ended leaves nothing behind;
+// - **not on the wire and not on the server.** No frame carries the roster, and
+//   the relay still hands out no peer list: `hub.go` `seatRecord` says why. The
+//   list is drawn from pairs this page already has, so a guest this page cannot
+//   reach is a guest it does not name — which is the same set it can talk to;
+// - **shown to a host.** A page that holds the door (`gate.ts` `holdsDoor`, the
+//   server's own answer about who may admit) or the role. A guest with neither
+//   already has the room's names beside it and gets no second copy.
+
+export type Visitor = {
+  id: string;
+  name: string;
+  self: boolean;
+};
+
+// visitorsHere is the present list and nothing else: every pair that is not
+// held outside, plus this page when it is inside itself. A held guest is a
+// knock, not a visitor, so it is left out; the host's own admission controls
+// already say who is waiting, and the count beside the title carries the number.
+//
+// A page the room holds names nobody at all, not even itself: it can not see or
+// hear the meeting, so it does not describe it either — and the last resort of a
+// room nobody is left inside of is exactly that page, holding a door it is
+// standing outside of.
+export function visitorsHere(): Visitor[] {
+  if (!state.self || state.waiting) return [];
+  const out: Visitor[] = [];
+  for (const peer of state.peers.values()) {
+    if (peer.waiting) continue;
+    out.push({ id: String(peer.id), name: peer.name || '', self: false });
+  }
+  out.push({ id: String(state.self), name: state.name || 'you', self: true });
+  return out;
+}
+
+// The panel is in the markup (`static/index.html`, the head of the side column)
+// and is styled by `static/style.css` beside the raised-hands queue, so a page
+// that never hosts draws a hidden box and no more. Nothing is built here.
+let visitorsDrawn = '';
+
+// paintVisitors draws the present list for a host and empties it for everybody
+// else. It writes the node and no other state.
+export function paintVisitors() {
+  const panel = $('visitors');
+  const list = $('visitors-list');
+  if (!panel || !list) return;
+  // The host's own answer, from the two places it is known: the server's door
+  // and the room's role. Nothing here decides either of them.
+  const host = isAdmin(state.self) || holdsDoor();
+  if (!host) {
+    visitorsDrawn = '';
+    panel.hidden = true;
+    return;
+  }
+  const rows = visitorsHere();
+  // A host that is itself held names nobody, and an empty box is a box that says
+  // the room is empty: hide it instead.
+  panel.hidden = rows.length === 0;
+  const drawn = rows
+    .map((row) => row.id + '\u0000' + row.name + (row.self ? '\u0000*' : ''))
+    .join('\u001f');
+  if (drawn === visitorsDrawn) return;
+  visitorsDrawn = drawn;
+  list.replaceChildren();
+  for (const row of rows) {
+    const li = document.createElement('li');
+    li.className = 'hq-row visitors-row';
+    li.dataset['visitor'] = row.id;
+    const name = document.createElement('span');
+    name.className = 'hq-name';
+    name.textContent = row.self ? `${row.name} (you)` : row.name;
+    li.appendChild(name);
+    list.appendChild(li);
+  }
 }

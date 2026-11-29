@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -146,5 +147,123 @@ func TestRoomModeWordsAreTheWireWords(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"mode":"world"`) {
 		t.Fatalf("the joined frame does not carry the mode as `mode`: %s", raw)
+	}
+}
+
+// A call room stays a call when it is emptied and joined again.
+//
+// A room is dropped the moment its last peer leaves (`Hub.leave`), so the next
+// join is the join that MAKES the room. A page that has already been inside a
+// room sends no mode at all (issue #160: the kind is the room's, not the
+// guest's, so a returning guest asks for nothing), and a join that makes a room
+// with no mode asked for is the default — a world. Every return visit to a call
+// room therefore came back a walkable map, and the only reason it looked right
+// on the first visit is that the room was still in the map.
+func TestCallRoomKeepsItsKindWhenItEmpties(t *testing.T) {
+	h := newTestHub(t)
+
+	made, err := h.joinMode("studio", newPeer(), "", roomModeCall)
+	if err != nil {
+		t.Fatalf("join with a mode: %v", err)
+	}
+	if made.mode != roomModeCall {
+		t.Fatalf("a room asked for as a call is %q", made.mode)
+	}
+
+	// The last peer leaves, which is what drops the room. No sweep, no timeout:
+	// `Hub.leave` does this the moment the room is empty.
+	h.mu.Lock()
+	h.dropLocked(made)
+	h.mu.Unlock()
+	if _, still := h.rooms["studio"]; still {
+		t.Fatal("the room was not dropped, so this is not the path under test")
+	}
+
+	// The return visit: the same page, which has been in this room and so asks
+	// for no kind at all.
+	again, err := h.joinMode("studio", newPeer(), "", "")
+	if err != nil {
+		t.Fatalf("return join: %v", err)
+	}
+	if again.mode != roomModeCall {
+		t.Fatalf("a call room that emptied came back as %q, want %q", again.mode, roomModeCall)
+	}
+
+	// And the other way: a world that empties is still a world, and a room never
+	// seen before is the default.
+	w, err := h.joinMode("lobby", newPeer(), "", roomModeWorld)
+	if err != nil {
+		t.Fatalf("join world: %v", err)
+	}
+	h.mu.Lock()
+	h.dropLocked(w)
+	h.mu.Unlock()
+	backWorld, err := h.joinMode("lobby", newPeer(), "", "")
+	if err != nil {
+		t.Fatalf("return to the world: %v", err)
+	}
+	if backWorld.mode != roomModeWorld {
+		t.Fatalf("a world that emptied came back as %q", backWorld.mode)
+	}
+	fresh, err := h.joinMode("nobody-has-been-here", newPeer(), "", "")
+	if err != nil {
+		t.Fatalf("fresh join: %v", err)
+	}
+	if fresh.mode != roomModeDefault {
+		t.Fatalf("a room nothing remembers is %q, want the default", fresh.mode)
+	}
+}
+
+// A guest who names a kind still gets it. The memory of a room's kind is what a
+// join that asks for nothing falls back to; it never overrules the join that is
+// making the room with a kind of its own.
+func TestARememberedKindDoesNotOverruleTheMakingJoin(t *testing.T) {
+	h := newTestHub(t)
+	made, err := h.joinMode("studio", newPeer(), "", roomModeCall)
+	if err != nil {
+		t.Fatalf("join call: %v", err)
+	}
+	h.mu.Lock()
+	h.dropLocked(made)
+	h.mu.Unlock()
+
+	// A page that has never been here, naming a world.
+	again, err := h.joinMode("studio", newPeer(), "", roomModeWorld)
+	if err != nil {
+		t.Fatalf("remake as world: %v", err)
+	}
+	if again.mode != roomModeWorld {
+		t.Fatalf("a join that named a world was given %q", again.mode)
+	}
+}
+
+// The memory of kinds is bounded: a server named by passers-by must not grow a
+// map of every id it has ever seen.
+func TestRememberedKindsAreBounded(t *testing.T) {
+	h := newTestHub(t)
+	h.mu.Lock()
+	for i := 0; i < kindCap+16; i++ {
+		h.rememberKindLocked(fmt.Sprintf("room-%d", i), roomModeCall)
+	}
+	size := len(h.kinds)
+	order := len(h.kindOrder)
+	h.mu.Unlock()
+	if size > kindCap {
+		t.Fatalf("the kind memory holds %d ids, over the cap of %d", size, kindCap)
+	}
+	if order > kindCap {
+		t.Fatalf("the kind order holds %d ids, over the cap of %d", order, kindCap)
+	}
+	// The newest survive, which is the half that matters: the room a guest is
+	// about to return to is the one they were just in.
+	h.mu.Lock()
+	_, newest := h.kinds[fmt.Sprintf("room-%d", kindCap+15)]
+	_, oldest := h.kinds["room-0"]
+	h.mu.Unlock()
+	if !newest {
+		t.Error("the newest room id was dropped")
+	}
+	if oldest {
+		t.Error("the oldest room id was kept, so the bound did not drop anything")
 	}
 }

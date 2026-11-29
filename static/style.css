@@ -2656,6 +2656,13 @@ body.self-waiting .admit { display: none; }
 .hq-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hq-lower { flex: none; min-height: 22px; padding: 0 6px; font-size: var(--fs-tiny); }
 
+/* Who is in the room now: the same small panel as the queue above, with its own
+   head, and hidden until this page hosts. A held guest is not a row here: a
+   knock is not a visitor, and the count beside the title says how many wait. */
+.visitors[hidden] { display: none; }
+.visitors .hq-list { list-style: none; padding-left: 6px; }
+.visitors-row { min-height: 20px; }
+
 /* The podium line in the raised-hands panel: who is heard across the room, named
    from the speaker zone they are standing on. It sits above the queue in the same
    sunken field as the head, so a stage with no hands up is still a named stage and
