@@ -687,7 +687,16 @@ export function applySeat(of, right, inside) {
   // flag, so a stale flag can never re-seat anybody, and no frame can arrive
   // with the flag as its evidence.
   const seated = state.peers.get(of);
-  if (seated) seated.waiting = !inside;
+  if (seated) {
+    const wasHeld = !!seated.waiting;
+    seated.waiting = !inside;
+    // The other half of a seat: a pair the room held is handed the media the
+    // room was holding back, in the same frame that clears the flag. `attach`
+    // reads the flag and refused every track when the pair was prepared, so
+    // without this a guest let in after its handshake stays silent and dark for
+    // the whole call — the seat says inside and no track ever follows.
+    if (wasHeld && !seated.waiting && of !== state.self) admitPeer(of);
+  }
   // The switch reads off the record: a room that is holding somebody is a room
   // whose door is shut, and nothing else says so. So the box follows the server
   // and not the click that asked for it.
@@ -732,6 +741,20 @@ export function doorHolder() {
 // inside: silence is not a yes.
 export function insideOf(id) {
   return seats.get(id) === true;
+}
+
+// heldOutside is what a pair starts as, and the only answer the knock has. The
+// record wins wherever it has already spoken: a seat can arrive before the knock
+// that makes the pair (the server fans the decision out to the room, and this
+// page's pair for that guest may still be a handshake away), and a pair born off
+// the switch alone would then read held while `insideOf` reads inside — the two
+// answers to one question, disagreeing for the whole call. With no seat the
+// switch is the best guess a knock has: a room whose door is shut holds the
+// guest that knocks on it, and the frame that follows corrects it.
+export function heldOutside(id) {
+  const seat = seats.get(id);
+  if (seat !== undefined) return !seat;
+  return !!state.waitingRoom && !state.waiting;
 }
 
 // askAdmit asks the server to let one guest in. It is the whole of the admit
