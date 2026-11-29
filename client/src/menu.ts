@@ -96,11 +96,22 @@ function closeSubmenus(panel) {
 
 // wireSubmenus gives every nested row its list: a hover opens it and closes its
 // siblings, a click toggles it, the right arrow walks in and the left arrow out.
+//
+// A hover also closes it again. The list is absolutely placed at left:100%, but
+// it is still a DOM child of the wrap, so leaving the wrap for the list is not a
+// leave — a pointer that goes from the row onto the list is still inside. What
+// the delay covers is the diagonal: moving towards a list that is offset up by
+// top:-4px crosses a pixel or two of the panel beside it, and a close with no
+// delay would shut the list the person was reaching for. It is short enough that
+// moving away from the menu reads as immediate.
+const SUB_CLOSE_MS = 160;
+
 export function wireSubmenus() {
   for (const wrap of Array.from(document.querySelectorAll('.menu-subwrap'))) {
     const btn = wrap.querySelector('.menu-sub') as HTMLElement | null;
     const list = wrap.querySelector('.menu-sub-list') as HTMLElement | null;
     if (!btn || !list) continue;
+    let closeTimer = 0;
     /** @type {(on: boolean) => void} */
     const openSub = (on) => {
       list.hidden = !on;
@@ -114,7 +125,19 @@ export function wireSubmenus() {
         if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
       }
     };
-    wrap.addEventListener('mouseenter', () => openSub(true));
+    // A hover that opens and a hover that closes share the one timer, so a
+    // pointer crossing a row and coming back does not leave a close queued
+    // behind the list it just opened.
+    const hover = (on: boolean) => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = 0;
+      }
+      if (on) openSub(true);
+      else closeTimer = window.setTimeout(() => openSub(false), SUB_CLOSE_MS);
+    };
+    wrap.addEventListener('mouseenter', () => hover(true));
+    wrap.addEventListener('mouseleave', () => hover(false));
     btn.addEventListener('click', (event) => {
       event.stopPropagation();
       openSub(!list.hidden);
