@@ -1505,6 +1505,24 @@ function eyeSides(g) {
   ];
 }
 
+// templeArm draws the arm of a pair of glasses from the outer edge of one lens to
+// the temple beside it, so the frame sits on the face and not on the eyes alone.
+function templeArm(ctx, s, f, lift, out) {
+  const ux = unit(s.e[0][0] - s.e[1][0], s.e[0][1] - s.e[1][1]);
+  ctx.beginPath();
+  ctx.moveTo(f.x + ux[0] * out, f.y - lift + ux[1] * out);
+  ctx.lineTo(s.out[0], s.out[1]);
+  ctx.stroke();
+}
+
+// eyeBridge draws the bridge between the two inner eye corners.
+function eyeBridge(ctx, g) {
+  ctx.beginPath();
+  ctx.moveTo(g.eyeL[1][0], g.eyeL[1][1]);
+  ctx.lineTo(g.eyeR[1][0], g.eyeR[1][1]);
+  ctx.stroke();
+}
+
 // drawGlasses puts a lens on each eye, the bridge between the inner corners and
 // one arm to each temple, so the frame follows a face that leans.
 function drawGlasses(ctx, g) {
@@ -1527,17 +1545,9 @@ function drawGlasses(ctx, g) {
     ctx.stroke();
     ctx.restore();
     // The arm leaves the outer half of the lens for the side of the face.
-    const ux = unit(s.e[0][0] - s.e[1][0], s.e[0][1] - s.e[1][1]);
-    ctx.beginPath();
-    ctx.moveTo(f.x + ux[0] * bw * 0.5, f.y - lift + ux[1] * bw * 0.5);
-    ctx.lineTo(s.out[0], s.out[1]);
-    ctx.stroke();
+    templeArm(ctx, s, f, lift, bw * 0.5);
   }
-  // The bridge sits on the inner corners.
-  ctx.beginPath();
-  ctx.moveTo(g.eyeL[1][0], g.eyeL[1][1]);
-  ctx.lineTo(g.eyeR[1][0], g.eyeR[1][1]);
-  ctx.stroke();
+  eyeBridge(ctx, g);
 }
 
 // drawShades puts a tilted teardrop lens over each eye, dark at the top and lit
@@ -1582,16 +1592,9 @@ function drawShades(ctx, g) {
     // The arm leaves the outer edge for the side of the face.
     ctx.strokeStyle = '#0d1117';
     ctx.lineWidth = Math.max(1.5, g.fw * 0.016);
-    const ux = unit(s.e[0][0] - s.e[1][0], s.e[0][1] - s.e[1][1]);
-    ctx.beginPath();
-    ctx.moveTo(f.x + ux[0] * w * 0.5, f.y - lift + ux[1] * w * 0.5);
-    ctx.lineTo(s.out[0], s.out[1]);
-    ctx.stroke();
+    templeArm(ctx, s, f, lift, w * 0.5);
   }
-  ctx.beginPath();
-  ctx.moveTo(g.eyeL[1][0], g.eyeL[1][1]);
-  ctx.lineTo(g.eyeR[1][0], g.eyeR[1][1]);
-  ctx.stroke();
+  eyeBridge(ctx, g);
 }
 
 // drawMoustache follows the upper lip from one corner to the other and sits
