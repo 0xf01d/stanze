@@ -20,6 +20,14 @@
  without a browser, exactly as `zones.ts` and `proximity.ts` are driven.
 */
 
+// The one grid a saved place is judged against: `free` is the map's own answer to
+// "does a body fit in this cell", which is the same question the collision grid
+// answers for a footstep, and `cellAt` names the cell a map point is in. Both are
+// `path.ts`'s and are imported here rather than respelled, because a second
+// spelling of "walkable" is a second answer to a question the walk itself asks.
+import { cellAt, free } from './path.js';
+import type { Nav } from './path.js';
+
 // PART_PREFIX is the one spelling that means "a part of this room". WorkAdventure's
 // exitUrl names a room three ways ('conference.tmj#from-office', '/#r=conference',
 // a full address) and every one of them still means "leave this room": a part is a
@@ -189,4 +197,33 @@ export function acrossWord(mine: string, theirs: string | null, base: string): s
   const here = mapStem(mine);
   if (theirs === null || (theirs === '' ? partName(base) : theirs) === here) return '';
   return 'in ' + (theirs || partName(base) || 'another room');
+}
+
+// ------------------------------------------------------------- the landing
+// landingAt answers where the walker of a fresh map is built, and it is the one
+// decision a reload of a world room turns on: the guest stands where this browser
+// left it standing, on this room and this map, unless the map no longer lets a body
+// stand there.
+//
+// The check is `free` on the cell the saved place names, and it is mandatory and
+// not a nicety: a map is hot-reloaded (#207) and an author can redraw a wall over a
+// cell a guest was standing in, so a place read back without it is a guest put
+// inside a wall — no walk, no frames, a page that looks frozen. `free` also refuses
+// a cell off the map, which is the same question asked at the edge: a saved place
+// from a map that has since been made smaller lands on the spawn like any other
+// stale one.
+//
+// `spawn` is the map's own answer (`startPoint`, with the door's start area if it
+// named one), so the fallback is exactly where a guest with no stored place lands,
+// and a browser that has never been here and one that has been here but can not
+// stand here any more are the same guest.
+export function landingAt(
+  nav: Nav,
+  spawn: { x: number; y: number },
+  saved: { x: number; y: number } | null,
+): { x: number; y: number } {
+  if (!saved) return spawn;
+  const at = cellAt(nav, saved.x, saved.y);
+  if (!free(nav, at.cx, at.cy)) return spawn;
+  return { x: saved.x, y: saved.y };
 }

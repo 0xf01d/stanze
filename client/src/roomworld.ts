@@ -36,10 +36,11 @@ import { pageClose, pageCloseAll, pageOpen, pageWire, pageZoneIds } from './side
 import { NPC_KEY, npcCell, npcSpots } from './npcs.js';
 import { eventBind, eventSend, eventStats } from './events.js';
 import { pvSet, stBind, stReset, stSeed, stSet } from './mapstate.js';
-import { has } from './prefs.js';
+import { has, placeDropRoom, placeKeeper, placeRead } from './prefs.js';
 import {
   acrossWord,
   doorTarget,
+  landingAt,
   mapStem,
   partMapPath,
   partStep,
@@ -158,6 +159,10 @@ let lastPosFlags = 0;
 // clock, so it has to be seen on the tick it happens.
 let lastOwnX = Number.NaN;
 let lastOwnY = Number.NaN;
+// placeOf is this page's writer of the stored place (#254): the room, map and cell
+// it last wrote, so a walk writes once per tile and a still guest writes nothing.
+// Every landing seeds it, which is also how a leave forgets what it held.
+const placeOf = placeKeeper();
 let generation = 0;
 // The conversation set as the last tick judged it, for the test hook and for
 // the change detection that keeps a still room from repainting.
@@ -425,7 +430,12 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // followed, is this file's (`tapGuest`), because the follow itself is
     // `follow.ts`'s and is driven from the world tick beside the zone test.
     view.onTapGuest = (id) => tapGuest(id);
-    walker = new Walker(world, world.startPoint(start));
+    // The place the guest lands: the stored one when this map still allows it, the
+    // map's own spawn otherwise (#254). A door that named a start area lands where
+    // the author said, and the landing is then what this browser holds.
+    const saved = start ? null : placeRead(room, partOn);
+    walker = new Walker(world, landingAt(world.nav, world.startPoint(start), saved));
+    placeOf.seed(room, partOn, walker.x, walker.y);
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);
     watch = new ZoneWatch(zones);
@@ -697,6 +707,12 @@ export function worldLeave(keep = false) {
   posReset();
   lastOwnX = Number.NaN;
   lastOwnY = Number.NaN;
+  // The place this browser holds for the room goes with the room, on every map of
+  // it, and only when the guest is really leaving: a door that names another part
+  // of the same room keeps the place of the map it steps off, so a guest that walks
+  // back the way it came lands where it stood. The room id is read before `room.ts`
+  // clears it.
+  if (!keep) placeDropRoom(state.room);
   sheets = [];
   // A door id belongs to the map that drew it: the zone that fired is on the map
   // being left, and a second map may name its own door the same word. Forgetting
@@ -803,6 +819,11 @@ function sendPos(now: number) {
     state.peers.values(),
     posFrame(walker.x, walker.y, walker.dir, avatarIndex(), flags, sendPart()),
   );
+  // The place the guest stands at is this browser's own (#254) and rides the same
+  // clock the frame just did: a reload of the room puts the guest back here. The
+  // keeper compares by cell, so a still guest's heartbeat writes nothing and a walk
+  // writes once per tile crossed. A page with no map under it passes no grid.
+  placeOf.save(state.room, partOn, view ? view.world.nav : null, walker.x, walker.y);
   worldStats.sent++;
   worldStats.lastSentAt = now;
 }
