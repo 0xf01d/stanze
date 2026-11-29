@@ -25,7 +25,7 @@ import {
 import { Guest, Point, Proximity } from './proximity.js';
 import { onPodium } from './megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
-import { Follow, endNote, followWord } from './follow.js';
+import { Follow, noteLine } from './follow.js';
 import { Zone, ZoneGrid, ZoneWatch, audienceZone } from './zones.js';
 import { ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
@@ -340,28 +340,17 @@ function tapGuest(id: string): boolean {
 // key a guest has to know. A page that follows nobody paints the walking line
 // back and nothing else, which is the state every map starts and ends in.
 //
-// Two sentences more follow the same line, both issue #251: a follow that has
-// ended says why (`follow.ts` `endNote`), and one still on but outside the earshot
-// the pair rule gives it says *that*. Audio is not routed here.
+// Both #251 sentences ride this line: a follow that ended says why, one out of
+// earshot says that. Audio is not routed here.
 //
 // One node and no new markup: the note is where a page already speaks about the
 // map, and a second line over it would fight it for the same corner.
 const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the presence line';
 
-// followLine answers the note line for one follow: the walking line when nobody
-// is followed, the sentence for the end when the last follow stopped, and the line
-// for a follow that is on. Both words are `follow.ts`'s (`endNote`, `followWord`),
-// so this file spells neither and a new reason to stop is one edit in one place.
-function followLine(label: string): string {
-  if (!follow.on) return endNote(follow.end, label) || WALK_NOTE;
-  return followWord(label, follow.out);
-}
-
 function paintFollow() {
-  const who = follow.on ? follow.id : null;
-  const peer = who && state.peers ? state.peers.get(who) : null;
-  const label = peer ? peerName(peer) : who ? String(who).slice(0, 6) : '';
-  const word = followLine(label);
+  const peer = follow.on && state.peers ? state.peers.get(String(follow.id)) : null;
+  const label = peer ? peerName(peer) : follow.on ? String(follow.id).slice(0, 6) : '';
+  const word = noteLine(follow, label, WALK_NOTE);
   if (word === followNote) return;
   followNote = word;
   const note = document.getElementById('world-note');

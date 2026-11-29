@@ -186,6 +186,13 @@ export function followWord(label: string, out: boolean): string {
   return out ? word + ' — out of earshot, walk closer' : word;
 }
 
+// noteLine is the whole note line for one follow: the word while it is on, the
+// sentence it ended with, or the fallback when there is nothing to say. Both halves
+// live here so a page paints the vocabulary and does not spell it.
+export function noteLine(f: Follow, label: string, fallback: string): string {
+  return (f.on ? followWord(label, f.out) : endNote(f.end, label)) || fallback;
+}
+
 // parkGap is the distance this follow stops at, given the radius the pair rule
 // measured the two guests against (`proximity.ts` `Pair.reach`).
 //
