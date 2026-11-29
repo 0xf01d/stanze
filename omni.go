@@ -201,7 +201,6 @@ func omniStripPreload(body []byte) []byte {
 
 // omniGlueCopy is the rewritten glue, kept per file version.
 var omniGlueCopy fileCache
-
 func omniGlueBody(path string, st os.FileInfo) ([]byte, error) {
 	return omniGlueCopy.get(fileVersion(st), func() ([]byte, error) {
 		raw, err := os.ReadFile(path)
@@ -213,8 +212,7 @@ func omniGlueBody(path string, st os.FileInfo) ([]byte, error) {
 }
 
 // jsonList answers the one listing route of a transcription directory, or 404
-// when the directory holds nothing the page could use. The answer is the file
-// list as JSON, and a HEAD gets the headers and no body.
+// when the directory holds nothing. A HEAD gets the headers and no body.
 func jsonList(w http.ResponseWriter, r *http.Request, list any, empty bool, what string) {
 	if empty {
 		http.NotFound(w, r)

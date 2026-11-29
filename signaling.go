@@ -554,10 +554,8 @@ func (s *server) handleEnc(p *Peer, m clientMsg) bool {
 	return true
 }
 
-// refill is the relay account of the peer's room, created full and brought up
-// to now: the frame and the byte bucket both fill from the same clock, so a
-// flood of small frames and a flood of large ones each hit their own wall. The
-// caller holds budgetMu.
+// refill is the relay account of the peer's room, created full and brought up to
+// now. The caller holds budgetMu.
 func (s *server) refill(p *Peer, now time.Time) *relayBudget {
 	key := budgetKey(p)
 	b := s.budgets[key]

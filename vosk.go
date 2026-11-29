@@ -85,25 +85,20 @@ func voskServes(path string) bool {
 	return base == voskLib || voskModelName.MatchString(base)
 }
 
-// fileVersion is the key a derived copy of one file is cached under: the size
-// and the modification time, so a rewritten file is rebuilt and an unchanged
-// one is served from memory.
+// fileVersion is the cache key of a derived copy: size plus modification time,
+// so a rewritten file is rebuilt and an unchanged one comes from memory.
 func fileVersion(st os.FileInfo) string {
 	return strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
 }
 
-// fileCache keeps one derived copy of one file, rebuilt when the file's version
-// changes. The build reads the file whole, so the copy is held rather than made
-// per request.
+// fileCache keeps one derived copy of one file, rebuilt when its version moves.
+// build runs under the lock, so two requests cannot both pay for one file.
 type fileCache struct {
 	mu   sync.Mutex
 	key  string
 	body []byte
 }
 
-// get returns the cached copy for this version, calling build to make it when
-// the version has moved. build runs under the lock, so two requests cannot both
-// pay for the same file.
 func (c *fileCache) get(key string, build func() ([]byte, error)) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
