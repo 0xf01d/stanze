@@ -39,7 +39,6 @@ const PAYLOAD = { k: 'asr', n: 'c', x: 'z'.repeat(9000) };
 useState();
 state.ws = { readyState: 1, send: () => {} };
 
-const gate = client.gate;
 const sealed = client.sealed;
 
 // A padded payload is the one string in the traffic that carries the filler key
@@ -118,7 +117,7 @@ function reset() {
 {
   room(GUESTS);
   reset();
-  gate.toSealed(PAYLOAD);
+  sealed.toSealed(PAYLOAD);
 
   check('one frame per reachable pair', sealCalls === GUESTS, { sealCalls, guests: GUESTS });
   check('a broadcast UTF-8 encodes its padded payload once', encodes === 1, {
@@ -136,8 +135,8 @@ function reset() {
 {
   room(4);
   reset();
-  gate.toSealed(PAYLOAD);
-  gate.toSealed({ k: 'asr', n: 'c', x: 'w'.repeat(9000) });
+  sealed.toSealed(PAYLOAD);
+  sealed.toSealed({ k: 'asr', n: 'c', x: 'w'.repeat(9000) });
   check('two broadcasts pad and encode twice, so nothing is held across sends', encodes === 2 && b64s === 2, {
     encodes,
     b64s,
@@ -148,7 +147,7 @@ function reset() {
 {
   const peers = room(1);
   reset();
-  gate.sealedSend(peers[0], PAYLOAD);
+  sealed.sealedSend(peers[0], PAYLOAD);
   check('a frame sent to one pair is padded and encoded once', encodes === 1 && b64s === 1, {
     encodes,
     b64s,
@@ -162,7 +161,7 @@ function reset() {
 {
   const peers = room(3);
   reset();
-  gate.toSealed(PAYLOAD);
+  sealed.toSealed(PAYLOAD);
   const aads = peers.map((peer) =>
     sealed.b64e(sealed.chatAAD(peer.id, 1, state.idKey && state.idKey.pub, peer.pub && peer.pub.id)),
   );

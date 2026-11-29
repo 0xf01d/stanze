@@ -66,6 +66,7 @@ fs.writeFileSync(
     `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
     `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
     `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
+    `export * as vote from ${JSON.stringify(srcFile('wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -77,6 +78,10 @@ execFileSync(
 );
 
 const api = await import(bundleOut);
+// The modules are bundled without boot, so the page's one wiring call is made
+// here: the slot `remoteGain` asks for the earshot rule is filled by the same
+// function the page fills it with.
+api.vote.wirePage();
 const { presence, volume, proximity, zones } = api;
 // The rule itself, exported by the entry as its own namespace so the bound and the
 // predicate can be asked directly and not inferred from a fixture.

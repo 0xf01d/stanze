@@ -16,7 +16,7 @@
  *                      pqCall of the module's spakew over {pass, salt} (684),
  *                      and a throw unless w is a non-empty string (685-687).
  *   handshake.ts:1033  adoptGate(v, n): installs {v, n} (1034), advances
- *                      state.wGen (1037), clears state.w (1038), and installs
+ *                      handshake.own.wGen (1037), clears state.w (1038), and installs
  *                      the answer only for the newest generation (1041); a
  *                      rejection blanks the scalar only under the same
  *                      generation (1045), then paintGate (1047).

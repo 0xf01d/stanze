@@ -4,11 +4,19 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+export const own = {
+  files: new Map(), // transfer id -> offer this guest sent
+  filesIn: new Map(), // peer id and transfer id -> offer this guest received
+  fileLinks: new Set<string>(), // blob urls handed to the guest, revoked on leave
+};
 import { clamp, say } from './util.js';
 import { CHAT_MAX, addChatLine, chatEmpty, chatTime } from './chat.js';
 import { b64d, b64e, fileAAD, forEachReachable, peerName, pqCall, pqModule } from './sealed.js';
 import { canary } from './audit.js';
-import { sealedSend } from './gate.js';
+import { sealedSend } from './sealed.js';
 import { hearsOnly, isRouted } from './presence.js';
 import { posOnMessage } from './positions.js';
 import { worldOnPos } from './roomworld.js';
@@ -169,7 +177,7 @@ const PREVIEW_BUSY = 24;
 // pair: a page of five guests must not get five times the allowance.
 function previewBusy() {
   let n = 0;
-  for (const rec of state.filesIn.values()) if (rec.auto && !FILE_DONE.has(rec.status)) n++;
+  for (const rec of own.filesIn.values()) if (rec.auto && !FILE_DONE.has(rec.status)) n++;
   return n;
 }
 
@@ -178,7 +186,7 @@ function previewBusy() {
 // page that floods the chat gets no free bytes at all.
 function seeAuto(rec) {
   if (!fileAuto(rec.type, rec.size)) return false;
-  if (state.filesIn.size > PREVIEW_BUSY) return false;
+  if (own.filesIn.size > PREVIEW_BUSY) return false;
   return previewBusy() < PREVIEW_MAX;
 }
 
@@ -402,7 +410,7 @@ export function fileOffer(file) {
   }
   canary(name);
   state.fileOffers++;
-  state.files.set(x, out);
+  own.files.set(x, out);
   out.el = addFileRow(state.name, name, size);
   if (out.el) out.el.acts.append(fileButton('cancel', () => fileCancelOut(out)));
   filePaintOut(out);
@@ -492,7 +500,7 @@ export function fileRuleRefusedCount() {
 function fileInRoom(peerId) {
   let mine = 0;
   let all = 0;
-  for (const rec of state.filesIn.values()) {
+  for (const rec of own.filesIn.values()) {
     all += 1;
     if (rec.peerId === peerId) mine += 1;
   }
@@ -529,7 +537,7 @@ function fileOnOffer(peer, msg) {
   // a modified client sends the frame anyway.
   if (!x || !name || !Number.isSafeInteger(size) || size < 0 || size > FILE_MAX) return;
   const key = peer.id + '|' + x;
-  if (state.filesIn.has(key)) return;
+  if (own.filesIn.has(key)) return;
   if (!fileInRoom(peer.id)) {
     fileInRefused += 1;
     return;
@@ -554,7 +562,7 @@ function fileOnOffer(peer, msg) {
     rate: 0,
     rateAt: 0,
   };
-  state.filesIn.set(key, rec);
+  own.filesIn.set(key, rec);
   canary(name);
   rec.el = addFileRow(peerName(peer), name, size);
   // A small picture on the allowlist comes without a click: the guest asked for
@@ -711,7 +719,7 @@ function fileCancelPeer(out, st, why) {
 }
 
 function fileOnAccept(peer, msg) {
-  const out = state.files.get(String(msg.x || ''));
+  const out = own.files.get(String(msg.x || ''));
   if (!out || out.cancelled) {
     if (peer.keys) sealedSend(peer, { k: 'file', a: 'cancel', x: String(msg.x || '') });
     return;
@@ -725,7 +733,7 @@ function fileOnAccept(peer, msg) {
 }
 
 function fileOnRefuse(peer, msg) {
-  const out = state.files.get(String(msg.x || ''));
+  const out = own.files.get(String(msg.x || ''));
   if (!out || out.cancelled) return;
   const st = out.peers.get(peer.id);
   if (!st || st.status === 'refused') return;
@@ -740,7 +748,7 @@ function fileOnCancel(peer, msg) {
   const x = String(msg.x || '');
   // A cancel from a receiver ends that one outgoing transfer; the other accepted
   // peers keep their own bytes. A cancel from the sender ends the incoming one.
-  const out = state.files.get(x);
+  const out = own.files.get(x);
   if (out) {
     const st = out.peers.get(peer.id);
     if (st && !FILE_DONE.has(st.status)) {
@@ -754,14 +762,14 @@ function fileOnCancel(peer, msg) {
   }
   // An incoming transfer that already ended keeps its status: the bytes are
   // dropped and the row already says how.
-  const rec = state.filesIn.get(peer.id + '|' + x);
+  const rec = own.filesIn.get(peer.id + '|' + x);
   if (!rec || FILE_DONE.has(rec.status)) return;
   rec.status = 'cancelled';
   fileFinishIn(rec, 'cancelled');
 }
 
 function fileOnDone(peer, msg) {
-  const rec = state.filesIn.get(peer.id + '|' + String(msg.x || ''));
+  const rec = own.filesIn.get(peer.id + '|' + String(msg.x || ''));
   if (!rec || rec.status !== 'receiving') return;
   // Metadata comes over the WebSocket and bytes over the data channel, so the last
   // chunk can arrive after this frame; the byte count decides the end.
@@ -792,7 +800,7 @@ function fileOnFrame(peer, raw) {
 
 function fileOnChunk(peer, frame) {
   if (!frame || typeof frame.b !== 'string') return;
-  const rec = state.filesIn.get(peer.id + '|' + String(frame.x || ''));
+  const rec = own.filesIn.get(peer.id + '|' + String(frame.x || ''));
   if (!rec || rec.status !== 'receiving' || !peer.keys) return;
   const q = Number(frame.q);
   // The channel is ordered, so only the next number can be current: a repeat, a
@@ -998,7 +1006,7 @@ export function fileBindChannel(peer, dc) {
 // fileChannelClosed ends every transfer of a pair whose channel went away; the
 // guest may stay in the room, so only the files stop.
 function fileOutGone(id) {
-  for (const out of state.files.values()) {
+  for (const out of own.files.values()) {
     const st = out.peers.get(id);
     if (!st || FILE_DONE.has(st.status)) continue;
     st.status = 'gone';
@@ -1012,7 +1020,7 @@ function fileOutGone(id) {
 // outgoing offers are gone and a half received file is dropped.
 function fileChannelClosed(peer) {
   fileOutGone(peer.id);
-  for (const rec of state.filesIn.values()) {
+  for (const rec of own.filesIn.values()) {
     if (rec.peerId === peer.id && rec.status === 'receiving') fileFinishIn(rec, 'cancelled');
   }
 }
@@ -1038,7 +1046,7 @@ export function fileDropPeer(peer) {
 
 function filePeerGone(id) {
   fileOutGone(id);
-  for (const rec of state.filesIn.values()) {
+  for (const rec of own.filesIn.values()) {
     if (rec.peerId === id && !FILE_DONE.has(rec.status)) fileFinishIn(rec, 'gone');
   }
 }
@@ -1089,14 +1097,14 @@ function fileFinishDisk(rec) {
     .then(() => writer.close())
     .then(() => {
       state.fileRecv++;
-      state.filesIn.delete(rec.key);
+      own.filesIn.delete(rec.key);
       if (rec.el) {
         rec.el.acts.replaceChildren();
         rec.el.status.textContent = fileInText(rec);
       }
     })
     .catch(() => {
-      state.filesIn.delete(rec.key);
+      own.filesIn.delete(rec.key);
       if (rec.el) {
         rec.el.acts.replaceChildren();
         rec.el.status.textContent = 'the disk write failed';
@@ -1127,10 +1135,10 @@ function fileFinishIn(rec, status) {
     rec.kind = proof.kind;
     if (rec.url) {
       URL.revokeObjectURL(rec.url);
-      state.fileLinks.delete(rec.url);
+      own.fileLinks.delete(rec.url);
     }
     rec.url = URL.createObjectURL(blob);
-    state.fileLinks.add(rec.url);
+    own.fileLinks.add(rec.url);
     state.fileRecv++;
     if (rec.el) {
       const link = document.createElement('a');
@@ -1142,7 +1150,7 @@ function fileFinishIn(rec, status) {
       if (rec.kind) filePreview(rec);
       rec.el.status.textContent = fileInDone(rec);
     }
-    state.filesIn.delete(rec.key);
+    own.filesIn.delete(rec.key);
     return;
   }
   // A refused, cancelled or orphaned transfer keeps no bytes, and a half written
@@ -1150,14 +1158,14 @@ function fileFinishIn(rec, status) {
   fileDiskAbort(rec);
   if (rec.url) {
     URL.revokeObjectURL(rec.url);
-    state.fileLinks.delete(rec.url);
+    own.fileLinks.delete(rec.url);
     rec.url = '';
   }
   if (rec.el) {
     rec.el.acts.replaceChildren();
     rec.el.status.textContent = fileInText(rec);
   }
-  state.filesIn.delete(rec.key);
+  own.filesIn.delete(rec.key);
 }
 
 function filePaintOut(out) {
@@ -1219,24 +1227,24 @@ function fileSettle(out) {
   const open = list.some((s) => s.status === 'offered' || s.status === 'sending');
   if (open) return;
   out.file = null;
-  state.files.delete(out.x);
+  own.files.delete(out.x);
 }
 
 export function fileClearAll() {
-  for (const out of state.files.values()) {
+  for (const out of own.files.values()) {
     out.cancelled = true;
     for (const st of out.peers.values()) fileStop(st);
     out.file = null;
   }
-  state.files.clear();
-  for (const rec of state.filesIn.values()) {
+  own.files.clear();
+  for (const rec of own.filesIn.values()) {
     fileDiskAbort(rec);
     if (rec.url) URL.revokeObjectURL(rec.url);
     rec.url = '';
   }
-  state.filesIn.clear();
-  for (const url of state.fileLinks) URL.revokeObjectURL(url);
-  state.fileLinks.clear();
+  own.filesIn.clear();
+  for (const url of own.fileLinks) URL.revokeObjectURL(url);
+  own.fileLinks.clear();
   state.fileOffers = 0;
   state.fileRecv = 0;
   state.fileChunksSent = 0;

@@ -2,7 +2,7 @@
  *
  * Issue #169. `fileOnOffer` bounded every field of an offer and not the number
  * of them: a fresh transfer id on each frame meant the dedupe never fired, so a
- * proved peer in a loop grew `state.filesIn` and the room log without bound, and
+ * proved peer in a loop grew `files.own.filesIn` and the room log without bound, and
  * nothing ever cancelled an offer nobody accepted. The attack is availability,
  * not confidentiality, but it is one sealed frame per row and the row stays.
  *
@@ -53,7 +53,7 @@ const refused = () =>
 
 const log = () => element('chat-log');
 const rows = () => log().children.length;
-const held = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId === id);
+const held = (id) => [...files.own.filesIn.values()].filter((rec) => rec.peerId === id);
 
 // A page with the four guests paired and a log of its own. `filesIn` is the
 // page's state, so a test that reads it says where it starts.
@@ -64,7 +64,7 @@ const held = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId === 
 // all, which is pinned in file-offer-pair-test.mjs and not here. The route is set
 // for every guest so that a flood this file counts is a flood the page carries.
 function fresh() {
-  state.filesIn.clear();
+  files.own.filesIn.clear();
   log().replaceChildren();
   for (const id of ALL) {
     if (!state.peers.has(id)) peers.ensurePeer(id);
@@ -102,11 +102,11 @@ function offer(id, size = 1024) {
     mine.length === PEER_CAP && mine.every((rec) => rec.x <= 'x00000004'),
     mine.length > 8 ? mine.length + ' held' : mine.map((rec) => rec.x),
   );
-  check('the page holds no more than the cap in total', state.filesIn.size === PEER_CAP, state.filesIn.size);
+  check('the page holds no more than the cap in total', files.own.filesIn.size === PEER_CAP, files.own.filesIn.size);
   check(
     'no row was added past the cap',
     rows() === PEER_CAP,
-    { rows: rows(), held: state.filesIn.size },
+    { rows: rows(), held: files.own.filesIn.size },
   );
   check(
     'the refusals are counted and the count is the rest of the flood',
@@ -126,14 +126,14 @@ function offer(id, size = 1024) {
   const first = offer(BETA);
   const x = offer(GAMMA);
   check('an offer with one other waiting is drawn', rows() === before + 2, rows() - before);
-  const rec = state.filesIn.get(GAMMA + '|' + x);
+  const rec = files.own.filesIn.get(GAMMA + '|' + x);
   check('and it keeps its record', !!rec && rec.status === 'offered', rec && rec.status);
   check(
     'and it keeps accept and refuse, so the guest can answer it',
     !!rec && !!rec.el && rec.el.acts.children.length === 2,
     rec && rec.el && rec.el.acts.children.length,
   );
-  check('the first offer is still the one that was kept first', state.filesIn.has(BETA + '|' + first));
+  check('the first offer is still the one that was kept first', files.own.filesIn.has(BETA + '|' + first));
 }
 
 // ---- many peers: the page cap, not the per-peer cap times the room
@@ -142,7 +142,7 @@ function offer(id, size = 1024) {
   for (let i = 0; i < 20; i++) offer(ALPHA);
   for (let i = 0; i < 20; i++) offer(BETA);
   for (let i = 0; i < 20; i++) offer(GAMMA);
-  const total = state.filesIn.size;
+  const total = files.own.filesIn.size;
   check('three peers in a loop do not walk past the page cap', total === ALL_CAP, total);
   check('and each of them is held to its own share', held(ALPHA).length === PEER_CAP, held(ALPHA).length);
   check('the log carries one row per held offer and no more', rows() === ALL_CAP, rows());
@@ -153,8 +153,8 @@ function offer(id, size = 1024) {
   offer(DELTA);
   check(
     'a peer arriving at a full page is refused and counted',
-    state.filesIn.size === ALL_CAP && refused() > before,
-    { held: state.filesIn.size, refused: refused() - before },
+    files.own.filesIn.size === ALL_CAP && refused() > before,
+    { held: files.own.filesIn.size, refused: refused() - before },
   );
 }
 
@@ -162,16 +162,16 @@ function offer(id, size = 1024) {
 {
   fresh();
   for (let i = 0; i < PEER_CAP + 1; i++) offer(ALPHA);
-  check('the page is at the cap', state.filesIn.size === PEER_CAP, state.filesIn.size);
+  check('the page is at the cap', files.own.filesIn.size === PEER_CAP, files.own.filesIn.size);
   const rec = held(ALPHA)[0];
   files.fileOnMessage(state.peers.get(ALPHA), { k: 'file', a: 'cancel', x: rec.x });
-  check('an offer the sender takes back is not held', state.filesIn.size === PEER_CAP - 1, state.filesIn.size);
+  check('an offer the sender takes back is not held', files.own.filesIn.size === PEER_CAP - 1, files.own.filesIn.size);
   const before = refused();
   const x = offer(ALPHA);
   check(
     'and the slot is taken by the next offer from the same peer',
-    state.filesIn.has(ALPHA + '|' + x) && refused() === before,
-    { held: state.filesIn.size, refused: refused() - before },
+    files.own.filesIn.has(ALPHA + '|' + x) && refused() === before,
+    { held: files.own.filesIn.size, refused: refused() - before },
   );
 }
 
@@ -180,14 +180,14 @@ function offer(id, size = 1024) {
   fresh();
   for (let i = 0; i < PEER_CAP; i++) offer(BETA);
   files.fileDropPeer(state.peers.get(BETA));
-  const left = state.filesIn.size;
+  const left = files.own.filesIn.size;
   check('offers of a peer that leaves are not held any more', left === 0, left);
   const before = refused();
   offer(GAMMA);
   check(
     'and the room it took is offered to the guests still here',
-    state.filesIn.size === 1 && refused() === before,
-    { held: state.filesIn.size, refused: refused() - before },
+    files.own.filesIn.size === 1 && refused() === before,
+    { held: files.own.filesIn.size, refused: refused() - before },
   );
 }
 

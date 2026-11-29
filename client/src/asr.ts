@@ -8,7 +8,7 @@ import { load, store } from './prefs.js';
 import { addChatLine } from './chat.js';
 import { peerName, reachable } from './sealed.js';
 import { disconnectQuietly } from './util.js';
-import { sealedSend, toSealed } from './gate.js';
+import { sealedSend, toSealed } from './sealed.js';
 import { scriptURL } from './trust.js';
 
 // ------------------------------------------------------------- transcription

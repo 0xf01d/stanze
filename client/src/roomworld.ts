@@ -81,7 +81,7 @@ import {
   stageLayoutSoon,
   statusHook,
 } from './presence.js';
-import { sealedSend } from './gate.js';
+import { sealedSend } from './sealed.js';
 import { peerName, reachable } from './sealed.js';
 // A fed place is held to the map, and the band is the page's `clamp` in
 // `util.ts` rather than a second spelling of the arithmetic here.

@@ -4,6 +4,15 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  sounds: true, // the room's event cues and the lost connection chime
+  lostSource: null, // the loop that plays while the socket is down
+  lostGain: null,
+  lostWanted: false,
+};
 import { disconnectQuietly, clamp, say, stopQuietly } from './util.js';
 import { newAudioCtx } from './audio.js';
 
@@ -138,7 +147,7 @@ function sfxFault() {
 // one that is playing, so the newest event is the one that is heard. The rate
 // scales the cue's own gain, for a caller that wants it quieter.
 export function playSfx(name, rate = 1) {
-  if (!state.sounds) return;
+  if (!own.sounds) return;
   if (!state.sfxCtx || !SFX_NAMES.includes(name)) return;
   const ctx = state.sfxCtx;
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -178,9 +187,9 @@ function stopSfx() {
 export function startLost() {
   // The wish stays, so a guest who switches the sound back on in the middle of
   // an outage hears the chime from then on.
-  state.lostWanted = true;
-  if (!state.sounds) return;
-  if (state.lostSource) return;
+  own.lostWanted = true;
+  if (!own.sounds) return;
+  if (own.lostSource) return;
   const ctx = state.sfxCtx;
   const buffer = sfxCache.get('lost');
   if (!ctx || !buffer) return;
@@ -201,18 +210,18 @@ export function startLost() {
     src.connect(gain);
     gain.connect(ctx.destination);
     src.start();
-    state.lostSource = src;
-    state.lostGain = gain;
+    own.lostSource = src;
+    own.lostGain = gain;
   } catch {
-    state.lostSource = null;
-    state.lostGain = null;
+    own.lostSource = null;
+    own.lostGain = null;
   }
 }
 
 // setSounds is the switch for the cues and the lost connection chime. Off
 // cuts whatever plays now.
 export function setSounds(on) {
-  state.sounds = on;
+  own.sounds = on;
   const box = $('sounds');
   if (box) box.checked = on;
   if (!on) {
@@ -221,22 +230,22 @@ export function setSounds(on) {
       state.sfxSource = null;
     }
     // Cut the pad but keep the wish for it.
-    const wanted = state.lostWanted;
+    const wanted = own.lostWanted;
     stopLost();
-    state.lostWanted = wanted;
-  } else if (state.lostWanted) {
+    own.lostWanted = wanted;
+  } else if (own.lostWanted) {
     startLost();
   }
 }
 
 // stopLost cuts the pad as soon as the client is connected again.
 export function stopLost() {
-  state.lostWanted = false;
-  const src = state.lostSource;
-  state.lostSource = null;
-  if (state.lostGain) {
-    disconnectQuietly(state.lostGain);
-    state.lostGain = null;
+  own.lostWanted = false;
+  const src = own.lostSource;
+  own.lostSource = null;
+  if (own.lostGain) {
+    disconnectQuietly(own.lostGain);
+    own.lostGain = null;
   }
   if (!src) return;
   stopQuietly(src);

@@ -3,9 +3,9 @@
 */
 
 import { $ } from './dom.js';
+import { up } from './hooks.js';
 import { state } from './state.js';
 import { clamp, isAdmin } from './util.js';
-import { ownTile } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { attach } from './devices.js';
 import { paintHandQueue, sendState, setPeerNoise } from './audio.js';
@@ -23,8 +23,8 @@ import {
   sealedCodePanel,
   sealedKick,
   sealedMute,
-  toSealed,
 } from './gate.js';
+import { toSealed } from './sealed.js';
 
 // ---------------------------------------------------------------- host control
 // hostMenu returns the menu element of one member. A tile holds its own menu,
@@ -190,7 +190,7 @@ export function paintWaiting() {
     if (peer.tile) applyFlags(peer.tile, peer.mic, peer.cam, isAdmin(peer.id));
     if (peer.screenTile) applyFlags(peer.screenTile, peer.mic, true, isAdmin(peer.id));
   }
-  const self = ownTile();
+  const self = up.host.ownTile();
   if (self) applyFlags(self, state.mic, state.cam, isAdmin(state.self));
   updateCount();
   repaintFloor();
@@ -271,7 +271,7 @@ export function markAdmins() {
     applyFlags(peer.tile, peer.mic, peer.cam, isAdmin(peer.id));
     if (peer.screenTile) applyFlags(peer.screenTile, peer.mic, true, isAdmin(peer.id));
   }
-  const self = ownTile();
+  const self = up.host.ownTile();
   applyFlags(self, state.mic, state.cam, mine);
   repaintFloor();
   // The role is half of who sees the present list, and it can arrive after the

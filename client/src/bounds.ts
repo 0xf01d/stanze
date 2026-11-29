@@ -162,6 +162,19 @@ export function npcCleanName(raw: unknown, fallback: string): string {
   return clean || fallback;
 }
 
+// linkHost reads the host of a URL a guest is about to press, or '' when the
+// value is not one. The three places a link is offered — a tab, a side panel and
+// a box's button — show the host and never the address, so this one read is
+// where a link's destination is named. It never throws: a value that will not
+// parse has no host, and the caller draws nothing.
+export function linkHost(raw: unknown): string {
+  try {
+    return new URL(String(raw)).host;
+  } catch {
+    return '';
+  }
+}
+
 // ----------------------------------------------------------------- variables
 // The alphabet a WA.state or WA.player.state key is drawn from. It is matched
 // and never repaired: a key one hop accepts is a key the next must not drop, so
@@ -173,6 +186,19 @@ export const STATE_KEY = /^[A-Za-z0-9_.-]{1,32}$/;
 // wants a file, not a variable.
 export const STATE_TEXT_MAX = 256;
 export const STATE_NUM_MAX = 1e9;
+
+// stateScalar answers the bounded scalar a variable may carry, or undefined for
+// anything this tree will not: an object, an array, a function, NaN, an infinity,
+// an over-long string. The scripting bridge and the map's own table both read a
+// value through this one rule instead of keeping a copy each.
+export function stateScalar(raw: unknown): string | number | boolean | undefined {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
+  }
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
+  return undefined;
+}
 
 // How many keys one table holds. Past it a new key is refused and an existing one
 // still takes writes, so a busy map degrades into a full table and never into an

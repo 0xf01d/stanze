@@ -4,12 +4,12 @@
 */
 
 import { $ } from './dom.js';
+import { up } from './hooks.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
 // A dragged box is held to its frame, and the band is the page's `clamp`.
 import { clamp } from './util.js';
 import { wireAdmit, wireDots } from './host.js';
-import { updateButtons } from './audio.js';
 import { remoteIdle } from './positions.js';
 import { statusChip, statusLive, statusOfId } from './status.js';
 
@@ -622,7 +622,7 @@ export function setSpotlight(id) {
   if (id === 'self' && state.selfPip) {
     state.selfPip = false;
     store('selfpip', 0);
-    updateButtons();
+    up.tiles.updateButtons();
     state.spotlight = '';
     layoutStage();
     return;

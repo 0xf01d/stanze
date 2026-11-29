@@ -299,6 +299,7 @@ const entries = [
   `export * as files from ${JSON.stringify(srcFile('files.ts'))};`,
   `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
   `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
+  `export * as wire from ${JSON.stringify(srcFile('wire.ts'))};`,
 ];
 
 // A module this harness knows about may not exist in the sources under test --
@@ -322,6 +323,11 @@ execFileSync(
 );
 
 export const client = await import(bundle);
+
+// The harness bundles the modules and not boot.ts, so the page's one wiring call
+// is made here: the slots a lower module calls upwards through are filled
+// exactly as the page fills them, by the same function.
+client.wire.wirePage();
 
 export const state = client.clientState.state;
 

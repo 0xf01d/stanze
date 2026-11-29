@@ -50,6 +50,7 @@ import {
   NAV_OFFER_MS,
   NAV_ROOMS_PER_SEC,
   NAV_TABS_PER_SEC,
+  linkHost,
 } from './bounds.js';
 import { ROOM_RE } from './config.js';
 import { clamp, rateWindow, type RateCounter } from './util.js';
@@ -137,15 +138,6 @@ export function navRoom(raw: unknown): string {
   return typeof raw === 'string' && ROOM_RE.test(raw) ? raw : '';
 }
 
-// hostOf is the host a guest reads on the offer, after the URL has been checked.
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
-  }
-}
-
 // armTab is `WA.nav.openTab`: it arms one link and paints it. It answers whether
 // there is now an offer to read. It never opens anything, and nothing else in
 // this tree arms one, so a map can not make a window appear on its own.
@@ -164,7 +156,7 @@ export function armTab(raw: unknown, now: number = Date.now()): boolean {
   // The newest offer is the one a guest is reading, so an honest script that
   // updates its link does not stack buttons. The rate above is what keeps a loop
   // from strobing the one there is.
-  armed = { url, host: hostOf(url) };
+  armed = { url, host: linkHost(url) };
   armedAt = now;
   navStats.offered++;
   if (paint) paint(armed);

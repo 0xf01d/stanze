@@ -419,8 +419,9 @@ for (const { name, drive } of SITES) {
 // ------------------------------------------------------------- one implementation
 // The rule may be spelled once in src/. A second copy is what this issue is
 // about, and it is invisible at runtime until the copies drift, so it is read
-// out of the sources. `state.deaf || !isRouted(...)` is the shape of the rule;
-// `volGain(...)` alone, or `isRouted` alone, is a half of it.
+// out of the sources. `state.deaf || !isRouted(...)` is the shape of the rule —
+// called through the wired slot as `up.volume.isRouted`, which is the same one
+// call — and `volGain(...)` alone, or `isRouted` alone, is a half of it.
 {
   const fs = await import('node:fs');
   const path = await import('node:path');
@@ -431,7 +432,7 @@ for (const { name, drive } of SITES) {
   const copies = [];
   for (const file of fs.readdirSync(srcDir).filter((name) => name.endsWith('.ts'))) {
     const text = fs.readFileSync(path.join(srcDir, file), 'utf8');
-    const hits = text.match(/state\.deaf\s*\|\|\s*!\s*isRouted/g) || [];
+    const hits = text.match(/state\.deaf\s*\|\|\s*!\s*(?:up\.volume\.)?isRouted/g) || [];
     copies.push(...hits.map(() => file));
   }
   must('the rule is spelled once in src/', copies.length === 1, { copies });

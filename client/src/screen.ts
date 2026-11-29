@@ -5,12 +5,18 @@
 
 import { QUALITY } from './config.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  screenSource: null,
+};
+import { up } from './hooks.js';
 import { disconnectQuietly, say, stopTracks } from './util.js';
 import { layoutStage, makeTile } from './tiles.js';
 import { capVideoSender, shareVideo } from './media.js';
 import { resumeAudio, sendState, updateButtons } from './audio.js';
 import { sealingAvailable } from './sealed.js';
-import { attach } from './devices.js';
 
 // ---------------------------------------------------------------- screen share
 // A room carries one share per guest and any number of guests. Each pair has its
@@ -117,7 +123,7 @@ export function capScreenSenders() {
 // travel side by side and a share needs no renegotiation. attach owns the
 // earshot rule: a share started while a guest is away never reaches it.
 function replaceScreenTrack(track) {
-  for (const peer of state.peers.values()) attach(peer, 'screen', track || null);
+  for (const peer of state.peers.values()) up.screen.attach(peer, 'screen', track || null);
   // A sender has to carry a track before its ceiling is worth setting, and a
   // pair that was not negotiated yet is capped when it connects.
   capScreenSenders();
@@ -177,8 +183,8 @@ export async function startShare() {
   }
   const audio = display.getAudioTracks()[0];
   if (audio && state.audioCtx) {
-    state.screenSource = state.audioCtx.createMediaStreamSource(new MediaStream([audio]));
-    state.screenSource.connect(state.mixer);
+    own.screenSource = state.audioCtx.createMediaStreamSource(new MediaStream([audio]));
+    own.screenSource.connect(state.mixer);
     resumeAudio();
   }
   // The page knows it is sharing now, so the ceiling may have just halved: the
@@ -196,9 +202,9 @@ export async function stopShare() {
   const video = state.screen.getVideoTracks()[0];
   releaseShareEnded(video);
   stopTracks(state.screen);
-  if (state.screenSource) {
-    disconnectQuietly(state.screenSource);
-    state.screenSource = null;
+  if (own.screenSource) {
+    disconnectQuietly(own.screenSource);
+    own.screenSource = null;
   }
   state.screen = null;
   sendState();

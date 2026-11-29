@@ -3,11 +3,10 @@
 */
 
 import { state } from './state.js';
+import { up } from './hooks.js';
 import { load, store } from './prefs.js';
 import { layoutStage, paintRowHand, rowOf } from './tiles.js';
-import { handPlace } from './audio.js';
 import { clamp } from './util.js';
-import { isRouted } from './presence.js';
 
 // ---------------------------------------------------------------- volume
 // The volume of one participant is a percent from 0 (silent) to 200. It is kept
@@ -62,7 +61,9 @@ export function volGain(pos) {
 // drifts leaves a guest audible while out of earshot.
 export function remoteGain(peer) {
   if (!peer) return 0;
-  return state.deaf || !isRouted(peer.id) ? 0 : volGain(peer.vol);
+  // The earshot answer comes through the slot the page wires to the presence;
+  // the rule itself is spelled here and nowhere else.
+  return state.deaf || !up.volume.isRouted(peer.id) ? 0 : volGain(peer.vol);
 }
 
 // applyGain writes that one value on both outputs of a pair. The gain node hears
@@ -158,7 +159,7 @@ export function applyFlags(tile, mic, cam, admin) {
   // A raised hand shows on the tile with its place in the queue, and on the row
   // of the same member, so a small picture still shows it.
   const handOn = who ? !!who.hand : !!(tile.dataset.local && state.hand);
-  const place = handOn ? handPlace(who ? who.id : state.self) : 0;
+  const place = handOn ? up.volume.handPlace(who ? who.id : state.self) : 0;
   paintRowHand(row, handOn);
   if (!box) return;
   const out = [];

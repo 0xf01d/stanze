@@ -129,7 +129,7 @@ function page(room) {
   state.w = 'room-scalar';
   state.leaving = false;
   state.passTries = 0;
-  state.passRecorded = 0;
+  handshake.own.passRecorded = 0;
   state.passRefusals = 0;
   state.ws = { readyState: 1, send: (raw) => wire.push(JSON.parse(raw)) };
   // The real worker answers a key import with `keys-ok`; here the answer is the

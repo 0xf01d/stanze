@@ -3,6 +3,14 @@
 */
 
 import { state } from './state.js';
+
+// The page state only this module writes: wGen is the generation of the
+// derivation in flight, so the newest answer wins; passRecorded is the tries
+// this page has already stored, so an unchanged count skips the write; keyGen is
+// one rising number for every key agreement on the page.
+export const own = { wGen: 0, passRecorded: 0, keyGen: 0 };
+
+import { up } from './hooks.js';
 import { isAdmin, say } from './util.js';
 import { send } from './menu.js';
 import { paintVolume, storedVolume } from './volume.js';
@@ -11,7 +19,6 @@ import { sealedSendState, setHand } from './audio.js';
 import { connectPeer, ensurePeer, onCandidate, onDescription } from './peers.js';
 import { chatHeard } from './chat.js';
 import { sideOnFrame } from './whisper.js';
-import { leave } from './room.js';
 import { playSfx } from './sfx.js';
 import { fileDropPeer, fileOnMessage } from './files.js';
 import {
@@ -51,7 +58,6 @@ import { COUNT_MAX } from './bounds.js';
 import { legalPeerId } from './config.js';
 import { curtainAAD, curtainKey, curtainReady } from './curtain.js';
 import {
-  PAD_KEY,
   maybeAdmitHeld,
   sealedAnnounceName,
   sealedKick,
@@ -63,12 +69,12 @@ import {
   sealedOnKick,
   sealedOnState,
   sealedOnWait,
-  sealedSend,
   sealedSendClaim,
   sealedSetE2E,
   sealedSetName,
-  toSealed,
 } from './gate.js';
+import { PAD_KEY } from './sealed.js';
+import { sealedSend, toSealed } from './sealed.js';
 
 // ------------------------------------------------------------- handshake
 //
@@ -245,7 +251,7 @@ export function sealedRefusePass(peer) {
   // passphrase: it goes back to the lobby. One refusal is a guest's problem.
   if (state.waiting) {
     if ([...state.peers.values()].every((one) => one.passFailed))
-      setTimeout(() => leave('the room refused the passphrase'), 0);
+      setTimeout(() => up.room.leave('the room refused the passphrase'), 0);
     return;
   }
   // The admin removes the identity, not the socket, so the same guest can not
@@ -259,7 +265,7 @@ export function sealedRefusePass(peer) {
 export function sealedRestart(peer, resend) {
   // A restart is a new generation: every key import still in flight belongs to
   // the old one and must not resolve the gate of this one.
-  peer.gen = ++state.keyGen;
+  peer.gen = ++own.keyGen;
   const waiting = state.keyWait.get(pairLabel(peer.id));
   if (waiting) {
     state.keyWait.delete(pairLabel(peer.id));
@@ -466,7 +472,7 @@ function sealedInstallKeys(peer) {
   // The generation rises across the whole page, not per peer: a pair id that
   // comes back in a new peer object still gets a newer number than the worker
   // has seen, so its keys are never mistaken for a stale import.
-  const gen = (peer.gen = ++state.keyGen);
+  const gen = (peer.gen = ++own.keyGen);
   const pair = pairLabel(peer.id);
   return new Promise((resolve) => {
     if (!state.worker) {
@@ -716,7 +722,7 @@ function passBudgetRecord(rec) {
 // store existed, and a record that does not parse is dropped rather than read.
 export async function passBudgetLoad(room) {
   state.passTries = 0;
-  state.passRecorded = 0;
+  own.passRecorded = 0;
   if (!room) return 0;
   let rec;
   try {
@@ -731,7 +737,7 @@ export async function passBudgetLoad(room) {
     return 0;
   }
   state.passTries = held.tries;
-  state.passRecorded = held.tries;
+  own.passRecorded = held.tries;
   return held.tries;
 }
 
@@ -743,9 +749,9 @@ export async function passBudgetLoad(room) {
 // and hand the page a fresh budget.
 function passBudgetSave() {
   const room = state.room;
-  if (!room || state.passTries <= state.passRecorded) return;
+  if (!room || state.passTries <= own.passRecorded) return;
   const tries = Math.min(state.passTries, PASS_PAGE_TRIES);
-  state.passRecorded = tries;
+  own.passRecorded = tries;
   // A failed write is not a spent-free try: the counter in the page is what the
   // exchange is paced on. The next spend writes again, and a browser that keeps
   // no database keeps no budget, the same as it keeps no identity.
@@ -757,7 +763,7 @@ function passBudgetSave() {
 // only reset: a load, a leave or a new call keeps what the room already cost.
 function passBudgetClear() {
   state.passTries = 0;
-  state.passRecorded = 0;
+  own.passRecorded = 0;
   // A record that is already gone is not a failure this page can act on.
   if (state.room) budgetStoreDelete(state.room).catch(() => {});
 }
@@ -1300,21 +1306,21 @@ export function adoptGate(v, n) {
   state.gate = { v, n };
   // Work inside the promise chains stays untyped at the edge of the module: the
   // scalar is whatever the derive answered, checked where it is used.
-  const gen = ++state.wGen;
+  const gen = ++own.wGen;
   state.w = '';
   paintGate();
   deriveRoomW(v, state.room)
     .then((w) => {
       // A page that left, or a word the room has already replaced, installs
       // nothing: its scalar is for a passphrase nobody holds any more.
-      if (state.leaving || state.wGen !== gen) return;
+      if (state.leaving || own.wGen !== gen) return;
       state.w = typeof w === 'string' ? w : '';
       // The word is in force now, so a pair that asked for its own proof while
       // it derived is answered: it was told to wait, not to give up.
       sealedDrainPassW();
     })
     .catch((err) => {
-      if (state.leaving || state.wGen !== gen) return;
+      if (state.leaving || own.wGen !== gen) return;
       // A run that a newer change ended is not a failure of this page: the newer
       // generation owns the scalar and blanks it itself.
       if (tookSuperseded(err)) return;

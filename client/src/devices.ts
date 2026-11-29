@@ -4,7 +4,18 @@
 
 import { QUALITY } from './config.js';
 import { $ } from './dom.js';
+import { up } from './hooks.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  micBeforeDeaf: false, // the microphone state to restore when deaf mode ends
+  micAway: false, // the tab mute is in force, and the return turns it back on
+  camBeforeDeaf: false, // the camera state to restore when deaf mode ends
+  devCams: [], // last enumerateDevices() video inputs
+  devMics: [], // last enumerateDevices() audio inputs
+};
 import { detachMedia, disconnectQuietly, isAdmin, joinWords, say, stopQuietly } from './util.js';
 import { store } from './prefs.js';
 import {
@@ -18,7 +29,6 @@ import {
 import { applyFlags, paintVolume } from './volume.js';
 import { SPEAK_FFT } from './audio.js';
 import { hearsOnly, isRouted, reachesVoice, stageLayoutSoon } from './presence.js';
-import { paintWaiting } from './host.js';
 import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.js';
 import {
   applyMirror,
@@ -46,7 +56,7 @@ export function devicePickers(kind) {
 }
 
 function deviceList(kind) {
-  return kind === 'video' ? state.devCams : state.devMics;
+  return kind === 'video' ? own.devCams : own.devMics;
 }
 
 function chosenDevice(kind) {
@@ -125,8 +135,8 @@ export async function refreshDevices() {
   } catch {
     return;
   }
-  state.devCams = all.filter((device) => device.kind === 'videoinput');
-  state.devMics = all.filter((device) => device.kind === 'audioinput');
+  own.devCams = all.filter((device) => device.kind === 'videoinput');
+  own.devMics = all.filter((device) => device.kind === 'audioinput');
   paintDevices();
 }
 
@@ -389,7 +399,7 @@ export async function requestLocal() {
 export function prepareLocal() {
   // A call starts with no tab mute behind it: the flag belongs to one stay in
   // one room, and a stale one would unmute a guest who joins muted.
-  state.micAway = false;
+  own.micAway = false;
   state.outStream = new MediaStream();
   // The own tile exists without a camera and a microphone too, so the mirror, the
   // name and the mute flags always have a place.
@@ -413,7 +423,7 @@ export function refreshSelf() {
   paintRowDeaf(document.querySelector('.plist-row[data-local="yes"]'), state.deaf);
   updateButtons();
   // The notice of a waiting guest names the real state of both devices.
-  if (state.waiting) paintWaiting();
+  if (state.waiting) up.devices.paintWaiting();
 }
 
 // setDeaf shuts both directions: devices off, guests turned down, no picture
@@ -422,14 +432,14 @@ export function setDeaf(on) {
   if (state.deaf === on) return;
   state.deaf = on;
   if (on) {
-    state.micBeforeDeaf = state.mic;
+    own.micBeforeDeaf = state.mic;
     if (state.mic) disableMic(false);
-    state.camBeforeDeaf = state.cam;
+    own.camBeforeDeaf = state.cam;
     if (state.cam) disableCam(false);
     if (state.screen) stopShare();
   } else {
-    if (state.micBeforeDeaf) enableMic();
-    if (state.camBeforeDeaf) enableCam();
+    if (own.micBeforeDeaf) enableMic();
+    if (own.camBeforeDeaf) enableCam();
   }
   paintRemoteVideo();
   for (const peer of state.peers.values()) paintVolume(peer);
@@ -831,7 +841,7 @@ export async function enableMic(away = false) {
   // is the one they left, not the one the tab gave back. Any other unmute ends a
   // tab mute, so the flag never waits for a return that has already happened.
   if (!away) {
-    state.micAway = false;
+    own.micAway = false;
     store('mic', 1);
     playSfx('unmuted');
   }
@@ -845,7 +855,7 @@ export async function enableMic(away = false) {
 // the host forced is not, or the guest joins muted for ever after one request.
 export function disableMic(persist = true, away = false) {
   // The tab mute is undone by setAway, and any other mute cancels that restore.
-  state.micAway = state.micAway && away;
+  own.micAway = own.micAway && away;
   if (!away) playSfx('muted');
   state.mic = false;
   if (persist) store('mic', 0);
@@ -891,7 +901,7 @@ export function setMicPlace(inArea: boolean) {
   if (!micPlaceHeld) return;
   micPlaceHeld = false;
   if (state.notice === AUDIENCE_NOTICE) say('');
-  $('mic-btn').title = state.micAway ? 'microphone off while the tab is hidden' : '';
+  $('mic-btn').title = own.micAway ? 'microphone off while the tab is hidden' : '';
   // Only a guest that was speaking before it stepped in is given the
   // microphone back, and only if it still has a live device to give it to.
   if (micPlaceWasOn && !state.mic) enableMic(true);
@@ -915,16 +925,16 @@ export function setAway(hidden) {
   // Outside a call there is nothing to mute and no return would undo a flag set
   // here, so a flag can not be carried into the next room.
   const inCall = !!state.room && !state.leaving;
-  if (!inCall) state.micAway = false;
+  if (!inCall) own.micAway = false;
   else if (hidden && state.muteOnHidden && state.mic) {
-    state.micAway = true;
+    own.micAway = true;
     disableMic(false, true);
-  } else if (!hidden && state.micAway) {
-    state.micAway = false;
+  } else if (!hidden && own.micAway) {
+    own.micAway = false;
     if (state.micTrack && state.micTrack.readyState === 'live') enableMic(true);
   }
   // The button carries the reason, so the word off is not read as a fault.
-  $('mic-btn').title = state.micAway ? 'microphone off while the tab is hidden' : '';
+  $('mic-btn').title = own.micAway ? 'microphone off while the tab is hidden' : '';
 }
 
 export async function enableCam() {

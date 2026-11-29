@@ -35,7 +35,7 @@
  tab back. A map that names no page costs one hidden node and no listener.
 */
 
-import { navUrl } from './bounds.js';
+import { navUrl, linkHost } from './bounds.js';
 import { Zone } from './zones.js';
 
 // PageTab is one zone's page as the panel holds it: the canonical URL, the host
@@ -97,16 +97,6 @@ export function pageOwn(url: string, origin: string = originHere()): boolean {
   }
 }
 
-// pageHost is the host a guest reads before pressing anything: a URL is judged
-// by where it goes, and the panel never shows a link without it.
-function pageHost(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
-  }
-}
-
 // pageOpen opens the page one zone names, and answers whether the panel now
 // holds it. The URL is read through `navUrl` again even though the loader
 // already did: the zone a caller hands in may be one a test or a map script
@@ -129,7 +119,7 @@ export function pageOpen(zone: Zone | null): boolean {
   pages.push({
     zone: zone.id,
     url,
-    host: pageHost(url),
+    host: linkHost(url),
     own,
     frame: null,
     button: null,
@@ -246,7 +236,7 @@ function pageFrame(d: Document, url: string): HTMLIFrameElement {
   frame.src = url;
   // The title is what a screen reader reads for the panel: a page has no name
   // of its own that a map may write, so it is the host.
-  frame.title = pageHost(url);
+  frame.title = linkHost(url);
   return frame;
 }
 

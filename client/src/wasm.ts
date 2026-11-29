@@ -4,9 +4,15 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  wasmOk: false, // /pq.wasm loaded and the self test passed once
+};
 import { BUILD_Q, b64d, b64e, pqModule, sealUtf8, win } from './sealed.js';
 import { deviceNote, ensureIdentity } from './identity.js';
-import { padRoundTripOk } from './gate.js';
+import { padRoundTripOk } from './sealed.js';
 import { scriptURL } from './trust.js';
 
 // ------------------------------------------------------------- wasm loading
@@ -194,7 +200,7 @@ export function pqSelfTest() {
 let wasmLoad = null;
 
 function ensureWasm() {
-  if (state.wasmOk) return Promise.resolve();
+  if (own.wasmOk) return Promise.resolve();
   if (wasmLoad) return wasmLoad;
   wasmLoad = loadScriptOnce('/wasm_exec.js' + BUILD_Q)
     .then(loadWasmModule)
@@ -214,7 +220,7 @@ function ensureWasm() {
       ) {
         throw new Error('crypto self test failed');
       }
-      state.wasmOk = true;
+      own.wasmOk = true;
     })
     .catch((err) => {
       wasmLoad = null;

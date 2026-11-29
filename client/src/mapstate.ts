@@ -41,7 +41,7 @@
 */
 
 import { state } from './state.js';
-import { sealedSend } from './gate.js';
+import { sealedSend } from './sealed.js';
 import { forEachReachable, reachable } from './sealed.js';
 import { rateWindow, type RateCounter } from './util.js';
 // Every bound of this table is the scripting channel's, so it is declared once in
@@ -53,8 +53,7 @@ import {
   FRAMES_PER_SEC,
   KEYS_MAX,
   STATE_KEY,
-  STATE_NUM_MAX,
-  STATE_TEXT_MAX,
+  stateScalar,
   WRITES_PER_SEC,
 } from './bounds.js';
 
@@ -96,12 +95,7 @@ export function stKey(name: unknown): string {
 // stValue answers a bounded scalar, or undefined for anything this tree will not
 // carry: an object, an array, a function, NaN, an infinity, an over-long string.
 export function stValue(raw: unknown): StateValue | undefined {
-  if (typeof raw === 'number') {
-    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
-  }
-  if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
-  return undefined;
+  return stateScalar(raw) as StateValue | undefined;
 }
 
 // stRead is the value of one shared key, or undefined. It is what this page

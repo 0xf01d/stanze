@@ -122,7 +122,7 @@ function stopCapture() {
   const before = { cleared: cleared.seqOut, held: held.seqOut };
 
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  sealed.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   stopCapture();
 
   const toCleared = frames.filter((f) => f.to === CLEARED).length;
@@ -149,7 +149,7 @@ function stopCapture() {
   const keyed = pair(CLEARED);
   keyed.pass = null;
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  sealed.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   stopCapture();
   check(
     'a keyed pair with no proof still receives the broadcast, for its buffer to hold',

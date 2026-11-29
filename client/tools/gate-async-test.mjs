@@ -65,7 +65,8 @@ const rootDir = join(here, '..', '..');
 const wasmPath = artifactPath(rootDir, 'static/pq.wasm');
 const realWasm = present(wasmPath);
 
-const { adoptGate, deriveRoomW } = client.handshake;
+const handshake = client.handshake;
+const { adoptGate, deriveRoomW } = handshake;
 const { roomW } = client.gate;
 
 // The stub the harness installs has no `spakew`. Without the artifact this one
@@ -217,7 +218,7 @@ function page(room) {
   state.leaving = false;
   state.room = room;
   state.w = '';
-  state.wGen = 0;
+  handshake.own.wGen = 0;
   state.gate = { v: null, n: 0 };
   state.peers.clear();
   state.passTries = 0;

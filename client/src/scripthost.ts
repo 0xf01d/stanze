@@ -114,8 +114,7 @@ import {
   SAYS_KEPT,
   STATE_KEY,
   STATE_LIST_MAX,
-  STATE_NUM_MAX,
-  STATE_TEXT_MAX,
+  stateScalar,
   UI_BUTTONS_MAX,
   UI_TEXT_MAX,
   uiClass,
@@ -307,18 +306,6 @@ function eventText(data: unknown): string {
   return typeof text === 'string' && text.length <= EVENT_DATA_MAX ? text : '';
 }
 
-// stateValue answers a value that may cross this channel, or undefined for one
-// that may not: the exact rule the page's mapstate.ts applies, so a value this
-// file accepts is never dropped after the trip.
-function stateValue(raw: unknown): string | number | boolean | undefined {
-  if (typeof raw === 'number') {
-    return Number.isFinite(raw) && Math.abs(raw) <= STATE_NUM_MAX ? raw : undefined;
-  }
-  if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'string') return raw.length <= STATE_TEXT_MAX ? raw : undefined;
-  return undefined;
-}
-
 // stateEntries bounds one `state`/`pstate` list: a key that does not match the
 // alphabet and a value that is not a scalar are dropped one by one, so one bad
 // entry does not cost the frame the rest of the table.
@@ -330,7 +317,7 @@ function stateEntries(raw: unknown): { n: string; v: string | number | boolean }
     if (!one || typeof one !== 'object') continue;
     const key = (one as Record<string, unknown>)['n'];
     if (typeof key !== 'string' || !STATE_KEY.test(key)) continue;
-    const v = stateValue((one as Record<string, unknown>)['v']);
+    const v = stateScalar((one as Record<string, unknown>)['v']);
     if (v === undefined) continue;
     out.push({ n: key, v });
   }
@@ -656,7 +643,7 @@ function scriptWrites(box: Box): MessageHandlers {
       // hold a key outside the alphabet or a value that is not a scalar.
       const key = typeof data['name'] === 'string' ? data['name'] : '';
       if (!STATE_KEY.test(key)) return;
-      const v = stateValue(data['value']);
+      const v = stateScalar(data['value']);
       if (v === undefined) return;
       if (onState) onState(key, v);
     },
@@ -665,7 +652,7 @@ function scriptWrites(box: Box): MessageHandlers {
       // it in its own table: this one never crosses a pair at all.
       const key = typeof data['name'] === 'string' ? data['name'] : '';
       if (!STATE_KEY.test(key)) return;
-      const v = stateValue(data['value']);
+      const v = stateScalar(data['value']);
       if (v === undefined) return;
       if (onPlayerState) onPlayerState(key, v);
     },
@@ -975,7 +962,7 @@ function portState(box: Box): Pick<ScriptHost, 'state' | 'playerState'> {
       if (!win) return false;
       const key = typeof name === 'string' ? name : '';
       if (!STATE_KEY.test(key)) return false;
-      const v = stateValue(value);
+      const v = stateScalar(value);
       if (v === undefined) return false;
       const msg = { k: 'state', n: key, v };
       // A value adopted while the script is still loading waits for `ready`:

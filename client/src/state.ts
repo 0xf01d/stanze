@@ -34,14 +34,10 @@ export const state = {
   freeze: false, // the outgoing camera picture is locked to one frame
   freezeTrack: null, // the still that carries that frame
   freezeCanvas: null, // the canvas behind the still, kept so it stays live
-  freezeSource: null, // a copy of the frozen picture, drawn into the canvas again
-  freezeTimer: null, // redraws the frozen canvas so late peers get a frame
-  freezeVideo: null, // hidden video on the camera, used when no look draws a frame
   micTrack: null,
   outStream: null, // what is sent to peers
   lookParked: false, // true while a hidden tab sends the raw camera
   // Face effect knobs, each a percent of a face measure, so they hold near and far from the camera.
-  cust: { ...CUST_DEFAULTS },
   audioCtx: null, // the microphone graph
   mixer: null,
   micGain: null,
@@ -49,35 +45,21 @@ export const state = {
   micAnalyser: null, // tap on the microphone input, for the stats level
   meterPeak: 0, // decaying peak, so one tick per second can see a word
   denoise: null,
-  denoiseFeId: 0, // worker lane of the microphone filter when FastEnhancer owns it
   denoiseOn: false,
-  feStats: new Map<number, { frames: number; dropped: number; ms: number }>(),
-  gtStats: new Map<string, { dir: string; frames: number; ms: number; starved: number }>(),
-  gtSeq: 0, // ids of the GTCRN nodes, so their counters can be told apart
   denoiseEngine: 'off', // the filter on the microphone now, 'off' on the raw path
-  noiseWasm: null, // one fetch of the noise model, shared by every node
-  feWorker: null, // the worker that holds FastEnhancer, shared by every stream
-  feSeq: 0, // lane ids of the streams that attach to that worker
   playCtx: null, // the remote audio graph, so a peer can go over 100%
   screen: null, // display stream while sharing
-  screenSource: null,
   screenTile: null, // own screen tile while sharing
   mic: false, // live in this call, and the stored choice
   cam: false,
   deaf: false, // this browser plays no sound and sends no microphone
-  micBeforeDeaf: false, // the microphone state to restore when deaf mode ends
-  micAway: false, // the tab mute is in force, and the return turns it back on
   muteOnHidden: true, // a hidden tab mutes the microphone, unless the guest says no
-  camBeforeDeaf: false, // the camera state to restore when deaf mode ends
   camId: '', // deviceId of the chosen camera, '' = the system device
   micId: '', // the same for the microphone
-  devCams: [], // last enumerateDevices() video inputs
-  devMics: [], // last enumerateDevices() audio inputs
   path: 'auto',
   quality: '1280x720@30',
   shareQuality: '1920x1080@30', // the screen has its own quality step
   perf: 0, // performance step, 0 = full quality (the default)
-  sounds: true, // the room's event cues and the lost connection chime
   statsBytes: false, // the stats panel reads its rates in kibibytes and mebibytes
   waitingRoom: false, // the room switch an admin sets
   waiting: false, // this guest is held outside until a member lets it in
@@ -97,49 +79,33 @@ export const state = {
   maskPlace: 'none', // what placed the mask on the last painted frame: none, box, mesh
   lookPipe: null, // the canvas pipeline while a look or a mask is on
   lookOut: null, // the canvas video track that peers receive
-  lookSrc: null, // the camera track the running pipeline was built from
   lookGrace: 0, // when the kept look pipeline goes off, 0 = no grace running
   lookGraceMs: 120000, // how long that grace lasts, for a test to shorten
   lookSwaps: 0, // sender track swaps made by lookPublish, for a test
-  lookTimer: null, // the timer that ends that grace
   noiseWanted: true, // the microphone filter is on
   noiseEngine: 'gtcrn', // the model that filter uses, the incoming side is not touched
   leaving: false,
-  entering: false, // a join is loading; a second submit is refused
-  reconnectTimer: null,
   reconnectDelay: 500,
   fatal: '',
-  statsTimer: null,
-  statsBusy: false,
   notice: '', // the text on the status line now, so a later step can tell whose it is
-  statHist: [], // one sample a second, for the graph in the stats panel
   // The moment of the join and the timer that paints it are the call clock's
   // own fields (clock.ts `CallClock`), not page state: one owner, one writer.
   sfxCtx: null,
   sfxSource: null,
-  lostSource: null, // the loop that plays while the socket is down
-  lostGain: null,
-  lostWanted: false,
-  speakTimer: null, // the green light on each tile while a person talks
-  ownSpoke: null,
   spotlight: '', // peer id or 'self' while one guest holds the large area
 
   // Sealed state for one join: the worker, the identity and the counters die with it.
-  wasmOk: false, // /pq.wasm loaded and the self test passed once
   wasmTest: null, // the result of that self test, for the stats panel
   identity: null, // our per-call key bundle, wiped in leave
   idKey: null, // our long-term Ed25519 identity; a WebCrypto one lives for this page only
   device: '', // kept, page (per-page WebCrypto key), fresh (a record would not reopen) or session (nothing kept)
   sid: '', // session id of this call, public, never a secret
   w: '', // SPAKE2 scalar of the room passphrase, never sent
-  wGen: 0, // the generation of the derivation in flight, so the newest one wins
   gate: { v: null, n: 0 }, // the room passphrase the members hold now, with a counter
   auth: { n: -1, admins: [], by: '', sig: '' }, // the signed role claim this page holds
   root: '', // the identity fingerprint that roots this room, '' while it is unknown
   authTimer: null, // the one timer that seeds step 0 on the page that made the room
-  warmed: false, // the module is loaded and the room key derived
   passTries: 0, // passphrase guesses this browser has spent in this room, kept across loads
-  passRecorded: 0, // the tries this page has already stored, so a write is skipped when nothing rose
   passRefusals: 0, // pairs closed for exceeding that budget
   seqGaps: 0, // sealed frames that arrived with a gap in their counter
   wait: { on: false, n: 0 }, // the sealed waiting-room switch, with a counter
@@ -150,7 +116,6 @@ export const state = {
   identityFailures: 0, // a peer that sent no identity or could not prove one
   worker: null, // /e2e-transform.js, one per sealed call
   keyWait: new Map(), // pair -> {gen, resolve}, waiting for the worker to import keys
-  keyGen: 0, // one rising number for every key agreement on the page
   frames: {} as Record<string, { pair?: string; dir?: string; ok?: number; fail?: number }>, // pair|dir|kind -> last counter message of the worker
   encryptFrames: 0,
   decryptFrames: 0,
@@ -166,9 +131,6 @@ export const state = {
   fileChunksRecv: 0,
   fileRefused: 0,
   fileCancelled: 0,
-  files: new Map(), // transfer id -> offer this guest sent
-  filesIn: new Map(), // peer id and transfer id -> offer this guest received
-  fileLinks: new Set<string>(), // blob urls handed to the guest, revoked on leave
   confirmFailures: 0,
   workerErrors: [], // a red row in the stats panel
   sealFault: '', // why this browser can not seal media

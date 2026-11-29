@@ -4,6 +4,14 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  entering: false, // a join is loading; a second submit is refused
+  warmed: false, // the module is loaded and the room key derived
+};
+import { up } from './hooks.js';
 import { say, setAdmins, stopQuietly, stopTracks } from './util.js';
 import { load, store } from './prefs.js';
 import { ROOM_RE } from './config.js';
@@ -20,7 +28,6 @@ import {
   stopSpeaking,
   updateButtons,
 } from './audio.js';
-import { cancelReconnect, connectWS, dropPeers } from './signaling.js';
 import { fileClearAll } from './files.js';
 import { ensureSfx, preloadSfx, sfxCache, stopLost } from './sfx.js';
 import { clearStatsPanel, stopStats } from './stats.js';
@@ -172,8 +179,8 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
   worldStart = start || '';
   // A second submit while the first join is still loading would start the room
   // twice and leave the first pass holding a worker nobody owns any more.
-  if (state.entering || state.ws) return;
-  state.entering = true;
+  if (own.entering || state.ws) return;
+  own.entering = true;
   try {
     // The kind of the room this page is leaving goes with it, and the kind of
     // this one is asked for here and answered by the server. Nothing about a
@@ -186,7 +193,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     noteRoomMaking(room, mode);
     ensureSfx();
     preloadSfx();
-    cancelReconnect();
+    up.signaling.cancelReconnect();
     // The lobby that asked for this room may still sit in the reconnect tail
     // of the previous socket, whose pad keeps ticking.
     stopLost();
@@ -242,7 +249,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
       paintGate();
       // The module is warm by now, so the pacing of the passphrase exchanges has
       // a real clock to answer: see deriveRoomW and handshake.ts.
-      state.warmed = true;
+      own.warmed = true;
       // A room with no root in its id may have one recorded by the page that
       // opened it (boot.ts adoptThisRoot). Read it before the socket opens, so
       // the claim rule of step 0 already knows whose room this is.
@@ -306,7 +313,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
         updateButtons();
         say(state.sealFault + '; you joined without microphone and camera');
       }
-      connectWS();
+      up.signaling.connectWS();
       // The world loads beside the mesh: it is a map over HTTP, and a room
       // without one keeps the call grid. A door that named a start area lands
       // the guest there instead of on the map's own spawn. This is the join of the
@@ -324,13 +331,13 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
           (err && (err as Error).message ? (err as Error).message : String(err)),
       );
     } finally {
-      state.entering = false;
+      own.entering = false;
       const button = $('enter-btn');
       if (button) button.disabled = false;
     }
   } catch (err) {
     // The guard clears on every way out of the outer try.
-    state.entering = false;
+    own.entering = false;
     throw err;
   }
 }
@@ -354,7 +361,7 @@ setWorldLeave(leaveFor);
 export function leave(message) {
   const was = state.room;
   state.leaving = true;
-  cancelReconnect();
+  up.signaling.cancelReconnect();
   if (state.ws) {
     const ws = state.ws;
     state.ws = null;
@@ -373,7 +380,7 @@ export function leave(message) {
       state.screenTile = null;
     }
   }
-  dropPeers();
+  up.signaling.dropPeers();
   // The worker holds the pair keys and dies with the call; the wasm and the
   // long-term identity stay, only the per-call secrets are zeroed.
   if (state.worker) {
@@ -382,7 +389,7 @@ export function leave(message) {
   }
   wipeIdentity();
   state.w = '';
-  state.warmed = false;
+  own.warmed = false;
   state.root = '';
   // passTries is not cleared here: the tries are this browser's in this room and
   // they outlive the call, so a leave and a rejoin of the same room continue the

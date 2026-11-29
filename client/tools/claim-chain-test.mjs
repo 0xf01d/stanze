@@ -227,9 +227,9 @@ function adopt(peer, obj) {
     const blob = sealedLen(ladderOf(frame, PAD_BUCKETS).padded);
     return Math.max(big, blob);
   }, 0);
-  check('the relay frame stays inside the relay bound', widest <= gate.ENC_MAX, {
+  check('the relay frame stays inside the relay bound', widest <= sealed.ENC_MAX, {
     widest,
-    bound: gate.ENC_MAX,
+    bound: sealed.ENC_MAX,
   });
   void joiner;
 }

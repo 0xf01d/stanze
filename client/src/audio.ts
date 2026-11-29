@@ -4,12 +4,25 @@
 */
 
 import { $ } from './dom.js';
+import { up } from './hooks.js';
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  denoiseFeId: 0, // worker lane of the microphone filter when FastEnhancer owns it
+  feStats: new Map<number, { frames: number; dropped: number; ms: number }>(),
+  gtStats: new Map<string, { dir: string; frames: number; ms: number; starved: number }>(),
+  gtSeq: 0, // ids of the GTCRN nodes, so their counters can be told apart
+  noiseWasm: null, // one fetch of the noise model, shared by every node
+  feWorker: null, // the worker that holds FastEnhancer, shared by every stream
+  feSeq: 0, // lane ids of the streams that attach to that worker
+  speakTimer: null, // the green light on each tile while a person talks
+  ownSpoke: null,
+};
 import { detachMedia, disconnectQuietly, isAdmin, say } from './util.js';
 import { layoutStage, ownTile, rowOf } from './tiles.js';
 import { applyFlags, applyGain } from './volume.js';
-import { refreshSelf } from './devices.js';
-import { sealedSend } from './gate.js';
 import { forEachReachable, reachable } from './sealed.js';
 import { statusLive, statusMark } from './status.js';
 import { scriptURL } from './trust.js';
@@ -69,9 +82,9 @@ export function speakTick() {
   // The peak falls slowly, so one stats tick can still see a word.
   const level = analyserLevel(state.micAnalyser);
   state.meterPeak = Math.max(level, state.meterPeak * 0.9);
-  if (own && state.ownSpoke) {
+  if (own && own.ownSpoke) {
     // A muted microphone sends silence, so the guest is not shown as talking.
-    paintSpeaking(own, state.mic ? level : 0, state.ownSpoke);
+    paintSpeaking(own, state.mic ? level : 0, own.ownSpoke);
   }
   // A word spoken is a person in front of the page, so the idle clock is reset
   // by it the same way a step resets it. A microphone that is off measures
@@ -91,15 +104,15 @@ export function speakTick() {
 }
 
 export function startSpeaking() {
-  if (state.speakTimer) return;
-  state.ownSpoke = { last: 0 };
-  state.speakTimer = setInterval(speakTick, SPEAK_MS);
+  if (own.speakTimer) return;
+  own.ownSpoke = { last: 0 };
+  own.speakTimer = setInterval(speakTick, SPEAK_MS);
 }
 
 export function stopSpeaking() {
-  if (state.speakTimer) clearInterval(state.speakTimer);
-  state.speakTimer = null;
-  state.ownSpoke = null;
+  if (own.speakTimer) clearInterval(own.speakTimer);
+  own.speakTimer = null;
+  own.ownSpoke = null;
 }
 
 // micLevelCells splits the own input into the three columns of the microphone
@@ -118,16 +131,16 @@ export function micLevelCells(peak) {
 // noiseWasm fetches the model once; every processor builds its module from the
 // same copy.
 export function noiseWasm() {
-  if (!state.noiseWasm) {
-    state.noiseWasm = fetch('/gtcrn.wasm').then((res) => {
+  if (!own.noiseWasm) {
+    own.noiseWasm = fetch('/gtcrn.wasm').then((res) => {
       if (!res.ok) throw new Error('gtcrn.wasm ' + res.status);
       return res.arrayBuffer();
     });
   }
-  return state.noiseWasm;
+  return own.noiseWasm;
 }
 
-// gtIds ties a GTCRN node to its row in state.gtStats, because the node is a
+// gtIds ties a GTCRN node to its row in own.gtStats, because the node is a
 // graph object and the counters are keyed by a small string.
 const gtIds = new WeakMap();
 
@@ -149,11 +162,11 @@ async function makeDenoiseNode(ctx, dir) {
   });
   // One row per node: the microphone and every filtered peer own a model, and
   // the counters of a node that stops are dropped with it.
-  const id = 'g' + ++state.gtSeq;
+  const id = 'g' + ++own.gtSeq;
   node.port.onmessage = (event) => {
     const msg = event.data || {};
     if (msg.ev !== 'stats') return;
-    state.gtStats.set(id, {
+    own.gtStats.set(id, {
       dir,
       frames: Number(msg.frames) || 0,
       ms: Number(msg.ms) || 0,
@@ -162,8 +175,8 @@ async function makeDenoiseNode(ctx, dir) {
     paintFilterNote();
   };
   gtIds.set(node, id);
-  node.addEventListener('processorerror', () => state.gtStats.delete(id));
-  state.gtStats.set(id, { dir, frames: 0, ms: 0, starved: 0 });
+  node.addEventListener('processorerror', () => own.gtStats.delete(id));
+  own.gtStats.set(id, { dir, frames: 0, ms: 0, starved: 0 });
   return node;
 }
 
@@ -184,13 +197,13 @@ export function prefetchNoise() {
 // that uses it hands over its own node port, so the model is fetched and built
 // once, and every stream keeps its own state in the worker.
 function feWorker() {
-  if (!state.feWorker) {
-    state.feWorker = new Worker(scriptURL('/fastenhancer-worker.js'));
-    state.feWorker.onmessage = (event) => {
+  if (!own.feWorker) {
+    own.feWorker = new Worker(scriptURL('/fastenhancer-worker.js'));
+    own.feWorker.onmessage = (event) => {
       const msg = event.data || {};
       if (msg.ev === 'error') say('the noise filter stopped: ' + String(msg.text || 'unknown'));
       else if (msg.ev === 'stats') {
-        state.feStats.set(Number(msg.id) || 0, {
+        own.feStats.set(Number(msg.id) || 0, {
           frames: Number(msg.frames) || 0,
           dropped: Number(msg.dropped) || 0,
           ms: Number(msg.ms) || 0,
@@ -200,9 +213,9 @@ function feWorker() {
     };
     // The streams ask for the model at call start, so the load does not land on
     // the first frame of the first talker.
-    state.feWorker.postMessage({ ev: 'warm' });
+    own.feWorker.postMessage({ ev: 'warm' });
   }
-  return state.feWorker;
+  return own.feWorker;
 }
 
 // feDrops sums the counter every worker lane sends: frames it filtered and
@@ -210,7 +223,7 @@ function feWorker() {
 export function feDrops() {
   let frames = 0;
   let dropped = 0;
-  for (const s of state.feStats.values()) {
+  for (const s of own.feStats.values()) {
     frames += s.frames;
     dropped += s.dropped;
   }
@@ -234,12 +247,12 @@ export function paintFilterNote() {
   if (out) {
     if (!state.denoiseOn) out.textContent = 'off';
     else if (state.denoiseEngine === 'gtcrn') {
-      const g = state.gtStats.get('out');
+      const g = own.gtStats.get('out');
       out.textContent = g
         ? noteLine('GTCRN', g.frames, g.ms, g.starved / 768)
         : 'GTCRN, warming up';
     } else {
-      const f = state.feStats.get(state.denoiseFeId);
+      const f = own.feStats.get(own.denoiseFeId);
       out.textContent = f
         ? noteLine('FastEnhancer', f.frames, f.ms, f.dropped)
         : 'FastEnhancer, warming up';
@@ -250,15 +263,15 @@ export function paintFilterNote() {
       ms = 0,
       dropped = 0,
       engines = 0;
-    for (const g of state.gtStats.values()) {
+    for (const g of own.gtStats.values()) {
       if (g.dir !== 'in') continue;
       frames += g.frames;
       ms += g.ms;
       dropped += g.starved / 768;
       engines++;
     }
-    for (const [id, f] of state.feStats) {
-      if (id === state.denoiseFeId) continue;
+    for (const [id, f] of own.feStats) {
+      if (id === own.denoiseFeId) continue;
       frames += f.frames;
       ms += f.ms;
       dropped += f.dropped;
@@ -283,7 +296,7 @@ async function makeFastEnhancerNode(ctx) {
     channelCount: 1,
     channelCountMode: 'explicit',
   });
-  const id = ++state.feSeq;
+  const id = ++own.feSeq;
   feWorker().postMessage({ ev: 'attach', id, port: node.port }, [node.port]);
   return { node, id };
 }
@@ -294,12 +307,12 @@ function dropMicFilter() {
   if (state.denoise) {
     disconnectQuietly(state.denoise);
     const id = gtIds.get(state.denoise);
-    if (id) state.gtStats.delete(id);
+    if (id) own.gtStats.delete(id);
   }
-  if (state.denoiseFeId) {
-    feWorker().postMessage({ ev: 'detach', id: state.denoiseFeId });
-    state.feStats.delete(state.denoiseFeId);
-    state.denoiseFeId = 0;
+  if (own.denoiseFeId) {
+    feWorker().postMessage({ ev: 'detach', id: own.denoiseFeId });
+    own.feStats.delete(own.denoiseFeId);
+    own.denoiseFeId = 0;
   }
   state.denoise = null;
   state.denoiseEngine = 'off';
@@ -328,7 +341,7 @@ export async function setNoise(on, engine = state.noiseEngine) {
         // is transferred, so no sample passes through the page.
         const { node, id } = await makeFastEnhancerNode(state.audioCtx);
         state.denoise = node;
-        state.denoiseFeId = id;
+        own.denoiseFeId = id;
       }
       state.denoise.connect(state.micGain);
       state.denoiseEngine = want;
@@ -522,12 +535,12 @@ export async function setPeerNoise(peer, on, engine = 'fastenhancer') {
   if (peer.inDenoise) {
     disconnectQuietly(peer.inDenoise);
     const id = gtIds.get(peer.inDenoise);
-    if (id) state.gtStats.delete(id);
+    if (id) own.gtStats.delete(id);
     peer.inDenoise = null;
   }
   if (peer.feId) {
     feWorker().postMessage({ ev: 'detach', id: peer.feId });
-    state.feStats.delete(peer.feId);
+    own.feStats.delete(peer.feId);
     peer.feId = 0;
   }
   if (want === 'off') {
@@ -589,9 +602,9 @@ function stateFrame(peer) {
 // share changed. Every guest gets its own sealed copy, and the own tile is
 // painted here, because no server echoes the flags back.
 export function sendState() {
-  refreshSelf();
+  up.audio.refreshSelf();
   if (!state.self || state.leaving) return;
-  forEachReachable(state.peers, (peer) => sealedSend(peer, stateFrame(peer)));
+  forEachReachable(state.peers, (peer) => up.audio.sealedSend(peer, stateFrame(peer)));
 }
 
 // sealedSendState hands the current flags to one pair that has just proved the
@@ -599,7 +612,7 @@ export function sendState() {
 // room holds out waits for admitPeer's sendState instead.
 export function sealedSendState(peer) {
   if (!reachable(peer)) return;
-  sealedSend(peer, stateFrame(peer));
+  up.audio.sealedSend(peer, stateFrame(peer));
 }
 
 // setHand raises or lowers the own hand and tells the room. The raise time is
@@ -676,7 +689,7 @@ export function paintHandQueue() {
 // can still clear a queue that nobody follows.
 function askLower(id) {
   const peer = state.peers.get(id);
-  if (peer) sealedSend(peer, { k: 'lower' });
+  if (peer) up.audio.sealedSend(peer, { k: 'lower' });
 }
 
 // setCtrl writes the label of one toolbar button and its pressed state. The

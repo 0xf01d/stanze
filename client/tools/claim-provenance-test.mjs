@@ -365,8 +365,8 @@ function adopt(peer, obj) {
   }, 0);
   check(
     'a sliced frame stays inside the relay bound on one sealed blob',
-    worst <= gate.ENC_MAX && worst <= 96 * 1024,
-    { worst, bound: gate.ENC_MAX },
+    worst <= sealed.ENC_MAX && worst <= 96 * 1024,
+    { worst, bound: sealed.ENC_MAX },
   );
 
   // And it is adopted when the slices are assembled, from a cold page, over the

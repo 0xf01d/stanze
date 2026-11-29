@@ -3,6 +3,7 @@
 */
 
 import { state } from './state.js';
+import { up } from './hooks.js';
 import { isAdmin, say } from './util.js';
 import { layoutStage, makeTile, paintRowDeaf, rowOf } from './tiles.js';
 import { applyFlags, storedVolume, wireVolume } from './volume.js';
@@ -14,8 +15,8 @@ import { dropAudio, paintHandQueue, routeAudio } from './audio.js';
 import { FILE_LABEL, fileBindChannel, fileDropPeer } from './files.js';
 import { sealedSendOpaque, shortPeer } from './sealed.js';
 import { updatePinCount } from './identity.js';
-import { wipeKeys } from './handshake.js';
-import { heldOutside, sealedSendCand, sealedSendSdp } from './gate.js';
+import { heldOutside } from './gate.js';
+import { sealedSendCand, sealedSendSdp } from './sealed.js';
 import { markRelay } from './badge.js';
 import { worldDrop } from './roomworld.js';
 import { forgetRoute, paintPresence, routeNow } from './presence.js';
@@ -388,7 +389,7 @@ export function dropPeer(id) {
   if (peer.tile) peer.tile.remove();
   if (peer.screenTile) peer.screenTile.remove();
   // The pair secrets go with the peer, zeroed: no later join can resume them.
-  wipeKeys(peer);
+  up.peers.wipeKeys(peer);
   state.peers.delete(id);
   // A guest that shared and left without a stop flag is off the count here,
   // which is the moment the shares that are left may spend their full step.

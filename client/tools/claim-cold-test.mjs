@@ -464,8 +464,8 @@ function measure(links) {
     rows.push(['room', got]);
     check(
       'a ' + count + '-link run announces inside the relay bound',
-      !got.failed && got.widest > 0 && got.widest <= gate.ENC_MAX,
-      { links: got.links, widest: got.widest, bound: gate.ENC_MAX },
+      !got.failed && got.widest > 0 && got.widest <= sealed.ENC_MAX,
+      { links: got.links, widest: got.widest, bound: sealed.ENC_MAX },
     );
   }
   // The same count at the widest roster a link carries, which is what decides
@@ -475,12 +475,12 @@ function measure(links) {
     rows.push(['wide', got]);
     check(
       'a ' + count + '-link run at a wide roster announces inside the relay bound',
-      !got.failed && got.widest > 0 && got.widest <= gate.ENC_MAX,
-      { links: got.links, widest: got.widest, bound: gate.ENC_MAX },
+      !got.failed && got.widest > 0 && got.widest <= sealed.ENC_MAX,
+      { links: got.links, widest: got.widest, bound: sealed.ENC_MAX },
     );
   }
 
-  console.log('claim frame cost (relay bound ENC_MAX = ' + gate.ENC_MAX + ' B):');
+  console.log('claim frame cost (relay bound ENC_MAX = ' + sealed.ENC_MAX + ' B):');
   console.log('  roster  links  frames  link text  padded  sealed blob  % of bound');
   for (const [kind, got] of rows) {
     console.log(
@@ -491,7 +491,7 @@ function measure(links) {
         String(got.linkText + ' B').padStart(11) +
         String(got.padded + ' B').padStart(8) +
         String(got.widest.toLocaleString('en-US') + ' B').padStart(13) +
-        ((100 * got.widest) / gate.ENC_MAX).toFixed(1).padStart(12) +
+        ((100 * got.widest) / sealed.ENC_MAX).toFixed(1).padStart(12) +
         '%',
     );
   }
@@ -503,7 +503,7 @@ function measure(links) {
     one: one.widest,
     six: six.widest,
     wide6: wide6.widest,
-    bound: gate.ENC_MAX,
+    bound: sealed.ENC_MAX,
   });
 }
 

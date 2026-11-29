@@ -1,0 +1,83 @@
+/*
+ The one place a page joins its modules.
+
+ `hooks.ts` declares a slot for every call a module needs to make upwards, and
+ leaves them empty. This file is the only thing that fills them: it imports the
+ modules that own the real functions and puts each one in its slot. `boot.ts`
+ calls `wirePage()` once, before anything else runs, and a test that drives the
+ modules without the page calls the same function.
+
+ That is why the import graph points one way. A module below asks a slot; the
+ binding is here, above everything; nothing below ever learns where a function
+ really lives. Before this file existed the same twenty bindings were twenty
+ pairs of imports that had to point both ways at once.
+
+ Nothing here runs at import time: an assignment of a function is not a call, so
+ this file is a list, and its order means nothing.
+*/
+
+import { up } from './hooks.js';
+import { refreshSelf, attach as devicesAttach, paintSelfCam } from './devices.js';
+import { handPlace, updateButtons } from './audio.js';
+import { isRouted } from './presence.js';
+import { paintWaiting, hostMenu, wireDots, wireAdmit, admitPeer, markAdmins } from './host.js';
+import { ownTile } from './tiles.js';
+import { lookRestart, lookStop, lookTrack } from './look.js';
+import { paintState, refreshCodeCard, sealedSetE2E } from './gate.js';
+import { sealedSend } from './sealed.js';
+import { sealedRestart, wipeKeys } from './handshake.js';
+import { dropPeer } from './peers.js';
+import { leave } from './room.js';
+import { cancelReconnect, connectWS, dropPeers } from './signaling.js';
+
+let done = false;
+
+// wirePage fills every slot. It is idempotent: a second call changes nothing, so
+// a test that calls it after the page did costs one comparison.
+export function wirePage(): void {
+  if (done) return;
+  done = true;
+
+  up.audio.refreshSelf = refreshSelf;
+  up.audio.sealedSend = sealedSend;
+
+  up.tiles.updateButtons = updateButtons;
+
+  up.volume.handPlace = handPlace;
+  up.volume.isRouted = isRouted;
+
+  up.devices.paintWaiting = paintWaiting;
+  up.devices.attach = devicesAttach;
+  up.devices.paintSelfCam = paintSelfCam;
+  up.devices.lookRestart = lookRestart;
+  up.devices.lookStop = lookStop;
+  up.devices.lookTrack = lookTrack;
+
+  up.look.attach = devicesAttach;
+  up.look.paintSelfCam = paintSelfCam;
+
+  up.screen.attach = devicesAttach;
+
+  up.sealed.sealedSetE2E = sealedSetE2E;
+
+  up.host.admitPeer = admitPeer;
+  up.host.hostMenu = hostMenu;
+  up.host.markAdmins = markAdmins;
+  up.host.paintWaiting = paintWaiting;
+  up.host.ownTile = ownTile;
+  up.host.wireAdmit = wireAdmit;
+  up.host.wireDots = wireDots;
+
+  up.identity.paintState = paintState;
+  up.identity.refreshCodeCard = refreshCodeCard;
+  up.identity.sealedRestart = sealedRestart;
+
+  up.peers.dropPeer = dropPeer;
+  up.peers.wipeKeys = wipeKeys;
+
+  up.room.leave = leave;
+
+  up.signaling.cancelReconnect = cancelReconnect;
+  up.signaling.connectWS = connectWS;
+  up.signaling.dropPeers = dropPeers;
+}

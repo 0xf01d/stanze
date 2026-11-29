@@ -3,6 +3,7 @@
 */
 
 import { $ } from './dom.js';
+import { up } from './hooks.js';
 import { state } from './state.js';
 import { rowOf } from './tiles.js';
 import {
@@ -15,8 +16,6 @@ import {
   sealedPairNames,
   peerName,
 } from './sealed.js';
-import { sealedRestart } from './handshake.js';
-import { paintState, refreshCodeCard } from './gate.js';
 
 // ------------------------------------------------------------- identity and pins
 //
@@ -711,7 +710,7 @@ export function resetDevice(peer, label) {
   const state_ = pinPeer(peer, name);
   // A pair closed for a changed identity gets one more handshake, once the guest
   // has said the other device was reset.
-  if (!peer.proven) sealedRestart(peer, true);
+  if (!peer.proven) up.identity.sealedRestart(peer, true);
   return state_;
 }
 
@@ -749,8 +748,8 @@ export function updatePinCount() {
 
 export function paintPin(peer) {
   updatePinCount();
-  paintState(peer);
-  for (const host of [peer.tile, rowOf.get(peer.tile)]) refreshCodeCard(host, peer);
+  up.identity.paintState(peer);
+  for (const host of [peer.tile, rowOf.get(peer.tile)]) up.identity.refreshCodeCard(host, peer);
   const chip = peer.tile ? peer.tile.querySelector('.pin') : null;
   if (!chip) return;
   const what = pinState(peer);

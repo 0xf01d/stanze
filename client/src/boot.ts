@@ -86,7 +86,8 @@ import { paintGate, passBudgetLoad, setGate } from './handshake.js';
 import { pqSelfTest, preloadSealed } from './wasm.js';
 import { asrStats, initAsr } from './asr.js';
 import { initLobbyWindow } from './lobby.js';
-import { renameSelf, sealedSend, sendSealedChat, setWaitingRoom } from './gate.js';
+import { renameSelf, sendSealedChat, setWaitingRoom } from './gate.js';
+import { sealedSend } from './sealed.js';
 import {
   sideLeave,
   sideMembers,
@@ -99,6 +100,7 @@ import {
 } from './whisper.js';
 import { runLab } from './lab.js';
 import { water } from './water.js';
+import { wirePage } from './wire.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook } from './roomworld.js';
 import { ROOM_MODE_DEFAULT, requestRoomMode, roomMode } from './roommode.js';
@@ -1169,6 +1171,8 @@ function wireCallBar() {
 }
 
 function init() {
+  // The one place the modules are joined, before anything else runs.
+  wirePage();
   restorePrefs();
   wireJoinCard();
   wireSwitches();

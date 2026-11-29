@@ -114,7 +114,7 @@ function page(room) {
   state.room = room;
   state.w = 'room-scalar';
   state.passTries = 0;
-  state.passRecorded = 0;
+  handshake.own.passRecorded = 0;
   state.passRefusals = 0;
   state.passLast = 0;
   state.peers.clear();
@@ -169,7 +169,7 @@ function prove(id) {
   await settle();
   check('the proof was accepted', state.passTries === 0, state.passTries);
   check('a room whose proof passed stores no counter', db.row(room) === undefined, db.rows('budget'));
-  check('the stored counter of a fresh room is zero', state.passRecorded === 0, state.passRecorded);
+  check('the stored counter of a fresh room is zero', handshake.own.passRecorded === 0, handshake.own.passRecorded);
 }
 
 // ---- the budget is spent, stored, and resumed by the next load

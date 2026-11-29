@@ -3,6 +3,12 @@
 */
 
 import { state } from './state.js';
+
+// The state only this module owns: `state` is the page's, and these
+// are not shared with any other module.
+const own = {
+  reconnectTimer: null,
+};
 import { say, setAdmins } from './util.js';
 import { send, wsURL } from './menu.js';
 import { markAdmins, paintWaiting, updateCount } from './host.js';
@@ -36,18 +42,18 @@ export function dropPeers() {
 // camera and the microphone stay open across a reconnect, so a short network
 // drop does not need a click from the user.
 function scheduleReconnect() {
-  if (state.leaving || state.fatal || state.reconnectTimer) return;
+  if (state.leaving || state.fatal || own.reconnectTimer) return;
   const delay = state.reconnectDelay;
   state.reconnectDelay = Math.min(state.reconnectDelay * 2, 10000);
-  state.reconnectTimer = setTimeout(() => {
-    state.reconnectTimer = null;
+  own.reconnectTimer = setTimeout(() => {
+    own.reconnectTimer = null;
     if (!state.leaving && !state.fatal) connectWS();
   }, delay);
 }
 
 export function cancelReconnect() {
-  if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
-  state.reconnectTimer = null;
+  if (own.reconnectTimer) clearTimeout(own.reconnectTimer);
+  own.reconnectTimer = null;
   state.reconnectDelay = 500;
 }
 
