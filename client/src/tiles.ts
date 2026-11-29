@@ -94,12 +94,15 @@ export function paintStatus(tile, word, idle) {
   if (!tile) return;
   const row = rowOf.get(tile);
   // The tile and the row carry the marks under different class names: the tile
-  // is a picture at the width of a tag, the row is a line of the rail.
+  // is a picture at the width of a tag, the row is a line of the rail. The host
+  // itself carries the word too, which is what CSS selects on.
   for (const [host, chipSel, dotSel] of [
     [tile, '.status-word', '.status-idle'],
     [row, '.row-status-word', '.row-status-idle'],
   ]) {
     if (!host) continue;
+    if (word) host.dataset.status = word;
+    else delete host.dataset.status;
     const chip = host.querySelector(chipSel);
     if (chip) {
       chip.textContent = word || '';
@@ -109,12 +112,6 @@ export function paintStatus(tile, word, idle) {
     }
     const dot = host.querySelector(dotSel);
     if (dot) dot.hidden = !!word || !idle;
-  }
-  if (word) tile.dataset.status = word;
-  else delete tile.dataset.status;
-  if (row) {
-    if (word) row.dataset.status = word;
-    else delete row.dataset.status;
   }
 }
 
