@@ -267,7 +267,9 @@ function claimFrames() {
   const base = Object.assign({ k: 'claim' }, top);
   const slices = claimSlices(claimFor(top));
   if (!slices.length) return [base];
-  return slices.map((slice, ci) => Object.assign({}, base, { cn: top.n, ci, ct: slices.length, c: slice }));
+  return slices.map((slice, ci) =>
+    Object.assign({}, base, { cn: top.n, ci, ct: slices.length, c: slice }),
+  );
 }
 
 // announceClaim sends the claim this page holds on one pair. The pair must have
@@ -312,7 +314,14 @@ export async function issueClaim(n, admins) {
   // all, so chainNext answers nothing for it and the step travels alone.
   const link =
     claim.pub && claim.fps.length
-      ? linkOf({ n: claim.n, admins: claim.admins, fps: claim.fps, by: claim.by, sig: claim.sig, pub: claim.pub })
+      ? linkOf({
+          n: claim.n,
+          admins: claim.admins,
+          fps: claim.fps,
+          by: claim.by,
+          sig: claim.sig,
+          pub: claim.pub,
+        })
       : null;
   const chain = link ? claimNext(link) : [];
   if (!chain.length) return false;
@@ -386,7 +395,9 @@ function claimOf(peer, obj) {
   if (typeof obj.sig !== 'string' || !obj.sig) return null;
   // The signed text names the signer too, so a signature made over another
   // step cannot be lifted into this one.
-  if (!botVerify(peer.pub.id, legacyText(state.room, claimRoot(), top.n, top.admins, top.by), obj.sig))
+  if (
+    !botVerify(peer.pub.id, legacyText(state.room, claimRoot(), top.n, top.admins, top.by), obj.sig)
+  )
     return null;
   return { top, chained: false, raw: null };
 }
@@ -520,17 +531,23 @@ function chainBuffer(peer, top, ct) {
 // checks the chain, then who may adopt the step on top of it, then takes it. A
 // page that already holds a step must find its own step inside the chain: a
 // chain from a different history proves nothing about this one.
+//
+// A page that holds nothing needs no other credential, and that is the whole
+// point of the change: the walk starts at the fingerprint the room id names, so
+// whoever relays the frame, the room itself is what vouched for the step. Being
+// the root was never the rule for adopting; it was the only thing a single step
+// could be checked against, and a chain replaces it.
 function adoptedChain(peer, top, raw) {
   const red = state.auth.n < 0 ? { n: -1, admins: [], by: '', sig: '' } : state.auth;
   const proof = claimProof(raw, claimWalk(), top, red);
   if (!proof) return;
-  if (state.auth.n < 0) {
-    if (!isRootOwner(rootFingerprint(state.room))) return;
-  } else if (!isAdmin(peer.id) && peer.id !== top.by) {
-    // The step is checkable from the chain alone, so this is not the old "the
-    // sender must be its signer" rule: a page may relay a step another admin
-    // signed. It is still only a page this room made an admin that may move the
-    // list forward, so an ordinary guest can not hand the room a chain it made.
+  // A page that already holds a step only moves forward on the word of a page
+  // this room made an admin. A cold page is judged by its chain alone, because it
+  // has no list yet to say who is one.
+  if (state.auth.n >= 0 && !isAdmin(peer.id) && peer.id !== top.by) {
+    // Not the old "the sender must be its signer" rule: a page may relay a step
+    // another admin signed. It is still only a page the room made an admin that
+    // moves the list forward, so an ordinary guest can not hand it a chain.
     return;
   }
   adoptClaim(proof.claim, proof.chain);

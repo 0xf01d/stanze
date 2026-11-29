@@ -35,11 +35,15 @@ import { legalPeerId } from './config.js';
 // SLICE_BYTES is the plaintext budget of one claim frame. A frame is sealed and
 // then padded to the bucket below it, so this is the number that decides the
 // encoded size; claim-provenance-test.mjs measures the real frame against the
-// relay's bound (`ENC_MAX`, 96 KiB of base64) and asserts it fits. The chain is
-// cut into slices of at most this much, contiguously and oldest first, because a
-// long-lived room accumulates steps and a chain that did not fit would either
-// be dropped (a cold joiner back at n = -1) or desync the pair's counter.
-export const SLICE_BYTES = 24 * 1024;
+// relay's bound (`ENC_MAX`, 96 KiB of base64) and asserts it fits.
+//
+// 12 KiB is chosen from the relay's own arithmetic rather than guessed: a 12 KiB
+// plaintext pads to 16 KiB, AES-GCM adds 28 bytes, and base64 of that is about
+// 21.9 KiB -- a fifth of ENC_MAX, which leaves the rest of the frame (the step
+// repeated on top, the counters) and a whole slice of slack. At the longest
+// legal roster a link is ~2.1 KiB, so a slice still carries five of them, and at
+// a two-admin step it carries the 32-link cap instead.
+export const SLICE_BYTES = 12 * 1024;
 
 // CHAIN_SLICE is the most links one slice carries, whatever their size, so the
 // per-slice work stays small even when every link names a short roster.
@@ -52,16 +56,36 @@ export const CHAIN_SLICE = 32;
 export const CHAIN_STEPS = 128;
 
 // CHAIN_SLICES is the most slices one claim may be spread over, which is what
-// bounds the assembly buffer a single peer can open here.
-export const CHAIN_SLICES = 8;
+// bounds the assembly buffer a single peer can open here. It is derived from the
+// two caps above rather than picked: 128 steps at 32 links a slice is four
+// slices at best, and at the longest roster five links a slice is 26, so 32
+// leaves room for a roster-heavy room without ever being the limit that hides a
+// chain. A chain that really would need more than 32 slices is longer than
+// CHAIN_STEPS and refused as too long, which is a stated limit and not a silent
+// truncation.
+export const CHAIN_SLICES = 32;
 
 // FW_FP is the shape of an identity fingerprint: 100 bits of the identity hash
-// in base32, five groups of four, which is what the room id carries too.
-const FW_FP = /^[a-z2-7]{4}(-[a-z2-7]{4}){4}$/;
+// in base32, five groups of four, which is what the room id carries too. It is
+// checked one character at a time rather than with a nested quantifier, which
+// the security lint reads (rightly) as a possible backtracking hole.
+const FP_CHAR = 'abcdefghijklmnopqrstuvwxyz234567';
+
+function fpShapeOne(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length !== 24) return false;
+  for (let i = 0; i < 24; i++) {
+    const ch = value[i];
+    if ((i + 1) % 5 === 0 ? ch !== '-' : !FP_CHAR.includes(ch)) return false;
+  }
+  return true;
+}
 
 // B64 is the shape of one base64 field: a public key is 32 bytes, a signature
-// 64, and neither is ever a free string.
-const B64 = /^[A-Za-z0-9+/]{16,200}={0,2}$/;
+// 64, and neither is ever a free string. It bounds what is remembered, not what
+// is believed: the signature check is the gate, and a field that is not a key
+// simply fails it. The cap is what keeps a relay from making this page hold a
+// megabyte it will only throw away.
+const B64 = /^[A-Za-z0-9+/=_-]{1,512}$/;
 
 // One link of the chain: a step, the key that signed it, and the fingerprints
 // that step endorses for the steps after it.
@@ -91,12 +115,6 @@ export type Top = { n: number; admins: string[]; by: string; sig: string };
 // prove it, cut at the step the page already holds.
 export type Proof = { claim: Top; chain: Link[] };
 
-// fpShapeOk answers whether one entry may stand in a fingerprint list: a
-// fingerprint, or the empty string an admin it did not know gets.
-export function fpShapeOk(fp: unknown): boolean {
-  return fp === '' || (typeof fp === 'string' && FW_FP.test(fp));
-}
-
 // linkOf is the shape of one link, checked before anything is remembered or
 // verified: the counter in bounds, a role list of peer ids, a fingerprint list
 // the same length as that list, and the signer and its key as base64. Null for
@@ -111,7 +129,8 @@ export function linkOf(obj: any): Link | null {
   if (!legalPeerId(obj.by) || !admins.includes(obj.by)) return null;
   const fps = obj.fps;
   if (!Array.isArray(fps) || fps.length !== admins.length) return null;
-  if (fps.some((fp) => !fpShapeOk(fp))) return null;
+  // A fingerprint, or the empty string an admin the signer did not know gets.
+  if (fps.some((fp) => fp !== '' && !fpShapeOne(fp))) return null;
   if (typeof obj.sig !== 'string' || !B64.test(obj.sig)) return null;
   if (typeof obj.pub !== 'string' || !B64.test(obj.pub)) return null;
   return { n, admins: admins.slice(), fps: fps.slice(), by: obj.by, sig: obj.sig, pub: obj.pub };
@@ -315,12 +334,6 @@ export function claimSlices(links: Link[]): Link[][] {
     out.push(slice);
   }
   return out;
-}
-
-// sliceBytes is the plaintext size of one slice as it travels, which is what
-// the harness measures against the frame budget.
-export function sliceBytes(slice: Link[]): number {
-  return JSON.stringify(slice).length;
 }
 
 // ------------------------------------------------------------- an assembly
