@@ -28,7 +28,7 @@ const TARGET = { lines: 700, fn: 120, complexity: 20 };
 // target has no pin at all, so a complexity-only module keeps the 700/120 file
 // and function ceilings, and a module that passes retires that one metric
 // instead of all three. 37 pins came off here. gate.ts left complexity (measured
-// 20, at target) and keeps only its line pin; scripthost.ts is 545 lines and
+// 20, at target) and keeps only its line pin; scripthost.ts is 690 lines and
 // keeps only its function pin; asr.ts, boot.ts, lab.ts and room.ts each shed a
 // metric they no longer break.
 //
@@ -66,7 +66,7 @@ const PINS = {
   'src/handshake.ts': { lines: 825 },
   'src/gate.ts': { lines: 835 },
   'src/devices.ts': { lines: 770, complexity: 30 },
-  'src/scripthost.ts': { fn: 400 },
+  'src/scripthost.ts': { fn: 60 },
   'src/tiles.ts': { complexity: 35 },
   'src/room.ts': { fn: 155, complexity: 25 },
   'src/positions.ts': { complexity: 40 },
