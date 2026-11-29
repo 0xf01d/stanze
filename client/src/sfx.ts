@@ -4,13 +4,15 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
-import { disconnectQuietly, clamp, stopQuietly } from './util.js';
+import { disconnectQuietly, clamp, say, stopQuietly } from './util.js';
 import { newAudioCtx } from './audio.js';
 
 // ---------------------------------------------------------------- sound effects
-// The one-shot cues from sfx/<name>.<ext>, decoded once into a cache. Ogg Opus
-// first, WebM Opus next, an mp3 copy last for a browser that can not decode
-// either.
+// The one-shot cues from sfx/<name>.<ext>, decoded once into a cache. Two
+// containers ship and no third: Ogg Opus first, WebM Opus next. A browser that
+// decodes neither is turned away by the lobby before a cue matters (see
+// `sealingAvailable`), so an mp3 copy was a fallback for a guest who never
+// arrived, and a third of the cue bytes were files nothing could play (#256).
 //
 // All seven are the Jitsi Meet cues, so a room sounds like the one a guest
 // knows: joining and leaving, a knock at the lobby, a hand going up, a chat
@@ -55,24 +57,32 @@ export const sfxCache = new Map();
 
 let sfxExt = '';
 
-// pickSfxExt returns the first container the browser plays: Ogg Opus, then
-// WebM Opus, then mp3.
-function pickSfxExt() {
+// SFX_TYPES is the whole set of containers a cue ships in, in the order the page
+// tries them. It is exported because the count is a promise: ten names, two
+// files each, twenty files on disk, and `client/tools/sfx-ext-test.mjs` reads
+// this table rather than a copy of it to hold that. A third entry here without
+// a third file on disk is a 404 for the whole page of cues.
+export const SFX_TYPES = [
+  ['ogg', 'audio/ogg; codecs=opus'],
+  ['webm', 'audio/webm; codecs=opus'],
+];
+
+// pickSfxExt returns the first container the browser plays: Ogg Opus, then WebM
+// Opus, and null when it decodes neither. There is no third try: the lobby
+// already refuses a browser without the transform, X25519 and a wasm worker, so
+// a page that reaches a cue decodes at least one of the two.
+function pickSfxExt(): string | null {
   if (sfxExt) return sfxExt;
   const probe = document.createElement('audio');
-  const tries = [
-    ['ogg', 'audio/ogg; codecs=opus'],
-    ['webm', 'audio/webm; codecs=opus'],
-    ['mp3', 'audio/mpeg'],
-  ];
-  for (const [ext, type] of tries) {
+  for (const [ext, type] of SFX_TYPES) {
     if (probe.canPlayType && probe.canPlayType(type)) {
       sfxExt = ext;
       return ext;
     }
   }
-  sfxExt = 'webm';
-  return sfxExt;
+  // No guessing a container and letting every fetch 404 into a silent catch:
+  // the caller is told, once, that this browser plays no cue at all.
+  return null;
 }
 
 export function ensureSfx() {
@@ -80,12 +90,22 @@ export function ensureSfx() {
 }
 
 // preloadSfx decodes the cues once, so the first event that plays one does not
-// wait for a fetch.
+// wait for a fetch. When the browser decodes neither container it says so out
+// loud: once on the console, once on the notice line. The cues carry no
+// information a guest cannot see elsewhere, so this does not stop the join, but
+// a room that is silent leaves a reason behind instead of a shrug.
 export function preloadSfx() {
   ensureSfx();
   const ctx = state.sfxCtx;
-  if (!ctx) return;
+  if (!ctx) {
+    sfxFault();
+    return;
+  }
   const ext = pickSfxExt();
+  if (!ext) {
+    sfxFault();
+    return;
+  }
   for (const name of [...SFX_NAMES, ...PAD_NAMES]) {
     if (sfxCache.has(name)) continue;
     fetch(`sfx/${name}.${ext}`)
@@ -94,8 +114,24 @@ export function preloadSfx() {
       .then((buffer) => {
         sfxCache.set(name, buffer);
       })
-      .catch(() => {});
+      .catch((err) => {
+        // A cue that does not decode is the bug the mp3 copies hid for as long
+        // as they shipped: nothing tested them either. Name the file.
+        console.warn(`cue sfx/${name}.${ext} did not decode`, err);
+      });
   }
+}
+
+// sfxFault is the one line the page owes a guest whose browser can not play the
+// cues. It is spoken once per page load: preloadSfx runs on every join, and a
+// move between rooms must not stack the same sentence.
+let sfxSaid = false;
+
+function sfxFault() {
+  if (sfxSaid) return;
+  sfxSaid = true;
+  console.error('sound cues unavailable: this browser decodes neither Ogg Opus nor WebM Opus');
+  say('this browser plays no sound cue: neither Ogg Opus nor WebM Opus decodes');
 }
 
 // playSfx plays one cue in full. A cue never waits in a line: it replaces the
