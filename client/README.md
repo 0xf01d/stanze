@@ -126,6 +126,7 @@ module in `src` has no row yet.
 | [package.json](package.json) | The dev dependencies, all pinned to exact versions, and the build, check, lint, format and outdated scripts. |
 | [.npmrc](.npmrc) | `save-exact`, so the next installed version is written as a pin. |
 | [tools/overview.mjs](tools/overview.mjs) | Rewrites the counts in this file and names a module that has no row yet. |
+| [tools/fingerprint.mjs](tools/fingerprint.mjs) | The 100-bit identity fingerprint the claim tests mint for a key they made: one derivation, on the page's own `B32` from `config.ts`. |
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
 | [tools/derive-room-test.mjs](tools/derive-room-test.mjs) | Pins the room key derivation: the call returns to the page at once while a worker derives, the worker answer equals the synchronous `roomW`, and a superseded derivation never installs its scalar. |
