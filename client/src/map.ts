@@ -452,113 +452,126 @@ function ellipseRects(obj: any): { x: number; y: number; w: number; h: number }[
   );
 }
 
-// zoneObjects turns the object layers into the zone list: an object whose
-// class is zone (or area, the older word) and its property bag. The shipped
-// map writes label and maxUsers; the runtime reads name and capacity, so the
-// author words are mapped here and nowhere else. A property with no WorkAdventure
-// equivalent is ignored.
+// propertyBag reads the property bag of one map object by its author words,
+// never by a property: Tiled writes an area as a rectangle beside an L, so a
+// word of this code is also a property name of a map. `personal` is the one bit
+// WorkAdventure marks by the type of its property rather than by a name, so the
+// type is the only place a desk is written.
+function propertyBag(obj: any): { bag: Record<string, any>; personal: boolean } {
+  const bag: Record<string, any> = {};
+  let personal = false;
+  for (const p of obj.properties || []) {
+    if (!p || !p.name) continue;
+    bag[p.name] = p.value;
+    if (p.type === 'personalAreaPropertyData') personal = true;
+  }
+  return { bag, personal };
+}
+
+// isWaZone is the test for a plain WorkAdventure area: an object with no class
+// of its own (or the class `area`) whose property bag says something about a
+// zone. One whose bag says nothing is a decoration with a name and is left out.
+function isWaZone(classWord: string, bag: Record<string, any>, personal: boolean): boolean {
+  if (classWord && classWord !== 'area') return false;
+  return (
+    typeof bag['silent'] === 'boolean' ||
+    bag['silent'] === 'true' ||
+    bag['jitsiRoom'] !== undefined ||
+    bag['jitsiRoomProperty'] !== undefined ||
+    bag['exitUrl'] !== undefined ||
+    bag['start'] !== undefined ||
+    bag['openWebsite'] !== undefined ||
+    bag['openwebsite'] !== undefined ||
+    personal
+  );
+}
+
+// zoneKindOf is the two WorkAdventure names that mean what this tree means, and
+// nothing else: silent is a zone without a word, a jitsiRoom is a meeting room,
+// and an area that says neither is a plain area, never a place where a silent
+// tone mutes a guest by accident. A personal area is a desk, which is not a
+// talk rule: it is one because a route pays to cross one (issue #17). An
+// author's own `kind` wins over all of them, and an object that is not a
+// WorkAdventure area keeps whatever it said.
+function zoneKindOf(bag: Record<string, any>, wa: boolean, personal: boolean): string {
+  let kind = String(bag['kind'] || '');
+  if (!wa || kind) return kind;
+  if (personal) kind = 'desk';
+  else if (typeof bag['silent'] === 'boolean' || bag['silent'] === 'true') kind = 'silent';
+  else if (bag['jitsiRoom'] !== undefined || bag['jitsiRoomProperty'] !== undefined) {
+    kind = 'meeting';
+  }
+  return kind;
+}
+
+// zoneRectsOf turns the shape of one object into the axis-aligned rows every
+// zone consumer reads: an ellipse is sampled and rasterised, a polygon or a
+// polyline is rasterised, and anything else is its own box.
+function zoneRectsOf(obj: any): { x: number; y: number; w: number; h: number }[] {
+  const shape = obj.polygon || obj.polyline;
+  if (obj.ellipse === true) return ellipseRects(obj);
+  if (Array.isArray(shape) && shape.length > 1) return polygonRects(obj, shape);
+  return [
+    {
+      x: Math.round(obj.x),
+      y: Math.round(obj.y),
+      w: Math.round(obj.width),
+      h: Math.round(obj.height),
+    },
+  ];
+}
+
+// authorText is one string an author wrote, under the two spellings a map may
+// use for it, trimmed, and empty when the author wrote neither.
+function authorText(bag: Record<string, any>, name: string, lower: string): string {
+  const said = bag[name] !== undefined ? bag[name] : bag[lower];
+  return typeof said === 'string' ? said.trim() : '';
+}
+
+// zoneFromObject is one object of an object layer as a zone, or null for a
+// decoration. Every author word to runtime field mapping of §7 is here and
+// nowhere else; a property with no WorkAdventure equivalent is ignored.
+function zoneFromObject(obj: any): any | null {
+  if (!obj) return null;
+  const { bag, personal } = propertyBag(obj);
+  // Tiled writes the class of an area as type and an older file writes class,
+  // so both spellings are read; "area" is a class the zone reader accepts, so
+  // it counts as no class here and the property bag is read.
+  const classOf = obj.class !== undefined ? obj.class : obj.type;
+  const classWord = String(classOf || '').toLowerCase();
+  const wa = isWaZone(classWord, bag, personal);
+  if (!wa && classWord !== ZONE_CLASS && classWord !== 'area') return null;
+  // WorkAdventure's own door and landing: a zone with an exitUrl carries a guest
+  // to the room it names, and a zone marked start is where that room puts them
+  // down. Both travel through the runtime zone and never through a position
+  // frame. A web page on an area is carried as the author words and cleaned
+  // into the runtime form by `zones.ts` `zoneFromObject`, which is where the one
+  // URL allowlist is applied; nothing here decides what a legal URL is.
+  return {
+    id: obj.name,
+    name: bag['label'] || bag['name'] || obj.name,
+    // The property bag of a Tiled zone is {kind, proximity, maxUsers}; the
+    // runtime form is {kind, proximity, capacity}, and without this line a
+    // meeting room is a plain area that carries no talk.
+    kind: zoneKindOf(bag, wa, personal),
+    proximity: bag['proximity'],
+    capacity: bag['maxUsers'] !== undefined ? bag['maxUsers'] : bag['capacity'],
+    rects: zoneRectsOf(obj),
+    exit: authorText(bag, 'exitUrl', 'exiturl'),
+    start: bag['start'] === true || bag['start'] === 'true',
+    page: authorText(bag, 'openWebsite', 'openwebsite'),
+    pageTrigger: authorText(bag, 'openWebsiteTrigger', 'openwebsitetrigger'),
+  };
+}
+
+// zoneObjects turns the object layers into the zone list: one zone per object
+// of every layer, in map order.
 function zoneObjects(objects: any[]): any[] {
   const out: any[] = [];
   for (const layer of objects) {
     for (const obj of layer.objects) {
-      if (!obj) continue;
-      // The bag is read by its author words, never by a property: Tiled writes
-      // an area as a rectangle beside an L, so a word of this code is also a
-      // property name of a map.
-      const props: Record<string, any> = {};
-      let personal = false;
-      for (const p of obj.properties || []) {
-        if (!p || !p.name) continue;
-        props[p.name] = p.value;
-        // WorkAdventure marks a personal area by the type of its property and
-        // not by a name, so the type is the only place the desk is written.
-        if (p.type === 'personalAreaPropertyData') personal = true;
-      }
-      const bag = props;
-      // A WorkAdventure area is a plain object: what it is lives in its
-      // properties (silent, jitsiRoom, exitUrl, start), and one whose properties
-      // say nothing about a zone is a decoration with a name and is left out.
-      // Tiled writes the class of an area as type and an older file writes
-      // class, so both spellings are read; "area" is a class the zone reader
-      // accepts, so it counts as no class here and the property bag is read.
-      const classOf = obj.class !== undefined ? obj.class : obj.type;
-      const classWord = String(classOf || '').toLowerCase();
-      const wa =
-        (!classWord || classWord === 'area') &&
-        (typeof bag['silent'] === 'boolean' ||
-          bag['silent'] === 'true' ||
-          bag['jitsiRoom'] !== undefined ||
-          bag['jitsiRoomProperty'] !== undefined ||
-          bag['exitUrl'] !== undefined ||
-          bag['start'] !== undefined ||
-          bag['openWebsite'] !== undefined ||
-          bag['openwebsite'] !== undefined ||
-          personal);
-      if (!wa && classWord !== ZONE_CLASS && classWord !== 'area') continue;
-      // The two WorkAdventure names that mean what this tree means, and nothing
-      // else: silent is a zone without a word, a jitsiRoom is a meeting room, and
-      // an area that says neither is a plain area, never a place where a silent
-      // tone mutes a guest by accident. A personal area is a desk, which is not a
-      // talk rule: it is one because a route pays to cross one (issue #17).
-      let kind = String(bag['kind'] || '');
-      if (wa && !kind && personal) kind = 'desk';
-      if (wa && !kind && (typeof bag['silent'] === 'boolean' || bag['silent'] === 'true')) {
-        kind = 'silent';
-      }
-      if (
-        wa &&
-        !kind &&
-        (bag['jitsiRoom'] !== undefined || bag['jitsiRoomProperty'] !== undefined)
-      ) {
-        kind = 'meeting';
-      }
-      let rects: { x: number; y: number; w: number; h: number }[];
-      const shape = obj.polygon || obj.polyline;
-      if (obj.ellipse === true) rects = ellipseRects(obj);
-      else if (Array.isArray(shape) && shape.length > 1) rects = polygonRects(obj, shape);
-      else
-        rects = [
-          {
-            x: Math.round(obj.x),
-            y: Math.round(obj.y),
-            w: Math.round(obj.width),
-            h: Math.round(obj.height),
-          },
-        ];
-      // WorkAdventure's own door and landing: a zone with an exitUrl carries a
-      // guest to the room it names, and a zone marked start is where that room
-      // puts them down. Both travel through the runtime zone and never through
-      // a position frame.
-      const exitUrl = bag['exitUrl'] !== undefined ? bag['exitUrl'] : bag['exiturl'];
-      const exit = typeof exitUrl === 'string' ? exitUrl.trim() : '';
-      const start = bag['start'] === true || bag['start'] === 'true';
-      // WorkAdventure's web page on an area: `openWebsite` is the URL and
-      // `openWebsiteTrigger` says when it opens (absent means on entering).
-      // Both are carried as author words and cleaned into the runtime form by
-      // `zones.ts` `zoneFromObject`, which is where the one URL allowlist is
-      // applied; nothing here decides what a legal URL is. A property named
-      // `openWebsite` is also what makes a classless object with that bag a zone
-      // rather than a decoration, which is the `wa` test above.
-      const website = bag['openWebsite'] !== undefined ? bag['openWebsite'] : bag['openwebsite'];
-      const websiteTrigger =
-        bag['openWebsiteTrigger'] !== undefined
-          ? bag['openWebsiteTrigger']
-          : bag['openwebsitetrigger'];
-      out.push({
-        id: obj.name,
-        name: bag['label'] || bag['name'] || obj.name,
-        // The property bag of a Tiled zone is {kind, proximity, maxUsers}; the
-        // runtime form is {kind, proximity, capacity}, and without these lines
-        // a meeting room is a plain area that carries no talk.
-        kind,
-        proximity: bag['proximity'],
-        capacity: bag['maxUsers'] !== undefined ? bag['maxUsers'] : bag['capacity'],
-        rects,
-        exit,
-        start,
-        page: typeof website === 'string' ? website.trim() : '',
-        pageTrigger: typeof websiteTrigger === 'string' ? websiteTrigger.trim() : '',
-      });
+      const zone = zoneFromObject(obj);
+      if (zone) out.push(zone);
     }
   }
   return out;
