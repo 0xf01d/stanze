@@ -8,14 +8,14 @@ import { send, wsURL } from './menu.js';
 import { markAdmins, paintWaiting, updateCount } from './host.js';
 import { paintHandQueue, sendState } from './audio.js';
 import { dropPeer, ensurePeer, rtcConfig } from './peers.js';
-import { leave } from './room.js';
+import { leave, roomBeenNote, roomJoinMode, roomMakingDone } from './room.js';
 import { playSfx, startLost, stopLost } from './sfx.js';
 import { sealedHandleOpaque, sealedSendPub } from './handshake.js';
 import { asrProbe, omniProbe } from './asr.js';
 import { auditWire } from './audit.js';
 import { resealOnLeave, startAuthSeed } from './gate.js';
 import { isWorld, route } from './roomworld.js';
-import { adoptRoomMode, roomModeWanted } from './roommode.js';
+import { adoptRoomMode } from './roommode.js';
 
 // Every failure the server can name has a line, so no code is silence.
 const ERROR_LINES: Record<string, string> = {
@@ -80,12 +80,13 @@ export function connectWS() {
     // peer as its placeholder, and the real name travels sealed once the keys
     // exist. A wrong passphrase fails the sealed exchange, never a server check.
     //
-    // It does carry the room's kind. A room this page is making gets the
-    // lobby's pick, which the server reads and writes into the room record; a
-    // room it is joining gets the mode it already holds, which the server
-    // ignores for a room that exists and answers with the room's own either
-    // way. So a reconnect asks for no new kind and cannot flip a room.
-    send({ t: 'join', room: state.room, mode: roomModeWanted() });
+    // It does carry the room's kind, and only when this page is making the room:
+    // the lobby's pick for a name this browser has never been in, and nothing at
+    // all for a join of a room that exists. An empty mode is the server's "no
+    // kind asked for", which `hub.joinMode` answers with the default for a room
+    // it makes and ignores outright for a room already in the map, so a later
+    // join of an existing room cannot flip it (issue #160).
+    send({ t: 'join', room: state.room, mode: roomJoinMode() });
   };
 
   ws.onmessage = (event) => {
@@ -157,6 +158,12 @@ export function handle(msg) {
       // only thing that sets the mode, so the reconnect path lands in the same
       // app the first join did.
       adoptRoomMode(msg.mode);
+      // The room is seated, so this page is no longer making one: a reconnect
+      // asks for no kind at all. And this browser has now been inside it, which
+      // is the record that keeps a later join of the same name from asking for a
+      // different kind (issue #160).
+      roomMakingDone();
+      roomBeenNote(state.room);
       send({ t: 'ice' });
       // Only the reconnect notice ends here. A device or sealing notice that
       // the join itself wrote stays up until the guest has read it.

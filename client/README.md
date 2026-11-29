@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/boot.ts](src/boot.ts) | 1134 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/boot.ts](src/boot.ts) | 1140 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/follow.ts](src/follow.ts) | 351 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/megaphone.ts](src/megaphone.ts) | 108 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/part.ts](src/part.ts) | 192 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
@@ -38,9 +38,9 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/room.ts](src/room.ts) | 383 | Create, join, wait, leave, and the lobby that drives them. |
+| [src/room.ts](src/room.ts) | 509 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/signaling.ts](src/signaling.ts) | 219 | The websocket frames, both directions. |
+| [src/signaling.ts](src/signaling.ts) | 226 | The websocket frames, both directions. |
 | [src/peers.ts](src/peers.ts) | 382 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/gate.ts](src/gate.ts) | 912 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/host.ts](src/host.ts) | 289 | The host controls in the call panel: waiting room, let in, member menus. |

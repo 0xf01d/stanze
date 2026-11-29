@@ -65,7 +65,7 @@ import {
 } from './look.js';
 import { screenCeiling, startShare, stopShare } from './screen.js';
 import { backdropSet } from './backdrop.js';
-import { enterRoom, leave } from './room.js';
+import { enterRoom, leave, roomModeFor, roomsBeen } from './room.js';
 import { fileOffer } from './files.js';
 import { setSounds, startLost, stopLost } from './sfx.js';
 import { setStatsOpen, startStats, statsOpen, stopStats, updateStats } from './stats.js';
@@ -99,7 +99,7 @@ import { runLab } from './lab.js';
 import { waterDrink, waterReading, waterSetRate, waterState, waterWire } from './water.js';
 import { applyImmersive, phoneQuery, setChrome } from './phone.js';
 import { isWorld, worldAvatar, worldHook } from './roomworld.js';
-import { ROOM_MODE_DEFAULT, legalRoomMode, roomMode } from './roommode.js';
+import { ROOM_MODE_DEFAULT, roomMode } from './roommode.js';
 import { isRouted, setStatus, statusRestore } from './presence.js';
 import {
   statusAwake,
@@ -530,27 +530,33 @@ function wireJoinCard() {
     // suspended context and the room stays silent while the video plays.
     ensurePlayback();
     const box = $('room');
-    // An empty field is a new room, so this page makes it. A name that was
-    // already in the field is one it joined, and it stays unrooted here.
+    // An empty field is a room this click names. A typed name is a room this
+    // page is making too, unless this browser has been inside it already: that
+    // is the test, and not whether the field was empty (issue #160).
     const named = normalizeRoom(box.value);
-    const opened = !named;
+    const been = roomsBeen();
     const room = named || suggestRoom() || newRoomID();
     if (!ROOM_RE.test(room)) {
       say('room names use a-z 0-9 . _ - (1 to 64 characters)');
       return;
     }
     box.value = room;
-    // The kind is chosen where the room is made, and only there. A room that
-    // already exists keeps the kind it was made with: the field is not even sent
-    // for it, and the `joined` frame says what the room is. A room found in the
-    // field but never joined here is treated as made now, which is what an empty
-    // field that got an id from `new` already is.
-    const pick = $('room-mode');
-    const mode = opened && legalRoomMode(pick.value) ? pick.value : '';
+    // The kind is chosen where the room is made, and only there. A room this
+    // click makes — an empty field, or a name typed here for the first time —
+    // gets the pick in the lobby. A room this browser has been inside keeps the
+    // kind it was made with: no kind is sent for it at all, and the `joined`
+    // frame says what the room is. A name typed here for a room somebody else
+    // made reads as new on this page, and that is safe: the pick travels, and
+    // the server seats the guest in the room it already has, whatever the field
+    // said (`hub.joinMode`).
+    const mode = roomModeFor(named, $('room-mode').value, been);
     enterRoom(room, $('pass').value || '', '', mode);
-    // The page that opens a room is its root: a rooted id already says so, and
-    // a typed name gets the identity recorded here before anyone joins.
-    if (opened && !rootFingerprint(room)) adoptThisRoot(room);
+    // The page that opens a room is its root, and a rooted id already says so.
+    // Only the empty field records it here: a name typed into the field may name
+    // a room somebody else made, and this browser is nobody's root for a room it
+    // did not make. That is the rule this line has always had, and nothing about
+    // the kind changes it.
+    if (!named && !rootFingerprint(room)) adoptThisRoot(room);
   });
 
   $('chat-form').addEventListener('submit', (event) => {
