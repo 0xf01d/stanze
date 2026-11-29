@@ -540,49 +540,92 @@ func (s *server) nothingReached(p *Peer) {
 // handleAdmit is one admission decision, and the decision is the hub's. It
 // reports whether the frame moved anything: false means the sender does not
 // hold the room's admit right, or named nobody it may let in, and nothing at
-// all happened — no seat, no frame to the room, no log line.
+// all happened — no seat, no frame to the room, no log line, and no budget
+// spent, because the refusal is a nil record and no frame is ever built for it.
 //
-// A frame that is allowed produces one `admit` for the guest it is about, to
-// the whole room, the refused page included. The frame is drawn from the record
-// after the decision, so a page that reads it reads what this server holds, and
-// the guest that was let in can act on it at once.
+// A frame that is allowed produces one `admit` about the guest it is about, to
+// every peer of the room, the refused page included, drawn from the record after
+// the decision. One guest costs one frame per peer, and the room pays for them
+// out of the same relay budget a sealed blob is paid out of: a decision costs a
+// frame per peer, so the room's take is not free just because it is small.
 func (s *server) handleAdmit(p *Peer, m clientMsg) bool {
 	room := s.hub.roomOf(p)
 	if room == nil {
 		return false
 	}
-	if !s.hub.admit(p, m.To) {
+	rec := s.hub.admit(p, m.To)
+	if rec == nil {
 		return false
 	}
+	if n := s.fanCost(rec); n > 0 && !s.spendFan(p, n) {
+		// The room has spent its budget: the decision stands — the record is
+		// the server's and a token bucket does not move it — and the fan-out
+		// that would announce it is the part that does not go out.
+		return true
+	}
+	s.fanOut(rec, p.id)
 	// The line names no id: the audit is the count of what the record says,
 	// not who it says it about.
-	s.hub.broadcastTo(room, mustJSON(serverMsg{T: "admit", From: p.id, Admit: s.admitRecord(room, m.To)}))
-	s.log.Debug("a guest was let in", "in", len(s.hub.AdmittedIDs(room)))
+	s.log.Debug("a guest was let in", "in", rec.insideCount())
 	return true
 }
 
 // handleHold moves the waiting room, and only the page that holds the room's
 // admit right may move it. Going on holds every guest but that page; going off
 // lets the whole room in. A frame from anybody else changes nothing and is
-// answered with nothing, exactly as a refused admit is.
+// answered with nothing, exactly as a refused admit is, and costs nothing.
 //
-// The room is told one frame per seat whose state moved, so the switch costs
-// the room as many frames as it changed seats and no roster is ever sent.
+// The switch costs the room one frame per peer for every seat whose state this
+// switch moved, over the peer list it was handed and not one peer lookup per
+// seat: the same fan-out an admit uses, and the same relay budget. A switch that
+// moved nothing — a door shut over a room that holds nobody, a door already open
+// — is answered with nothing at all rather than with a frame per seat, so the
+// cheap hold stays cheap.
 func (s *server) handleHold(p *Peer, m clientMsg) bool {
 	room := s.hub.roomOf(p)
 	if room == nil || m.Action != actionHold {
 		return false
 	}
-	if !s.hub.hold(p, m.On) {
+	rec := s.hub.hold(p, m.On)
+	if rec == nil {
 		return false
 	}
-	for _, id := range s.hub.seatsOf(room) {
-		s.hub.broadcastTo(room, mustJSON(serverMsg{T: "admit", From: p.id, Admit: s.admitRecord(room, id)}))
+	if n := s.fanCost(rec); n > 0 && !s.spendFan(p, n) {
+		return true
 	}
+	s.fanOut(rec, p.id)
 	// The line names a count and no id: the record itself is the audit, and the
 	// log says only how much of the room the door is holding.
-	s.log.Debug("the waiting room moved", "on", m.On, "held", len(s.hub.Held(room)))
+	s.log.Debug("the waiting room moved", "on", m.On, "held", len(rec.peers)-rec.insideCount())
 	return true
+}
+
+// fanOut writes the decision the record left: for every seat it moved, one frame
+// naming that seat, written once and handed to every peer of the room. The peer
+// list is the one the decision was taken on, so a room of M peers costs M frames
+// per moved seat and no second lookup, and a frame is serialised once per moved
+// seat rather than once per (seat, peer) pair.
+//
+// A decision that moved no seat writes nothing at all: a room already where the
+// command wants it is not told, so shutting a door that holds nobody and opening
+// one that is already open cost the room nothing.
+func (s *server) fanOut(rec *seatRecord, from string) {
+	if rec == nil {
+		return
+	}
+	for i := range rec.peers {
+		if !rec.announce[i] {
+			continue
+		}
+		msg := mustJSON(serverMsg{T: "admit", From: from, Admit: &admitFrame{
+			Right: rec.right,
+			Of:    rec.peers[i].id,
+			In:    rec.inside[i],
+		}})
+		for _, to := range rec.peers {
+			to.enqueue(msg)
+		}
+	}
 }
 
 // admitRecord builds the frame one guest reads. of names the guest the decision
@@ -594,6 +637,50 @@ func (s *server) admitRecord(room *Room, of string) *admitFrame {
 		Of:    of,
 		In:    s.hub.Admitted(room, of),
 	}
+}
+
+// spendFan charges one decision's fan-out to the room and reports whether it
+// fits. It is spend with two differences that matter for a broadcast: the price
+// is frames and not bytes — a frame the server wrote itself is one token, and its
+// size was chosen by this server and not by the sender — and the per sender loss
+// mark is not consulted, because a decision that reached nobody is a slow room
+// and not a sender spending its own budget on a flood.
+func (s *server) spendFan(p *Peer, n int) bool {
+	key := budgetKey(p)
+	s.budgetMu.Lock()
+	defer s.budgetMu.Unlock()
+	b := s.budgets[key]
+	if b == nil {
+		b = &relayBudget{tokens: roomBudget.burst, bytes: roomBudget.bytes, last: time.Now()}
+		s.budgets[key] = b
+	}
+	now := time.Now()
+	dt := now.Sub(b.last).Seconds()
+	b.last = now
+	b.tokens = min(b.tokens+dt*roomBudget.perSecond, roomBudget.burst)
+	b.bytes = min(b.bytes+dt*roomBudget.bytes, roomBudget.bytes)
+	if b.tokens < float64(n) {
+		return false
+	}
+	b.tokens -= float64(n)
+	return true
+}
+
+// fanCost is what one decision costs the room, in frames, before anything is
+// written: one frame per peer for every seat the decision moved. It reads the
+// record the decision already copied and allocates nothing, so a refused frame
+// pays nothing and a cheap hold pays for the few seats it actually moved.
+func (s *server) fanCost(rec *seatRecord) int {
+	if rec == nil {
+		return 0
+	}
+	seats := 0
+	for _, on := range rec.announce {
+		if on {
+			seats++
+		}
+	}
+	return seats * len(rec.peers)
 }
 
 // forget drops the per peer accounts of a connection that is gone.

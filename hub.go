@@ -657,18 +657,57 @@ func (h *Hub) AdmittedIDs(room *Room) []string {
 	return idsWhere(room, true)
 }
 
-// seatsOf is every seat of a room in join order, for a frame per seat.
-func (h *Hub) seatsOf(room *Room) []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if room == nil {
-		return nil
+// seatRecord is one room's admission record as one decision left it: the page
+// that may admit, the peer of every seat in join order, whether each seat is in,
+// and which seats this decision is announced about. It is copied once under the
+// hub lock, so a decision costs the caller two locks — the record and the peer
+// list, which arrive together — and lets it write one frame per seat that moved
+// instead of one frame and two locks per seat.
+//
+// It never leaves the server: a seat is announced to the room by its own frame
+// and the page that owns it, and a frame naming every seat at once would be the
+// roster this relay is built never to hand out.
+type seatRecord struct {
+	right    string
+	peers    []*Peer
+	inside   []bool
+	announce []bool
+}
+
+// seatRecordLocked copies the record. about names the one seat an admit frame
+// is announced about, or is empty for a snapshot whose caller says itself which
+// seats its decision moved. It is called with the hub lock held.
+func seatRecordLocked(room *Room, about string) *seatRecord {
+	rec := &seatRecord{
+		right:    room.admitRight,
+		peers:    make([]*Peer, 0, len(room.seats)),
+		inside:   make([]bool, 0, len(room.seats)),
+		announce: make([]bool, 0, len(room.seats)),
 	}
-	out := make([]string, 0, len(room.seats))
+	// The seat and the socket are added and dropped together, so a seat with no
+	// peer is a room already on its way out: it is skipped and not dereferenced.
 	for _, st := range room.seats {
-		out = append(out, st.id)
+		q := room.peers[st.id]
+		if q == nil {
+			continue
+		}
+		rec.peers = append(rec.peers, q)
+		rec.inside = append(rec.inside, st.admitted)
+		rec.announce = append(rec.announce, about != "" && st.id == about)
 	}
-	return out
+	return rec
+}
+
+// insideCount is how many seats of the record are in the room. It is for the
+// audit line: a count and never an id.
+func (r *seatRecord) insideCount() int {
+	n := 0
+	for _, in := range r.inside {
+		if in {
+			n++
+		}
+	}
+	return n
 }
 
 func idsWhere(room *Room, admitted bool) []string {
@@ -691,55 +730,88 @@ func idsWhere(room *Room, admitted bool) []string {
 // A frame is refused when the sender does not hold the room's admit right, when
 // it names nobody, when it names itself, or when the target is not in the room.
 // A refused frame changes nothing: not a seat, not a right, not a log line, so
-// the record cannot be moved by a page that is not allowed to move it.
-func (h *Hub) admit(p *Peer, target string) bool {
+// the record cannot be moved by a page that is not allowed to move it. It
+// allocates nothing either: a refusal is a nil record, and the caller builds no
+// frame for it.
+//
+// A frame that is allowed returns the record it left, copied once under this
+// lock, so the fan-out that follows costs the caller one lock for the whole
+// decision and not one per seat.
+func (h *Hub) admit(p *Peer, target string) *seatRecord {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	room := p.room
 	if room == nil || target == "" {
-		return false
+		return nil
 	}
 	if room.admitRight != p.id {
-		return false
+		return nil
 	}
 	st := seatOf(room, target)
 	if st == nil {
-		return false
+		return nil
 	}
 	// A page may admit itself only while it holds the right and its own seat is
 	// held. That is the last resort of a room nobody is left inside of: the door
 	// is held by the oldest page, and that page can open it for the room rather
 	// than being locked out by a record nobody else can move.
 	if target == p.id && st.admitted {
-		return false
+		return nil
 	}
 	if st.admitted {
-		// Once in, in: the frame is answered with the record it already holds.
-		return true
+		// Once in, in: the frame is answered with the record it already holds,
+		// so a page that asked twice reads the same seat and not a silence it
+		// has to guess at. No cell moves, so nothing but this one seat is
+		// announced.
+		return seatRecordLocked(room, target)
 	}
 	st.admitted = true
-	return true
+	return seatRecordLocked(room, target)
 }
 
 // hold is the waiting room switch, and only the page holding the right may move
 // it. Shutting the door holds the guests that arrive after it, and it changes no
 // seat that is already in: a guest admitted once stays admitted, which is the
 // rule the whole record exists to keep. Opening the door lets every held seat in.
-// It returns false when the caller may not move the switch, so a frame that
-// changes nothing is not answered either.
-func (h *Hub) hold(p *Peer, on bool) bool {
+// It returns nil when the caller may not move the switch, so a frame from a page
+// without the door is answered with nothing and costs nothing. A caller that is
+// allowed always gets the record back, even when the switch moved no seat: it is
+// the caller that reads the marks and sends nothing, so the hub never has to
+// decide whether a silence or an empty frame is the right answer.
+//
+// The record comes back copied once, the same as admit's, with each seat marked
+// with whether this switch let it in. Only a seat whose cell moved is announced:
+// shutting the door holds the guests that arrive later and moves no seat at all,
+// and opening it in a room that holds nobody moves none either — so the cheap
+// command is cheap, and a frame count follows the record and not the click.
+func (h *Hub) hold(p *Peer, on bool) *seatRecord {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	room := p.room
 	if room == nil || room.admitRight != p.id {
-		return false
+		return nil
 	}
 	room.open = !on
+	// What the open moves is the seats the door was holding, and they are read
+	// before they are let in, in the one pass over the record. A door shutting
+	// holds only the guests that knock after it, so it moves no seat at all.
+	var freed map[string]struct{}
 	if !on {
 		for _, st := range room.seats {
+			if st.admitted {
+				continue
+			}
+			if freed == nil {
+				freed = make(map[string]struct{}, len(room.seats))
+			}
+			freed[st.id] = struct{}{}
 			st.admitted = true
 		}
 	}
 	admitRightLocked(room)
-	return true
+	rec := seatRecordLocked(room, "")
+	for i, q := range rec.peers {
+		_, rec.announce[i] = freed[q.id]
+	}
+	return rec
 }
