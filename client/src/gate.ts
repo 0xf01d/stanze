@@ -63,6 +63,7 @@ import {
   claimSlices,
   legacyText,
   linkOf,
+  linksOf,
   partsFor,
   partsPut,
   stepText,
@@ -541,7 +542,8 @@ function chainBuffer(peer, top, ct) {
 // the root was never the rule for adopting; it was the only thing a single step
 // could be checked against, and a chain replaces it.
 function adoptedChain(peer, top, raw) {
-  const red = state.auth.n < 0 ? { n: -1, admins: [], by: '', sig: '' } : state.auth;
+  const held = state.auth.n < 0 ? null : state.auth;
+  const red = held || { n: -1, admins: [], by: '', sig: '' };
   const proof = claimProof(raw, claimWalk(), top, red);
   if (!proof) return;
   // A page that already holds a step only moves forward on the word of a page
@@ -553,7 +555,19 @@ function adoptedChain(peer, top, raw) {
     // moves the list forward, so an ordinary guest can not hand it a chain.
     return;
   }
-  adoptClaim(proof.claim, proof.chain);
+  // The walk above started at the seed, on this page, for this room. What the
+  // page holds afterwards is the WHOLE run it just checked and not the tail
+  // claimProof cut at its own step: a page that keeps the tail loses the only
+  // anchor a cold joiner has, and once every page that held the seed has gone
+  // nobody can onboard anybody. Keeping the head is not new trust -- the links
+  // below the held step were verified here a moment ago, and a frame re-announced
+  // from this page is walked from the seed by whoever receives it, so a tampered
+  // one is refused there.
+  //
+  // Bounded as before: linksOf refuses a run over CHAIN_STEPS links, so anything
+  // longer never reaches here, and the run a page holds grows with the counter it
+  // follows and never outruns that cap.
+  adoptClaim(proof.claim, linksOf(raw) ?? proof.chain);
 }
 
 // startAuthSeed gives a rooted room a first admin before anyone else joins: the
