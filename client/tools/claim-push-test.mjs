@@ -264,13 +264,21 @@ function proved(id) {
 
   // gate.ts sealedOnWait: the waiting switch. Two pages disagreeing about this
   // was the concrete consequence — the root moved it and every guest ignored it.
+  // What lands is the value and its counter, which is what this page re-sends;
+  // the switch itself is `applySeat`'s alone (issue #184), so this frame must
+  // not move it even though the record here says nothing about a held guest.
   state.wait = { on: false, n: 0 };
   state.waitingRoom = false;
   deliver(OTHER, 1, { k: 'wait', on: true, n: 1 });
   check(
-    'the waiting switch an admin sent lands on the guest page',
-    state.waitingRoom === true && state.wait.on === true && state.wait.n === 1,
-    { wait: state.wait, waitingRoom: state.waitingRoom },
+    'the waiting switch value an admin sent lands on the guest page',
+    state.wait.on === true && state.wait.n === 1,
+    { wait: state.wait },
+  );
+  check(
+    'and the sealed switch does not move the field the record owns',
+    state.waitingRoom === false,
+    { waitingRoom: state.waitingRoom },
   );
 
   // handshake.ts sealedOnGate: the passphrase change, the same isAdmin rule on
