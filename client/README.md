@@ -69,8 +69,8 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/handshake.ts](src/handshake.ts) | 1342 | The post-quantum handshake of a pair. |
-| [src/curtain.ts](src/curtain.ts) | 145 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
-| [src/curtain.ts](src/curtain.ts) | 145 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
+| [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/roomkey.ts](src/roomkey.ts) | 162 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
