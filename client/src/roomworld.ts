@@ -1482,15 +1482,9 @@ export function syncAvatars(
     const one = avatars.get(id);
     // A peer on another part is drawn nowhere. This is not the same as a peer with
     // no frame yet: that one is simply absent until its first frame lands, and a
-    // guest on another map never lands here at all.
-    if (place(id)) {
-      if (one) {
-        avatars.delete(id);
-        dirty = true;
-      }
-      continue;
-    }
-    if (!at) {
+    // guest on another map never lands here at all. Neither is kept: a figure
+    // whose place or map is gone is removed, and the sweep below never sees it.
+    if (!at || place(id)) {
       if (one) {
         avatars.delete(id);
         dirty = true;
