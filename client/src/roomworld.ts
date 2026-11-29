@@ -1073,145 +1073,168 @@ function playerToScript() {
   host.tags(playerTags(state.admins, state.self));
 }
 
-// step is one world tick: walk the zones, send the position frame when its own
-// clock says so, judge the pairs, and route the media.
-function step() {
-  if (!view || !walker || !proximity) return;
-  // The own avatar is drawn from the walker, which the view's own tick copies
-  // too; here it is copied for the pair rule, and a tick that finds it already
-  // in step marks nothing. The comparison is what keeps this tick from asking
-  // for a frame every fifth of a second on a guest that stands still.
-  const local = view.local as any;
-  if (local && walker) {
-    if (
-      local.x !== walker.x ||
-      local.y !== walker.y ||
-      local.dir !== walker.dir ||
-      local.moving !== walker.moving
-    ) {
-      local.x = walker.x;
-      local.y = walker.y;
-      local.dir = walker.dir;
-      local.moving = walker.moving;
-      view.mark();
-    }
+// syncOwn copies the walker into the drawn local avatar and resets the idle guess
+// on a step, because a step is a person at the page. The own avatar is drawn from
+// the walker, which the view's own tick copies too; here it is copied for the pair
+// rule, and a tick that finds it already in step marks nothing — the comparison is
+// what keeps this tick from asking for a frame every fifth of a second on a guest
+// that stands still.
+//
+// The idle comparison is against this tick's own memory and not against the avatar
+// the view already copied, because the copy runs on every animation frame and
+// would have hidden the step from a tick that runs five times a second: the guest
+// that walked back to the keyboard reads online again on this tick, and the peers
+// are told on the same one.
+function syncOwn(v: WorldView, w: Walker) {
+  const local = v.local as any;
+  const { x, y, dir, moving } = w;
+  if (local && (local.x !== x || local.y !== y || local.dir !== dir || local.moving !== moving)) {
+    Object.assign(local, { x, y, dir, moving });
+    v.mark();
   }
-  // A step is a person at the page, so the idle guess is reset by one. The
-  // comparison is against this tick's own memory and not against the avatar the
-  // view already copied, because the copy runs on every animation frame and
-  // would have hidden the step from a tick that runs five times a second: the
-  // guest that walked back to the keyboard reads online again on this tick, and
-  // the peers are told on the same one.
-  if (walker.x !== lastOwnX || walker.y !== lastOwnY) {
-    lastOwnX = walker.x;
-    lastOwnY = walker.y;
-    statusMark();
+  if (x === lastOwnX && y === lastOwnY) return;
+  lastOwnX = x;
+  lastOwnY = y;
+  statusMark();
+}
+
+// tickHold counts a hold the map took down from the view's clock, once per tick,
+// so the line a guest reads is the time they actually have left and not the
+// number the script asked for. A room with no hold pays one comparison.
+function tickHold(v: WorldView) {
+  const left = v.holdLeft();
+  if (left === lastHoldLeft) return;
+  lastHoldLeft = left;
+  paintHold(left);
+}
+
+// tickFollow re-routes the follow here and only here (#18), beside the zone test
+// and at the same fifth of a second: one call site, no second loop. The place it
+// aims at is the place the followed guest is *drawn* at, not the place its last
+// frame named, so a follower closes on the avatar a guest sees rather than on a
+// sample a burst of frames left behind. A follow that ends here — the guest gone,
+// too far, a place this map can not route to, or a hand on the keys — stops the
+// walker with it and puts the map's note back, so nothing is left grinding at a
+// wall and the line stops claiming a follow that is over.
+//
+// The line is painted after the follow ran and after it may have ended, on every
+// tick: its own comparison keeps a still follow from writing the same text five
+// times a second, and puts the walking line back on the tick a follow ended.
+function tickFollow(v: WorldView, w: Walker) {
+  if (!follow.on) {
+    paintFollow();
+    return;
   }
-  // The zone test runs once per tick and only reports a change, so a guest
-  // standing still costs nothing and a boundary says enter once.
-  // A hold the map took is counted down from the view's clock, once per tick,
-  // so the line a guest reads is the time they actually have left and not the
-  // number the script asked for. A room with no hold pays one comparison.
-  if (view) {
-    const left = view.holdLeft();
-    if (left !== lastHoldLeft) {
-      lastHoldLeft = left;
-      paintHold(left);
-    }
-  }
-  // The follow is re-routed here and only here (#18), beside the zone test and at
-  // the same fifth of a second: one call site, no second loop. The place it aims
-  // at is the place the followed guest is *drawn* at, not the place its last frame
-  // named, so a follower closes on the avatar a guest sees rather than on a sample
-  // a burst of frames left behind. A follow that ends here — the guest gone, too
-  // far, a place this map can not route to, or a hand on the keys — stops the
-  // walker with it and puts the map's note back, so nothing is left grinding at a
-  // wall and the line under the map stops claiming a follow that is over. A page
-  // that follows nobody pays one `if`.
-  if (view && walker && follow.on) {
-    const drawn = view.avatars.get(String(follow.id));
-    follow.tick(
-      performance.now(),
-      drawn ? { x: drawn.x, y: drawn.y } : null,
-      { x: walker.x, y: walker.y },
-      walker,
-      view.world.nav,
-      view.keys.size > 0,
-    );
-  }
-  // The line is painted after the follow ran and after it may have ended, on
-  // every tick: the line's own comparison is what keeps a still follow from
-  // writing the same text five times a second, and what puts the walking line
-  // back on the tick a follow ended instead of leaving it claiming one that is
-  // over.
+  const drawn = v.avatars.get(String(follow.id));
+  follow.tick(
+    performance.now(),
+    drawn ? { x: drawn.x, y: drawn.y } : null,
+    { x: w.x, y: w.y },
+    w,
+    v.world.nav,
+    v.keys.size > 0,
+  );
   paintFollow();
-  const walked = watch ? watch.update(walker.x, walker.y) : { enter: [], leave: [] };
+}
+
+// tickZones walks the zone test once per tick and reports only a change, so a
+// guest standing still costs nothing and a boundary says enter once. A door, a
+// page and the map's script all hang on the same boundary, in that order.
+//
+// The audience area's own half: a guest standing in one is listen-only, so the
+// place holds its microphone off and gives it back when it walks out. It is read
+// here, from the same hit test the walk just made, and not from a stored flag,
+// because it is a place and not a preference — a map may be reloaded under the
+// guest's feet and the next tick is the truth.
+function tickZones(v: WorldView, w: Walker) {
+  const walked = watch ? watch.update(w.x, w.y) : { enter: [], leave: [] };
   door(walked.enter, walked.leave);
   pagesOn(walked.enter, walked.leave);
   zonesToScript(walked.enter, walked.leave);
   const zoneIds = watch ? watch.ids() : [];
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
-  // The audience area's own half: a guest standing in one is listen-only, so the
-  // place holds its microphone off and gives it back when it walks out. It is
-  // read here, from the same hit test the walk just made, and not from a stored
-  // flag, because it is a place and not a preference — a map may be reloaded
-  // under the guest's feet and the next tick is the truth.
-  setMicPlace(!!zones && zones.at(walker.x, walker.y).some((zone) => audienceZone(zone)));
-  const peers = [...state.peers.values()];
-  // The judgement, on the exact places: this page and every remote at the
-  // place its last frame named, with every area counted once. A peer on another
-  // part of the room is not among them: its place is a pixel of a different map,
-  // so the distance between the two numbers is not a distance between two people,
-  // and routing audio over it would put a floor between this guest and a listener
-  // the map never put them beside.
-  const points = herePoints();
+  setMicPlace(!!zones && zones.at(w.x, w.y).some((zone) => audienceZone(zone)));
+}
+
+// zoneLoad counts, per area id, how many of the judged guests stand in it: this
+// page once and every remote place once. It is the `load` the pair rule reads, so
+// a capacity of a meeting room is a count of people and not of frames.
+function zoneLoad(w: Walker, points: ReadonlyMap<string, Point>): Map<string, number> {
   const load = new Map<string, number>();
-  if (zones) {
-    for (const zone of zones.at(walker.x, walker.y)) load.set(zone.id, 1);
-    for (const at of points.values()) {
-      for (const zone of zones.at(at.x, at.y)) load.set(zone.id, (load.get(zone.id) || 0) + 1);
-    }
+  if (!zones) return load;
+  for (const zone of zones.at(w.x, w.y)) load.set(zone.id, 1);
+  for (const at of points.values()) {
+    for (const zone of zones.at(at.x, at.y)) load.set(zone.id, (load.get(zone.id) || 0) + 1);
   }
+  return load;
+}
+
+// judgePairs is the judgement, on the exact places: this page and every remote at
+// the place its last frame named, with every area counted once. A peer on another
+// part of the room is not among them: its place is a pixel of a different map, so
+// the distance between the two numbers is not a distance between two people, and
+// routing audio over it would put a floor between this guest and a listener the
+// map never put them beside.
+//
+// It answers the conversation set it routed and the guests it built it from, so
+// the stage and the log line read the same judgement rather than making a second
+// one.
+function judgePairs(
+  prox: Proximity,
+  w: Walker,
+  points: ReadonlyMap<string, Point>,
+  peers: any[],
+): { next: string[]; changed: boolean; guests: Map<string, Guest> } {
   const guests = new Map<string, Guest>();
   const selfId = state.self || 'self';
-  guests.set(selfId, guestOf(walker.x, walker.y, load));
+  const load = zoneLoad(w, points);
+  guests.set(selfId, guestOf(w.x, w.y, load));
   for (const [id, at] of points) guests.set(id, guestOf(at.x, at.y, load));
-  const next = proximity.build(selfId, guests);
+  const next = prox.build(selfId, guests);
   const changed = next.length !== near.length || next.some((id, i) => id !== near[i]);
   near = next;
   worldStats.near = next.length;
-  setVoiceReach(proximity ? proximity.voiceIds() : []);
-  route(peers, next, (id: string) => (proximity ? proximity.reason(id) : ''));
-  // The stage, named and marked, from the same places the judge just used: a
-  // guest `megaphone.ts` `onPodium` answers true for is the podium, and the panel
-  // and its tile say so. It is the display half of the megaphone and decides
-  // nothing — the route above already opened the pair one way, and this only
-  // writes the word beside the name.
+  setVoiceReach(prox.voiceIds());
+  route(peers, next, (id: string) => prox.reason(id));
+  return { next, changed, guests };
+}
+
+// stageOf names and marks the stage, from the same places the judge just used: a
+// guest `megaphone.ts` `onPodium` answers true for is the podium, and the panel
+// and its tile say so. It is the display half of the megaphone and decides
+// nothing — the route above already opened the pair one way, and this only writes
+// the word beside the name.
+function stageOf(guests: Map<string, Guest>) {
   const stage: string[] = [];
   for (const [id, guest] of guests) if (onPodium(guest)) stage.push(id);
   setPodium(stage);
-  // The proximity decision as one log line, at most every 1.5 s: the own
-  // place, every remote place, the area the own guest stands in, and the pairs
-  // the rule routed. A guest reading "hearing: nobody" here sees the distance.
-  const hereZones = zones ? zones.at(walker.x, walker.y) : [];
-  // A guest that has stepped out of the door it came through is an ordinary guest
-  // again: the way back is open, and the guard costs one check per new map cell.
+}
+
+// proxLine is the proximity decision as one log line, at most every 1.5 s: the own
+// place, every remote place, the area the own guest stands in, and the pairs the
+// rule routed. A guest reading "hearing: nobody" here sees the distance.
+//
+// A guest that has stepped out of the door it came through is an ordinary guest
+// again: the way back is open, and the guard costs one check per new map cell.
+function proxLine(
+  w: Walker,
+  peers: any[],
+  points: ReadonlyMap<string, Point>,
+  next: string[],
+): string {
+  const hereZones = zones ? zones.at(w.x, w.y) : [];
   if (partFrom && !hereZones.some((z) => !!z.exit)) partFrom = '';
   const ownZones = hereZones.map((z) => z.id).join('+');
-  proxNote(
-    'prox self ' +
-      Math.round(walker.x) +
-      ',' +
-      Math.round(walker.y) +
-      (ownZones ? ' [' + ownZones + ']' : '') +
-      ' | peers ' +
-      peers.length +
-      ' | seen ' +
-      points.size +
-      ' | near ' +
-      (next.length ? next.map((id) => String(id).slice(0, 6)).join(',') : 'nobody'),
-  );
-  // The one word of this page about its own conversation, sealed to each pair.
+  const heard = next.length ? next.map((id) => String(id).slice(0, 6)).join(',') : 'nobody';
+  const where = Math.round(w.x) + ',' + Math.round(w.y) + (ownZones ? ' [' + ownZones + ']' : '');
+  const seen = ' | peers ' + peers.length + ' | seen ' + points.size;
+  return 'prox self ' + where + seen + ' | near ' + heard;
+}
+
+// tellTalks is the one word of this page about its own conversation, sealed to
+// each pair: the set of guests this page can hear, cut to the sixteen a frame
+// carries, and sent only to a pair whose copy disagrees.
+function tellTalks(peers: any[], next: string[]) {
   const mine = next.slice(0, 16);
   for (const peer of peers) {
     if (!peer.talks || peer.talks.join(',') !== mine.join(',')) {
@@ -1219,26 +1242,56 @@ function step() {
       sendTalks(peer, mine);
     }
   }
-  if (changed) view.paintNear(near);
-  // The figures the map's script asked for are placed on the same tick and
-  // against the same exact guest places the pair rule just judged, so a figure
-  // can never appear on a square somebody is standing on. A figure that was
-  // added, moved, renamed or swept is the only thing this tick draws by hand:
-  // the camera mark and the conversation set each mark themselves, and the
-  // availability words are tiles and rows, not pixels of the map.
-  if (syncNpcs(points)) view.mark();
-  // The remotes are already where this tick judged them: syncPeers runs on the
-  // animation frame, so the picture and the rule never disagree for longer than
-  // one frame.
+}
+
+// paintTick writes the two per-guest words the map does not carry: the camera
+// mark of each peer and its availability word, both compared per guest so a still
+// room pays one comparison and no repaint. The remotes are already where this
+// tick judged them: syncPeers runs on the animation frame, so the picture and the
+// rule never disagree for longer than one frame.
+function paintTick(v: WorldView, peers: any[]) {
   const cams = new Map<string, boolean>();
   const words = new Map<string, string>();
   for (const peer of peers) {
     cams.set(peer.id, peer.camOn !== false);
     words.set(peer.id, statusOf(peer));
   }
-  view.marks(cams);
-  view.paintStatus(words);
+  v.marks(cams);
+  v.paintStatus(words);
   paintStatusMarks(peers);
+}
+
+// step is one world tick: walk the zones, send the position frame when its own
+// clock says so, judge the pairs, and route the media.
+//
+// The order below is the tick's whole contract: the own copy, the idle guess, the
+// hold, the follow, the zones, the judgement, the stage, the log line, the sealed
+// word per pair, the figures, and the two marks. Each step is one named function
+// and nothing below writes a field an earlier step owns.
+function step() {
+  if (!view || !walker || !proximity) return;
+  const v = view;
+  const w = walker;
+  const prox = proximity;
+  syncOwn(v, w);
+  tickHold(v);
+  tickFollow(v, w);
+  tickZones(v, w);
+  const peers = [...state.peers.values()];
+  const points = herePoints();
+  const { next, changed, guests } = judgePairs(prox, w, points, peers);
+  stageOf(guests);
+  proxNote(proxLine(w, peers, points, next));
+  tellTalks(peers, next);
+  if (changed) v.paintNear(near);
+  // The figures the map's script asked for are placed on the same tick and
+  // against the same exact guest places the pair rule just judged, so a figure
+  // can never appear on a square somebody is standing on. A figure that was
+  // added, moved, renamed or swept is the only thing this tick draws by hand:
+  // the camera mark and the conversation set each mark themselves, and the
+  // availability words are tiles and rows, not pixels of the map.
+  if (syncNpcs(points)) v.mark();
+  paintTick(v, peers);
 }
 
 // paintStatusMarks writes the availability marks of every tile and row: this
