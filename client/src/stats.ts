@@ -298,8 +298,6 @@ function worstOf(live, key) {
 
 // callPairs is the call card: the route and its three numbers, then the video and
 // audio rates of the whole call.
-/** @returns {(string | (string | boolean)[][])[][]} */
-
 function callPairs(live, total) {
   const out = [];
   const path = callPath(live);
@@ -321,16 +319,22 @@ function callPairs(live, total) {
   return out;
 }
 
+// peakDb is one peak on the page's own dB scale: below -90 is silence, which is
+// under what a person hears and under the floor the meter reads. Both the word
+// and the meter fill are shares of that one number.
+function peakDb(peak) {
+  return peak > 1e-6 ? 20 * Math.log10(peak) : -90;
+}
+
 // levelDb is one peak in dB, or silent under -60 dB, below what a person hears.
 function levelDb(peak) {
-  const db = peak > 1e-6 ? 20 * Math.log10(peak) : -90;
+  const db = peakDb(peak);
   return db > -60 ? `${Math.round(db)} dB` : 'silent';
 }
 
 // levelFraction is one peak as a share of the -60 dB to 0 dB scale, clamped to 0..1.
 function levelFraction(peak) {
-  const db = peak > 1e-6 ? 20 * Math.log10(peak) : -90;
-  return clamp((db + 60) / 60, 0, 1);
+  return clamp((peakDb(peak) + 60) / 60, 0, 1);
 }
 
 // peerLevel is what arrives from one guest, read at the source before the gain;
@@ -350,8 +354,6 @@ function noiseText(out, down) {
 
 // ownPairs is the own card: the identity key, then the camera, microphone and
 // audio output. The sound row shows only when the context needs a tap.
-/** @returns {(string | (string | boolean)[][])[][]} */
-
 function ownPairs(total) {
   const out = [];
   // The long-term identity: the fingerprint alone, under the name of the card,
@@ -406,8 +408,6 @@ function ownPairs(total) {
 
 // peerPairs is one guest card: identity, then the path and the two media rows. A
 // cell with no number stays empty, so the columns line up.
-/** @returns {(string | (string | boolean)[][])[][]} */
-
 function peerPairs(peer, s) {
   const out = [];
   const pin = pinState(peer);
@@ -965,8 +965,6 @@ function wasmTestOk(wt) {
 
 // wasmTestFaults lists only the failed checks; the whole list belongs in the test
 // output, not on a screen a guest reads during a call.
-/** @returns {(string | boolean)[][]} */
-
 function wasmTestFaults(wt) {
   const bad = [
     ['sas ', wt.sasMatch ? 'match' : 'no', !!wt.sasMatch],
