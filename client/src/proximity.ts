@@ -91,16 +91,29 @@ export function judge(mine: Guest, them: Guest): Pair {
 export class Proximity {
   private near = new Set<string>();
   private why = new Map<string, string>();
+  // The pairs this page's *voice* crosses because this page stands on a stage.
+  // A route is one answer for a pair, and the megaphone is the one place the two
+  // ends of a pair disagree about it: `hearsSpeaker` reads `them` only, so the
+  // audience routes the pair and the page on the stage does not. While the voice
+  // was exempt from the sender gate that disagreement was invisible, because the
+  // speaker's microphone crossed anyway; now that `attach` asks the earshot of
+  // every kind the stage's own half has to be named, or a talk has no track on
+  // the wire to play. It is the same rule asked from the far end — not a second
+  // copy of it — and it is kept out of `near`, so the stage still gains no
+  // listener and still hears nothing back.
+  private voice = new Set<string>();
 
   reset() {
     this.near.clear();
     this.why.clear();
+    this.voice.clear();
   }
 
   build(selfId: string, guests: Map<string, Guest>): string[] {
     const mine = guests.get(selfId);
     const next = new Set<string>();
     this.why.clear();
+    this.voice.clear();
     if (!mine) {
       this.near.clear();
       return [];
@@ -110,9 +123,19 @@ export class Proximity {
       const pair = judge(mine, them);
       this.why.set(id, pair.why);
       if (pair.on) next.add(id);
+      // Asked from the far end, and only for a pair the judge did not already
+      // route: true exactly when this guest is the one on the stage.
+      else if (hearsSpeaker(them, mine)) this.voice.add(id);
     }
     this.near = next;
     return [...next];
+  }
+
+  // voiceIds is the stage's outward half: the guests that hear this page because
+  // it stands on a speaker zone. The microphone may cross to them; a picture may
+  // not, and `presence.ts` is the only reader, so a talk is heard and not seen.
+  voiceIds(): string[] {
+    return [...this.voice];
   }
 
   isNear(id: string): boolean {

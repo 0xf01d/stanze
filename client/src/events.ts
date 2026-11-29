@@ -93,12 +93,16 @@ export function eventSend(name: unknown, payload: unknown): boolean {
   return sent > 0;
 }
 
-// eventIn is one event a guest claims its map script emitted. The sender proved
-// the room, but the payload is still whatever its script wrote, so both fields
-// are re-bounded here and a map with no script drops the frame instead of paying
-// for a delivery it can not make.
-export function eventIn(obj: unknown) {
+// eventIn is one event a guest claims its map script emitted, and the peer is
+// the pair it arrived on, exactly as stIn takes it: the two channels are the
+// same room authority, so they read the waiting room from the same field of the
+// same object and a guest the room is holding out can not reach one of them.
+// The sender proved the room, but the payload is still whatever its script
+// wrote, so both fields are re-bounded here and a map with no script drops the
+// frame instead of paying for a delivery it can not make.
+export function eventIn(peer: { id?: string; waiting?: boolean }, obj: unknown) {
   if (!target) return;
+  if (!peer || peer.waiting) return;
   const frame = obj && typeof obj === 'object' ? (obj as Record<string, unknown>) : null;
   if (!frame) return;
   const ev = eventWire(frame.n, frame.d);

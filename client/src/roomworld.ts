@@ -66,12 +66,14 @@ import { layoutStage, ownTile, paintRowPart, paintStatusFor, rowOf } from './til
 import { updateCount } from './host.js';
 import { statusMark, statusOf } from './status.js';
 import {
+  forgetVoiceReach,
   hearsOnly,
   isRouted,
   paintPresence,
   proxNote,
   setPodium,
   setRouted,
+  setVoiceReach,
   stageLayoutSoon,
   statusHook,
 } from './presence.js';
@@ -611,6 +613,9 @@ export function worldLeave(keep = false) {
   // for the old map finds nobody.
   if (host) host.close();
   host = null;
+  // The stage of the old map goes with it: a voice reachable there must not still
+  // be reachable in the next room.
+  forgetVoiceReach();
   playerReset();
   // A hold and an offer belong to the map that took them: the keys come back and
   // the button goes away with the room, so a guest who walks out of a map is not
@@ -1116,6 +1121,7 @@ function step() {
   const changed = next.length !== near.length || next.some((id, i) => id !== near[i]);
   near = next;
   worldStats.near = next.length;
+  setVoiceReach(proximity ? proximity.voiceIds() : []);
   route(peers, next, (id: string) => (proximity ? proximity.reason(id) : ''));
   // The stage, named and marked, from the same places the judge just used: a
   // guest `megaphone.ts` `onPodium` answers true for is the podium, and the panel
