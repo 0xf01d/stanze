@@ -31,12 +31,26 @@ const TARGET = { lines: 700, fn: 120, complexity: 20 };
 // 20, at target) and keeps only its line pin; scripthost.ts is 545 lines and
 // keeps only its function pin; asr.ts, boot.ts, lab.ts and room.ts each shed a
 // metric they no longer break.
+//
+// map.ts and roomworld.ts left their function and complexity pins by the
+// refactor and not by the measurement: each pin was a whole-module ceiling
+// standing in for one function, and #209 split that function. Their numbers
+// below are re-measured after the split, not inherited from it.
 const PINS = {
   // lines: files a 700-line ceiling would red on arrival.
   // fn: the worst function in the module, when it is over 120 lines.
   // complexity: the worst function in the module, when it is over 20.
   'src/look.ts': { lines: 2100, fn: 220, complexity: 35 },
-  'src/roomworld.ts': { lines: 1175, fn: 255, complexity: 50 },
+  // #209 split `step` from 44 in 105 lines to 6 in 19, and the pin it was
+  // costing falls with it: 50 -> 35 on the module's own new worst, `worldEnter`
+  // at 31, which is the next one in #209's list and not this refactor's to
+  // split. The function pin is unchanged at 255 because the measurement did not
+  // move (`worldHook` is still the worst at 242, and 242 plus 5 per cent is
+  // 254.1, which is 255). The line pin is unchanged at 1175 for the same reason
+  // and one more: the file measures 1175 with skipBlankLines and skipComments, so
+  // it is already at its floor — a pin may only fall, and this one cannot fall
+  // without red on arrival.
+  'src/roomworld.ts': { lines: 1175, fn: 255, complexity: 35 },
   'src/asr.ts': { lines: 1090, fn: 320 },
   'src/map.ts': { lines: 990, fn: 365, complexity: 105 },
   'src/files.ts': { lines: 980, complexity: 30 },
