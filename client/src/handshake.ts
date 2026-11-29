@@ -1103,26 +1103,100 @@ function sealedDispatchApp(peer, obj) {
   // content, and WAITING_OK is the named exception the door needs. Every arm
   // below may therefore assume the peer is inside unless its kind is listed.
   if (peer.waiting && !WAITING_OK.has(obj.k)) return;
+  // Five groups, in the order their arms used to sit in one chain: no kind is
+  // in two of them, so a frame reaches exactly one arm.
+  sealedAppPair(peer, obj);
+  sealedAppSeat(peer, obj);
+  sealedAppDoor(peer, obj);
+  sealedAppHost(peer, obj);
+  sealedAppRoom(peer, obj);
+}
+
+// sealedAppPair is the pair's own path: the description, the candidate, the
+// passphrase exchange and the label. All of it is settled before the seat, so
+// the door lets a held peer hear these kinds — the handshake line of
+// WAITING_OK — and none of it is room content.
+function sealedAppPair(peer, obj) {
+  // A sealed description is the only kind this client sends. It arrives after
+  // the keys, so no clear offer is ever made or accepted from here.
   if (obj.k === 'sdp') {
-    // A sealed description is the only kind this client sends. It arrives after
-    // the keys, so no clear offer is ever made or accepted from here.
     if (obj.d === 'offer')
       sealedOnOffer(peer, obj.s).catch(() => sealedRefuse(peer, 'the offer could not be applied'));
     else if (obj.d === 'answer' && peer.pc) onDescription(peer, 'answer', obj.s);
-    return;
   }
+  // The socket and the pair counter are ordered, so a candidate always follows
+  // its description; the queue in onCandidate covers the gap while the
+  // description is still being applied.
   if (obj.k === 'cand') {
-    // The socket and the pair counter are ordered, so a candidate always
-    // follows its description; the queue in onCandidate covers the gap while
-    // the description is still being applied.
     if (peer.pc) onCandidate(peer, obj.c);
     else (peer.candEarly = peer.candEarly || []).push(obj.c);
-    return;
   }
   if (obj.k === 'spake' || obj.k === 'spakeok') sealedOnPassFrame(peer, obj);
-  if (obj.k === 'name') {
-    sealedSetName(peer, obj.n);
-  } else if (obj.k === 'chat') {
+  if (obj.k === 'name') sealedSetName(peer, obj.n);
+}
+
+// sealedAppSeat is the seat: the switch, the record, and the two words a pair
+// says about where it stands. None of it is room content, so a held guest
+// hears all four.
+function sealedAppSeat(peer, obj) {
+  if (obj.k === 'wait') sealedOnWait(peer, obj);
+  if (obj.k === 'admit') sealedOnAdmit(peer);
+  if (obj.k === 'held') sealedOnHeld(peer);
+  if (obj.k === 'in') sealedOnIn(peer);
+}
+
+// sealedAppDoor is the door: the passphrase, the role list and its provenance,
+// the ask for a role, the ask for the current one, and the removal. `claim` has
+// to reach a held page or it can not tell an admin's gate or kick from any other
+// peer's, which is why these kinds are in WAITING_OK too.
+function sealedAppDoor(peer, obj) {
+  // A peer that just proved the gate asks which value the room uses now. Only a
+  // value is sent, and only over a pair that already passed the proof, so a
+  // stranger never sees it.
+  if (obj.k === 'gateq') {
+    if (state.gate.v !== null) sealedSend(peer, { k: 'gate', v: state.gate.v, n: state.gate.n });
+  }
+  if (obj.k === 'gate') sealedOnGate(peer, obj);
+  // The role list, and the provenance it is walked from. Two shapes arrive on
+  // this arm and `sealedOnClaim` is the only thing that tells them apart: a
+  // frame with `c` is a claim/3 chain, checked by walking it from the anchor the
+  // room id names and never by who relayed it (a relay can carry a chain, which
+  // is the whole point); a frame with no `c` is a claim/2 step and is taken only
+  // from the page that signed it over a proved pair. Nothing is bounded here:
+  // the slice count and the link text are checked on the path that assembles
+  // them (chainedClaim, partsPut), because a bound applied to the frame as a
+  // whole would be a different quantity from the one the sender was bounded in
+  // (#219). A frame this page can not walk is refused there and the page keeps
+  // the claim it holds.
+  if (obj.k === 'claim') sealedOnClaim(peer, obj);
+  // A member asks the page that made the room for a role. Only that page
+  // answers, and only with the next claim.
+  if (obj.k === 'handover') onHandover(peer);
+  // A page that just proved the room asks who holds the role. The answer is the
+  // current claim, signed, and nothing else.
+  if (obj.k === 'claimq') sealedSendClaim(peer);
+  if (obj.k === 'kick') sealedOnKick(peer, obj);
+}
+
+// sealedAppHost is the two commands a host sends that ask this page to act on
+// itself, its hand or its microphone. Neither is room content and neither moves
+// anything on the wire: the role list decides who may ask.
+function sealedAppHost(peer, obj) {
+  // Only an admin may ask, and only the guest that owns the hand lowers it.
+  if (obj.k === 'lower' && isAdmin(peer.id) && state.hand) setHand(false);
+  // The host asked for a mute. It is a request to this page; no page can reach
+  // another page's track, so this one turns its own gain down.
+  if (obj.k === 'mute' && isAdmin(peer.id)) {
+    disableMic(false);
+    say('the host muted your microphone');
+  }
+}
+
+// sealedAppRoom is room content: a line heard, a recognizer, a state, the
+// presence word, a file, a whisper, and the three map channels. A guest the
+// room holds out never reaches it at all.
+function sealedAppRoom(peer, obj) {
+  if (obj.k === 'chat') {
     state.chatRecv++;
     // The one cue the room had no sound for: a line from another guest.
     playSfx('msg');
@@ -1130,92 +1204,35 @@ function sealedDispatchApp(peer, obj) {
     // script. This is the only place a heard line is written, so a script hears
     // other guests and never itself.
     chatHeard(peerName(peer), String(obj.x || ''), Date.now());
-  } else if (obj.k === 'asr') {
-    // The waiting room is the guard at the top of this function now: a held
-    // guest's recognizer output never reaches here at all.
-    asrOnMessage(peer, obj);
-  } else if (obj.k === 'state') {
-    sealedOnState(peer, obj);
-  } else if (obj.k === 'talks') {
-    // The guest's own word about whom it talks to, for the presence line. It
-    // never routes anything: the rule of this page decides that.
-    setTalks(peer.id, obj.ids);
-  } else if (obj.k === 'lower') {
-    // Only an admin may ask, and only the guest that owns the hand lowers it.
-    if (isAdmin(peer.id) && state.hand) setHand(false);
-  } else if (obj.k === 'gateq') {
-    // A peer that just proved the gate asks which value the room uses now.
-    // Only a value is sent, and only over a pair that already passed the
-    // proof, so a stranger never sees it.
-    if (state.gate.v !== null) sealedSend(peer, { k: 'gate', v: state.gate.v, n: state.gate.n });
-  } else if (obj.k === 'gate') {
-    sealedOnGate(peer, obj);
-  } else if (obj.k === 'claim') {
-    // The role list, and the provenance it is walked from. Two shapes arrive on
-    // this arm and `sealedOnClaim` is the only thing that tells them apart: a
-    // frame with `c` is a claim/3 chain, checked by walking it from the anchor
-    // the room id names and never by who relayed it (a relay can carry a chain,
-    // which is the whole point); a frame with no `c` is a claim/2 step and is
-    // taken only from the page that signed it over a proved pair. Nothing is
-    // bounded here: the slice count and the link text are checked on the path
-    // that assembles them (chainedClaim, partsPut), because a bound applied to
-    // the frame as a whole would be a different quantity from the one the sender
-    // was bounded in (#219). A frame this page can not walk is refused there and
-    // the page keeps the claim it holds.
-    sealedOnClaim(peer, obj);
-  } else if (obj.k === 'handover') {
-    // A member asks the page that made the room for a role. Only that page
-    // answers, and only with the next claim.
-    onHandover(peer);
-  } else if (obj.k === 'claimq') {
-    // A page that just proved the room asks who holds the role. The answer is
-    // the current claim, signed, and nothing else.
-    sealedSendClaim(peer);
-  } else if (obj.k === 'wait') {
-    sealedOnWait(peer, obj);
-  } else if (obj.k === 'admit') {
-    sealedOnAdmit(peer);
-  } else if (obj.k === 'held') {
-    sealedOnHeld(peer);
-  } else if (obj.k === 'in') {
-    sealedOnIn(peer);
-  } else if (obj.k === 'kick') {
-    sealedOnKick(peer, obj);
-  } else if (obj.k === 'mute') {
-    // The host asked for a mute. It is a request to this page; no page can
-    // reach another page's track, so this one turns its own gain down.
-    if (isAdmin(peer.id)) {
-      disableMic(false);
-      say('the host muted your microphone');
-    }
-  } else if (obj.k === 'file') {
-    fileOnMessage(peer, obj);
-  } else if (obj.k === 'side') {
-    // A whisper line is one sealed frame on this pair and nothing more: it is
-    // never rebroadcast, so a member of a side conversation is the only page
-    // that reads it. The bounds and the membership are checked in chat.ts.
-    sideOnFrame(peer, obj);
-  } else if (obj.k === 'evt') {
-    // A map script of another guest broadcast an event. The sender proved this
-    // room, but its script wrote the payload, so both fields are bounded again
-    // in events.ts before they reach the frame of this page's map, and the
-    // waiting room is read there from the pair, as the variable channel reads
-    // it. An event never carries a place and never reaches the position state.
-    eventIn(peer, obj);
-  } else if (obj.k === 'st') {
-    // A shared variable another guest wrote. The sender proved this room, but
-    // the key, the value and the counter are whatever its script wrote, so all
-    // three are bounded again in mapstate.ts, and the value orders against what
-    // this page holds by the same counter-plus-lower-id rule as the gate.
-    stIn(peer, obj);
-  } else if (obj.k === 'stq') {
-    // A guest that just joined asks what this page holds. The answer is one st
-    // frame per key, to that pair alone: a variable is room state, but there is
-    // no reason to push a table at a guest that did not ask.
-    stAnswer(peer);
   }
+  // A held guest's recognizer output never reaches here: the waiting room at
+  // the top of the dispatcher is the guard now.
+  if (obj.k === 'asr') asrOnMessage(peer, obj);
+  if (obj.k === 'state') sealedOnState(peer, obj);
+  // The guest's own word about whom it talks to, for the presence line. It
+  // never routes anything: the rule of this page decides that.
+  if (obj.k === 'talks') setTalks(peer.id, obj.ids);
+  if (obj.k === 'file') fileOnMessage(peer, obj);
+  // A whisper line is one sealed frame on this pair and nothing more: it is
+  // never rebroadcast, so a member of a side conversation is the only page that
+  // reads it. The bounds and the membership are checked in chat.ts.
+  if (obj.k === 'side') sideOnFrame(peer, obj);
+  // A map script of another guest broadcast an event. The sender proved this
+  // room, but its script wrote the payload, so both fields are bounded again in
+  // events.ts before they reach the frame of this page's map, and the waiting
+  // room is read there from the pair, as the variable channel reads it. An
+  // event never carries a place and never reaches the position state.
+  if (obj.k === 'evt') eventIn(peer, obj);
+  // A shared variable another guest wrote. The sender proved this room, but the
+  // key, the value and the counter are whatever its script wrote, so all three
+  // are bounded again in mapstate.ts, and the value orders against what this
+  // page holds by the same counter-plus-lower-id rule as the gate.
+  if (obj.k === 'st') stIn(peer, obj);
+  // A guest that just joined asks what this page holds. The answer is one st
+  // frame per key, to that pair alone: a variable is room state, but there is no
+  // reason to push a table at a guest that did not ask.
+  if (obj.k === 'stq') stAnswer(peer);
 }
-
 // sealedOnGate takes a gate value from a pair that already proved the room. The
 // counter orders the changes and a tie goes to the lower peer id.
 function sealedOnGate(peer, obj) {

@@ -483,16 +483,42 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
   if (!body || body.k !== 'pos') return null;
   const n = Number(body.n);
   if (!Number.isSafeInteger(n) || n < 0) return null;
-  if (!Number.isSafeInteger(body.x) || !Number.isSafeInteger(body.y)) return null;
-  if (body.x < 0 || body.x > POS_MAX_POINT || body.y < 0 || body.y > POS_MAX_POINT) return null;
+  if (!posPlaceLegal(body)) return null;
   // The channel is ordered and every frame is sealed with its own counter, so
   // a repeat is a replay or a bug and is not news. The number is the session's
   // own: a pair that has just been seated is measured against nothing, and a
   // frame of the live pair is still measured against the last one accepted of
   // it. This is what lets a guest that rejoined move on its first frame.
-  const seen = markOf(seqIn, peer.id, peer);
-  if (seen !== undefined && n <= seen) return null;
+  if (!posFresh(peer, n)) return null;
   markSet(seqIn, peer.id, peer, n);
+  const part = posPartOf(body.p);
+  const frame = posReadable(body, n, part);
+  posRemember(peer, frame, part);
+  return frame;
+}
+
+// posPlaceLegal is the two fields a frame can not be drawn without: a place
+// that is a whole number inside the map, in both axes. Everything else has a
+// defined fallback (`posReadable` names one per field), because a legal frame
+// from another build may carry a value this tree does not know.
+function posPlaceLegal(body: any): boolean {
+  if (!Number.isSafeInteger(body.x) || !Number.isSafeInteger(body.y)) return false;
+  if (body.x < 0 || body.x > POS_MAX_POINT || body.y < 0 || body.y > POS_MAX_POINT) return false;
+  return true;
+}
+
+// posFresh answers whether the counter of a frame is news: the number of the
+// session this pair is on, and higher than the last one accepted of it.
+function posFresh(peer: any, n: number): boolean {
+  const seen = markOf(seqIn, peer.id, peer);
+  return seen === undefined || n > seen;
+}
+
+// posReadable builds the frame the avatar layer draws. The place and the count
+// are the ones the caller already checked; the facing, the sheet and the status
+// byte are the sender's own word, and a value this tree does not know becomes
+// zero rather than refusing a frame that is otherwise legal.
+function posReadable(body: any, n: number, part: string | null): PosFrame {
   const frame: PosFrame = {
     x: body.x,
     y: body.y,
@@ -507,9 +533,16 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
   // The part is bounded as every other field is, and a value that is there and is
   // not a map name is kept as null rather than dropped: the frame is legal, its
   // place is not usable here, and the receiver has to be able to tell that apart
-  // from a page that stands on this map.
-  const part = posPartOf(body.p);
+  // from a page that stands on this map. Only a named part is put on the frame;
+  // the null is kept in the table `posRemember` writes.
   if (part) frame.p = part;
+  return frame;
+}
+
+// posRemember puts the frame in the table the drawing reads. `part` is passed
+// rather than read off the frame: the frame carries it only when it named a map,
+// and a value that was there and was not one is kept here as null.
+function posRemember(peer: any, frame: PosFrame, part: string | null) {
   const before = remotes.get(peer.id);
   const now = performance.now();
   // A frame that changed place is a step, and the filter that draws it is kept:
@@ -529,11 +562,10 @@ export function posOnMessage(peer: any, raw: any): PosFrame | null {
     // a guest that has been standing there. A frame that did not change place
     // keeps the clock it had, which is what makes a stop measurable at all.
     stillAt: before && !moved ? before.stillAt : now,
-    n,
+    n: frame.n,
     fx: before && moved ? before.fx : null,
     fy: before && moved ? before.fy : null,
   });
-  return frame;
 }
 
 // openBody opens one sealed body. The counter lives in the plaintext, so the
