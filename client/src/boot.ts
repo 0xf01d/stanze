@@ -385,7 +385,7 @@ win().e2eApp = {
   setMask: (names) => {
     state.masks = maskSet(names);
     store('mask', state.masks.join('+'));
-    for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset.mask);
+    for (const box of maskBoxes()) box.checked = state.masks.includes(box.dataset['mask']);
     return lookRestart();
   },
   // The water meter in the header, at a rate a test can shorten: the reading

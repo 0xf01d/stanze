@@ -518,7 +518,7 @@ export async function worldEnter(room: string, start?: string, part = '', join =
           (id) => {
             if (!leaveRoom) return;
             const st = state as unknown as Record<string, unknown>;
-            const pass = st.pass;
+            const pass = st['pass'];
             leaveRoom(id, typeof pass === 'string' ? pass : '');
           },
           // The hold's clock is the view's: it is the one place a held key is
@@ -545,7 +545,7 @@ export async function worldEnter(room: string, start?: string, part = '', join =
             const to = roomOfExit(exit);
             if (!to || !leaveRoom) return false;
             const st = state as unknown as Record<string, unknown>;
-            const pass = st.pass;
+            const pass = st['pass'];
             leaveRoom(to, typeof pass === 'string' ? pass : '');
             return true;
           },
@@ -949,7 +949,7 @@ function door(enter: Zone[], leave: Zone[]) {
   // The passphrase of the room being left opens the room being entered. It is
   // read here and never carried by a map or a position frame.
   const st = state as unknown as Record<string, unknown>;
-  const pass = st.pass;
+  const pass = st['pass'];
   leaveRoom(to.room, typeof pass === 'string' ? pass : '');
 }
 

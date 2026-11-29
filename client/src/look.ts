@@ -2434,9 +2434,11 @@ export function lookInit() {
     });
   }
   for (const box of maskBoxes()) {
-    box.checked = state.masks.includes(box.dataset.mask);
+    box.checked = state.masks.includes(box.dataset['mask']);
     box.addEventListener('change', () => {
-      state.masks = maskSet([...maskBoxes()].filter((b) => b.checked).map((b) => b.dataset.mask));
+      state.masks = maskSet(
+        [...maskBoxes()].filter((b) => b.checked).map((b) => b.dataset['mask']),
+      );
       store('mask', state.masks.join('+'));
       // The custom knobs are only in reach while their mask is on.
       paintCustomPanel();

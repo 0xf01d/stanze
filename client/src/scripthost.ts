@@ -328,9 +328,9 @@ function stateEntries(raw: unknown): { n: string; v: string | number | boolean }
   for (const one of raw) {
     if (out.length >= STATE_LIST_MAX) break;
     if (!one || typeof one !== 'object') continue;
-    const key = (one as Record<string, unknown>).n;
+    const key = (one as Record<string, unknown>)['n'];
     if (typeof key !== 'string' || !STATE_KEY.test(key)) continue;
-    const v = stateValue((one as Record<string, unknown>).v);
+    const v = stateValue((one as Record<string, unknown>)['v']);
     if (v === undefined) continue;
     out.push({ n: key, v });
   }
@@ -529,7 +529,8 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       for (const one of held) if (frame.contentWindow) frame.contentWindow.postMessage(one, '*');
     },
     say(data) {
-      const text = typeof data.text === 'string' ? data.text.slice(0, CHAT_TEXT_MAX).trim() : '';
+      const text =
+        typeof data['text'] === 'string' ? data['text'].slice(0, CHAT_TEXT_MAX).trim() : '';
       if (!text) return;
       said.push(text);
       // A script that keeps talking is bounded: the oldest line goes.
@@ -541,9 +542,9 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // bounded before anything is sent, so a script can not choose what a peer
       // spends on the frame. A refused event is dropped in silence: a script is
       // untrusted code and its complaint belongs in its own frame.
-      const name = typeof data.name === 'string' ? data.name : '';
+      const name = typeof data['name'] === 'string' ? data['name'] : '';
       if (!EVENT_NAME.test(name)) return;
-      const payload = eventText(data.data);
+      const payload = eventText(data['data']);
       if (!payload) return;
       if (onEmit) onEmit(name, payload);
     },
@@ -551,18 +552,18 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // A write the script asked to share. The key is matched and the value is
       // bounded before the page sees either, so a script can not make a peer
       // hold a key outside the alphabet or a value that is not a scalar.
-      const key = typeof data.name === 'string' ? data.name : '';
+      const key = typeof data['name'] === 'string' ? data['name'] : '';
       if (!STATE_KEY.test(key)) return;
-      const v = stateValue(data.value);
+      const v = stateValue(data['value']);
       if (v === undefined) return;
       if (onState) onState(key, v);
     },
     pv(data) {
       // A write the script keeps for itself. The same bounds, and the page holds
       // it in its own table: this one never crosses a pair at all.
-      const key = typeof data.name === 'string' ? data.name : '';
+      const key = typeof data['name'] === 'string' ? data['name'] : '';
       if (!STATE_KEY.test(key)) return;
-      const v = stateValue(data.value);
+      const v = stateValue(data['value']);
       if (v === undefined) return;
       if (onPlayerState) onPlayerState(key, v);
     },
@@ -573,14 +574,14 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // is the only thing that decides where the guest ends up, and `pos` is the
       // only way a place goes back the other way. A field that is not a finite
       // number is a move this page drops rather than guesses at.
-      const x = Number(data.x);
-      const y = Number(data.y);
+      const x = Number(data['x']);
+      const y = Number(data['y']);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       // A speed the script did not name crosses as 0 and means "the walk", which
       // is the one thing both ends can agree on without a shared module: a map
       // that calls `moveTo(x, y)` is asking for a walk, and 0 is not a speed
       // this tree walks at, so it can not be mistaken for one.
-      const raw = Number(data.speed);
+      const raw = Number(data['speed']);
       const speed =
         Number.isFinite(raw) && raw > 0 ? clamp(raw, PLAYER_SPEED_MIN, PLAYER_SPEED_MAX) : 0;
       const spot = {
@@ -599,7 +600,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // page checks again (`navapi.ts` navUrl) because this frame's copy is not
       // the only writer on the channel in a page with a bug, and because the
       // page is the end that opens a window.
-      const url = navUrl(data.url);
+      const url = navUrl(data['url']);
       if (!url) return;
       offers.push({ url });
       if (offers.length > PLAYER_MOVES_KEPT) offers.shift();
@@ -610,7 +611,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // the client's alphabet and a value that is not one is dropped, never
       // cleaned into one: a repaired id would take a guest to a room the author
       // did not name. The page matches it again, because the door is its call.
-      const id = typeof data.id === 'string' ? data.id : '';
+      const id = typeof data['id'] === 'string' ? data['id'] : '';
       if (!ROOM_RE.test(id)) return;
       roomsAsked.push({ id });
       if (roomsAsked.length > PLAYER_MOVES_KEPT) roomsAsked.shift();
@@ -624,7 +625,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // goes through. That is deliberate — a script must not be able to name a
       // URL this page then walks to, and a second normalisation here would be a
       // second router that could disagree with the door's.
-      const text = roomAsk(data.room);
+      const text = roomAsk(data['room']);
       if (!text) return;
       roomLoadsAsked.push({ room: text });
       if (roomLoadsAsked.length > ROOM_LOADS_KEPT) roomLoadsAsked.shift();
@@ -638,7 +639,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // it again anyway, because the map it holds is what decides which cells
       // are inside it. Nothing here allocates more than the cap, and the record
       // keeps the newest few.
-      const paint = roomTiles(data.cells, data.layer);
+      const paint = roomTiles(data['cells'], data['layer']);
       if (!paint) return;
       roomPaintsAsked.push({ layer: paint.layer, cells: paint.cells });
       if (roomPaintsAsked.length > ROOM_TILES_KEPT) roomPaintsAsked.shift();
@@ -649,7 +650,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // page allows, so a script asking for an hour gets the ceiling and a
       // script asking for nothing gets the default; the page clamps again and is
       // the end that counts how many holds a map has taken.
-      const raw = Number(data.ms);
+      const raw = Number(data['ms']);
       const ms =
         Number.isFinite(raw) && raw > 0
           ? clamp(raw, CONTROLS_HOLD_MS_MIN, CONTROLS_HOLD_MS_MAX)
@@ -675,24 +676,24 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // uses, imported rather than written again — so a `javascript:` in a
       // message is dropped before a node exists for it and the box still draws
       // its words. A refused link is not an error: it is a box with no link.
-      const id = uiId(data.id);
+      const id = uiId(data['id']);
       if (!id) return;
-      const text = uiText(data.text, UI_TEXT_MAX);
+      const text = uiText(data['text'], UI_TEXT_MAX);
       if (!text) return;
       const buttons: { id: string; label: string; cls: string }[] = [];
-      for (const one of Array.isArray(data.buttons) ? data.buttons : []) {
+      for (const one of Array.isArray(data['buttons']) ? data['buttons'] : []) {
         if (buttons.length >= UI_BUTTONS_MAX) break;
         if (!one || typeof one !== 'object') continue;
         const bag = one as Record<string, unknown>;
-        const label = uiLabel(bag.label);
+        const label = uiLabel(bag['label']);
         if (!label) continue;
         buttons.push({
-          id: uiId(bag.id) || 'b' + (buttons.length + 1),
+          id: uiId(bag['id']) || 'b' + (buttons.length + 1),
           label,
-          cls: uiClass(bag.className),
+          cls: uiClass(bag['className']),
         });
       }
-      const link = navUrl(data.link);
+      const link = navUrl(data['link']);
       if (onPopup) onPopup(id, text, buttons, link);
     },
     unpop(data) {
@@ -700,7 +701,7 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // down, and one it never drew is a close that does nothing rather than an
       // error. A script that closes a box twice is a script with its own bug,
       // and its complaint belongs in its own frame.
-      const id = uiId(data.id);
+      const id = uiId(data['id']);
       if (!id) return;
       if (onClosePopup) onClosePopup(id);
     },
@@ -710,30 +711,30 @@ export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
       // that follows is a message back into the frame and the map's own
       // function is what runs. A row the page refuses to add (over its cap) is a
       // row a later `unmenu` finds nothing for, which is honest silence.
-      const id = uiId(data.id);
-      const text = uiLabel(data.text);
+      const id = uiId(data['id']);
+      const text = uiLabel(data['text']);
       if (!id || !text) return;
       if (onMenu) onMenu(id, text);
     },
     unmenu(data) {
       // The unregister handle: the id a script wants gone. It is the same call
       // WA's `Menu.remove()` makes, carried as one message.
-      const id = uiId(data.id);
+      const id = uiId(data['id']);
       if (!id) return;
       if (onUnmenu) onUnmenu(id);
     },
     npc(data) {
-      const x = Number(data.x);
-      const y = Number(data.y);
+      const x = Number(data['x']);
+      const y = Number(data['y']);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       // The id is slugged and the name cleaned by the one rule in `bounds.ts`,
       // the same functions `npcs.ts` draws with: the record this page keeps is
       // the figure the map draws, with no second copy to agree by inspection.
       // A missing id is numbered rather than dropped, so a script that asks for
       // a figure without naming it still gets one.
-      const id = npcSlug(data.id || 'npc-' + npcs.length);
+      const id = npcSlug(data['id'] || 'npc-' + npcs.length);
       if (!id) return;
-      const name = npcCleanName(data.name || id, id);
+      const name = npcCleanName(data['name'] || id, id);
       // A second request under an id this page already holds is the figure
       // moving or being renamed, not a new figure: a script that steers one on a
       // timer must not spend the cap on the same name. The cap counts figures.

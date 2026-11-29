@@ -1403,7 +1403,7 @@ function sealedIdentityRow(peer) {
   const what = pinState(peer);
   const state = document.createElement('span');
   state.className = 'id-state';
-  state.dataset.pin = what;
+  state.dataset['pin'] = what;
   state.textContent =
     what === 'changed' ? 'changed' : what === 'rollback' ? 'old key back' : 'unverified';
   const which = document.createElement('span');

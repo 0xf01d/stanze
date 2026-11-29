@@ -87,16 +87,16 @@ export function npcSpots(
     if (out.length >= NPC_MAX) break;
     if (!one || typeof one !== 'object') continue;
     const record = one as Record<string, unknown>;
-    const id = npcSlug(record.id);
+    const id = npcSlug(record['id']);
     // An id that slugs to nothing is a figure with no name to draw under and no
     // key to keep it apart from the next one.
     if (!id || ids.has(id)) continue;
     // The host records a number or refuses the message, so a record whose place
     // is anything else did not come from the host: `[]` and `''` both coerce to
     // a number, and neither is a place a script named.
-    if (typeof record.x !== 'number' || typeof record.y !== 'number') continue;
-    const x = record.x;
-    const y = record.y;
+    if (typeof record['x'] !== 'number' || typeof record['y'] !== 'number') continue;
+    const x = record['x'];
+    const y = record['y'];
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const px = Math.round(clamp(x, 0, width));
     const py = Math.round(clamp(y, 0, height));
@@ -106,7 +106,7 @@ export function npcSpots(
     if (cells.has(cell) || (held && held.has(cell))) continue;
     ids.add(id);
     cells.add(cell);
-    out.push({ key: NPC_KEY + id, id, name: npcCleanName(record.name, id), x: px, y: py });
+    out.push({ key: NPC_KEY + id, id, name: npcCleanName(record['name'], id), x: px, y: py });
   }
   return out;
 }

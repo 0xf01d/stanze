@@ -12,6 +12,7 @@
     "useUnknownInCatchVariables": true,
     "noImplicitThis": true,
     "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
     "noEmit": true,
     "isolatedModules": true,
     "skipLibCheck": true,
