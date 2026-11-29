@@ -5,7 +5,7 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
-import { addChatLine } from './chat.js';
+import { log } from './fx.js';
 import { peerName, reachable } from './sealed.js';
 import { disconnectQuietly } from './util.js';
 import { sealedSend, toSealed } from './seal.js';
@@ -440,7 +440,7 @@ function untapVoice(recs, id) {
 function sayLine(who, text) {
   const line = text.slice(0, ASR_LINE_MAX);
   if (!line) return;
-  addChatLine(`transcript by ${state.name || 'you'}`, `${who}: ${line}`, Date.now());
+  log(`transcript by ${state.name || 'you'}`, `${who}: ${line}`, Date.now());
   asrSay({ w: who.slice(0, 64), x: line, ts: Date.now() });
 }
 
@@ -655,7 +655,7 @@ export function asrOnMessage(peer, obj) {
   const name = peerName(peer);
   if (obj.s === 'on' || obj.s === 'off') {
     peer.asr = obj.s === 'on';
-    if (peer.asr) addChatLine('stanze', `${name} started transcribing this meeting`, Date.now());
+    if (peer.asr) log('stanze', `${name} started transcribing this meeting`, Date.now());
     asrPaintOthers();
     return;
   }
@@ -665,7 +665,7 @@ export function asrOnMessage(peer, obj) {
   // The label is the guest as this tab knows it, never a name taken from the
   // message.
   state.chatRecv++;
-  addChatLine(`transcript by ${name}`, `${who}: ${text}`, Date.now());
+  log(`transcript by ${name}`, `${who}: ${text}`, Date.now());
 }
 
 // ------------------------------------------------- multilingual transcription

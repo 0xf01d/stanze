@@ -5,7 +5,8 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { clamp, say } from './util.js';
-import { CHAT_MAX, addChatLine, chatEmpty, chatTime } from './chat.js';
+import { log } from './fx.js';
+import { CHAT_MAX, chatEmpty, chatTime } from './chat.js';
 import { b64d, b64e, fileAAD, forEachReachable, peerName, pqCall, pqModule } from './sealed.js';
 import { canary } from './audit.js';
 import { sealedSend } from './seal.js';
@@ -403,7 +404,7 @@ export function fileOffer(file) {
     sealedSend(peer, { k: 'file', a: 'offer', x, n: name, z: size, m: type });
   });
   if (!out.peers.size) {
-    addChatLine(state.name, 'no sealed peer for ' + name, Date.now());
+    log(state.name, 'no sealed peer for ' + name, Date.now());
     return;
   }
   canary(name);

@@ -115,10 +115,10 @@ test('every name the source plays is listed', () => {
     played.add(m[1]);
     played.add(m[2]);
   }
-  // Other modules call playSfx too, and their literals matter for the same
-  // reason: a typo at a call site is a sound that never happens.
+  // A rule module names its cue through the effects port, `play` in `fx.ts`, so
+  // every call site is scanned for that name and not for the sound module it is
+  // wired to: a typo at a call site is a sound that never happens.
   const others = [
-    'chat.ts',
     'whisper.ts',
     'handshake.ts',
     'host.ts',
@@ -126,6 +126,7 @@ test('every name the source plays is listed', () => {
     'gate.ts',
     'devices.ts',
   ];
+  const callSites = [];
   for (const f of others) {
     let text;
     try {
@@ -133,12 +134,22 @@ test('every name the source plays is listed', () => {
     } catch {
       continue;
     }
-    for (const m of text.matchAll(/playSfx\(\s*'([a-z0-9]+)'/g)) played.add(m[1]);
-    for (const m of text.matchAll(/playSfx\([^)]*?'([a-z0-9]+)'\s*:\s*'([a-z0-9]+)'/g)) {
+    for (const m of text.matchAll(/(?<![.\w])play\(\s*'([a-z0-9]+)'/g)) {
+      played.add(m[1]);
+      callSites.push(m[1]);
+    }
+    for (const m of text.matchAll(/(?<![.\w])play\([^)]*?'([a-z0-9]+)'\s*:\s*'([a-z0-9]+)'/g)) {
       played.add(m[1]);
       played.add(m[2]);
+      callSites.push(m[1], m[2]);
     }
   }
+  // The scan has to have found the calls. A rename that moved every cue behind
+  // another spelling would leave this set empty and the check above silent.
+  assert.ok(
+    callSites.length >= 10,
+    `the call-site scan found ${callSites.length} cues, so it is reading the wrong name`,
+  );
   const unlisted = [...played].filter((n) => !names.includes(n));
   assert.deepEqual(unlisted, [], `played but not listed, so silent: ${unlisted.join(', ')}`);
 });

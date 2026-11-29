@@ -24,7 +24,7 @@ import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.
 import { applyMirror, resumeAudio, sendState, setNoise, updateButtons } from './audio.js';
 import { lookRestart, lookStop, lookTrack } from './look.js';
 import { stopShare, capScreenSenders } from './screen.js';
-import { playSfx } from './sfx.js';
+import { play } from './fx.js';
 import { pairLabel, sealingAvailable } from './sealed.js';
 import { paintMenuChoice } from './menu.js';
 
@@ -438,7 +438,7 @@ export function setDeaf(on) {
   }
   paintRemoteVideo();
   for (const peer of state.peers.values()) paintVolume(peer);
-  playSfx(on ? 'hammer' : 'timp');
+  play(on ? 'hammer' : 'timp');
   refreshSelf();
   sendState();
 }
@@ -839,7 +839,7 @@ export async function enableMic(away = false) {
   if (!away) {
     devOwn.micAway = false;
     store('mic', 1);
-    playSfx('unmuted');
+    play('unmuted');
   }
   if (state.micGain) state.micGain.gain.value = 1;
   if (state.micTrack) state.micTrack.enabled = true;
@@ -852,7 +852,7 @@ export async function enableMic(away = false) {
 export function disableMic(persist = true, away = false) {
   // The tab mute is undone by setAway, and any other mute cancels that restore.
   devOwn.micAway = devOwn.micAway && away;
-  if (!away) playSfx('muted');
+  if (!away) play('muted');
   state.mic = false;
   if (persist) store('mic', 0);
   if (state.micGain) state.micGain.gain.value = 0;

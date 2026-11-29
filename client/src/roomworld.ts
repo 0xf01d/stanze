@@ -47,8 +47,9 @@ import {
   samePlace,
   shouldRollAvatar,
 } from './part.js';
-import { addChatLine, chatOnHeard } from './chat.js';
+import { chatOnHeard } from './chat.js';
 import { ROOM_RE } from './config.js';
+import { log } from './fx.js';
 import { roomIsCall, roomModeSettled } from './roommode.js';
 import { roomLink } from './menu.js';
 import {
@@ -495,9 +496,8 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // A miss costs one HEAD and no console line.
     if (world.script) {
       host = startScript(world.script, {
-        // A line the script asks the room to say is drawn as the map's script,
-        // never as a guest.
-        say: (text) => addChatLine('map script', text, Date.now()),
+        // A line the script asks the room to say is drawn as the map script.
+        say: (text) => log('map script', text, Date.now()),
         // An event the script broadcasts goes to the room as a sealed frame on
         // every pair. A map with no script never reaches this, so a room that
         // names none pays for no framing at all.
@@ -1524,20 +1524,10 @@ export function syncAvatars(
       one.y = draw.y;
       dirty = true;
     }
-    if (one.dir !== dir) {
-      one.dir = dir;
-      dirty = true;
-    }
-    if (one.moving !== moving) {
-      one.moving = moving;
-      dirty = true;
-    }
-    if (one.sheet !== sheet) {
-      one.sheet = sheet;
-      dirty = true;
-    }
-    if (one.name !== name) {
-      one.name = name;
+    // The four drawn fields are one write: an avatar whose drawn set is
+    // unchanged is left alone, and one that changed is marked once.
+    if (one.dir !== dir || one.moving !== moving || one.sheet !== sheet || one.name !== name) {
+      Object.assign(one, { dir, moving, sheet, name });
       dirty = true;
     }
   }

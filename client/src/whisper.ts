@@ -26,7 +26,7 @@
 import { state } from './state.js';
 import { say } from './util.js';
 import { peerName, shortPeer } from './sealed.js';
-import { playSfx } from './sfx.js';
+import { play } from './fx.js';
 import { canary } from './audit.js';
 import { sideAlive, sideClean, sideSet } from './proximity.js';
 import { addLine, blankLine, chatOnClear } from './chat.js';
@@ -180,7 +180,7 @@ export function sideOpen(ids: string[]) {
     const peer = sidePeer(id);
     if (peer) sealedSide(peer, { k: 'side', o: 'open', w: state.self, m: members });
   }
-  playSfx('knock');
+  play('knock');
   return true;
 }
 
@@ -252,7 +252,7 @@ export function sideOnFrame(peer, obj) {
     if (peer.id !== owner) return;
     if (side && side.owner !== owner && sideOn()) return;
     sideApply(owner, obj.m);
-    if (sideOn()) playSfx('msg');
+    if (sideOn()) play('msg');
     return;
   }
   // Everything below is traffic inside a conversation this page holds. A frame

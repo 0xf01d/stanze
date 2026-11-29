@@ -9,7 +9,8 @@ import { markAdmins, paintWaiting, updateCount } from './host.js';
 import { paintHandQueue, sendState } from './audio.js';
 import { dropPeer, ensurePeer, rtcConfig } from './peers.js';
 import { leave, roomBeenNote, roomJoinMode, roomMakingDone } from './room.js';
-import { playSfx, startLost, stopLost } from './sfx.js';
+import { startLost, stopLost } from './sfx.js';
+import { play } from './fx.js';
 import { sealedHandleOpaque, sealedSendPub } from './handshake.js';
 import { asrProbe, omniProbe } from './asr.js';
 import { auditWire } from './audit.js';
@@ -235,7 +236,7 @@ export function handle(msg) {
       sealedSendPub(peer).catch(() => {});
       // No map up yet: every pair is in the conversation, so this guest is heard.
       if (!isWorld()) route([...state.peers.values()]);
-      playSfx('joined');
+      play('joined');
       break;
     }
     case 'peer-left': {
@@ -244,7 +245,7 @@ export function handle(msg) {
       resealOnLeave(msg.from);
       markAdmins();
       paintWaiting();
-      playSfx('left');
+      play('left');
       break;
     }
     case 'admit': {

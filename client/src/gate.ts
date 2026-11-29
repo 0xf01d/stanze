@@ -14,7 +14,7 @@ import { paintHandQueue } from './audio.js';
 import { dropPeer } from './peers.js';
 import { leave } from './room.js';
 import { chatSay } from './chat.js';
-import { playSfx } from './sfx.js';
+import { play } from './fx.js';
 import {
   announceable,
   b64e,
@@ -1024,7 +1024,7 @@ export function sealedOnState(peer, obj) {
     peer.hand = !!obj.hand;
     peer.handTs = peer.hand ? clamp(Number(obj.ts) || 0, 0, Date.now()) : 0;
     if (peer.hand !== was) {
-      playSfx(peer.hand ? 'raisehand' : 'left');
+      play(peer.hand ? 'raisehand' : 'left');
       // A hand that goes up on a phone brings the frame back, or nobody would
       // see the queue on a screen that shows only the picture.
       if (peer.hand) setChrome(true);

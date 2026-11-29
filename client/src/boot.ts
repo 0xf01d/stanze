@@ -7,6 +7,9 @@ import { $ } from './dom.js';
 import { paintBuildTag } from './buildtag.js';
 import { state } from './state.js';
 import { clamp, isAdmin, newRoomID, say } from './util.js';
+import { fxWire } from './fx.js';
+import { playSfx } from './sfx.js';
+import { addChatLine } from './chat.js';
 import { insideOf, rootFingerprint, setRoot } from './gate.js';
 import { adoptRoot, ensureIdentity } from './identity.js';
 import { load, store } from './prefs.js';
@@ -1183,6 +1186,14 @@ function init() {
   // so the options are numbered until a request has succeeded once.
   refreshDevices();
 }
+
+// The page's effects, installed once for everybody who calls them. A rule
+// module names a cue or a line and this is where they are made of a sound and
+// a log, so no rule imports either.
+fxWire({
+  play: (name: string, rate?: number) => playSfx(name, rate),
+  log: addChatLine,
+});
 
 init();
 

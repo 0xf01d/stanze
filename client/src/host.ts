@@ -9,7 +9,7 @@ import { ownTile } from './tiles.js';
 import { applyFlags } from './volume.js';
 import { attach } from './devices.js';
 import { paintHandQueue, sendState, setPeerNoise } from './audio.js';
-import { playSfx } from './sfx.js';
+import { play } from './fx.js';
 import { handFloor, paintFloor } from './floor.js';
 import { updatePinCount } from './identity.js';
 import { banOf, banPeer, unbanPeer } from './bans.js';
@@ -220,7 +220,7 @@ export function admitPeer(id) {
     // The flags were held back too; every pair gets them now.
     sendState();
     paintWaiting();
-    playSfx('joined');
+    play('joined');
     return;
   }
   const peer = state.peers.get(id);

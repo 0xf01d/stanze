@@ -16,7 +16,7 @@ import { state } from './state.js';
 import { load, store } from './prefs.js';
 import { applyFlags, applyGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
-import { addChatLine } from './chat.js';
+import { log } from './fx.js';
 import { layoutStage, ownTile, paintStatusFor, rowOf } from './tiles.js';
 import { peerName, shortPeer } from './sealed.js';
 import { FLAG_BACK_SOON, FLAG_DND, remoteIdle, remoteStatus, statusWord } from './positions.js';
@@ -67,7 +67,7 @@ function where(peer: any): string {
 }
 export function presenceDebug(text: string) {
   if (!proxDebugOn()) return;
-  addChatLine('debug', text, Date.now());
+  log('debug', text, Date.now());
 }
 // proxNote is the rate limited line: a moving guest would otherwise write a
 // line per frame.
@@ -76,7 +76,7 @@ export function proxNote(text: string) {
   const now = Date.now();
   if (now - proxNoteAt < 1500) return;
   proxNoteAt = now;
-  addChatLine('debug', text, now);
+  log('debug', text, now);
 }
 
 // stageLayoutSoon marks the stage for one layout on the next frame. A routing
