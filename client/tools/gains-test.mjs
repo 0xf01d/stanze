@@ -333,6 +333,89 @@ for (const { name, drive } of SITES) {
   });
 }
 
+// ------------------------------------------- routing is not loudness, on the wire
+// Issue 167 added the voice to the senders' earshot gate, which is the one place
+// this file and `earshot-gate-test.mjs` meet. The separation has to hold in both
+// directions, or the gate has merely moved the rule into the mixer:
+//
+//   a routed pair at a zero slider   routing is on and the sender carries the
+//                                    track; the listener's own slider is what
+//                                    makes it inaudible. Loudness may never take
+//                                    a stream off the wire;
+//   an un-routed pair at 175%        the sender carries no track at all, so no
+//                                    slider position can bring the bytes back.
+//                                    This is the finding: a receiver side gain is
+//                                    a number the receiver can set.
+{
+  const senderOf = (peer, kind) => ({
+    track: null,
+    encodings: [{ maxBitrate: 0 }],
+    getParameters() {
+      return { encodings: this.encodings.map((one) => ({ ...one })) };
+    },
+    setParameters: () => Promise.resolve(),
+    replaceTrack(t) {
+      peer.tx[kind].sender.track = t;
+      return Promise.resolve();
+    },
+  });
+  const wiredFor = (vol) => {
+    const peer = peerFor(OTHER, vol);
+    peer.tx = {};
+    for (const kind of ['audio', 'video', 'screen']) peer.tx[kind] = { sender: senderOf(peer, kind) };
+    peer.pass = { done: true, finished: true, peerOk: true };
+    peer.waiting = false;
+    peer.sealed = true;
+    state.peers.set(OTHER, peer);
+    return peer;
+  };
+  const voice = { kind: 'audio', readyState: 'live', enabled: true, muted: false, stop() {} };
+
+  // Routing on, slider at zero: the bytes cross, the listener hears nothing.
+  const quiet = wiredFor(0);
+  state.micTrack = voice;
+  state.outStream = { getTracks: () => [voice], getVideoTracks: () => [] };
+  presence.setRouted(OTHER, false);
+  presence.setRouted(OTHER, true);
+  must('a routed pair at a zero slider still carries its voice on the sender', quiet.tx.audio.sender.track === voice, {
+    track: quiet.tx.audio.sender.track && quiet.tx.audio.sender.track.kind,
+    routed: presence.isRouted(OTHER),
+  });
+  must('and it is inaudible for the listener\'s own reason', gainOf(quiet) === 0 && elOf(quiet) === 0, {
+    gain: gainOf(quiet),
+    el: elOf(quiet),
+  });
+
+  // Routing off, slider at 175: the slider can not put a stream back on the wire,
+  // and nothing else may leave one there. The pair is routed first and given its
+  // voice the one way it ever gets it — so the state below is not "never
+  // attached", it is "attached and then out of earshot".
+  const loud = wiredFor(175);
+  state.micTrack = voice;
+  state.outStream = { getTracks: () => [voice], getVideoTracks: () => [] };
+  presence.setRouted(OTHER, true);
+  client.devices.attach(loud, 'audio');
+  must('a routed pair carries its voice, which is the state the walk starts in', loud.tx.audio.sender.track === voice, {
+    track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
+  });
+  presence.setRouted(OTHER, false);
+  must('an un-routed pair at 175% has no voice on its sender', loud.tx.audio.sender.track === null, {
+    track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
+    routed: presence.isRouted(OTHER),
+  });
+  must('and the slider is not what silenced it', loud.vol === 175 && gainOf(loud) === 0, {
+    vol: loud.vol,
+    gain: gainOf(loud),
+  });
+
+  // The same pair back in the conversation, without a new negotiation.
+  presence.setRouted(OTHER, true);
+  must('walking back into earshot puts the voice back on the same sender', loud.tx.audio.sender.track === voice && gainOf(loud) === talk(175), {
+    track: loud.tx.audio.sender.track && loud.tx.audio.sender.track.kind,
+    gain: gainOf(loud),
+  });
+}
+
 // ------------------------------------------------------------- one implementation
 // The rule may be spelled once in src/. A second copy is what this issue is
 // about, and it is invisible at runtime until the copies drift, so it is read

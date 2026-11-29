@@ -80,12 +80,14 @@ export function stageLayoutSoon() {
   else setTimeout(run, 0);
 }
 
-// setRouted turns the audio and the pictures of one pair on or off. It is the
-// only place a remote stream reaches its output, so a guest out of the
-// conversation has a silent gain and no picture. The senders are the other half
-// and the more important one: `attach` puts the camera and the screen on the
-// wire only for a pair in the conversation, so an out of earshot guest is never
-// handed a frame to drop and nothing of the picture crosses the relay for it.
+// setRouted turns the media of one pair on or off. It is the only place a
+// remote stream reaches its output, so a guest out of the conversation has a
+// silent gain and no picture. The senders are the other half and the more
+// important one: `attach` puts the voice, the camera and the screen on the wire
+// only for a pair in the conversation, so an out of earshot guest is never handed
+// a frame to drop and nothing of its media crosses the relay for it. Every kind
+// is in the loop below for the same reason, and it is the same loop that gives a
+// pair walking back into earshot its track without a renegotiation.
 // `paintPeerScreen` tests `isRouted` itself, so the one call here also stops a
 // share that was already playing when the guest walked away.
 export function setRouted(peerId: string, on: boolean) {
@@ -95,9 +97,10 @@ export function setRouted(peerId: string, on: boolean) {
   presenceDebug('route ' + shortPeer(peerId) + ' ' + (on ? 'on' : 'off') + where(peer));
   if (!peer) return;
   applyGain(peer);
-  // The same one path the senders use: on gives the pair what it may have, off
-  // takes the picture away. Audio is left to its gain.
-  for (const kind of ['video', 'screen']) attach(peer, kind, on ? undefined : null);
+  // The same one path the senders use, for every kind: on gives the pair what it
+  // may have, off takes the track away. Nothing here writes a gain: that is
+  // `applyGain` above, from the listener's own slider.
+  for (const kind of ['audio', 'video', 'screen']) attach(peer, kind, on ? undefined : null);
   paintPeerVideo(peer);
   paintPeerScreen(peer);
   stageLayoutSoon();
