@@ -341,11 +341,26 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 			if !s.handleEnc(p, m) {
 				return
 			}
-		case "mod", "admit":
-			// The role, the waiting room, the kick and the mute are sealed
-			// notices between the guests now. A clear command is dropped: this
-			// server has no way to check a role and no role to check.
+		case "mod":
+			// The role, the kick and the mute are sealed notices between the
+			// guests now, and a clear command is dropped: this server has no
+			// way to check a role and no role to check. The waiting room is
+			// the one room decision it does keep, and it keeps it because the
+			// guests cannot be trusted to: see admit below and hub.admit.
 			break
+		case "admit":
+			// The admission decision is the server's. The frame names the guest
+			// to let in, the room's record says whether this page may let
+			// anybody in, and the answer goes to the whole room, so every guest
+			// reads one record and not one per member that pressed a button.
+			s.handleAdmit(p, m)
+		case "hold":
+			// The waiting room switch, from the page that holds the door. It is
+			// the one clear command with a meaning here, because it moves the
+			// record that is the server's to keep: going on holds every guest
+			// but the holder, and going off lets the whole room in. A frame from
+			// a page that does not hold the door changes nothing.
+			s.handleHold(p, m)
 		case "leave":
 			return
 		case "ping":
@@ -522,6 +537,65 @@ func (s *server) nothingReached(p *Peer) {
 	}
 }
 
+// handleAdmit is one admission decision, and the decision is the hub's. It
+// reports whether the frame moved anything: false means the sender does not
+// hold the room's admit right, or named nobody it may let in, and nothing at
+// all happened — no seat, no frame to the room, no log line.
+//
+// A frame that is allowed produces one `admit` for the guest it is about, to
+// the whole room, the refused page included. The frame is drawn from the record
+// after the decision, so a page that reads it reads what this server holds, and
+// the guest that was let in can act on it at once.
+func (s *server) handleAdmit(p *Peer, m clientMsg) bool {
+	room := s.hub.roomOf(p)
+	if room == nil {
+		return false
+	}
+	if !s.hub.admit(p, m.To) {
+		return false
+	}
+	// The line names no id: the audit is the count of what the record says,
+	// not who it says it about.
+	s.hub.broadcastTo(room, mustJSON(serverMsg{T: "admit", From: p.id, Admit: s.admitRecord(room, m.To)}))
+	s.log.Debug("a guest was let in", "in", len(s.hub.AdmittedIDs(room)))
+	return true
+}
+
+// handleHold moves the waiting room, and only the page that holds the room's
+// admit right may move it. Going on holds every guest but that page; going off
+// lets the whole room in. A frame from anybody else changes nothing and is
+// answered with nothing, exactly as a refused admit is.
+//
+// The room is told one frame per seat whose state moved, so the switch costs
+// the room as many frames as it changed seats and no roster is ever sent.
+func (s *server) handleHold(p *Peer, m clientMsg) bool {
+	room := s.hub.roomOf(p)
+	if room == nil || m.Action != actionHold {
+		return false
+	}
+	if !s.hub.hold(p, m.On) {
+		return false
+	}
+	for _, id := range s.hub.seatsOf(room) {
+		s.hub.broadcastTo(room, mustJSON(serverMsg{T: "admit", From: p.id, Admit: s.admitRecord(room, id)}))
+	}
+	// The line names a count and no id: the record itself is the audit, and the
+	// log says only how much of the room the door is holding.
+	s.log.Debug("the waiting room moved", "on", m.On, "held", len(s.hub.Held(room)))
+	return true
+}
+
+// admitRecord builds the frame one guest reads. of names the guest the decision
+// was about; an empty of is the join frame's own seat, which is the page the
+// frame is going to.
+func (s *server) admitRecord(room *Room, of string) *admitFrame {
+	return &admitFrame{
+		Right: s.hub.admitRightOf(room),
+		Of:    of,
+		In:    s.hub.Admitted(room, of),
+	}
+}
+
 // forget drops the per peer accounts of a connection that is gone.
 // budgetKey is the room the peer relayed in, or its own id while it has none.
 // leaveRoom is set as the peer leaves, so a closing peer that already dropped
@@ -642,7 +716,7 @@ func (s *server) handleJoin(p *Peer, conn *websocket.Conn, m clientMsg, addr str
 	// kind of room this is, which is the room's answer and not the guest's: the
 	// mode was written when the room was made, and every joiner after that reads
 	// it rather than choosing one.
-	p.enqueueJSON(serverMsg{T: "joined", Self: p.id, Mode: s.hub.modeOf(room)})
+	p.enqueueJSON(serverMsg{T: "joined", Self: p.id, Mode: s.hub.modeOf(room), Admit: s.admitRecord(room, p.id)})
 
 	knock := mustJSON(serverMsg{T: "peer-joined", Peer: &peerInfo{ID: p.id}})
 	for _, other := range existing {

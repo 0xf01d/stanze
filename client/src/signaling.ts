@@ -13,7 +13,7 @@ import { playSfx, startLost, stopLost } from './sfx.js';
 import { sealedHandleOpaque, sealedSendPub } from './handshake.js';
 import { asrProbe, omniProbe } from './asr.js';
 import { auditWire } from './audit.js';
-import { resealOnLeave, startAuthSeed } from './gate.js';
+import { applySeat, resetAdmission, resealOnLeave, startAuthSeed } from './gate.js';
 import { isWorld, route } from './roomworld.js';
 import { adoptRoomMode } from './roommode.js';
 
@@ -158,6 +158,10 @@ export function handle(msg) {
       // only thing that sets the mode, so the reconnect path lands in the same
       // app the first join did.
       adoptRoomMode(msg.mode);
+      // The join frame carries this page's own seat: whether the room lets it in
+      // and which page holds the door. It is the server's record and the only
+      // answer the page acts on, so it is applied before the first paint.
+      if (msg.admit) applySeat(msg.admit.of, msg.admit.right, msg.admit.in);
       // The room is seated, so this page is no longer making one: a reconnect
       // asks for no kind at all. And this browser has now been inside it, which
       // is the record that keeps a later join of the same name from asking for a
@@ -173,6 +177,10 @@ export function handle(msg) {
       // over the pairs, and this page begins held outside the room.
       state.auth = { n: -1, admins: [], by: '', sig: '' };
       setAdmins([]);
+      // The admission record is the server's, and every join is a new socket, so
+      // the seats of the last one say nothing about this one: the page starts
+      // held outside and waits for the seat its own join frame carries.
+      resetAdmission();
       state.waiting = true;
       asrProbe();
       omniProbe();
@@ -213,6 +221,15 @@ export function handle(msg) {
       markAdmins();
       paintWaiting();
       playSfx('left');
+      break;
+    }
+    case 'admit': {
+      // The admission record, from the server that keeps it. Every decision is
+      // one frame about one guest, and the page applies it as a permission: the
+      // seat it reads here is the only thing that decides whether that guest may
+      // speak. No sealed message can reach this path.
+      if (!msg.admit) break;
+      applySeat(msg.admit.of, msg.admit.right, msg.admit.in);
       break;
     }
     case 'enc': {

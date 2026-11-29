@@ -46,8 +46,13 @@ page, so nothing of a real room is in the pictures.
   will not export it and a second tab stalls on a stored handle — so after a
   reload that browser presents a new key, and the app says so rather than
   reporting an identity change.
-- **Optional waiting room.** An admin can hold new guests outside until a
-  member lets them in; the server enforces who may admit whom.
+- **Optional waiting room.** The room's first joiner holds the door, and the
+  server is what enforces it: it keeps the record of who is held and who is in,
+  and an admit frame from any other page is dropped whole. Every later joiner can
+  be held outside until that page lets it in, and the page holding the door can
+  open the room to everybody at once. The right moves to the oldest guest still
+  inside if its holder leaves, so a room is never shut with nobody able to open
+  it.
 - **A passphrase that can change.** The value the lobby holds becomes a gate the
   members carry, so an admin can set or change it during the call. The change is
   one sealed commit per pair with a counter; a pair that is already open keeps
@@ -278,19 +283,19 @@ One JSON object per WebSocket text frame. Client to server:
 | `join` | `room`, `mode` (`world` or `call`, read only when this join makes the room; anything else is refused with `unavailable`. The passphrase is never on the wire; a `pass` field from an old client is ignored) |
 | `enc` | `to` (empty or `*` for the room), `b` (sealed description, candidate, name, chat, file or toggle state) |
 | `state` | – (an old client's clear toggles; accepted and dropped, never echoed) |
-| `mod` | `to`, `action` (`kick`, `mute`, `admin`) or `waitingroom` with `on` |
-| `admit` | `to` |
+| `admit` | `to` (the guest to let in; a frame from any page but the room's first joiner is dropped whole) |
+| `hold` | `action` (`hold`), `on` (the waiting room switch; only the page that holds the door may move it) |
+| `mod` | – (an old client's clear role, mute and kick; accepted and dropped, never echoed: those travel sealed) |
 | `leave`, `ping` | – |
 
 Server to client:
 
 | Message | Fields |
 | --- | --- |
-| `joined` | `self`, `mode` (the room's kind), `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list |
+| `joined` | `self`, `mode` (the room's kind), `admit` (this page's own seat and who holds the door), `ice[]` — **no roster**: discovery is one broadcast key bundle and every answer is proved, so the relay never hands out a peer list |
 | `peer-joined`, `peer-left` | `peer`, `from` |
+| `admit` | `admit`: `right` (the page that may admit), `of` (one guest), `in` (whether that guest may speak). One frame per seat and never a list, so the record reaches the guests without a roster |
 | `enc` | `from`, `b` (forwarded verbatim) |
-| `admin`, `mod`, `kicked` | as above (the toggles travel sealed, one copy per pair) |
-| `waiting-room`, `admitted` | `waitingRoom` / `from`, `peer` |
 | `error`, `pong` | `code` / – |
 
 The guest receives one item in `ice[]` per connection: a fresh, time-limited
