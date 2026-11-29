@@ -40,7 +40,16 @@ const PINS = {
   // lines: files a 700-line ceiling would red on arrival.
   // fn: the worst function in the module, when it is over 120 lines.
   // complexity: the worst function in the module, when it is over 20.
-  'src/look.ts': { lines: 2100, fn: 220, complexity: 35 },
+  // #209 split `lookMeshAnchor` from 33 in 124 lines to 4 in 18: the mesh copy,
+  // the four reads off it, the three filters and the blend into the anchor are
+  // named steps now. Complexity falls 35 to 30 on the module's own new worst,
+  // `lookDraw` at 24 — which is the next one in #209's list and not this
+  // refactor's to split. Neither of the other two pins was ever about the
+  // function the split touched and neither moves: the function pin is `drawMiku`
+  // at 205 lines, unchanged by the split (205 plus the 5 per cent margin is
+  // 215.25, which is 220), and the line pin is the file at 2030 (2030 plus the
+  // margin is 2135, looser than the 2100 it already is).
+  'src/look.ts': { lines: 2100, fn: 220, complexity: 30 },
   // #209 split `step` from 44 in 105 lines to 6 in 19, and the pin it was
   // costing falls with it: 50 -> 35 on the module's own new worst, `worldEnter`
   // at 31, which is the next one in #209's list and not this refactor's to
