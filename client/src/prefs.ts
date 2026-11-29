@@ -97,6 +97,11 @@ export function placeKey(room: unknown, part: unknown): string {
   return PLACE_PREFIX + id + '.' + stem;
 }
 
+// placeLimit is the largest pixel a stored place may name: the bound a position
+// frame carries (bounds.ts PLAYER_POS_MAX), because a place is a position this
+// browser will hand a walker.
+const PLACE_MAX = 65535;
+
 // placeOf parses what `store` was handed: two whole, non-negative pixel
 // coordinates, or null. It never repairs a field: a torn or hostile value reads as
 // no place at all, and the guest lands where the map says, which is the same place
@@ -107,17 +112,24 @@ export function placeOf(raw: unknown): { x: number; y: number } | null {
   if (at <= 0) return null;
   const x = Number(text.slice(0, at));
   const y = Number(text.slice(at + 1));
-  if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
-  if (x < 0 || y < 0 || x > 65535 || y > 65535) return null;
+  if (!placeCell(x, y)) return null;
   return { x, y };
+}
+
+// placeCell is the one bound a stored place obeys, in both directions: a whole,
+// non-negative pixel inside PLACE_MAX.
+function placeCell(x: unknown, y: unknown): boolean {
+  return (
+    Number.isInteger(x) && Number.isInteger(y) && (x as number) >= 0 && (y as number) >= 0 &&
+    (x as number) <= PLACE_MAX && (y as number) <= PLACE_MAX
+  );
 }
 
 // placeText is the other half: the one string `placeOf` reads back.
 export function placeText(x: unknown, y: unknown): string {
   const px = Math.round(Number(x));
   const py = Math.round(Number(y));
-  if (!Number.isInteger(px) || !Number.isInteger(py)) return '';
-  if (px < 0 || py < 0 || px > 65535 || py > 65535) return '';
+  if (!placeCell(px, py)) return '';
   return px + ',' + py;
 }
 
