@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,36 +85,61 @@ func voskServes(path string) bool {
 	return base == voskLib || voskModelName.MatchString(base)
 }
 
+// fileVersion is the key a derived copy of one file is cached under: the size
+// and the modification time, so a rewritten file is rebuilt and an unchanged
+// one is served from memory.
+func fileVersion(st os.FileInfo) string {
+	return strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+}
+
+// fileCache keeps one derived copy of one file, rebuilt when the file's version
+// changes. The build reads the file whole, so the copy is held rather than made
+// per request.
+type fileCache struct {
+	mu   sync.Mutex
+	key  string
+	body []byte
+}
+
+// get returns the cached copy for this version, calling build to make it when
+// the version has moved. build runs under the lock, so two requests cannot both
+// pay for the same file.
+func (c *fileCache) get(key string, build func() ([]byte, error)) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.body != nil && c.key == key {
+		return c.body, nil
+	}
+	body, err := build()
+	if err != nil {
+		return nil, err
+	}
+	c.key, c.body = key, body
+	return c.body, nil
+}
+
+// voskJS is the gzip copy of the library, kept per file version.
+var voskJS fileCache
+
 // The library is 5.8 MB of script with the wasm inside, and it is the same
 // bytes on every visit, so it is sent gzip: 2.3 MB on the wire. The copy is
 // made once per file version and kept; a model is already gzip and is streamed
 // from disk untouched.
-var (
-	voskJSMu   sync.Mutex
-	voskJSKey  string
-	voskJSBody []byte
-)
-
 func voskJSGzip(path string, st os.FileInfo) ([]byte, error) {
-	key := strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
-	voskJSMu.Lock()
-	defer voskJSMu.Unlock()
-	if voskJSBody != nil && voskJSKey == key {
-		return voskJSBody, nil
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var buf bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	_, _ = zw.Write(raw)
-	_ = zw.Close()
-	voskJSKey, voskJSBody = key, buf.Bytes()
-	return voskJSBody, nil
+	return voskJS.get(fileVersion(st), func() ([]byte, error) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		var buf bytes.Buffer
+		zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		if err != nil {
+			return nil, err
+		}
+		_, _ = zw.Write(raw)
+		_ = zw.Close()
+		return buf.Bytes(), nil
+	})
 }
 
 // voskHandler serves the library, the model list and the model files from dir.
@@ -124,9 +148,7 @@ func voskJSGzip(path string, st os.FileInfo) ([]byte, error) {
 // revalidated with a 304 and not fetched again.
 func voskHandler(dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if rejectMethod(w, r) {
 			return
 		}
 		if dir == "" {
@@ -135,23 +157,9 @@ func voskHandler(dir string) http.HandlerFunc {
 		}
 		if r.URL.Path == "/vosk/models" {
 			list := voskModels(dir)
-			if len(list) == 0 {
-				http.NotFound(w, r)
-				return
-			}
-			body, err := json.Marshal(struct {
+			jsonList(w, r, struct {
 				Langs []voskModel `json:"langs"`
-			}{list})
-			if err != nil {
-				http.Error(w, "could not read the models", http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-cache")
-			w.WriteHeader(http.StatusOK)
-			if r.Method == http.MethodGet {
-				_, _ = w.Write(body)
-			}
+			}{list}, len(list) == 0, "models")
 			return
 		}
 		if !voskServes(r.URL.Path) {

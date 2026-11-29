@@ -766,7 +766,6 @@ func (s *server) fanCost(rec *seatRecord) int {
 	return seats * len(rec.peers)
 }
 
-// forget drops the per peer accounts of a connection that is gone.
 // budgetKey is the room the peer relayed in, or its own id while it has none.
 // leaveRoom is set as the peer leaves, so a closing peer that already dropped
 // its room still names the right bucket.

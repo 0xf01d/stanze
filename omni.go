@@ -199,27 +199,38 @@ func omniStripPreload(body []byte) []byte {
 	return append(out, body[last:]...)
 }
 
-// The glue is 114 KB and the rewrite reads it whole; one copy is kept per file
-// version, the same way the vosk library keeps its gzip copy.
-var (
-	omniGlueMu  sync.Mutex
-	omniGlueKey string
-	omniGlueRaw []byte
-)
+// omniGlueCopy is the rewritten glue, kept per file version.
+var omniGlueCopy fileCache
 
 func omniGlueBody(path string, st os.FileInfo) ([]byte, error) {
-	key := strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
-	omniGlueMu.Lock()
-	defer omniGlueMu.Unlock()
-	if omniGlueRaw != nil && omniGlueKey == key {
-		return omniGlueRaw, nil
+	return omniGlueCopy.get(fileVersion(st), func() ([]byte, error) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return omniStripPreload(raw), nil
+	})
+}
+
+// jsonList answers the one listing route of a transcription directory, or 404
+// when the directory holds nothing the page could use. The answer is the file
+// list as JSON, and a HEAD gets the headers and no body.
+func jsonList(w http.ResponseWriter, r *http.Request, list any, empty bool, what string) {
+	if empty {
+		http.NotFound(w, r)
+		return
 	}
-	raw, err := os.ReadFile(path)
+	body, err := json.Marshal(list)
 	if err != nil {
-		return nil, err
+		http.Error(w, "could not read the "+what, http.StatusInternalServerError)
+		return
 	}
-	omniGlueKey, omniGlueRaw = key, omniStripPreload(raw)
-	return omniGlueRaw, nil
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(body)
+	}
 }
 
 // omniHandler serves the model, the token table and the engine from dir.
@@ -228,9 +239,7 @@ func omniGlueBody(path string, st os.FileInfo) ([]byte, error) {
 // If-Modified-Since has to turn a second visit into a 304.
 func omniHandler(dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if rejectMethod(w, r) {
 			return
 		}
 		if dir == "" {
@@ -239,23 +248,9 @@ func omniHandler(dir string) http.HandlerFunc {
 		}
 		if r.URL.Path == "/omni/models" {
 			list := omniList(dir)
-			if len(list) == 0 {
-				http.NotFound(w, r)
-				return
-			}
-			body, err := json.Marshal(struct {
+			jsonList(w, r, struct {
 				Files []omniFile `json:"files"`
-			}{list})
-			if err != nil {
-				http.Error(w, "could not read the files", http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-cache")
-			w.WriteHeader(http.StatusOK)
-			if r.Method == http.MethodGet {
-				_, _ = w.Write(body)
-			}
+			}{list}, len(list) == 0, "files")
 			return
 		}
 		name, ok := omniServes(r.URL.Path)
