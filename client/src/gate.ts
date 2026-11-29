@@ -17,9 +17,10 @@ import { leave } from './room.js';
 import { chatSay } from './chat.js';
 import { playSfx } from './sfx.js';
 import {
+  aadOf,
   announceable,
   b64e,
-  chatAAD,
+  chatHead,
   cleanSealedName,
   eligible,
   forEachReachable,
@@ -28,8 +29,10 @@ import {
   pqModule,
   proved,
   reachable,
+  sealBatchShared,
   sealUtf8,
   sealedSendOpaque,
+  sendKeyB64,
   verifyEmojis,
 } from './sealed.js';
 import {
@@ -1107,29 +1110,45 @@ function sealedPlain(obj: any) {
 // result and not on the object it was made from.
 //
 // The key, the AAD and the sequence number are built here, per pair: they are
-// the only part of a frame that differs between the guests of one broadcast.
+// the only part of a frame that differs between one guest and the next.
 function sealedWrite(peer: any, pt: string) {
   const seq = peer.seqOut + 1;
   const out = pqCall((json) => pqModule().seal(json), {
-    key: b64e(peer.keys.sendChat),
-    aad: b64e(chatAAD(peer.id, seq, state.idKey && state.idKey.pub, peer.pub && peer.pub.id)),
+    key: sendKeyB64(peer),
+    aad: b64e(aadOf(chatHead(peer), seq)),
     pt,
   });
   if (!out || !out.b) return;
-  if (out.b.length > ENC_MAX) {
-    // The counters are untouched: the next frame of this pair is still seq,
-    // and nothing went on the socket.
-    state.oversizeFrames++;
-    say('a sealed frame was too large to send; the link was not restarted');
-    return;
-  }
+  if (!sealedFits(out.b)) return;
   peer.seqOut = seq;
   sealedSendOpaque(peer.id, { k: 'app', q: seq, b: out.b });
 }
 
+// sealedFits applies the relay's bound to one sealed blob and reports whether
+// the pair may spend the sequence number on it. A frame over the bound is
+// counted and said out loud once; the counters stay where they were, so the
+// next frame of this pair is still `seq` and nothing went on the socket.
+function sealedFits(blob: string): boolean {
+  if (blob.length <= ENC_MAX) return true;
+  state.oversizeFrames++;
+  say('a sealed frame was too large to send; the link was not restarted');
+  return false;
+}
+
+// sealedSink writes one sealed blob of a burst, or reports that the relay would
+// refuse it. It is the write half of `sealedWrite` without the sealing, because
+// a broadcast seals its forty pairs in one crossing and then writes them one by
+// one.
+function sealedSink(peer: any, seq: number, blob: any) {
+  if (typeof blob !== 'string' || !blob || !sealedFits(blob)) return;
+  peer.seqOut = seq;
+  sealedSendOpaque(peer.id, { k: 'app', q: seq, b: blob });
+}
+
 // sealedSend seals one object for one pair and writes it, for a caller that has
 // one recipient: a name, an SDP, a candidate, a file notice. A broadcast goes
-// through `toSealed`, which pays for the padding once.
+// through `toSealed`, which pays for the padding once and crosses the boundary
+// once for the whole room.
 export function sealedSend(peer, obj) {
   // The sink asks whether the blob can be sealed at all, not whether the room
   // wants it sent: `admit` and `held` travel to a pair the room holds out, so
@@ -1146,15 +1165,24 @@ export function sealedSend(peer, obj) {
 // Only the pair half of a frame differs between guests. Padding and encoding
 // the payload inside the loop paid for the same 16 KiB of plaintext once per
 // recipient, so it is worked out on the first reachable pair and handed to the
-// rest. It stays lazy on purpose: a payload the padding refuses throws where it
-// threw before, on the first pair that would have been sent to, and never on a
+// rest; and the seal itself is one crossing for the whole room, because the
+// floor of a seal is the boundary and a broadcast of forty pairs would pay it
+// forty times for one chat line.
+//
+// It stays lazy on purpose: a payload the padding refuses throws where it threw
+// before, on the first pair that would have been sent to, and never on a
 // broadcast that reaches nobody.
 export function toSealed(obj) {
   let pt: string | null = null;
+  const batch: { peer: any; seq: number; aad: Uint8Array }[] = [];
   forEachReachable(state.peers, (peer) => {
     if (pt === null) pt = sealedPlain(obj);
-    sealedWrite(peer, pt);
+    const seq = peer.seqOut + 1;
+    batch.push({ peer, seq, aad: aadOf(chatHead(peer), seq) });
   });
+  if (pt === null) return;
+  const blobs = sealBatchShared(batch, pt);
+  batch.forEach((entry, i) => sealedSink(entry.peer, entry.seq, blobs[i]));
 }
 
 export function sendSealedChat() {
