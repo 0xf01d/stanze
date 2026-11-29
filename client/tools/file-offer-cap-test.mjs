@@ -30,7 +30,7 @@
 
 import { check, client, element, report, state, useState } from './pair-harness.mjs';
 
-const { files, peers } = client;
+const { files, peers, presence } = client;
 
 useState();
 
@@ -38,6 +38,7 @@ const ALPHA = '111111111111';
 const BETA = '222222222222';
 const GAMMA = '333333333333';
 const DELTA = '444444444444';
+const ALL = [ALPHA, BETA, GAMMA, DELTA];
 
 // The caps this file was written against: 4 offers from one peer, 12 for the
 // page. They are named here rather than imported, because they are the decision
@@ -56,10 +57,19 @@ const held = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId === 
 
 // A page with the four guests paired and a log of its own. `filesIn` is the
 // page's state, so a test that reads it says where it starts.
+//
+// These four are in this page's conversation on purpose. The cap is what this
+// file is about, and a pair rule now sits in front of it on the receive side
+// (#217): an offer from a pair the judge does not route never reaches the cap at
+// all, which is pinned in file-offer-pair-test.mjs and not here. The route is set
+// for every guest so that a flood this file counts is a flood the page carries.
 function fresh() {
   state.filesIn.clear();
   log().replaceChildren();
-  for (const id of [ALPHA, BETA, GAMMA, DELTA]) if (!state.peers.has(id)) peers.ensurePeer(id);
+  for (const id of ALL) {
+    if (!state.peers.has(id)) peers.ensurePeer(id);
+    presence.setRouted(id, true);
+  }
 }
 
 // offer hands the page one sealed offer frame as the socket would, with a fresh

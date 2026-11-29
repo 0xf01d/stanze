@@ -352,6 +352,13 @@ function fileSetBar(el, show, frac) {
 // same two calls `attach` makes in `devices.ts` and it is deliberately asked at
 // the offer, on the pair as the judge left it, with no second copy of the answer
 // kept here.
+//
+// It is asked on both sides of the boundary. A sender that is modified simply
+// does not run `fileOffer`, so the arm is worth nothing on the page that is
+// being written to: the receiving page is the one that has to ask, and it asks
+// this page's own judge, not a number the sender put in the frame. The rule is
+// symmetric because a file is a thing given back: an offer arrives from somebody
+// this page is talking to or it does not arrive at all.
 function inConversation(peerId) {
   return isRouted(peerId) && !hearsOnly(peerId);
 }
@@ -463,6 +470,20 @@ export function fileInRefusedCount() {
   return fileInRefused;
 }
 
+// Offers this page refused because the pair was not in its conversation (#217).
+// Separate from the count above on purpose: "no room" is an honest sender hitting
+// a full page, "no pair" is a page not talking to whoever wrote the frame, and a
+// reader that wants to know whether strangers are reaching this page asks this
+// one. Silent, like every other bound on this channel, and a number and nothing
+// else: a line per refused frame is the flood it is refusing.
+let fileRuleRefused = 0;
+
+// fileRuleRefusedCount answers how many offers this page has refused because the
+// pair was out of earshot, over the life of the page.
+export function fileRuleRefusedCount() {
+  return fileRuleRefused;
+}
+
 // fileInRoom answers whether one more offer from `peerId` may be held: that
 // peer's share and the page's total, counted over the records the map holds.
 // Every record that ends is deleted from `filesIn` (fileFinishIn), so the map is
@@ -483,6 +504,24 @@ function fileOnOffer(peer, msg) {
   const name = cleanFileName(msg.n);
   const size = Number(msg.z);
   const type = String(msg.m || '').slice(0, 64);
+  // The pair rule, asked here as well as at the sender (#217). `fileOffer` is the
+  // sender's arm and a modified client does not run it, so the page that carries
+  // the row, the record and the auto-accept has to ask its own judge: this page's
+  // `isRouted`/`hearsOnly` for the pair the frame arrived on, never a number the
+  // sender wrote. It is asked before the dedupe, before the cap and before any
+  // state exists, so an offer from a pair this page is not in a conversation with
+  // costs one comparison and no row.
+  // The refusal is silent and it sends nothing back. The existing word would be
+  // `refuse`, but a frame per refused frame turns this page into the attacker's
+  // echo: one small offer in, one sealed frame out, for as long as it cares to
+  // send. An honest sender never gets here — its own `fileOffer` asked the same
+  // rule — and a pair that walked out of earshot between the two judges is not
+  // owed an answer that a stranger can bill to it either. The count below is the
+  // only trace, and the harness is its reader.
+  if (!inConversation(peer.id)) {
+    fileRuleRefused += 1;
+    return;
+  }
   // FILE_MAX is asked beside the safe-integer test and not on accept: the record,
   // the row and the armed timers are what an offer costs, so an oversize one is
   // refused while this page holds a frame and no state at all. The sender was
