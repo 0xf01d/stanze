@@ -151,14 +151,21 @@ export async function capVideoSender(sender, ceiling?: number) {
   }
 }
 
+// isCamSender answers whether one sender carries the camera: the raw track or
+// the track the drawn pipeline publishes from it. It is the one spelling of that
+// question, so a cap applied at the join and one applied on a quality change
+// can not disagree about which senders are the camera.
+function isCamSender(sender, track, drawn): boolean {
+  return !!sender.track && (sender.track === track || sender.track === drawn);
+}
+
 // capCameraSenders caps every sender that carries the camera. The screen share
 // sender is left alone, because the share keeps its own quality.
 export function capCameraSenders(pc) {
   if (!pc || !state.camTrack) return;
   const drawn = lookTrack();
   for (const sender of pc.getSenders()) {
-    if (sender.track !== state.camTrack && sender.track !== drawn) continue;
-    capVideoSender(sender);
+    if (isCamSender(sender, state.camTrack, drawn)) capVideoSender(sender);
   }
 }
 
@@ -179,7 +186,7 @@ export async function applyQuality() {
     if (!peer.pc) continue;
     const drawn = lookTrack();
     for (const sender of peer.pc.getSenders()) {
-      if (!sender.track || (sender.track !== track && sender.track !== drawn)) continue;
+      if (!isCamSender(sender, track, drawn)) continue;
       if (!(await capVideoSender(sender))) refused = true;
     }
   }
