@@ -54,9 +54,21 @@ export type Guest = {
 };
 
 // order is one pair's answer.
+//
+// `reach` is the distance the answer was measured against, and it is reported
+// rather than recomputed so that nothing downstream has to work the rule out a
+// second time: the widest radius of an area the two guests share (a small
+// `desk` area narrows it exactly as its author meant), the bubble when nothing
+// is shared, `Infinity` where no distance decides the pair at all — a meeting
+// area, and the podium, whose own bound is `megaphone.ts`'s — and `0` where no
+// distance reaches it: an author's silence, or an area over its capacity. A
+// follower (issue #251) reads this to stand *inside* the pair's earshot instead
+// of beside it; it is the same number this function compared, not a second
+// opinion about it.
 export type Pair = {
   on: boolean;
   why: 'meeting' | 'near' | 'bubble' | 'silent' | 'full' | 'far' | 'speaker';
+  reach: number;
 };
 
 function dist2(a: Point, b: Point): number {
@@ -91,6 +103,7 @@ function sharedAreas(mine: Guest, them: Guest): Shared[] {
 // meant, and the bubble is not read over it. With no shared area an area either
 // guest stands in widens the bubble, and the bubble is the floor; the radii are
 // read from `mine` and `them` alike, so neither end can widen the pair alone.
+// `talk` is the number `judge` reports as the pair's `reach`.
 type Reach = { far: number; talk: number };
 
 function pairReach(mine: Guest, them: Guest, shared: Shared[]): Reach {
@@ -122,9 +135,10 @@ function pairReach(mine: Guest, them: Guest, shared: Shared[]): Reach {
 export function judge(mine: Guest, them: Guest): Pair {
   // Silence first, on both sides: an author's "no talk here" is one statement
   // about the pair, so it is read wherever either guest stands, before the
-  // podium and before any area.
-  if (silentPlace(mine) || silentPlace(them)) return { on: false, why: 'silent' };
-  if (hearsSpeaker(mine, them)) return { on: true, why: 'speaker' };
+  // podium and before any area. No distance reaches the pair in a silent place,
+  // which is the one fact `reach` says with a zero.
+  if (silentPlace(mine) || silentPlace(them)) return { on: false, why: 'silent', reach: 0 };
+  if (hearsSpeaker(mine, them)) return { on: true, why: 'speaker', reach: Infinity };
   // Below this line there is no "this page" and "that guest": the two places are
   // read as a pair, in one order, so `judge(a, b)` and `judge(b, a)` agree.
   const shared = sharedAreas(mine, them);
@@ -133,22 +147,25 @@ export function judge(mine: Guest, them: Guest): Pair {
   const open = shared.filter((one) => mine.full !== one.id && them.full !== one.id);
   // A meeting room talks at any distance.
   if (open.some((one) => one.a.kind === 'meeting' || one.b.kind === 'meeting')) {
-    return { on: true, why: 'meeting' };
+    return { on: true, why: 'meeting', reach: Infinity };
   }
   // Every area the two guests share is full for one of them: no company in any of
   // it, which is the word the presence line already had for a capped room.
-  if (!open.length && shared.length) return { on: false, why: 'full' };
+  if (!open.length && shared.length) return { on: false, why: 'full', reach: 0 };
   const reach = pairReach(mine, them, open);
-  if (dist2(mine.at, them.at) > reach.talk * reach.talk) return { on: false, why: 'far' };
+  if (dist2(mine.at, them.at) > reach.talk * reach.talk) {
+    return { on: false, why: 'far', reach: reach.talk };
+  }
   // The word says which half of the reach answered: an area the two guests share
   // is the author's room and says `near`; with no shared area, an area of either
   // guest that actually reaches across the pair says `near`, and only the bubble
   // covering them says `bubble`. A radius of zero reaches nobody, so a pair on
   // open ground is never `near` for having stood at the same point.
-  if (open.length) return { on: true, why: 'near' };
+  if (open.length) return { on: true, why: 'near', reach: reach.talk };
   return {
     on: true,
     why: reach.far > 0 && dist2(mine.at, them.at) <= reach.far * reach.far ? 'near' : 'bubble',
+    reach: reach.talk,
   };
 }
 
@@ -157,6 +174,13 @@ export function judge(mine: Guest, them: Guest): Pair {
 export class Proximity {
   private near = new Set<string>();
   private why = new Map<string, string>();
+  // reach is the radius `judge` measured each pair against on the last `build`,
+  // kept per peer id for the one reader that may not ask again: the follow
+  // (`follow.ts`, issue #251) stops the follower inside the earshot of the guest
+  // it walks after, and it reads the number here rather than working out the area
+  // rule a second time. A pair no judgement has been made for answers Infinity,
+  // which is the "the look is the only bound" case.
+  private reach = new Map<string, number>();
   // The pairs this page's *voice* crosses because this page stands on a stage.
   // A route is one answer for a pair, and the megaphone is the one place the two
   // ends of a pair disagree about it: `hearsSpeaker` reads `them` only, so the
@@ -173,6 +197,7 @@ export class Proximity {
   reset() {
     this.near.clear();
     this.why.clear();
+    this.reach.clear();
     this.voice.clear();
   }
 
@@ -180,6 +205,7 @@ export class Proximity {
     const mine = guests.get(selfId);
     const next = new Set<string>();
     this.why.clear();
+    this.reach.clear();
     this.voice.clear();
     if (!mine) {
       this.near.clear();
@@ -189,6 +215,7 @@ export class Proximity {
       if (id === selfId) continue;
       const pair = judge(mine, them);
       this.why.set(id, pair.why);
+      this.reach.set(id, pair.reach);
       if (pair.on) next.add(id);
       // The stage's outward half, named: `speaksTo` is `podiumReach(...).heard`,
       // the other side of the same call `judge` just made. It is asked only for a
@@ -217,6 +244,19 @@ export class Proximity {
 
   reason(id: string): string {
     return this.why.get(id) || 'far';
+  }
+
+  // reachOf is the radius the last judgement measured this page's pair with `id`
+  // against: the number `judge` compared, reported by it (`Pair.reach`) rather
+  // than worked out again here. Infinity means no distance decided the pair — a
+  // meeting area, or the podium — and 0 means no distance reaches it: an author's
+  // silence, or an area over its capacity. A pair with no judgement yet answers
+  // Infinity, so a reader before the first tick is left with the bubble's own look
+  // and nothing narrowed by guesswork.
+  reachOf(id: string): number {
+    const reach = this.reach.get(id);
+    if (reach === undefined) return Number.POSITIVE_INFINITY;
+    return reach;
   }
 }
 
