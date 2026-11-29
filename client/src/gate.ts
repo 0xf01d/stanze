@@ -580,8 +580,17 @@ export function resealOnLeave(id) {
   void issueClaim(state.auth.n + 1, rest);
 }
 
-// sealedOnWait takes the room switch from an admin's pair. The counter orders
-// two changes, and the peer id breaks a tie, the same rule as the gate value.
+// sealedOnWait takes the room switch's value and counter from an admin's pair.
+// The counter orders two changes, and the peer id breaks a tie, the same rule as
+// the gate value.
+//
+// It does not write `state.waitingRoom`. That field has one writer, `applySeat`,
+// which derives it from the seats the server sent; a sealed frame that also
+// wrote it gave the field two owners and the record no way to win, because
+// `sealedPassDone` re-sends this frame on every proof (issue #184). What this
+// frame is for now is the ordering alone: the value a page re-sends to its pairs
+// so a later joiner inherits the highest counter it can see, and never a stale
+// one. So the room the record describes is the room the door obeys.
 export function sealedOnWait(peer, obj) {
   if (!isAdmin(peer.id)) return;
   const n = Number(obj.n);
@@ -590,10 +599,8 @@ export function sealedOnWait(peer, obj) {
   if (n < state.wait.n) return;
   if (n === state.wait.n && (on === state.wait.on || String(peer.id) >= String(state.self))) return;
   state.wait = { on, n };
-  state.waitingRoom = on;
-  paintWaiting();
-  // The switch itself is the server's now: a sealed frame says what an admin
-  // asked for, and the record is what the room obeys. Nothing is admitted here.
+  // The switch itself is the server's: a sealed frame says what an admin asked
+  // for, and the record is what the room obeys. Nothing is admitted here.
 }
 
 // setWaitingRoom is the admin switch. The decision is the server's — it keeps
