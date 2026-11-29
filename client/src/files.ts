@@ -5,7 +5,8 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { clamp, say } from './util.js';
-import { CHAT_MAX, addChatLine, chatEmpty, chatTime } from './chat.js';
+import { addChatLine, chatEmpty, chatTime } from './chat.js';
+import { CHAT_MAX } from './bounds.js';
 import { b64d, b64e, fileAAD, forEachReachable, peerName, pqCall, pqModule } from './sealed.js';
 import { canary } from './audit.js';
 import { sealedSend } from './gate.js';

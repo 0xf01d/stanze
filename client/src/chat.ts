@@ -19,8 +19,8 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { drop, keys, load, store } from './prefs.js';
-// The box and this browser's copy of it share one cap, so it is declared once in
-// bounds.ts; CHAT_MAX is re-exported below for the modules that read it here.
+// The box and this browser's copy of it share one cap, declared once in
+// bounds.ts.
 import { CHAT_MAX, CHAT_ROOMS_MAX } from './bounds.js';
 import {
   chatStoreAppend,
@@ -32,13 +32,6 @@ import {
 import type { StoredLine } from './chatstore.js';
 
 // ---------------------------------------------------------------- chat
-// The sealed chat lines of this call. They never leave the browser in the clear,
-// so there is no server history to replay. The box holds CHAT_MAX lines, and
-// this browser's own copy of the log is bounded to the same number, because both
-// names are the one bound in bounds.ts. It is re-exported here because this is
-// where the room log is drawn and `files.ts` reads it from here.
-export { CHAT_MAX };
-
 export function chatTime(ts = null) {
   const d = ts ? new Date(ts) : new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -125,7 +118,7 @@ export function chatEmpty(log) {
 // chatRow builds one line: the time, the speaker and the text with the links a
 // posted address becomes. The room log and the whisper log use the same row, so
 // a line reads alike wherever it is and only the box it lands in differs.
-export function chatRow(name, text, ts) {
+function chatRow(name, text, ts) {
   const li = document.createElement('li');
   const when = document.createElement('span');
   when.className = 'when';
