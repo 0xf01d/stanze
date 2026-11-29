@@ -1,6 +1,0 @@
-client: the podium paint is four small passes, not one complexity-25 function
-
-paintPodium had grown past the line #54 caps at 20 (it measured 25). The
-line element, the queue-row marks and the tile marks move to their own
-functions; the order and the markup written are unchanged, and the podium
-test still passes.
