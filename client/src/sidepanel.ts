@@ -36,7 +36,7 @@
 */
 
 import { navUrl } from './bounds.js';
-import { Zone } from './zones.js';
+import type { Zone } from './zones.js';
 
 // PageTab is one zone's page as the panel holds it: the canonical URL, the host
 // a guest reads, whether it is a page this origin serves (and so can be framed),

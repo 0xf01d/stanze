@@ -17,12 +17,20 @@ import { mapStem, partMapPath } from './part.js';
 // by name: the annotation of `zoneGrid` is the import type, so the rest of the
 // file names no value of zones.ts.
 import * as zonesMod from './zones.js';
-import { inside, Zone, ZONE_CLASS, zoneList } from './zones.js';
-import { buildNav, Nav, TILE_DESK, TILE_EXIT, TILE_MEETING, TILE_WALKABLE } from './path.js';
+import { inside, type Zone, ZONE_CLASS, zoneList } from './zones.js';
+import { buildNav, type Nav, TILE_DESK, TILE_EXIT, TILE_MEETING, TILE_WALKABLE } from './path.js';
 // The drawing half of a load: the canvases, the gid lookup, and the stacks an
 // animated cell repairs from. It is a separate module so the loader is about
 // what a map is and this is about how a cell looks.
-import { Anim, AnimCell, animClock, gidOf, PaintKit, paintKit, TileSet } from './mapdraw.js';
+import {
+  type Anim,
+  type AnimCell,
+  animClock,
+  gidOf,
+  type PaintKit,
+  paintKit,
+  type TileSet,
+} from './mapdraw.js';
 export type { Anim, AnimCell, AnimOp, PaintKit, Surface, TileSet } from './mapdraw.js';
 
 // The geometry of the shipped art: the sheet on disk wins over any report

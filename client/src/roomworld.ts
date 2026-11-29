@@ -11,10 +11,10 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import {
-  Above,
-  Avatar,
+  type Above,
+  type Avatar,
   avatarIndex,
-  CharSheet,
+  type CharSheet,
   loadSheets,
   loadWorld,
   rollAvatar,
@@ -22,12 +22,12 @@ import {
   Walker,
   WorldView,
 } from './world.js';
-import { Guest, Point, Proximity } from './proximity.js';
+import { type Guest, type Point, Proximity } from './proximity.js';
 import { onPodium } from './megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from './path.js';
 import { Follow, noteLine } from './follow.js';
-import { Zone, ZoneGrid, ZoneWatch, audienceZone } from './zones.js';
-import { ScriptHost, startScript } from './scripthost.js';
+import { type Zone, ZoneGrid, ZoneWatch, audienceZone } from './zones.js';
+import { type ScriptHost, startScript } from './scripthost.js';
 import { place, playerReset, playerSink, playerTags } from './playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from './navapi.js';
 import { uiBindHost, uiReset, uiSink } from './uiapi.js';
