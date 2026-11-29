@@ -1,0 +1,29 @@
+You are one worker on the stanze repo. Work ONLY in the worktree /opt/data/cache/scratch/w48 (branch wave/w48, off origin/main 819c66b). Your session cwd may be stale: always cd with the absolute path.
+
+HARD RULES
+- NO BROWSER. Never launch chromium or any browser.
+- Client artifacts (static/app.js, static/pq.wasm, static/fe.wasm, static/fe.q8, packed/static.tgz) are GENERATED AND GITIGNORED. Run ./build.sh artifacts if you need them; NEVER commit them.
+- Commit EARLY, in small steps, so an interruption cannot lose the analysis. Write the message to a file and use git commit -F <file> (backticks inside shell-quoted messages break).
+- One or two commits. NO push, NO PR. The orchestrator merges.
+- Never put a person's nick, username or real name in a commit message or a repo file. Say "the owner".
+- FILE OWNERSHIP: another worker holds client/src/world.ts and client/src/positions.ts this wave. Do NOT edit those two files. If your design seems to need world.ts, put the panel in roomworld.ts or a new module instead and say so in the commit.
+
+TASK: issue #48 "WA gap: Web page in a side panel on an area" (read it: python3 /opt/data/cache/scratch/shipwork/helpers/gh.py get 48).
+Scope: a map zone that names a URL opens that URL in a side panel beside the map, on entering the zone, and closes on leaving. This is the talk-side of what already exists: client/src/zones.ts parses zone properties and client/src/roomworld.ts owns zone enter/leave, so build on those rather than inventing a second zone reader.
+- Read client/src/zones.ts, roomworld.ts, bounds.ts and docs/WORLD_CONTRACT.md first, and write the shape of the data into docs/WORLD_CONTRACT.md as the issue asks.
+- If the server parses map properties into what the client receives, follow that path (map.go / the map payload) so it survives a hot reload.
+- The URL must go through the same scheme allowlist the rest of the scripting API uses (see issue #10 and client/src/bounds.ts). A URL that is not allowed degrades to nothing, no console error.
+- No iframe embedding of arbitrary pages beyond what the allowlist permits; when in doubt, a link that opens in a new tab (the owner's call on #12) is the safe fallback, but the side panel itself is the task.
+- Cover it with a node test in client/tools/ next to the zone-script tests, and add it to the "test" line in client/package.json (append with &&, keep the line valid JSON, no trailing comma).
+- Update client/README.md for any new module: run node client/tools/overview.mjs --write twice, adding the hand row it names if it refuses.
+
+GATES (all, from /opt/data/cache/scratch/w48):
+  export PATH=/opt/data/cache/toolchains/go/bin:$PATH
+  npm --prefix client run check
+  npm --prefix client run lint
+  npm --prefix client run format:check
+  npm --prefix client run readme:check
+  npm --prefix client run test
+  gofmt -l .
+  go test ./...
+Report in one line what you changed and the gate results.

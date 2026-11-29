@@ -1,0 +1,75 @@
+{
+ "url": "https://api.github.com/repos/0xf01d/stanze/issues/105",
+ "repository_url": "https://api.github.com/repos/0xf01d/stanze",
+ "labels_url": "https://api.github.com/repos/0xf01d/stanze/issues/105/labels{/name}",
+ "comments_url": "https://api.github.com/repos/0xf01d/stanze/issues/105/comments",
+ "events_url": "https://api.github.com/repos/0xf01d/stanze/issues/105/events",
+ "html_url": "https://github.com/0xf01d/stanze/issues/105",
+ "id": 6668229616,
+ "node_id": "I_kwDOV2jFKM8AAAABjXUb8A",
+ "number": 105,
+ "title": "Roadmap: what is live, what is in flight, and what is next",
+ "user": {
+  "login": "0xf01d",
+  "id": 328604399,
+  "node_id": "U_kgDOE5Ya7w",
+  "avatar_url": "https://avatars.githubusercontent.com/u/328604399?v=4",
+  "gravatar_id": "",
+  "url": "https://api.github.com/users/0xf01d",
+  "html_url": "https://github.com/0xf01d",
+  "followers_url": "https://api.github.com/users/0xf01d/followers",
+  "following_url": "https://api.github.com/users/0xf01d/following{/other_user}",
+  "gists_url": "https://api.github.com/users/0xf01d/gists{/gist_id}",
+  "starred_url": "https://api.github.com/users/0xf01d/starred{/owner}{/repo}",
+  "subscriptions_url": "https://api.github.com/users/0xf01d/subscriptions",
+  "organizations_url": "https://api.github.com/users/0xf01d/orgs",
+  "repos_url": "https://api.github.com/users/0xf01d/repos",
+  "events_url": "https://api.github.com/users/0xf01d/events{/privacy}",
+  "received_events_url": "https://api.github.com/users/0xf01d/received_events",
+  "type": "User",
+  "user_view_type": "public",
+  "site_admin": false
+ },
+ "labels": [
+  {
+   "id": 13168239097,
+   "node_id": "LA_kwDOV2jFKM8AAAADEONh-Q",
+   "url": "https://api.github.com/repos/0xf01d/stanze/labels/documentation",
+   "name": "documentation",
+   "color": "0075ca",
+   "default": true,
+   "description": "Improvements or additions to documentation",
+   "archived_at": null,
+   "archived_by": null
+  }
+ ],
+ "state": "open",
+ "locked": false,
+ "assignees": [],
+ "milestone": null,
+ "comments": 0,
+ "created_at": "2026-11-28T16:26:19Z",
+ "updated_at": "2026-11-29T02:27:19Z",
+ "closed_at": null,
+ "assignee": null,
+ "author_association": "OWNER",
+ "issue_field_values": [],
+ "type": null,
+ "status": {
+  "id": 2,
+  "name": "Backlog",
+  "category": "backlog"
+ },
+ "active_lock_reason": null,
+ "sub_issues_summary": {
+  "total": 0,
+  "completed": 0,
+  "percent_completed": 0
+ },
+ "issue_dependencies_summary": {
+  "blocked_by": 0,
+  "total_blocked_by": 0,
+  "blocking": 0,
+  "total_blocking": 0
+ },
+ "body": "# Roadmap: what is live, what is in flight, and what is next\n\nPinned index of the project's state, maintained by the fleet; if it disagrees with the issue list, the issue list wins.\n\n## What is live\n\n`97f1032`, shipped 2026-11-29. Verified by hash against the tree: `/version.txt`, the served `app.js`, `script-host.js` and `style.css`.\n\n## What landed\n\nSeventeen waves.\n\n**Scripting API:** `WA.event`, `WA.state`, zone enter/leave, the chat hook, NPCs, `WA.player.*`, `WA.nav.*`/`WA.controls.*` allowlisted at both ends, `WA.ui`, `WA.room.load`/`setTiles`.\n\n**The room:** chat persistence, keys and run, busy/away, DMs, tab mute, drag to look, world-or-call from the room record, several guests sharing one uplink, the ordered hand queue and the host's floor grant, a room made by typing its name keeping the lobby's kind (#160), the waiting room as the server's record (#62).\n\n**The world:** the loader out of `world.ts` into `map.ts`, A* that never cuts a corner, click to walk there, a web page named by a zone arriving in the side panel (#48), a door inside one room that does not leave the call (#159) and does not re-roll the character (#161), following another guest (#18).\n\n**Presence and media:** the speaker zone as a place (#23, one way), the 1 euro filter pinned by a frame series (#50), the segmenter model with its licence rows (#33), the landmarker load through the page's own policy.\n\n**Security and build:** pair-proof gates, relay quot

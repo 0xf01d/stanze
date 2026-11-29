@@ -1212,22 +1212,35 @@ function paintStatusMarks(peers: any[]) {
 // pair keeps the two-way route it always had. That is the whole of the difference
 // between a talk and a conversation, and it is read from the one answer `judge`
 // gave rather than worked out a second time here.
+//
+// It answers whether any pairing changed, and a stage layout is asked for only
+// when one did (#173): this runs five times a second forever, and a room where
+// nobody walks and no media changes used to lay the whole stage out — two
+// hundred-odd DOM writes, every one of them the value that was already there —
+// on every tick of a still picture. The presence line is still painted every
+// tick, because it carries the idle word this page measures on its own clock and
+// nothing else would notice a guest going quiet; `paintPresence` compares each
+// write, so a line whose words did not change costs no DOM either.
 export function route(
   peers: any[],
   nearIds: string[] = peers.map((one) => one.id),
   reason: (id: string) => string = () => '',
-) {
+): boolean {
   // With no list every peer is in the conversation: a room with no map has no
   // walker to judge a distance with.
   const on = new Set(nearIds);
+  let changed = false;
   for (const peer of peers) {
     const wanted = on.has(peer.id);
     const dir = wanted && reason(peer.id) === 'speaker' ? 'hear' : 'both';
-    if (isRouted(peer.id) !== wanted || (wanted && hearsOnly(peer.id) !== (dir === 'hear')))
+    if (isRouted(peer.id) !== wanted || (wanted && hearsOnly(peer.id) !== (dir === 'hear'))) {
       setRouted(peer.id, wanted, dir);
+      changed = true;
+    }
   }
   paintPresence();
-  stageLayoutSoon();
+  if (changed) stageLayoutSoon();
+  return changed;
 }
 
 // worldOnPos is the one entry the files channel calls for a position frame. The
