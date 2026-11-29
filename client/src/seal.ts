@@ -4,19 +4,9 @@
 
 import { state } from './state.js';
 import { say } from './util.js';
-import {
-  aadOf,
-  announceable,
-  b64e,
-  chatHead,
-  forEachReachable,
-  pqCall,
-  pqModule,
-  sealBatchShared,
-  sealUtf8,
-  sealedSendOpaque,
-  sendKeyB64,
-} from './sealed.js';
+import { aadOf, chatHead, sealBatchShared, sealedSendOpaque, sendKeyB64 } from './sealed.js';
+import { b64e, pqCall, pqModule, sealUtf8 } from './pqbridge.js';
+import { announceable, forEachReachable } from './pair.js';
 
 // A sealed payload is padded to a fixed bucket before sealing, so the ciphertext
 // length stops saying what was sent. The true length rides inside as the filler

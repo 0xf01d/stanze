@@ -24,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, client, pair, report, state, useState } from './pair-harness.mjs';
 
-const { sealed, gate, seal, events, mapstate } = client;
+const { gate, seal, events, mapstate, pairRules } = client;
 
 useState();
 
@@ -53,24 +53,25 @@ function stopCapture() {
 {
   check(
     'no peer is neither reachable nor announceable',
-    !sealed.reachable(null) && !sealed.announceable(null),
+    !pairRules.reachable(null) && !pairRules.announceable(null),
   );
   check(
     'a pair with no keys is neither',
-    !sealed.reachable({ keys: null }) && !sealed.announceable({ keys: null }),
+    !pairRules.reachable({ keys: null }) && !pairRules.announceable({ keys: null }),
   );
   const keys = { sendChat: new Uint8Array(32) };
   check(
     'keys and admitted is reachable, keys and held is not',
-    sealed.reachable({ keys }) && !sealed.reachable({ keys, waiting: true }),
+    pairRules.reachable({ keys }) && !pairRules.reachable({ keys, waiting: true }),
   );
   check(
     'a waiting pair is still announceable',
-    sealed.announceable({ keys, waiting: true }) && !sealed.reachable({ keys, waiting: true }),
+    pairRules.announceable({ keys, waiting: true }) &&
+      !pairRules.reachable({ keys, waiting: true }),
   );
   check(
     'a held pair with no keys is announceable neither',
-    !sealed.announceable({ keys: null, waiting: true }),
+    !pairRules.announceable({ keys: null, waiting: true }),
   );
 }
 
@@ -83,7 +84,7 @@ function stopCapture() {
     ['c', { keys: null }],
     ['d', { keys: { sendChat: 1 }, waiting: false }],
   ]);
-  const n = sealed.forEachReachable(peers, (peer) => seen.push(peer));
+  const n = pairRules.forEachReachable(peers, (peer) => seen.push(peer));
   check('forEachReachable visits the two admitted pairs', n === 2 && seen.length === 2);
   check(
     'forEachReachable never visits a held or unkeyed pair',
@@ -92,7 +93,7 @@ function stopCapture() {
   const empty = new Map();
   check(
     'forEachReachable counts zero on an empty room',
-    sealed.forEachReachable(empty, () => {}) === 0,
+    pairRules.forEachReachable(empty, () => {}) === 0,
   );
 }
 
@@ -184,15 +185,16 @@ function stopCapture() {
 // ---- no module writes the rule itself again
 //
 // The predicates only pay off if a new broadcast can not reintroduce a
-// spelling. Every module but sealed.ts must ask one of the two names; a raw
-// `keys && !waiting` or `!keys || waiting` in a caller is the copy that this
-// issue was about.
+// spelling. Every module but pair.ts, which owns them, must ask one of the two
+// names; a raw `keys && !waiting` or `!keys || waiting` in a caller is the copy
+// that this issue was about. The exemption follows the rule: it lived in
+// sealed.ts until the pair vocabulary moved out of the sealing channel.
 {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
   const raw = /(!\s*[\w.]*keys\s*\|\|\s*[\w.]*waiting)|([\w.]*keys\s*&&\s*!\s*[\w.]*waiting)/;
   const offenders = [];
   for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith('.ts') || name === 'sealed.ts') continue;
+    if (!name.endsWith('.ts') || name === 'pair.ts') continue;
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     text.split('\n').forEach((line, at) => {
       const code = line.replace(/\/\/.*$/, '');

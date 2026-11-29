@@ -11,7 +11,7 @@ import { layoutStage, ownTile, rowOf } from './tiles.js';
 import { applyFlags, applyGain } from './volume.js';
 import { refreshSelf } from './devices.js';
 import { sealedSend } from './seal.js';
-import { forEachReachable, reachable } from './sealed.js';
+import { forEachReachable, reachable } from './pair.js';
 import { statusLive, statusMark } from './status.js';
 import { scriptURL } from './trust.js';
 

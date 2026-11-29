@@ -18,7 +18,7 @@ import { applyFlags, applyGain } from './volume.js';
 import { attach, paintPeerScreen, paintPeerVideo } from './devices.js';
 import { log } from './fx.js';
 import { layoutStage, ownTile, paintStatusFor, rowOf } from './tiles.js';
-import { peerName, shortPeer } from './sealed.js';
+import { peerName, shortPeer } from './pair.js';
 import { FLAG_BACK_SOON, FLAG_DND, remoteIdle, remoteStatus, statusWord } from './positions.js';
 import { statusChip, statusOfId, statusPush, statusReads } from './status.js';
 

@@ -6,14 +6,8 @@ import { feDrops, micLevelCells } from './audio.js';
 import { $ } from './dom.js';
 import { clamp } from './util.js';
 import { state } from './state.js';
-import {
-  pairLabel,
-  peerName,
-  sealedFailedPairs,
-  sealedRoomCodes,
-  sealingAvailable,
-  verifyText,
-} from './sealed.js';
+import { sealedFailedPairs, sealedRoomCodes, sealingAvailable } from './sealed.js';
+import { pairLabel, peerName, verifyText } from './pair.js';
 import { deviceWord, pinState } from './identity.js';
 
 // The statsOwn object is this module's own: no other module reads a field of it,

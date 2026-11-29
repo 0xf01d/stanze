@@ -6,7 +6,7 @@ import { $ } from './dom.js';
 import { state } from './state.js';
 import { load, store } from './prefs.js';
 import { log } from './fx.js';
-import { peerName, reachable } from './sealed.js';
+import { peerName, reachable } from './pair.js';
 import { disconnectQuietly } from './util.js';
 import { sealedSend, toSealed } from './seal.js';
 import { scriptURL } from './trust.js';

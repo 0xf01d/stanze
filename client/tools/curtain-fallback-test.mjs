@@ -82,6 +82,7 @@ fs.writeFileSync(
   [
     `export * as handshake from ${src('handshake.ts')};`,
     `export * as sealed from ${src('sealed.ts')};`,
+    `export * as pqbridge from ${src('pqbridge.ts')};`,
     `export * as clientState from ${src('state.ts')};`,
     `export * as curtain from ${src('curtain.ts')};`,
   ].join('\n'),
@@ -117,7 +118,7 @@ globalThis.WebSocket = { OPEN: 1 };
 // identity, and the socket it writes to.
 async function page(query, self, sidByte) {
   const world = await import(bundleUrl + '?' + query);
-  const { handshake, sealed, clientState, curtain } = world;
+  const { handshake, sealed, pqbridge, clientState, curtain } = world;
   const state = clientState.state;
   const j = (s) => JSON.parse(s);
   const call = j(globalThis.stanzePQ.gen());
@@ -136,8 +137,8 @@ async function page(query, self, sidByte) {
   who.identity = {
     xpub: call.xpub,
     ek: call.ek,
-    xsk: sealed.b64d(call.xsk),
-    dk: sealed.b64d(call.dk),
+    xsk: pqbridge.b64d(call.xsk),
+    dk: pqbridge.b64d(call.dk),
   };
   who.idKey = {
     pub: id.pub,

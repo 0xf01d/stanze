@@ -30,7 +30,7 @@
 
 import { check, client, pair, report, state, useState } from './pair-harness.mjs';
 
-const { gate, peers, sealed } = client;
+const { gate, peers, pairRules } = client;
 
 useState();
 
@@ -67,7 +67,7 @@ function reset() {
   // Once the pair proves itself the channel is keyed on this flag alone, and it
   // says inside: a held guest is reachable with chat, state, offers and media.
   knocker.keys = {};
-  check('and a proved pair for it is reachable', sealed.reachable(knocker) === true);
+  check('and a proved pair for it is reachable', pairRules.reachable(knocker) === true);
 }
 
 // ---- the fix: the seat arrives before the knock
@@ -85,7 +85,7 @@ function reset() {
     waiting: knocker.waiting,
     waitingRoom: state.waitingRoom,
   });
-  check('so the sealed channel refuses it', sealed.reachable(knocker) === false);
+  check('so the sealed channel refuses it', pairRules.reachable(knocker) === false);
   check('and the record is not overruled by the knock', gate.insideOf(KNOCKER) === false);
 }
 

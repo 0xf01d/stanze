@@ -5,16 +5,9 @@
 import { $ } from './dom.js';
 import { state } from './state.js';
 import { rowOf } from './tiles.js';
-import {
-  b64d,
-  b64e,
-  pqCall,
-  pqModule,
-  sealUtf8,
-  sealedFailedPairs,
-  sealedPairNames,
-  peerName,
-} from './sealed.js';
+import { sealedFailedPairs, sealedPairNames } from './sealed.js';
+import { b64d, b64e, pqCall, pqModule, sealUtf8 } from './pqbridge.js';
+import { peerName } from './pair.js';
 import { sealedRestart } from './handshake.js';
 import { paintState, refreshCodeCard } from './gate.js';
 

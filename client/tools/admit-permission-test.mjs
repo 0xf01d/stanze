@@ -112,8 +112,16 @@ function reset() {
   gate.applySeat(SELF, SELF, true);
   const own = capture();
   check('the page holding the door may admit', gate.askAdmit(GUEST) === true);
-  check('the admit is a server frame naming the guest', own.length >= 1 && own[own.length - 1].t === 'admit', own);
-  check('the admit names the guest and not a peer id and a kind', own[own.length - 1].to === GUEST, own);
+  check(
+    'the admit is a server frame naming the guest',
+    own.length >= 1 && own[own.length - 1].t === 'admit',
+    own,
+  );
+  check(
+    'the admit names the guest and not a peer id and a kind',
+    own[own.length - 1].to === GUEST,
+    own,
+  );
   // Asking again for a guest the record already holds in is silence, not a
   // second frame: the record is the answer.
   gate.applySeat(GUEST, SELF, true);
@@ -138,7 +146,11 @@ function reset() {
   check('a sealed `in` admits nobody', gate.insideOf(GUEST) === false, {
     inside: gate.insideOf(GUEST),
   });
-  check('a sealed `in` from a guest puts no admit on the wire', !frames.some((f) => f.t === 'admit'), frames);
+  check(
+    'a sealed `in` from a guest puts no admit on the wire',
+    !frames.some((f) => f.t === 'admit'),
+    frames,
+  );
 
   // The same for the admit notice: a member saying "I let you in" is a claim
   // about the record, and this page waits for the record.
@@ -153,7 +165,11 @@ function reset() {
     waiting: state.waiting,
     inside: gate.insideOf(SELF),
   });
-  check('a sealed `admit` puts no seat on the page', gate.seats.get(SELF) !== true, Array.from(gate.seats));
+  check(
+    'a sealed `admit` puts no seat on the page',
+    gate.seats.get(SELF) !== true,
+    Array.from(gate.seats),
+  );
   check('a sealed `admit` sends no frame of its own', !second.some((f) => f.t === 'admit'), second);
   release();
 }
@@ -189,7 +205,11 @@ function reset() {
   gate.setWaitingRoom(true);
   const hold = frames.filter((f) => f.t === 'hold');
   check('the switch asks the server', hold.length === 1, frames);
-  check('the request names the action and the position', hold[0].action === 'hold' && hold[0].on === true, hold);
+  check(
+    'the request names the action and the position',
+    hold[0].action === 'hold' && hold[0].on === true,
+    hold,
+  );
   check('the request is not a sealed waiting-room commit', !hold.some((f) => f.k === 'wait'), hold);
   release();
 
@@ -199,7 +219,11 @@ function reset() {
   const second = capture();
   gate.setWaitingRoom(true);
   check('a page without the door sends no switch', !second.some((f) => f.t === 'hold'), second);
-  check('the switch reads where the record left it', state.waitingRoom === false, state.waitingRoom);
+  check(
+    'the switch reads where the record left it',
+    state.waitingRoom === false,
+    state.waitingRoom,
+  );
   release();
 }
 
@@ -213,18 +237,27 @@ function reset() {
   state.waiting = false;
   const inside = pair(MEMBER);
   inside.waiting = false;
-  check('a pair the record holds in is reachable', client.sealed.reachable(inside) === true);
+  check('a pair the record holds in is reachable', client.pairRules.reachable(inside) === true);
   inside.waiting = true;
-  check('a pair the room holds out is not reachable', client.sealed.reachable(inside) === false);
-  check('and it is still announceable, or it could never be let in', client.sealed.announceable(inside) === true);
+  check('a pair the room holds out is not reachable', client.pairRules.reachable(inside) === false);
+  check(
+    'and it is still announceable, or it could never be let in',
+    client.pairRules.announceable(inside) === true,
+  );
 }
 
 // The dispatcher still routes `in` and `admit` to the gate, so what they do is
 // the gate's decision and not a missing case: that is what makes the two checks
 // above about the rule rather than about the dispatcher.
 {
-  check('the gate still exports the two sealed handlers', typeof gate.sealedOnIn === 'function' && typeof gate.sealedOnAdmit === 'function');
-  check('and the dispatcher is the one that calls them', typeof handshake.sealedHandleOpaque === 'function');
+  check(
+    'the gate still exports the two sealed handlers',
+    typeof gate.sealedOnIn === 'function' && typeof gate.sealedOnAdmit === 'function',
+  );
+  check(
+    'and the dispatcher is the one that calls them',
+    typeof handshake.sealedHandleOpaque === 'function',
+  );
 }
 
 report();

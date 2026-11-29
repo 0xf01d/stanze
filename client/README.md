@@ -73,7 +73,9 @@ module in `src` has no row yet.
 | [src/handshake.ts](src/handshake.ts) | 1357 | The post-quantum handshake of a pair. |
 | [src/curtain.ts](src/curtain.ts) | 146 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/seal.ts](src/seal.ts) | 229 | The sealed frame: the pad ladder, the relay bound, the per-pair write and the broadcast that pays for the padding once. |
-| [src/sealed.ts](src/sealed.ts) | 489 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
+| [src/sealed.ts](src/sealed.ts) | 268 | The sealed channel of a pair: the associated data, the pair caches, the batch crossing and the sealed signaling. |
+| [src/pair.ts](src/pair.ts) | 169 | Who a pair is and what may be sent to it: the reachable/announceable/eligible rules, the names a peer is drawn with, and the verification code as emoji. |
+| [src/pqbridge.ts](src/pqbridge.ts) | 66 | The bridge to the wasm half: the build query, the module handle, the base64 the JSON protocol speaks and the call that turns a fault into null. |
 | [src/roomkey.ts](src/roomkey.ts) | 177 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/frame.ts](src/frame.ts) | 51 | The frame transform worker and its key install. |
 | [src/identity.ts](src/identity.ts) | 809 | The pinned identity of a peer and its fingerprint rows. |

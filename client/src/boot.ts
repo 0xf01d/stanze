@@ -74,7 +74,7 @@ import { enterRoom, leave, roomModeFor, roomsBeen } from './room.js';
 import { fileOffer } from './files.js';
 import { setSounds, startLost, stopLost } from './sfx.js';
 import { setStatsOpen, startStats, statsOpen, stopStats, updateStats } from './stats.js';
-import { win } from './sealed.js';
+import { win } from './pqbridge.js';
 import {
   deviceNote,
   deviceWord,

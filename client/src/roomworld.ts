@@ -83,7 +83,7 @@ import {
   statusHook,
 } from './presence.js';
 import { sealedSend } from './seal.js';
-import { peerName, reachable } from './sealed.js';
+import { peerName, reachable } from './pair.js';
 // A fed place is held to the map, and the band is the page's `clamp` in
 // `util.ts` rather than a second spelling of the arithmetic here.
 import { clamp } from './util.js';

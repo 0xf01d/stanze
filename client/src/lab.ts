@@ -2,7 +2,7 @@
  The in-page proof of the cipher, driven by the browser test.
 */
 
-import { b64e } from './sealed.js';
+import { b64e } from './pqbridge.js';
 import { scriptURL } from './trust.js';
 
 // ---------------------------------------------------------------- lab proof

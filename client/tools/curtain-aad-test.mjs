@@ -33,9 +33,11 @@ const clientDir = path.resolve(here, '..');
 // PAIR_SRC is the harness's way of pointing at another copy of the sources, and
 // it is how this file is shown to fail on the tree before the change: the
 // source checks read that same tree, not this one.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 
-const { curtain, sealed } = client;
+const { curtain, pairRules } = client;
 
 const A = 'aaaaaaaaaaaa';
 const B = 'bbbbbbbbbbbb';
@@ -60,7 +62,8 @@ check('the two ends of a mirrored pair build the same curtain AAD', fromA === fr
 
 // The literal is the shape from before this change, written out by hand: the
 // AAD is what an open pair is sealed against, so it must not move.
-const expect = 'stanze curtain v1 id ' + [A, B].sort().join('|') + ' ' + [SID_A, SID_B].sort().join(' ');
+const expect =
+  'stanze curtain v1 id ' + [A, B].sort().join('|') + ' ' + [SID_A, SID_B].sort().join(' ');
 
 check('the AAD bytes are the ones the frame was always sealed with', fromA === expect, {
   fromA,
@@ -71,9 +74,9 @@ check('the AAD bytes are the ones the frame was always sealed with', fromA === e
 // cannot drift apart again. pairLabel reads `state.self`, so the page is put
 // back in A's shoes first.
 state.self = A;
-check('the pair half is sealed.pairLabel', fromA.split(' ')[4] === sealed.pairLabel(B), {
+check('the pair half is pairRules.pairLabel', fromA.split(' ')[4] === pairRules.pairLabel(B), {
   half: fromA.split(' ')[4],
-  pairLabel: sealed.pairLabel(B),
+  pairLabel: pairRules.pairLabel(B),
 });
 
 // A peer that never sent a bundle and a page with no session id yet are both
@@ -81,7 +84,11 @@ check('the pair half is sealed.pairLabel', fromA.split(' ')[4] === sealed.pairLa
 state.self = A;
 state.sid = '';
 const bare = curtain.curtainAAD({ id: B });
-check('a missing session id and a missing bundle still build a string', typeof bare === 'string' && bare.startsWith('stanze curtain v1 id '), { bare });
+check(
+  'a missing session id and a missing bundle still build a string',
+  typeof bare === 'string' && bare.startsWith('stanze curtain v1 id '),
+  { bare },
+);
 
 // The behaviour above holds for a copy of the rule as well as for the rule, so
 // the sentence that stops the copy coming back is read off the source: the
@@ -89,8 +96,8 @@ check('a missing session id and a missing bundle still build a string', typeof b
 const text = fs.readFileSync(path.join(srcDir, 'curtain.ts'), 'utf8');
 
 check(
-  'curtain.ts imports pairLabel from sealed.js',
-  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'\.\/sealed\.js'/.test(text),
+  'curtain.ts imports pairLabel from the module that owns it',
+  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'\.\/(sealed|pair)\.js'/.test(text),
   { imports: (text.match(/^import .*$/m) || [])[0] },
 );
 

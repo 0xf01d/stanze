@@ -22,7 +22,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // PAIR_SRC points the bundle at another copy of the sources, which is how a
 // test is run against the code before a change and shown to fail on it.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const noop = () => {};
@@ -117,7 +119,10 @@ function matchesAll(node, selector) {
     .split(',')
     .map((part) => part.trim())
     .some((part) => {
-      if (part.startsWith('.')) return String(node.className || '').split(/\s+/).includes(part.slice(1));
+      if (part.startsWith('.'))
+        return String(node.className || '')
+          .split(/\s+/)
+          .includes(part.slice(1));
       return node.tagName === part.toUpperCase();
     });
 }
@@ -278,6 +283,8 @@ const entries = [
   `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
   `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
   `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
+  `export * as pairRules from ${JSON.stringify(srcFile('pair.ts'))};`,
+  `export * as pqbridge from ${JSON.stringify(srcFile('pqbridge.ts'))};`,
   `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
   `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
   `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
@@ -360,7 +367,10 @@ export function answerWith(obj) {
 }
 
 globalThis.stanzePQ = {
-  open: () => JSON.stringify({ pt: client.sealed.b64e(client.sealed.sealUtf8.encode(JSON.stringify(answer))) }),
+  open: () =>
+    JSON.stringify({
+      pt: client.pqbridge.b64e(client.pqbridge.sealUtf8.encode(JSON.stringify(answer))),
+    }),
   seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
   spakeverify: () => JSON.stringify({ ok: true }),
 };
@@ -406,7 +416,10 @@ export function pair(id) {
 // would, with a plaintext the stub answers.
 export function deliver(id, seq, obj) {
   answerWith(obj);
-  client.handshake.sealedHandleOpaque(id, client.sealed.encOpaque({ k: 'app', q: seq, b: 'c2VhbGVk' }));
+  client.handshake.sealedHandleOpaque(
+    id,
+    client.pqbridge.encOpaque({ k: 'app', q: seq, b: 'c2VhbGVk' }),
+  );
 }
 
 // lines reads the room log back the way a person does.

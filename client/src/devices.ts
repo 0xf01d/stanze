@@ -25,7 +25,8 @@ import { applyMirror, resumeAudio, sendState, setNoise, updateButtons } from './
 import { lookRestart, lookStop, lookTrack } from './look.js';
 import { stopShare, capScreenSenders } from './screen.js';
 import { play } from './fx.js';
-import { pairLabel, sealingAvailable } from './sealed.js';
+import { sealingAvailable } from './sealed.js';
+import { pairLabel } from './pair.js';
 import { paintMenuChoice } from './menu.js';
 
 // The devOwn object is this module's own: no other module reads a field of it,

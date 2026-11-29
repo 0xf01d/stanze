@@ -42,6 +42,7 @@ state.ws = { readyState: 1, send: () => {} };
 const gate = client.gate;
 const seal = client.seal;
 const sealed = client.sealed;
+const pqbridge = client.pqbridge;
 
 // A padded payload is the one string in the traffic that carries the filler key
 // with its run of `A`s; the raw payload of this test does not contain it.
@@ -54,8 +55,8 @@ let b64s = 0;
 let sealCalls = 0;
 const framePt = [];
 
-const encode = sealed.sealUtf8.encode.bind(sealed.sealUtf8);
-sealed.sealUtf8.encode = (text, ...rest) => {
+const encode = pqbridge.sealUtf8.encode.bind(pqbridge.sealUtf8);
+pqbridge.sealUtf8.encode = (text, ...rest) => {
   if (isPadded(text)) encodes++;
   return encode(text, ...rest);
 };
@@ -139,10 +140,14 @@ function reset() {
   reset();
   seal.toSealed(PAYLOAD);
   seal.toSealed({ k: 'asr', n: 'c', x: 'w'.repeat(9000) });
-  check('two broadcasts pad and encode twice, so nothing is held across sends', encodes === 2 && b64s === 2, {
-    encodes,
-    b64s,
-  });
+  check(
+    'two broadcasts pad and encode twice, so nothing is held across sends',
+    encodes === 2 && b64s === 2,
+    {
+      encodes,
+      b64s,
+    },
+  );
 }
 
 // ---- a single frame still pads and encodes itself
@@ -165,7 +170,9 @@ function reset() {
   reset();
   seal.toSealed(PAYLOAD);
   const aads = peers.map((peer) =>
-    sealed.b64e(sealed.chatAAD(peer.id, 1, state.idKey && state.idKey.pub, peer.pub && peer.pub.id)),
+    pqbridge.b64e(
+      sealed.chatAAD(peer.id, 1, state.idKey && state.idKey.pub, peer.pub && peer.pub.id),
+    ),
   );
   check(
     'each pair counts its own frames from one',

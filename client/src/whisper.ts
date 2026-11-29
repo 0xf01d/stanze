@@ -25,7 +25,7 @@
 
 import { state } from './state.js';
 import { say } from './util.js';
-import { peerName, shortPeer } from './sealed.js';
+import { peerName, shortPeer } from './pair.js';
 import { play } from './fx.js';
 import { canary } from './audit.js';
 import { sideAlive, sideClean, sideSet } from './proximity.js';

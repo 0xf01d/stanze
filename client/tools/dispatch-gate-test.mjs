@@ -16,7 +16,17 @@
  */
 'use strict';
 
-import { check, client, deliver, element, lines, pair, report, state, useState } from './pair-harness.mjs';
+import {
+  check,
+  client,
+  deliver,
+  element,
+  lines,
+  pair,
+  report,
+  state,
+  useState,
+} from './pair-harness.mjs';
 
 useState();
 
@@ -47,10 +57,14 @@ const OTHER = '222222222222';
   early.pass = { id: 'open', mine: '', peerOk: false, finished: false, done: false };
   element('chat-log').replaceChildren();
   deliver(early.id, 1, { k: 'chat', n: 'gamma', x: 'early', ts: 3 });
-  check('a frame from an unfinished proof is held', early.appHeld.length === 1 && state.chatRecv === 0, {
-    held: early.appHeld.length,
-    chatRecv: state.chatRecv,
-  });
+  check(
+    'a frame from an unfinished proof is held',
+    early.appHeld.length === 1 && state.chatRecv === 0,
+    {
+      held: early.appHeld.length,
+      chatRecv: state.chatRecv,
+    },
+  );
 
   // ---- the queue drains in arrival order once the proof lands
   element('chat-log').replaceChildren();
@@ -71,10 +85,14 @@ const OTHER = '222222222222';
   element('chat-log').replaceChildren();
   state.chatRecv = 0;
   deliver(peer.id, 5, { k: 'chat', n: 'beta', x: 'live', ts: 5 });
-  check('a frame after the proof is dispatched at once', lines().length === 1 && peer.appHeld.length === 0, {
-    lines: lines(),
-    held: peer.appHeld.length,
-  });
+  check(
+    'a frame after the proof is dispatched at once',
+    lines().length === 1 && peer.appHeld.length === 0,
+    {
+      lines: lines(),
+      held: peer.appHeld.length,
+    },
+  );
 }
 
 // ---- a full queue restarts the pair instead of dropping a frame
@@ -82,17 +100,30 @@ const OTHER = '222222222222';
   const peer = pair(OTHER);
   const gapsBefore = state.seqGaps;
   state.chatRecv = 0;
-  for (let i = 1; i <= 256; i += 1) deliver(peer.id, i, { k: 'chat', n: 'beta', x: 'held-' + i, ts: i });
+  for (let i = 1; i <= 256; i += 1)
+    deliver(peer.id, i, { k: 'chat', n: 'beta', x: 'held-' + i, ts: i });
   check('the queue takes 256 frames', peer.appHeld.length === 256, peer.appHeld.length);
   check('none of the held frames was dispatched', state.chatRecv === 0, state.chatRecv);
   deliver(peer.id, 257, { k: 'chat', n: 'beta', x: 'overflow', ts: 257 });
   check('a full queue restarts the pair', peer.gapResets === 1, { gapResets: peer.gapResets });
-  check('the restart is announced, not silent', /starts again/.test(String(state.notice || '')), state.notice);
-  check('the restart drops the keys and the proof of the old pair', peer.keys === null && peer.pass === null, {
-    keys: !!peer.keys,
-    pass: peer.pass,
-  });
-  check('the restart empties the queue instead of keeping a partial one', peer.appHeld.length === 0, peer.appHeld.length);
+  check(
+    'the restart is announced, not silent',
+    /starts again/.test(String(state.notice || '')),
+    state.notice,
+  );
+  check(
+    'the restart drops the keys and the proof of the old pair',
+    peer.keys === null && peer.pass === null,
+    {
+      keys: !!peer.keys,
+      pass: peer.pass,
+    },
+  );
+  check(
+    'the restart empties the queue instead of keeping a partial one',
+    peer.appHeld.length === 0,
+    peer.appHeld.length,
+  );
   check('no frame after the overflow was read', peer.seqIn === 0, peer.seqIn);
   check('the overflow is not counted as a plain sequence gap', state.seqGaps === gapsBefore, {
     before: gapsBefore,
@@ -188,7 +219,7 @@ const OTHER = '222222222222';
     seal(json) {
       const input = JSON.parse(json);
       try {
-        const obj = JSON.parse(new TextDecoder().decode(client.sealed.b64d(input.pt)));
+        const obj = JSON.parse(new TextDecoder().decode(client.pqbridge.b64d(input.pt)));
         sent.push(obj);
       } catch {
         sent.push(null);
@@ -210,10 +241,14 @@ const OTHER = '222222222222';
   state.auth = { n: 0, admins: [state.self], by: state.self, sig: 'c2ln' };
 
   deliver(held.id, 1, { k: 'state', cam: false, mic: false });
-  check('a held pair\'s state frame leaves its flags untouched', held.cam === true && held.mic === true, {
-    cam: held.cam,
-    mic: held.mic,
-  });
+  check(
+    "a held pair's state frame leaves its flags untouched",
+    held.cam === true && held.mic === true,
+    {
+      cam: held.cam,
+      mic: held.mic,
+    },
+  );
   deliver(held.id, 2, { k: 'gateq' });
   check('a held pair is handed no gate frame', kinds(['gate']) === 0, {
     frames: sent.map((obj) => (obj && obj.k) || '?'),
@@ -232,10 +267,14 @@ const OTHER = '222222222222';
   held.waiting = false;
   sent.length = 0;
   deliver(held.id, 4, { k: 'state', cam: false, mic: false });
-  check('an admitted pair\'s state frame paints its flags', held.cam === false && held.mic === false, {
-    cam: held.cam,
-    mic: held.mic,
-  });
+  check(
+    "an admitted pair's state frame paints its flags",
+    held.cam === false && held.mic === false,
+    {
+      cam: held.cam,
+      mic: held.mic,
+    },
+  );
   deliver(held.id, 5, { k: 'gateq' });
   check('an admitted pair is answered with the gate value', kinds(['gate']) === 1, {
     frames: sent.map((obj) => (obj && obj.k) || '?'),
@@ -245,7 +284,11 @@ const OTHER = '222222222222';
     frames: sent.map((obj) => (obj && obj.k) || '?'),
   });
   const answered = sent.find((obj) => obj && obj.k === 'gate');
-  check('the gate answer is the value the room holds', !!answered && answered.v === 'the-word', answered);
+  check(
+    'the gate answer is the value the room holds',
+    !!answered && answered.v === 'the-word',
+    answered,
+  );
 
   state.ws = null;
   globalThis.stanzePQ.seal = sealer;
@@ -270,7 +313,7 @@ const OTHER = '222222222222';
     seal(json) {
       const input = JSON.parse(json);
       try {
-        sent.push(JSON.parse(new TextDecoder().decode(client.sealed.b64d(input.pt))));
+        sent.push(JSON.parse(new TextDecoder().decode(client.pqbridge.b64d(input.pt))));
       } catch {
         sent.push(null);
       }
@@ -304,17 +347,31 @@ const OTHER = '222222222222';
   state.wait = { on: false, n: 0 };
   state.waitingRoom = false;
   deliver(held.id, 3, { k: 'wait', on: true, n: 1 });
-  check('a held pair is still told the waiting switch', state.wait.on === true && state.wait.n === 1, {
-    wait: state.wait,
-  });
+  check(
+    'a held pair is still told the waiting switch',
+    state.wait.on === true && state.wait.n === 1,
+    {
+      wait: state.wait,
+    },
+  );
   state.gate = { v: 'old', n: 0 };
   deliver(held.id, 4, { k: 'gate', v: 'new', n: 1 });
-  check('a held pair still hears a passphrase change', state.gate.v === 'new' && state.gate.n === 1, {
-    gate: state.gate,
-  });
+  check(
+    'a held pair still hears a passphrase change',
+    state.gate.v === 'new' && state.gate.n === 1,
+    {
+      gate: state.gate,
+    },
+  );
   // One step beyond the list this page holds, signed by an admin of it: the only
   // shape a step with no chain behind it may arrive in.
-  deliver(held.id, 5, { k: 'claim', n: 2, admins: [state.self, held.id, '777777777777'], by: held.id, sig: 'c2ln' });
+  deliver(held.id, 5, {
+    k: 'claim',
+    n: 2,
+    admins: [state.self, held.id, '777777777777'],
+    by: held.id,
+    sig: 'c2ln',
+  });
   check('a held pair still hears the role list', state.auth.n === 2, { auth: state.auth });
   deliver(held.id, 6, { k: 'held' });
   check('a held note still reaches its handler', (held.heldAsks || 0) >= 1, {

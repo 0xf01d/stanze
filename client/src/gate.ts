@@ -15,19 +15,16 @@ import { dropPeer } from './peers.js';
 import { leave } from './room.js';
 import { chatSay } from './chat.js';
 import { play } from './fx.js';
+import { b64e, pqCall, pqModule, sealUtf8 } from './pqbridge.js';
 import {
   announceable,
-  b64e,
   cleanSealedName,
   eligible,
   pairLabel,
-  pqCall,
-  pqModule,
   proved,
   reachable,
-  sealUtf8,
   verifyEmojis,
-} from './sealed.js';
+} from './pair.js';
 import { sealedSend, toSealed } from './seal.js';
 import {
   paintPin,

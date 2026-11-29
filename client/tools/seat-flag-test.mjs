@@ -32,10 +32,12 @@ import { fileURLToPath } from 'node:url';
 
 import { check, client, element, report, state, useState } from './pair-harness.mjs';
 
-const { gate, peers, presence, sealed } = client;
+const { gate, peers, presence, pairRules } = client;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(here, '..', 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(here, '..', 'src');
 const gateSrc = fs.readFileSync(path.join(srcDir, 'gate.ts'), 'utf8');
 
 useState();
@@ -90,7 +92,9 @@ function proved(peer) {
   state.waitingRoom = true;
   state.peers.delete(GUEST);
   const guest = proved(peers.ensurePeer(GUEST));
-  check('a pair made over a shut door starts held', guest.waiting === true, { waiting: guest.waiting });
+  check('a pair made over a shut door starts held', guest.waiting === true, {
+    waiting: guest.waiting,
+  });
 
   // The record says held, and the flag agrees with it.
   gate.applySeat(GUEST, SELF, false);
@@ -98,11 +102,17 @@ function proved(peer) {
   check('and the record holds it out', gate.insideOf(GUEST) === false);
 
   gate.applySeat(GUEST, SELF, true);
-  check('a seat that lets the guest in clears the flag', guest.waiting === false, { waiting: guest.waiting });
+  check('a seat that lets the guest in clears the flag', guest.waiting === false, {
+    waiting: guest.waiting,
+  });
   check('the record holds the guest in', gate.insideOf(GUEST) === true);
-  check('so the guest is reachable for sealed news', sealed.reachable(guest) === true);
-  check('and it is eligible for a sealed frame', sealed.eligible(guest) === true);
-  check('and the presence line no longer says it is outside', presence.channelOf(GUEST) !== 'not in this room', presence.channelOf(GUEST));
+  check('so the guest is reachable for sealed news', pairRules.reachable(guest) === true);
+  check('and it is eligible for a sealed frame', pairRules.eligible(guest) === true);
+  check(
+    'and the presence line no longer says it is outside',
+    presence.channelOf(GUEST) !== 'not in this room',
+    presence.channelOf(GUEST),
+  );
   check('and the room no longer counts it as waiting', !count().includes('waiting'), count());
 }
 
@@ -116,13 +126,20 @@ function proved(peer) {
   state.waitingRoom = false;
   const guest = peers.ensurePeer(GUEST);
   gate.applySeat(GUEST, SELF, true);
-  check('the guest starts inside by the record', gate.insideOf(GUEST) === true && guest.waiting === false);
+  check(
+    'the guest starts inside by the record',
+    gate.insideOf(GUEST) === true && guest.waiting === false,
+  );
 
   gate.applySeat(GUEST, SELF, false);
   check('the switch holds the guest by the record', gate.insideOf(GUEST) === false);
   check('and the flag follows the record back', guest.waiting === true, { waiting: guest.waiting });
-  check('so it is no longer reachable', sealed.reachable(guest) === false);
-  check('and the presence line says it is not in this room', presence.channelOf(GUEST) === 'not in this room', presence.channelOf(GUEST));
+  check('so it is no longer reachable', pairRules.reachable(guest) === false);
+  check(
+    'and the presence line says it is not in this room',
+    presence.channelOf(GUEST) === 'not in this room',
+    presence.channelOf(GUEST),
+  );
   check('and the room counts it as waiting', count().includes('waiting'), count());
 }
 
@@ -138,7 +155,11 @@ function proved(peer) {
   const guest = peers.ensurePeer(GUEST);
   guest.waiting = true;
   check('a held flag seats nobody', gate.insideOf(GUEST) === false);
-  check('and it puts nobody on the record', gate.seats.has(GUEST) === false, Array.from(gate.seats));
+  check(
+    'and it puts nobody on the record',
+    gate.seats.has(GUEST) === false,
+    Array.from(gate.seats),
+  );
 
   gate.applySeat(GUEST, SELF, true);
   check('only the seat seats the guest', gate.insideOf(GUEST) === true);
@@ -149,8 +170,15 @@ function proved(peer) {
   const applyAt = gateSrc.indexOf('export function applySeat');
   const setAt = gateSrc.indexOf('seats.set(', applyAt);
   const body = gateSrc.slice(applyAt, gateSrc.indexOf('\nexport function', applyAt));
-  check('and that writer is applySeat', applyAt > 0 && setAt > applyAt && setAt < applyAt + body.length);
-  check('the flag is derived from the seat, not the seat from the flag', body.includes('.waiting = !inside'), body.length);
+  check(
+    'and that writer is applySeat',
+    applyAt > 0 && setAt > applyAt && setAt < applyAt + body.length,
+  );
+  check(
+    'the flag is derived from the seat, not the seat from the flag',
+    body.includes('.waiting = !inside'),
+    body.length,
+  );
   check('the seed in peers.ts is left alone', !gateSrc.includes('waiting = !!state.waitingRoom'));
 }
 
@@ -164,15 +192,23 @@ function proved(peer) {
   state.waiting = false;
   gate.applySeat(SELF, DOOR, true);
   check('the server lets this page in', state.waiting === false && gate.insideOf(SELF) === true);
-  check('and the seat names the page that may admit', gate.doorHolder() === DOOR && gate.holdsDoor() === false);
+  check(
+    'and the seat names the page that may admit',
+    gate.doorHolder() === DOOR && gate.holdsDoor() === false,
+  );
 
   gate.applySeat(SELF, DOOR, false);
-  check('a seat that holds this page holds it again', state.waiting === true, { waiting: state.waiting });
+  check('a seat that holds this page holds it again', state.waiting === true, {
+    waiting: state.waiting,
+  });
   check('and the record agrees', gate.insideOf(SELF) === false);
 
   // The door moving is the server's too, and it moves nothing else.
   gate.applySeat(SELF, SELF, true);
-  check('a later seat lets this page in again', state.waiting === false && gate.holdsDoor() === true);
+  check(
+    'a later seat lets this page in again',
+    state.waiting === false && gate.holdsDoor() === true,
+  );
 }
 
 report();

@@ -15,7 +15,7 @@
 
 import { check, client, deliver, pair, posted, report, useState } from './pair-harness.mjs';
 
-const { peers, handshake, sealed: sealing } = client;
+const { peers, handshake, pqbridge } = client;
 
 useState();
 const OTHER = '222222222222';
@@ -47,11 +47,15 @@ for (const kind of ['offer', 'answer']) {
     threw = String(err);
   }
   const what = kind === 'offer' ? 'an offer' : 'an answer';
-  check(what + ' applied to an unproved pair builds no transceiver', peer.pc.added === 0 && !threw, {
-    added: peer.pc.added,
-    tx: !!peer.tx,
-    threw,
-  });
+  check(
+    what + ' applied to an unproved pair builds no transceiver',
+    peer.pc.added === 0 && !threw,
+    {
+      added: peer.pc.added,
+      tx: !!peer.tx,
+      threw,
+    },
+  );
   check(what + ' leaves the prepare held', peer.prepareHeld === true, {
     prepareHeld: peer.prepareHeld,
   });
@@ -64,10 +68,10 @@ for (const kind of ['offer', 'answer']) {
 {
   const peer = pair(OTHER);
   posted.length = 0;
-  handshake.sealedHandleOpaque(peer.id, sealing.encOpaque({ k: 'key' }));
+  handshake.sealedHandleOpaque(peer.id, pqbridge.encOpaque({ k: 'key' }));
   check('an unproved pair asks the worker for no key frame', posted.length === 0, posted);
   peer.pass = { id: 'pass', mine: '', peerOk: false, finished: true, done: true };
-  handshake.sealedHandleOpaque(peer.id, sealing.encOpaque({ k: 'key' }));
+  handshake.sealedHandleOpaque(peer.id, pqbridge.encOpaque({ k: 'key' }));
   const asked = posted.filter((msg) => msg.type === 'keyframe');
   check('a proved pair does ask for its key frame', asked.length === 1, posted);
 }
@@ -81,7 +85,9 @@ for (const kind of ['offer', 'answer']) {
   check('the pair starts with no transceiver', peer.pc.added === 0 && !peer.tx, peer.pc.added);
   peer.pass = { id: 'pass-2', mine: 'mine', peerOk: false, finished: true, done: false };
   deliver(peer.id, 1, { k: 'spakeok', c: 'tag' });
-  check('the last proof frame completes the passphrase', peer.pass.done === true, { pass: peer.pass });
+  check('the last proof frame completes the passphrase', peer.pass.done === true, {
+    pass: peer.pass,
+  });
   check('the proof builds the transceivers it held', !!peer.tx && peer.pc.added === 3, {
     tx: peer.tx ? Object.keys(peer.tx) : null,
     added: peer.pc.added,

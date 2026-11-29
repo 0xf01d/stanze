@@ -30,13 +30,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, client, pair, report, state, useState } from './pair-harness.mjs';
 
-const { sealed, gate, seal } = client;
+const { pairRules, gate, seal } = client;
 
 // A build that predates this change has no `proved` and no `eligible`. Asking a
 // missing function would throw and end the run on its first check, which hides
 // every case after it; answering `false` instead makes each case below a plain
 // FAIL on that build and a real PASS on the one that has the rules.
-const rule = (name) => (typeof sealed[name] === 'function' ? sealed[name] : () => false);
+const rule = (name) => (typeof pairRules[name] === 'function' ? pairRules[name] : () => false);
 const reachable = rule('reachable');
 const proved = rule('proved');
 const eligible = rule('eligible');
@@ -106,7 +106,11 @@ function stopCapture() {
   check('an empty object is not eligible', !eligible({}));
   // A pair whose proof is under way but not finished is not proved: the tag is
   // checked before `done` is set, so a half-exchange must never read as a proof.
-  const half = { id: '5', keys: KEYS, pass: { id: 'p', finished: true, peerOk: true, done: false } };
+  const half = {
+    id: '5',
+    keys: KEYS,
+    pass: { id: 'p', finished: true, peerOk: true, done: false },
+  };
   check('a half-finished proof is not proved', !proved(half));
   check('a half-finished proof is not eligible', !eligible(half));
   // A pair with a proof object but no keys can not be sealed to at all.
@@ -226,13 +230,17 @@ function stopCapture() {
         const decl = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)/.exec(line);
         if (decl) fn = decl[1];
         if (owns.has(fn)) return;
-        // sealed.ts is where the rule lives; its one spelling is the definition.
-        if (name === 'sealed.ts' && fn === 'proved') return;
+        // pair.ts is where the rule lives; its one spelling is the definition.
+        if (name === 'pair.ts' && fn === 'proved') return;
         const code = line.replace(/\/\/.*$/, '');
         if (spelled.test(code)) offenders.push(name + ':' + (at + 1) + ' ' + code.trim());
       });
   }
-  check('no module spells the room proof by hand outside the exchange', offenders.length === 0, offenders);
+  check(
+    'no module spells the room proof by hand outside the exchange',
+    offenders.length === 0,
+    offenders,
+  );
 }
 
 report();

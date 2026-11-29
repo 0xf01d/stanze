@@ -42,7 +42,7 @@
 
 import { state } from './state.js';
 import { sealedSend } from './seal.js';
-import { forEachReachable, reachable } from './sealed.js';
+import { forEachReachable, reachable } from './pair.js';
 import { rateWindow, type RateCounter } from './util.js';
 // Every bound of this table is the scripting channel's, so it is declared once in
 // `bounds.ts`: the key alphabet, the value's size and ceiling, the key count, the

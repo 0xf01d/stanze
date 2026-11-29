@@ -18,7 +18,7 @@
 
 import { state } from './state.js';
 import { sealedSend } from './seal.js';
-import { forEachReachable } from './sealed.js';
+import { forEachReachable } from './pair.js';
 import { rateWindow, type RateCounter } from './util.js';
 
 // The event name alphabet, the payload cap and the rate are the scripting

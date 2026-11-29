@@ -188,7 +188,7 @@ export default tseslint.config(
   {
     // The two cleaners exist to drop control characters, so the expression
     // that names them is the point and not a mistake.
-    files: ['src/files.ts', 'src/sealed.ts'],
+    files: ['src/files.ts', 'src/sealed.ts', 'src/pair.ts'],
     rules: { 'no-control-regex': 'off' },
   },
   {

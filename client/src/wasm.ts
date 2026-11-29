@@ -4,7 +4,7 @@
 
 import { $ } from './dom.js';
 import { state } from './state.js';
-import { BUILD_Q, b64d, b64e, pqModule, sealUtf8, win } from './sealed.js';
+import { BUILD_Q, b64d, b64e, pqModule, sealUtf8, win } from './pqbridge.js';
 import { deviceNote, ensureIdentity } from './identity.js';
 import { padRoundTripOk } from './seal.js';
 import { scriptURL } from './trust.js';

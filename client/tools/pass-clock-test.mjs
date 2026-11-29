@@ -26,7 +26,7 @@
 
 import { check, client, deliver, pair, report, state, useState } from './pair-harness.mjs';
 
-const { handshake } = client;
+const { handshake, pqbridge } = client;
 
 // The gate calls this path makes: the proof checks out, and the exchange starts
 // with the id the module hands back. spakeverify is the one answer that decides
@@ -56,7 +56,13 @@ class ShimIDB {
   }
 
   open() {
-    const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    const req = {
+      result: null,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
     req.result = {
       objectStoreNames: { contains: (store) => this.stores.has(store) },
       onversionchange: null,
@@ -185,7 +191,7 @@ function begin(id, spent = 0) {
   peer.passLast = spent;
   handshake.sealedHandleOpaque(
     id,
-    client.sealed.encOpaque({ k: 'ok', c: 'tag', sid: state.sid, sig: 'sig' }),
+    pqbridge.encOpaque({ k: 'ok', c: 'tag', sid: state.sid, sig: 'sig' }),
   );
   return peer;
 }
@@ -230,9 +236,13 @@ const PASS_PAGE_TRIES = 24;
   await settle();
   check('a third pair begins its exchange in the same turn', started(peerId(4)), state.passTries);
 
-  check('each pair got one frame of its own', [2, 3, 4].every((n) => framesTo(peerId(n)) === 1), {
-    wire: wire.length,
-  });
+  check(
+    'each pair got one frame of its own',
+    [2, 3, 4].every((n) => framesTo(peerId(n)) === 1),
+    {
+      wire: wire.length,
+    },
+  );
   // The serial clock queued a pair behind a window; nothing of this page's three
   // may be sitting on that queue, or the third guest is waiting for a timer and
   // not for its exchange.
@@ -251,7 +261,11 @@ const PASS_PAGE_TRIES = 24;
 
   begin(peerId(5), Date.now());
   await settle();
-  check('a pair that just spent its own window begins nothing', !started(peerId(5)), state.passTries);
+  check(
+    'a pair that just spent its own window begins nothing',
+    !started(peerId(5)),
+    state.passTries,
+  );
   check('and nothing left the page for it', framesTo(peerId(5)) === 0, wire.length);
 
   begin(peerId(6), 0);

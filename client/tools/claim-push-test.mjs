@@ -32,7 +32,8 @@ const OTHER = '222222222222';
 useState();
 
 const gate = client.gate;
-const sealed = client.sealed;
+const pqbridge = client.pqbridge;
+const pairRules = client.pairRules;
 
 // The sealer is the one seam that sees the plaintext of an outgoing frame, so
 // the test records what each pair was actually handed. The frame still goes out
@@ -44,7 +45,7 @@ globalThis.stanzePQ = {
   seal: (json) => {
     const input = JSON.parse(json);
     try {
-      const text = new TextDecoder().decode(sealed.b64d(input.pt));
+      const text = new TextDecoder().decode(pqbridge.b64d(input.pt));
       const obj = JSON.parse(text);
       delete obj.p; // the padding bucket, never content
       handed.push({ aad: input.aad, obj, to: String(obj.to || '') });
@@ -63,12 +64,12 @@ state.ws = { readyState: 1, send: () => {} };
 function claimsFor(peer) {
   const selfPub = state.idKey && state.idKey.pub;
   const names = [String(selfPub), String(peer.pub && peer.pub.id)].sort().join(' ');
-  const label = sealed.pairLabel(peer.id);
+  const label = pairRules.pairLabel(peer.id);
   const tag = 'pq-e2e v2 chat ' + label + ' id ' + names + ' ';
   return handed
     .filter((one) => one.obj && one.obj.k === 'claim')
     .filter((one) => {
-      const aad = new TextDecoder().decode(sealed.b64d(one.aad));
+      const aad = new TextDecoder().decode(pqbridge.b64d(one.aad));
       return aad.startsWith(tag);
     })
     .map((one) => one.obj);
@@ -103,9 +104,13 @@ function proved(id) {
   roomAs(GUEST);
   const peer = proved(OTHER);
   gate.sealedSendClaim(peer);
-  check('a page that holds no claim answers the question with silence', claimsFor(peer).length === 0, {
-    frames: claimsFor(peer),
-  });
+  check(
+    'a page that holds no claim answers the question with silence',
+    claimsFor(peer).length === 0,
+    {
+      frames: claimsFor(peer),
+    },
+  );
 
   // The same page, once it holds a claim, answers the same question.
   state.auth = { n: 3, admins: [GUEST, OTHER], by: GUEST, sig: 'c2ln' };
@@ -160,8 +165,16 @@ function proved(id) {
   const ok = proved('777777777777');
 
   await gate.issueClaim(0, [GUEST]);
-  check('a pair with no proof is not sent the role list', claimsFor(unproved).length === 0, claimsFor(unproved));
-  check('a pair whose proof has not finished is not sent it', claimsFor(half).length === 0, claimsFor(half));
+  check(
+    'a pair with no proof is not sent the role list',
+    claimsFor(unproved).length === 0,
+    claimsFor(unproved),
+  );
+  check(
+    'a pair whose proof has not finished is not sent it',
+    claimsFor(half).length === 0,
+    claimsFor(half),
+  );
   check('the proved pair in the same room is told', claimsFor(ok).length === 1, claimsFor(ok));
 
   // And a page that never seeded a claim sends nothing at all, which is the
@@ -169,7 +182,11 @@ function proved(id) {
   roomAs(OTHER);
   const fresh = proved('121212121212');
   gate.sealedSendClaim(fresh);
-  check('an empty claim is never answered onto the wire', claimsFor(fresh).length === 0, claimsFor(fresh));
+  check(
+    'an empty claim is never answered onto the wire',
+    claimsFor(fresh).length === 0,
+    claimsFor(fresh),
+  );
 }
 
 // ---- adopting somebody else's claim announces it
@@ -200,7 +217,12 @@ function proved(id) {
   // Step 3 arrives, signed by the other admin, and adds a third member, so the
   // step is a real change and not the duplicate the gate ignores.
   const added = '555555555555';
-  gate.sealedOnClaim(signer, { n: 3, admins: [GUEST, signer.id, added], by: signer.id, sig: 'c2ln' });
+  gate.sealedOnClaim(signer, {
+    n: 3,
+    admins: [GUEST, signer.id, added],
+    by: signer.id,
+    sig: 'c2ln',
+  });
   globalThis.stanzePQ.idverify = verify;
 
   check('the later step is adopted', state.auth.n === 3 && state.auth.sig === 'c2ln', state.auth);
@@ -312,7 +334,12 @@ function proved(id) {
 // beside the adoption rather than trusted to survive a later edit.
 {
   roomAs(GUEST); // a guest with no step, in the root's room
-  state.idKey = { pub: 'own-key', kind: 'ed25519', fp: 'guest-fp', sign: () => Promise.resolve('c2ln') };
+  state.idKey = {
+    pub: 'own-key',
+    kind: 'ed25519',
+    fp: 'guest-fp',
+    sign: () => Promise.resolve('c2ln'),
+  };
 
   const seed = await gate.issueClaim(0, [GUEST]);
   const hand = await gate.issueClaim(1, [GUEST, OTHER]);

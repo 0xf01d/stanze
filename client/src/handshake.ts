@@ -14,22 +14,9 @@ import { sideOnFrame } from './whisper.js';
 import { leave } from './room.js';
 import { play } from './fx.js';
 import { fileDropPeer, fileOnMessage } from './files.js';
-import {
-  b64d,
-  b64e,
-  chatAAD,
-  decOpaque,
-  encOpaque,
-  pairLabel,
-  pqCall,
-  pqModule,
-  sealUtf8,
-  sealedOnOffer,
-  sealedSendOpaque,
-  proved,
-  shortPeer,
-  peerName,
-} from './sealed.js';
+import { chatAAD, sealedOnOffer, sealedSendOpaque } from './sealed.js';
+import { b64d, b64e, decOpaque, encOpaque, pqCall, pqModule, sealUtf8 } from './pqbridge.js';
+import { pairLabel, proved, shortPeer, peerName } from './pair.js';
 import {
   budgetStoreDelete,
   budgetStoreGet,

@@ -61,23 +61,27 @@ writeFileSync(
 );
 
 // The sealed module answers plaintext instead of ciphertext, so a frame can be
-// handed in as the object it is. `pqCall` keeps the shape the real one has: the
+// handed in as the object it is. Three stubs, because the three jobs are three
+// modules: the cipher (`sealed`), the wasm bridge with its base64 (`pqbridge`),
+// and the pair rules (`pair`). `pqCall` keeps the shape the real one has: the
 // module is asked for a JSON answer and a fault is null, not a throw.
-const STUB = `
-export const b64e = (bytes: any) => Buffer.from(bytes).toString('base64');
-export const b64d = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
+const SEALED_STUB = `
 export const fileAAD = () => new Uint8Array(0);
 export const fileHead = () => '';
 export const aadOf = () => new Uint8Array(0);
 export const sendKeyB64 = () => '';
 export const sealBatch = (entries: any[]) => entries.map(() => 'sealed');
 export const sealBatchShared = (entries: any[]) => entries.map(() => 'sealed');
+`;
+
+// The bridge in the real tree reads document.currentScript for the build query,
+// which a bare module graph in node does not have; the stub answers a fixed one.
+const BRIDGE_STUB = `
+export const BUILD_Q = '?v=1';
+export const sealUtf8 = new TextEncoder();
+export const b64e = (bytes: any) => Buffer.from(bytes).toString('base64');
+export const b64d = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 export const pqModule = () => (globalThis as any).stanzePQ;
-// The pair rule the real module owns, kept identical: the stub answers for the
-// cipher, not for who may be sealed to, and the frame paths in positions.ts ask
-// this of every burst and every arrival (the position channel does not pass the
-// dispatcher's waiting-room guard).
-export const reachable = (peer: any) => !!peer && !!peer.keys && !peer.waiting;
 export function pqCall(fn: any, input: any) {
   try {
     return JSON.parse(fn(JSON.stringify(input)));
@@ -85,6 +89,14 @@ export function pqCall(fn: any, input: any) {
     return null;
   }
 }
+`;
+
+// The pair rule the real module owns, kept identical: the stub answers for the
+// cipher, not for who may be sealed to, and the frame paths in positions.ts ask
+// this of every burst and every arrival (the position channel does not pass the
+// dispatcher's waiting-room guard).
+const PAIR_STUB = `
+export const reachable = (peer: any) => !!peer && !!peer.keys && !peer.waiting;
 `;
 
 const { build } = await import('esbuild');
@@ -100,8 +112,19 @@ const out = await build({
     {
       name: 'sealed-as-plaintext',
       setup(b) {
-        b.onResolve({ filter: /^\.\/sealed\.js$/ }, () => ({ path: 'sealed', namespace: 'stub' }));
-        b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: STUB, loader: 'ts' }));
+        const stubs = [
+          [/^\.\/sealed\.js$/, 'sealed', SEALED_STUB],
+          [/^\.\/pqbridge\.js$/, 'pqbridge', BRIDGE_STUB],
+          [/^\.\/pair\.js$/, 'pair', PAIR_STUB],
+        ];
+        for (const [filter, path] of stubs) {
+          b.onResolve({ filter }, () => ({ path, namespace: 'stub' }));
+          b.onLoad({ filter: /^$/, namespace: 'stub' }, () => ({}));
+        }
+        b.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => {
+          const hit = stubs.find(([, path]) => path === args.path);
+          return { contents: hit ? hit[2] : '', loader: 'ts' };
+        });
       },
     },
   ],
@@ -114,7 +137,16 @@ writeFileSync(file, out.outputFiles[0].text);
 
 const bundle = await import(pathToFileURL(file).href);
 const positions = bundle.positions;
-const { posAt, posForget, posOnMessage, posReset, posSend, posSeqCounts, remoteMoving, remotePoints } = positions;
+const {
+  posAt,
+  posForget,
+  posOnMessage,
+  posReset,
+  posSend,
+  posSeqCounts,
+  remoteMoving,
+  remotePoints,
+} = positions;
 // The page's own id: the leave path builds its outbound key from it, and the
 // module is loaded the way the page loads it, so the state is the one it reads.
 bundle.state.self = '111111111111';
@@ -382,7 +414,10 @@ test('the frame series is refused, not drawn, when it is not a legal one', () =>
   // would rewind an avatar on its second copy.
   answer = { k: 'pos', x: 500, y: 500, d: 3, a: 1, f: 0, n: seq - 1 };
   assert.equal(posOnMessage(peer(), { s: 'c2VhbGVk' }), null);
-  assert.deepEqual({ x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y }, { x: 100, y: Y });
+  assert.deepEqual(
+    { x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y },
+    { x: 100, y: Y },
+  );
 });
 
 // ------------------------------------------- the leave path, and a rejoin

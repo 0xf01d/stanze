@@ -2,7 +2,7 @@
  The room key: Argon2id off this thread, and one answer in force.
 */
 
-import { pqCall, pqModule } from './sealed.js';
+import { pqCall, pqModule } from './pqbridge.js';
 import { scriptURL } from './trust.js';
 
 // A gate change turns the room word into the SPAKE2 scalar, and Argon2id is

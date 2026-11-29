@@ -11,17 +11,9 @@
 
 import { state } from './state.js';
 import { clamp } from './util.js';
-import {
-  aadOf,
-  b64d,
-  b64e,
-  fileAAD,
-  fileHead,
-  pqCall,
-  pqModule,
-  reachable,
-  sealBatch,
-} from './sealed.js';
+import { aadOf, fileAAD, fileHead, sealBatch } from './sealed.js';
+import { b64d, b64e, pqCall, pqModule } from './pqbridge.js';
+import { reachable } from './pair.js';
 import { PART_MAX, posPartOf } from './part.js';
 import type { Point } from './proximity.js';
 

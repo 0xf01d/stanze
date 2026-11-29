@@ -3,7 +3,8 @@
 */
 
 import { state } from './state.js';
-import { b64d, b64e, pairLabel } from './sealed.js';
+import { b64d, b64e } from './pqbridge.js';
+import { pairLabel } from './pair.js';
 
 // ------------------------------------------------------------- the curtain
 //
