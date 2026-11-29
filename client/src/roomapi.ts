@@ -32,6 +32,13 @@
  is `npcs.ts`, `addArea` and the map's own geometry are the loader's, and a
  script can not move a zone, take a room's capacity away or write a cell outside
  the map it was handed. `docs/WORLD_CONTRACT.md` names the subset and why.
+
+ The two members are handed to the host by one spread in `roomworld.ts`, at the
+ one `startScript` sink, beside `navSink` and `uiSink`; the `RoomCanvas` a repaint
+ reaches is the map's own (`map.ts` `World.repaint`, the loader's `blit`). A page
+ that imports nothing from here has neither: that was this module's state for a
+ wave, and `client/tools/room-api-test.mjs` now bundles `boot.ts` and fails if the
+ shipped script does not carry `roomSink`.
 */
 
 import {
