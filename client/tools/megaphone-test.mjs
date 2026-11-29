@@ -7,8 +7,11 @@
  * to a stream they cannot see — would then be advisory. So the right to speak to
  * the room is the kind of a zone (`zones.ts` SPEAKER_KIND) tested against the
  * place the tick already computed, and the whole of the rule is one function
- * (`megaphone.ts` `hearsSpeaker`) called from one place (`proximity.ts`
- * `judge`), which is the only decider of who hears whom.
+ * (`megaphone.ts` `podiumReach`) with two named halves — `hearsSpeaker` for "does
+ * this page hear that guest", which `proximity.ts` `judge` asks, and `speaksTo`
+ * for "is this page heard by that one", which `Proximity.build` asks for the
+ * sender gate. Both are one call of the same rule; #183 is why the second reader
+ * is named anywhere a reader might look.
  *
  * What this file pins, all of it through the shipped modules rather than a stub:
  *
