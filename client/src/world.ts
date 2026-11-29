@@ -133,6 +133,7 @@ export const AVATARS = [
   { name: 'pipoya 2', image: '/world/avatars/player-2.png' },
   { name: 'pipoya 3', image: '/world/avatars/player-3.png' },
   { name: 'pipoya 4', image: '/world/avatars/player-4.png' },
+  { name: 'clown', image: '/world/avatars/clown.png' },
 ] as const;
 
 // avatarIndex is the sheet this page picked, kept between visits.
