@@ -10,7 +10,6 @@ import { ownTile, paintName, paintRowDeaf, paintStatusFor, rowOf } from './tiles
 import { applyFlags } from './volume.js';
 import { admitPeer, hostMenu, markAdmins, paintWaiting } from './host.js';
 import { dropPeerCamera, dropPeerScreen, paintPeerScreen, paintPeerVideo } from './devices.js';
-import { capScreenSenders } from './screen.js';
 import { paintHandQueue } from './audio.js';
 import { dropPeer } from './peers.js';
 import { leave } from './room.js';
@@ -1008,11 +1007,13 @@ export function sealedOnState(peer, obj) {
     // replaces it with nothing, so the flag is the only news.
     if (peer.screenShared) paintPeerScreen(peer);
     else dropPeerScreen(peer);
-    // This flag is the count of shares in the room, and the count is what the
-    // ceiling of this page's own share is worked out from. A share that starts
-    // elsewhere steps this one down; a share that ends puts it back on its full
-    // step. Nothing else has to be said to anyone.
-    capScreenSenders();
+    // This bit is a word the peer wrote, and it is news for the stage and
+    // nothing else. It is not the count of shares: this page's own encoder
+    // ceiling is tied to the screen tracks its media path actually delivered
+    // (screen.ts screenLive), so a peer that says `screen:true` with no picture
+    // behind it cannot move this page's senders. A track that arrives, mutes or
+    // ends asks capScreenSoon itself, and that coalesced ask is the only thing
+    // that recomputes the ceiling.
   }
   if (obj.hand !== undefined) {
     const was = peer.hand;

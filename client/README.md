@@ -41,8 +41,8 @@ module in `src` has no row yet.
 | [src/room.ts](src/room.ts) | 513 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/roommode.ts](src/roommode.ts) | 167 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/signaling.ts](src/signaling.ts) | 253 | The websocket frames, both directions. |
-| [src/peers.ts](src/peers.ts) | 385 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
-| [src/gate.ts](src/gate.ts) | 1415 | The room gate: the passphrase, the member list and the sealed claims. |
+| [src/peers.ts](src/peers.ts) | 400 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
+| [src/gate.ts](src/gate.ts) | 1416 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/claimchain.ts](src/claimchain.ts) | 442 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
 | [src/host.ts](src/host.ts) | 291 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/floor.ts](src/floor.ts) | 221 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
@@ -57,7 +57,7 @@ module in `src` has no row yet.
 | [src/media.ts](src/media.ts) | 188 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
 | [src/backdrop.ts](src/backdrop.ts) | 383 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
 | [src/audio.ts](src/audio.ts) | 713 | The talking light, the remote audio graph and the noise suppression worklet. |
-| [src/screen.ts](src/screen.ts) | 185 | Screen share: points the screen sender at the display track, never the camera sender. |
+| [src/screen.ts](src/screen.ts) | 215 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/volume.ts](src/volume.ts) | 179 | Per peer volume, remembered by identity when one is pinned. |
 | [src/sfx.ts](src/sfx.ts) | 208 | The page's own sound effects, decoded once and cached. |
 | [src/clock.ts](src/clock.ts) | 43 | The call clock. |

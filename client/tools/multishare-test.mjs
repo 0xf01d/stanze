@@ -7,12 +7,20 @@
  * is not the camera by design, so two shares in one room were two 3 Mbit/s
  * uplinks with nothing in the tree saying otherwise.
  *
+ * Issue 221 changed what the count is. It used to be the sealed `screen` bit of
+ * each pair, which is a number the peer writes: one frame with `screen:true` and
+ * no media behind it halved this page's own share, and a flip loop bought one
+ * encoder reconfiguration per frame. The count is now the received screen tracks
+ * the media path actually delivered — `screenLive`, live and unmuted — so the
+ * bound is something this page can see, and the sealed bit is news for the stage
+ * only.
+ *
  * What this test pins, and nothing else:
  *
- *   the count     how many guests are sharing, worked out from the sealed
- *                 `screen` bit of each pair plus this page's own share. No
- *                 count and no index is on the wire, and the answer does not
- *                 depend on the order the flags arrived in.
+ *   the count     how many guests are sharing, worked out from the live screen
+ *                 track of each pair plus this page's own share. A sealed
+ *                 `screen:true` with no track behind it is not a share. No
+ *                 count and no index is on the wire.
  *   the ceiling   one share gets the chosen step; two or more step down one
  *                 quality level and never sit above 1280x720. A chosen step
  *                 already under 1280x720 is never raised.
@@ -23,6 +31,9 @@
  *                 so a 1080p display stays 1080p and is only encoded smaller.
  *   the release   a share that ends puts the ones left back on their full step,
  *                 driven through the real dispatcher and not by a direct call.
+ *   the liar      a `screen:true` frame with no track moves nothing, and a flip
+ *                 loop of the bit buys no setParameters call at all; a flip of
+ *                 the real track's mute buys one pass per frame, not per flip.
  *   the camera    the default path still takes the quality and the performance
  *                 steps, so this change cannot have moved the camera's ceiling.
  *
@@ -46,6 +57,8 @@ const screen = {
     typeof client.screen.screenCeiling === 'function' ? client.screen.screenCeiling(...args) : 0,
   capScreenSenders: (...args) =>
     typeof client.screen.capScreenSenders === 'function' ? client.screen.capScreenSenders(...args) : undefined,
+  capScreenSoon: (...args) =>
+    typeof client.screen.capScreenSoon === 'function' ? client.screen.capScreenSoon(...args) : undefined,
 };
 
 useState();
@@ -64,6 +77,26 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 // resize or stop it.
 function displayTrack() {
   return { kind: 'video', readyState: 'live', enabled: true, muted: false, stop() {} };
+}
+
+// A received screen track: what the media path delivered from a peer. `mute`
+// carries the real event listeners the code under test attaches, so a test can
+// fire a share stopping and starting again the way a browser does.
+function remoteTrack(live = true, muted = false) {
+  const handlers = new Map();
+  return {
+    kind: 'video',
+    readyState: live ? 'live' : 'ended',
+    muted,
+    addEventListener(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+    },
+    removeEventListener() {},
+    fire(name) {
+      for (const fn of handlers.get(name) || []) fn();
+    },
+  };
 }
 
 // sender is one RTCRtpSender as the code under test reads it. An empty
@@ -115,6 +148,16 @@ function share(on) {
   state.screen = on ? { getVideoTracks: () => [displayTrack()] } : null;
 }
 
+// sharing gives one peer a received screen track through the real media path:
+// `connectPeer` installed an ontrack handler, and this is the event a browser
+// fires when a screen arrives on the pair's second video transceiver. Nothing
+// here reaches into the peer's fields, so the count is read from what the path
+// actually did.
+function sharing(peer, track = remoteTrack()) {
+  peer.pc.ontrack({ track, transceiver: peer.tx.screen });
+  return track;
+}
+
 function reset() {
   share(false);
   state.shareQuality = '1920x1080@30';
@@ -131,26 +174,27 @@ function reset() {
   share(true);
   check('one share gets the chosen step', screen.screenCeiling() === CHOSEN, screen.screenCeiling());
 
-  // A second guest's share arrives only as the sealed flag of that pair.
+  // A second guest's share arrives as a received screen track, which is what the
+  // media path delivers. The sealed bit alone, below, is not a share.
   const peer = wired(OTHER);
-  peer.screenShared = true;
+  sharing(peer);
   check('two shares step down one quality level', screen.screenCeiling() === STEPPED, screen.screenCeiling());
 
   // A third sharer does not step down again: the ceiling is a floor for the
   // whole room, not a ladder that reaches zero as a talk grows.
   const third = wired(THIRD);
-  third.screenShared = true;
+  sharing(third);
   check('three shares sit at the same crowded ceiling', screen.screenCeiling() === STEPPED, screen.screenCeiling());
 
-  // Order independence: the count is a set, so the same flags in the other order
-  // give the same number. Two sharers have nothing to agree on and no order.
-  peer.screenShared = false;
+  // The count is a set of tracks, so the same two shares in the other order give
+  // the same number. Two sharers have nothing to agree on and no order.
+  peer.screenTrack = null;
   const one = screen.screenCeiling();
-  peer.screenShared = true;
-  third.screenShared = false;
+  sharing(peer);
+  third.screenTrack = null;
   const other = screen.screenCeiling();
-  third.screenShared = true;
-  check('the ceiling does not depend on the order the flags arrived in', one === other, { one, other });
+  sharing(third);
+  check('the ceiling does not depend on the order the tracks arrived in', one === other, { one, other });
   state.peers.delete(THIRD);
 
   // A chosen step under the crowded ceiling is never raised: the step down is a
@@ -163,14 +207,21 @@ function reset() {
   check('two shares never sit above 1280x720', screen.screenCeiling() === STEPPED, screen.screenCeiling());
   state.shareQuality = '1920x1080@30';
 
-  // One guest stops sharing: the flag falls and the share that is left is the
-  // first one again.
-  peer.screenShared = false;
+  // One guest stops sharing: its track mutes and the share that is left is the
+  // first one again. The track stays on the pair, exactly as a real stop leaves
+  // it, so the ceiling follows the picture and not the object.
+  peer.screenTrack.muted = true;
   check(
     'a share that ends puts the ones left on their full step',
     screen.screenCeiling() === CHOSEN,
     screen.screenCeiling(),
   );
+
+  // A track that ends is ended, not muted: the other ending a real share has.
+  peer.screenTrack.muted = false;
+  check('an unmuted track is a share again', screen.screenCeiling() === STEPPED, screen.screenCeiling());
+  peer.screenTrack.readyState = 'ended';
+  check('a track that has ended is not a share', screen.screenCeiling() === CHOSEN, screen.screenCeiling());
 }
 
 // ---- the ceiling reaches the sender, and the capture is not touched
@@ -196,7 +247,7 @@ function reset() {
 
   // A second share in the room: the sender drops to 1.5 Mbit/s and the camera
   // sender is not touched by any of it.
-  peer.screenShared = true;
+  sharing(peer);
   screen.capScreenSenders();
   await settled();
   check('a second share steps this sender down to 1.5 Mbit/s', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
@@ -213,7 +264,7 @@ function reset() {
     now: peer.tx.screen.sender.calls,
   });
 
-  peer.screenShared = false;
+  peer.screenTrack.muted = true;
   screen.capScreenSenders();
   await settled();
   check('the share that is left goes back to its full step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
@@ -237,28 +288,83 @@ function reset() {
   check('a sender that has just negotiated takes the ceiling', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
 }
 
-// ---- the flag path: the real dispatcher, and no count on the wire
+// ---- the sealed flag is news and not a bound (issue 221)
 {
   reset();
   const peer = wired(OTHER);
   share(true);
+  screen.capScreenSenders();
+  await settled();
+  check('this page starts on its full step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
 
-  // The one bit is the news. It arrives sealed, through the dispatcher the page
-  // uses, and the cap runs on it.
+  // The sealed bit arrives through the real dispatcher with no track behind it.
+  // It is a number a peer wrote, so it must not move this page's own encoder.
   deliver(peer.id, 1, { k: 'state', screen: true });
   await settled();
   check(
-    'the sealed flag of another share steps this one down, with no message of its own',
-    bitrate(peer, 'screen') === STEPPED,
-    bitrate(peer, 'screen'),
-  );
-
-  deliver(peer.id, 2, { k: 'state', screen: false });
-  await settled();
-  check(
-    'the flag going back up returns this page to its full step',
+    'a sealed screen:true with no track behind it does not move the ceiling',
     bitrate(peer, 'screen') === CHOSEN,
     bitrate(peer, 'screen'),
+  );
+  check('the flag still paints the stage', peer.screenShared === true, peer.screenShared);
+
+  // The same frame once the media path has delivered a real screen track: now it
+  // is a share this page can see, and the ceiling follows the picture.
+  const track = sharing(peer);
+  screen.capScreenSoon();
+  await settled();
+  check('a received screen track steps this one down', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
+
+  // The share stops and the same track mutes, which is what a browser does. The
+  // track stays on the pair, so the count has to read it, not the object.
+  track.muted = true;
+  screen.capScreenSoon();
+  await settled();
+  check('a muted track puts this page back on its full step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
+
+  // And unmuting the same track is a share again.
+  track.muted = false;
+  screen.capScreenSoon();
+  await settled();
+  check('an unmuted track steps this one down again', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
+}
+
+// ---- a flip loop costs one reconfiguration per frame, not one per flip
+{
+  reset();
+  const peer = wired(OTHER);
+  share(true);
+  screen.capScreenSenders();
+  await settled();
+  const before = peer.tx.screen.sender.calls;
+
+  // 60 frames that each carry the bit: on the old tree that was 60
+  // setParameters calls on a sender that never had a share behind it.
+  for (let i = 0; i < 60; i += 1) deliver(peer.id, 1 + i, { k: 'state', screen: i % 2 === 0 });
+  await settled();
+  check(
+    'a sealed flip loop buys no setParameters call at all',
+    peer.tx.screen.sender.calls === before,
+    { before, after: peer.tx.screen.sender.calls },
+  );
+
+  // The same loop on the real track's mute: 60 events in one turn, and the
+  // coalesced ask is one pass, so the whole loop costs one call and not 60. The
+  // loop ends with the track muted, so the single pass has a real change to make.
+  const track = sharing(peer);
+  screen.capScreenSoon();
+  await settled();
+  const start = peer.tx.screen.sender.calls;
+  for (let i = 0; i < 60; i += 1) {
+    track.muted = i % 2 === 1;
+    track.fire('mute');
+    track.fire('unmute');
+  }
+  await settled();
+  check(
+    '60 track mute flips cost one reconfiguration, not one per flip',
+    peer.tx.screen.sender.calls - start === 1,
+    { calls: peer.tx.screen.sender.calls - start },
   );
 }
 
@@ -267,7 +373,7 @@ function reset() {
   reset();
   const peer = wired(OTHER);
   const gone = wired(THIRD);
-  gone.screenShared = true;
+  sharing(gone);
   share(true);
   screen.capScreenSenders();
   await settled();
