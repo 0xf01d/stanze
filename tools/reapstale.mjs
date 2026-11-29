@@ -49,6 +49,11 @@ const DELETED = ' (deleted)';
 // is about.
 const SERVER = /^(tsserver|typescript)(\.(js|mjs|cjs))?$/i;
 
+// The interpreter whose argv[0] is not a candidate: `node .../tsserver.js` and
+// a shebanged `.../typescript` are the same process to /proc, one with the
+// script at argv[1] and one at argv[0].
+const INTERP = /^(node|nodejs|bun|deno)$/i;
+
 /* The decision, as a pure function: a cwd string and a way to ask whether a
  * path exists, nothing else. Returns `{ stale, reason, cwd }`.
  *
@@ -70,11 +75,12 @@ export function classify(cwd, exists) {
 }
 
 /* Is this argv a TypeScript language server? Pure, so the test can prove the
- * matcher without a /proc. The first element is the interpreter and is skipped:
- * what matters is the script it was told to run. */
+ * matcher without a /proc. An interpreter is skipped, because what matters is
+ * the script it was told to run; anything else is its own program. */
 export function isServer(argv) {
-  if (!Array.isArray(argv)) return false;
-  return argv.slice(1).some((arg) => SERVER.test(path.basename(arg)));
+  if (!Array.isArray(argv) || argv.length === 0) return false;
+  const script = INTERP.test(path.basename(argv[0])) ? argv.slice(1) : argv;
+  return script.some((arg) => SERVER.test(path.basename(arg)));
 }
 
 /* `VmRSS:` in kB from a /proc status file, or 0 when the line is missing (a
@@ -143,7 +149,12 @@ export function scan(procDir, exists = isDir) {
     if (cwd === null) continue;
     const verdict = classify(cwd, exists);
     if (!verdict.stale) continue;
-    stale.push({ pid, rssKb: rssKb(statusOf(procDir, pid)), cwd: verdict.cwd, reason: verdict.reason });
+    stale.push({
+      pid,
+      rssKb: rssKb(statusOf(procDir, pid)),
+      cwd: verdict.cwd,
+      reason: verdict.reason,
+    });
   }
   return { scanned: pids.length, servers, stale };
 }
@@ -171,13 +182,21 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/* Is the pid still a live process? A zombie is not: it has exited, and its
+ * parent has not collected it yet, so `kill(pid, 0)` succeeds for a process
+ * that is already dead. Every child the sweep reaps is a child of somebody
+ * else, so counting a zombie as "did not exit" would report a KILL that never
+ * happened. */
 function stillThere(pid) {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
   }
+  const stat = readOr(`/proc/${pid}/stat`, 'utf8');
+  if (stat === null) return false;
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  return fields[0] !== 'Z';
 }
 
 function signal(pid, sig) {
