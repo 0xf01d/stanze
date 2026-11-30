@@ -62,6 +62,16 @@ jobs:
       # be named at all. The script counts and names the gap, so it is the check.
       - name: readme check
         run: npm --prefix client run readme:check
+      # The whole client suite (scripts["test:list"] through
+      # client/tools/run-tests.mjs), not just the tools the steps above run: the
+      # cross-language pins in tools/protocol-wire-test.mjs and
+      # tools/suite-list-test.mjs are members of it, and before this step the
+      # suite had no CI job, so a client-side rename was caught on a developer's
+      # machine and not here. The runner reports every failure and has a
+      # per-script timeout, so one hung script is a named failure, not a job
+      # that never finishes.
+      - name: client tests
+        run: npm --prefix client test
       - name: audit
         run: npm --prefix client audit --omit=dev --audit-level=high
 
@@ -189,11 +199,20 @@ jobs:
           status=${PIPESTATUS[0]}
           set -e
           # A skip prints its reason on the line under the --- SKIP line, so the
-          # reason is what is counted. Three today; a test added to that set
+          # reason is what is counted. Two today (the two needPack tests; no
+          # test calls needArtifact); a test added to that set
           # raises the number, and one that stops skipping lowers it, which is a
           # change someone should make on purpose rather than by accident.
+          #
+          # The reason is a sentence with a comma and a command in it ("skip: no
+          # client artifacts in this tree, run ./build.sh artifacts", and
+          # "skip: <path> is not there, run ./build.sh artifacts" from
+          # needArtifact); the pattern matches up to the command, so a rewording
+          # of the sentence fails this step loudly rather than grepping nothing.
+          # -v is also why the reason must be one line: without -v only the
+          # first line of a multi-line reason prints.
           n=$(grep -cE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log || true)
-          [ "$n" = 3 ] || { echo "$n tests skipped on the missing artifacts, want 3" >&2; exit 1; }
+          [ "$n" = 2 ] || { echo "$n tests skipped on the missing artifacts, want 2" >&2; exit 1; }
           [ "$status" = 0 ] || { echo "go test failed (status $status); the log above says where" >&2; exit 1; }
 
       # 4. The other half: the artifacts from source, then a build that works.
@@ -285,19 +304,23 @@ jobs:
           fi
       # The artifacts are in place, so nothing here builds them; the fresh-clone
       # job proved they are what their source makes. A skip in this output is a
-      # bug: everything a generated file gates should have run.
+      # bug: everything a generated file gates should have run. It is counted
+      # from `go test -json` (an event per test, a skip included) rather than
+      # read out of the text, because the old guard grepped a sentence no reason
+      # in this tree matched and could never fire; see needPack in
+      # artifacts_fixture_test.go for the `-v` half of the same trap, which is
+      # why the reasons there are one line and start with `skip:`. The tool is
+      # in the tree so the parsing has its own tests, and the same tool guards
+      # the `race` step.
       - name: vet and test
         run: |
           go vet ./...
           set +e
-          go test -v ./... 2>&1 | tee /tmp/test.log
-          status=${PIPESTATUS[0]}
+          go test -json ./... > /tmp/test.json 2>/tmp/test.err
+          status=$?
           set -e
-          if grep -qE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log; then
-            echo "a test skipped on the artifacts-present path; it should have run" >&2
-            grep -E '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log >&2
-            exit 1
-          fi
+          cat /tmp/test.err >&2
+          go run ./cmd/goskipcount -log /tmp/test.json -v
           [ "$status" = 0 ] || { echo "go test failed (status $status); the log above says where" >&2; exit 1; }
       # govulncheck answers a question vet and test cannot: does a dependency we
       # actually call have a published advisory against it? It is its own step
@@ -340,18 +363,28 @@ jobs:
       # Go that needs a C toolchain; the runner image ships gcc and g++, and the
       # Dockerfile is untouched (the shipped binary is still CGO_ENABLED=0). The
       # `-race` build is in GOFLAGS only for this step, so nothing after it
-      # inherits a slower, cgo-linked build. `go test | tee` reports tee's status,
-      # so the step reads PIPESTATUS[0] (the same trap #276 fixed in "vet and
-      # test") and also fails on a skip, because `-race` is meant to run the
-      # artifact-gated tests here and not quietly step around them.
+      # inherits a slower, cgo-linked build. `go test`'s status is read into
+      # `status` on the line after the redirect rather than through a pipe,
+      # because a pipeline reports its LAST command (the same trap #276 fixed in
+      # "vet and test"), and the step also fails on a skip, because `-race` is
+      # meant to run the artifact-gated tests here and not quietly step around
+      # them.
+      #
+      # A skip is a count of zero, never a free pass, and it is read from
+      # `go test -json` (an event per test, a skip included) by the same tree
+      # tool the "vet and test" step runs. The guard this replaces grepped the
+      # text of a skip reason out of a run without -v, in a pattern no reason in
+      # this tree matched, so it never fired and this step stayed green with the
+      # archive missing.
       - name: race
         run: |
-          CGO_ENABLED=1 GOFLAGS=-race go test ./... 2>&1 | tee /tmp/race.log
-          [ "${PIPESTATUS[0]}" = 0 ] || { echo "go test -race failed" >&2; exit 1; }
-          if grep -qE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/race.log; then
-            echo "a test skipped under -race; it should have run with the artifacts in place" >&2
-            exit 1
-          fi
+          set +e
+          CGO_ENABLED=1 GOFLAGS=-race go test -json ./... > /tmp/race.json 2>/tmp/race.err
+          status=$?
+          set -e
+          cat /tmp/race.err >&2
+          [ "$status" = 0 ] || { echo "go test -race failed" >&2; exit 1; }
+          go run ./cmd/goskipcount -log /tmp/race.json -v
 
   binaries:
     name: stanze ${{ matrix.label }}
