@@ -57,6 +57,7 @@ export const up = {
   look: {
     attach: noop as (peer: unknown, kind: string, track: unknown) => void,
     paintSelfCam: noop as (on: boolean) => void,
+    publish: (async () => {}) as (track: unknown) => Promise<void>,
   },
   // the screen share asks the device layer for the same.
   screen: {

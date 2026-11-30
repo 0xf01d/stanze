@@ -15,7 +15,7 @@ NODEBIN ?= $(patsubst %/node,%,$(shell command -v node 2>/dev/null))
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check smoke tabmute sealed wam gate world maps door vuln check clean
+.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check smoke tabmute tabeffects sealed wam gate world maps door vuln check clean
 
 all: build
 
@@ -109,6 +109,13 @@ smoke:
 tabmute:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
 	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) node tools/tabmute-e2e.js
+
+# Two browsers, a mask and a blur on: a hidden tab keeps sending the drawn
+# (masked) track and never hands the raw camera to peers, while the microphone
+# on a hidden tab still mutes.
+tabeffects:
+	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
+	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) node tools/tabeffects-e2e.js
 
 # Two browsers in a sealed room: handshake, media frames, sealed chat, audit.
 sealed:

@@ -30,6 +30,10 @@ export const own = {
   lookGrace: 0, // when the kept look pipeline goes off, 0 = no grace running
   lookGraceMs: 120000, // how long that grace lasts, for a test to shorten
   lookSwaps: 0, // sender track swaps made by lookPublish, for a test
+  // The drawn track lookPublish last handed out. A pipeline restart publishes
+  // a new one and the senders may still hold this for a tick; a test names it
+  // as drawn rather than "other". This page reads it for nothing but that.
+  lastDrawn: null,
   freezeTrack: null, // the still that carries that frame
   freezeCanvas: null, // the canvas behind the still, kept so it stays live
 };
@@ -37,7 +41,7 @@ import { clamp, detachMedia, say, stopQuietly, stopTracks } from '../state/util.
 import { load, store } from '../state/prefs.js';
 import { scriptURL, withScriptSink } from '../state/trust.js';
 import { drawFawkes } from './fawkes.js';
-import { backdropDraw, backdropDrop, backdropNote, backdropOn, backdropSet } from './backdrop.js';
+import { backdropDraw, backdropDrop, backdropOn, backdropSet } from './backdrop.js';
 
 // ---------------------------------------------------------------- camera look
 // lookOn is true when a drawn step is wanted. The camera itself is not touched.
@@ -54,11 +58,21 @@ export function maskSet(value) {
   return MASKS.filter((m) => m !== 'none' && names.includes(m));
 }
 
-// lookTrack is the drawn track while it is live and the tab draws, else null:
-// a parked pipeline hands the camera back to the senders.
+// lookTrack is the drawn track while it is live, else null. A hidden tab is not
+// a special case: the drawn track is the only camera track a sender may carry
+// while an effect is on, so this never answers null just because the tab is
+// away and a caller then falls back to the raw camera.
 export function lookTrack() {
-  if (state.lookParked) return null;
   return state.lookOut && state.lookOut.readyState === 'live' ? state.lookOut : null;
+}
+
+// lookCamera is the one camera picture the senders may carry now, for the
+// modules outside this one that hold a sender or the own preview: the drawn
+// track while an effect is on, the raw camera otherwise. A null answer is a
+// picture that is held, not one that falls back. There is no third answer and
+// no `||` anywhere: the raw camera is never the fallback under an effect.
+export function lookCamera() {
+  return lookOn() ? lookTrack() : state.camTrack;
 }
 
 // The frame clock is a worker timer, not an animation frame loop: a tab that is
@@ -231,7 +245,9 @@ async function lookStart() {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(2, Math.round((settings.width || 1280) * scale));
   canvas.height = Math.max(2, Math.round((settings.height || 720) * scale));
-  const ctx = canvas.getContext('2d', { alpha: false });
+  // willReadFrequently: the frame probe reads a few pixels of every painted
+  // frame back, and a readback on a gpu backed canvas costs a full stall.
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   if (!ctx) return;
   const stream = canvas.captureStream(fps);
   const track = stream.getVideoTracks()[0];
@@ -287,24 +303,32 @@ async function lookStart() {
   };
   document.addEventListener('visibilitychange', () => pipe.wake && pipe.wake());
   state.lookOut = track;
-  // A hidden tab paints nothing, so a pipeline that starts while the tab is
-  // away leaves the camera on the senders; the drawn track comes back with the
-  // first frame after the tab returns.
-  state.lookParked = !!document.hidden;
+  // A hidden tab draws too: the frame clock below is a worker timer and paints
+  // whether or not the tab is in front, so a pipeline that starts while the
+  // tab is away still swaps the drawn track in on its first painted frame and
+  // never leaves the raw camera on the senders.
   pipe.armApply = false;
-  if (!state.lookParked) {
-    // One frame before the swap: a canvas that was never painted is black, and
-    // a browser that captures it early sends black until the first paint. With
-    // no camera frame yet, the first painted frame does the swap instead.
-    if (video.readyState >= 2 && video.videoWidth) lookDraw(pipe);
-    else pipe.armApply = true;
-  }
-  await lookPublish(state.lookParked || pipe.armApply ? src : track);
-  if (!state.lookParked) pipe.clock = lookClock(pipe);
+  // One frame before the swap: a canvas that was never painted is black, and
+  // a browser that captures it early sends black until the first paint. With
+  // no camera frame yet, the first painted frame does the swap instead.
+  //
+  // The camera element may have decoded nothing yet (a source switching under
+  // an effect, a join while the tab is hidden, a slow open), and then there is
+  // no drawn frame to hand anyone. NOTHING is published on that path: no `src`
+  // and no `track`, so `attach` is handed null and takes the camera picture off
+  // every sender. The raw camera is never a candidate here; the senders hold
+  // nothing until `armPublish` fires on the first painted frame. If the pipeline
+  // that just went away left a drawn track on them, `lookPublish(null)` takes
+  // that off too: it is older than the camera now in use.
+  if (video.readyState >= 2 && video.videoWidth) lookDraw(pipe);
+  else pipe.armApply = true;
+  await lookPublish(pipe.armApply ? null : track);
+  pipe.clock = lookClock(pipe);
 }
 
-// lookClock starts the frame clock of a pipeline. It stops with a parked tab,
-// which draws nothing.
+// lookClock starts the frame clock of a pipeline. It is a worker timer, so it
+// keeps ticking while the tab is hidden; it is never stopped for a hidden tab,
+// because a tab that drew nothing would have to fall back to the raw camera.
 function lookClock(p) {
   const clock = new Worker(scriptURL(p.clockURL || drawClockURL(p.fps)));
   clock.onmessage = () => {
@@ -321,9 +345,15 @@ function lookClock(p) {
 // the sharp picture itself with the colour step on it, over a blurred or filled
 // copy, cut by the person mask. Without a background the plain picture is drawn
 // here as it always was, so a room that never chose one pays nothing for it.
+//
+// It paints while the tab is hidden exactly as it does in front, and it answers
+// whether it painted. When the source has no frame to give (a browser that
+// stalls the camera element on hide) it paints nothing and leaves the last drawn
+// frame on the canvas, so the sender keeps a held masked frame rather than the
+// raw camera. A pipe that was torn down never paints stale.
 function lookDraw(p) {
-  if (state.lookParked) return;
-  if (p.video.readyState < 2 || !p.video.videoWidth) return;
+  if (state.lookPipe !== p) return false;
+  if (p.video.readyState < 2 || !p.video.videoWidth) return false;
   const filter = LOOKS[own.look] || 'none';
   const based = backdropDraw(p, filter);
   if (!based) {
@@ -331,9 +361,10 @@ function lookDraw(p) {
     p.ctx.drawImage(p.video, 0, 0, p.canvas.width, p.canvas.height);
     if (filter !== 'none') p.ctx.filter = 'none';
   }
+  const painted = lookPainted(p);
   if (!own.masks.length || !p.sctx) {
     armPublish(p);
-    return;
+    return painted;
   }
   p.frame++;
   lookMesh(p);
@@ -359,6 +390,47 @@ function lookDraw(p) {
     else drawMask(p.ctx, p.canvas.width, p.canvas.height, which, a);
   }
   armPublish(p);
+  return true;
+}
+
+// FRAME_HASH_N is how many samples the frame probe reads off the canvas, which
+// is enough to tell one masked picture from the next.
+const FRAME_HASH_N = 64;
+
+// lookPainted counts one painted frame and fingerprints what the canvas now
+// carries, for the frame probe. The fingerprint is a cheap sum over a fixed grid
+// of pixels, read once a frame in this tab only.
+function lookPainted(p) {
+  p.painted = (p.painted || 0) + 1;
+  try {
+    const w = p.canvas.width;
+    const h = p.canvas.height;
+    const d = p.ctx.getImageData(0, 0, w, h).data;
+    const step = Math.max(1, Math.floor((w * h) / FRAME_HASH_N));
+    let sum = 0;
+    for (let i = 0; i < FRAME_HASH_N; i++) {
+      const at = (i * step) * 4;
+      sum = (sum * 31 + d[at] + d[at + 1] * 3 + d[at + 2] * 7) >>> 0;
+    }
+    p.hash = sum;
+  } catch {
+    // A canvas the page may not read: the count still moves, the hash stays.
+  }
+  return true;
+}
+
+// lookFrame is the frame probe a browser test reads instead of the picture: how
+// many frames the clock has painted, the fingerprint of the last one, and
+// whether the camera element has a frame to give. A hidden tab that paints keeps
+// `n` moving; one whose source stalled keeps the last hash it had.
+export function lookFrame() {
+  const p = state.lookPipe;
+  if (!p) return { n: 0, hash: null, ready: false };
+  return {
+    n: p.painted || 0,
+    hash: p.hash === undefined ? null : p.hash,
+    ready: p.video.readyState >= 2 && !!p.video.videoWidth,
+  };
 }
 
 // armPublish hands the drawn track to the senders on the first frame the canvas
@@ -465,7 +537,9 @@ function lookMesh(p) {
       p.mesh = fm;
     });
   }
-  if (!p.mesh || p.meshBusy || !p.meshCtx || document.hidden) return;
+  // A hidden tab tracks the face too: the mask has to follow the head while the
+  // guest is on another tab, or the drawn track would carry a stale placement.
+  if (!p.mesh || p.meshBusy || !p.meshCtx) return;
   // A clock faster than the camera repeats the frame it has, and a repeat is
   // skipped as wasted work. meshDue is the whole rule, and it holds both the
   // stride and the repeat to MESH_SKIP_MAX ticks, so a frozen frame count or a
@@ -2222,12 +2296,16 @@ function drawMiku(ctx, g) {
 
 // lookPublish swaps the drawn track into every camera sender and the own
 // preview; the screen sender is left alone, so a look never reaches the share.
+// `track` null takes the camera picture off every sender, which is what an
+// armed pipeline answers until it has painted: there is no drawn frame to hand
+// anyone, and the raw camera is never a fallback.
 export async function lookPublish(track) {
   if (!state.outStream) return;
   // A frozen picture stays on the senders: only the freeze itself swaps it.
   if (state.freeze && track !== own.freezeTrack) return;
-  // attach answers the earshot rule for every camera sender, so a drawn track
-  // reaches only the pairs this page is talking to.
+  // Every camera sender is offered this one track, in the same act, so a sender
+  // can never be left holding the camera while another has the drawing. A pair
+  // that already holds it is skipped by attach itself.
   const swapped = Array.from(state.peers.values()).filter((peer) => {
     const tr = peer.tx && peer.tx.video;
     return tr && tr.sender.track !== track;
@@ -2237,6 +2315,7 @@ export async function lookPublish(track) {
     if (old !== track) state.outStream.removeTrack(old);
   }
   if (track && !state.outStream.getVideoTracks().includes(track)) state.outStream.addTrack(track);
+  if (track) own.lastDrawn = track;
   for (const peer of state.peers.values()) up.look.attach(peer, 'video', track);
   up.look.paintSelfCam(true);
 }
@@ -2349,39 +2428,35 @@ export async function setFreeze(on) {
   own.freezeTrack = null;
   own.freezeCanvas = null;
   own.freezeSource = null;
-  await lookPublish(lookTrack() || state.camTrack);
+  // What goes back is answered by `lookOn()`, never by `||`: the drawn track
+  // while an effect is on, even when it has not painted yet (null then, so the
+  // senders carry nothing until it paints), and the camera only when the
+  // pipeline is back on the camera for good.
+  await lookPublish(lookCamera());
   if (old) stopQuietly(old);
   return true;
 }
 
-// lookPark answers a hidden tab: a browser may hold the frames of the camera
-// element while the tab is away, and the canvas would then carry one picture.
-// The camera track keeps running, so the senders take it while the tab is
-// hidden, and the drawn track comes back with the next frame. The camera is not
-// stopped, so its light stays on.
-export async function lookPark(hidden) {
+// lookHold answers a move of the tab, in either direction. The senders keep the
+// drawn track: the raw camera is never put back while an effect is on, because
+// a held masked frame is always better than a live unmasked face.
+//
+// What it does is what a browser that stalls the camera element on hide needs:
+// it plays the element again (a paused element resumes decoding), and if the
+// pipeline has not painted yet it paints one frame now. If the source still has
+// no frame, the canvas keeps the last masked picture it drew, and the sender
+// keeps carrying that canvas. The camera is not stopped, so its light stays on.
+export async function lookHold() {
   const p = state.lookPipe;
-  if (!p || !state.camTrack || state.lookParked === hidden) return;
-  state.lookParked = hidden;
-  backdropNote();
-  if (hidden) {
-    if (p.clock) {
-      p.clock.terminate();
-      p.clock = null;
-    }
-    await lookPublish(state.camTrack);
-    return;
-  }
-  // A paused element may be held by the browser while the tab is away, so one
-  // play() and one draw put a fresh frame on the canvas before the swap back.
+  if (!p || !state.camTrack) return;
   try {
     await p.video.play();
   } catch {
     /* it plays already */
   }
-  lookDraw(p);
-  p.clock = lookClock(p);
-  await lookPublish(p.track);
+  // A move of the tab while the pipeline is armed (no drawn frame yet) is the
+  // moment to paint, and nothing is published: the clock's own paint publishes.
+  if (!p.painted) lookDraw(p);
 }
 
 // lookStop drops the pipeline. With restore it puts the camera track back on the
@@ -2390,7 +2465,6 @@ export function lookStop(restore = true) {
   const p = state.lookPipe;
   state.lookPipe = null;
   state.lookOut = null;
-  state.lookParked = false;
   own.lookSrc = null;
   own.lookGrace = 0;
   if (own.lookTimer) {

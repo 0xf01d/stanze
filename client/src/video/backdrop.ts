@@ -229,9 +229,13 @@ function maskBuild(bd, mask) {
 // frame, and keeps the last mask between detections. The stride follows the cost
 // the same way the mesh does, so a slow machine sends a coarser cut rather than
 // a frozen picture. `force` is the one warm detect, which skips the stride.
+//
+// It runs while the tab is hidden too: the drawn pipeline keeps painting there,
+// and a frame cut with a mask that stopped moving would hand the room a stale
+// cutout. The last mask stands between detections either way.
 function segRun(p, bd, force = false) {
   const seg = bd.seg;
-  if (!seg || bd.busy || document.hidden) return;
+  if (!seg || bd.busy) return;
   const period = 1000 / (p.fps || 30);
   bd.tick += 1;
   if (!force && (bd.tick - 1) % bd.stride !== 0) return;
@@ -377,7 +381,10 @@ function segClose() {
 // backdropNote puts one line under the picker saying what the picture is doing,
 // so a page without the model says so instead of pretending. It is the same
 // sentence the failure would otherwise have to invent at the sender.
-export function backdropNote() {
+//
+// It is module-local: look.ts no longer has a state of its own to report here,
+// because a hidden tab draws its background like any other.
+function backdropNote() {
   const box = document.getElementById('backdrop-note');
   if (!box) return;
   let text = '';
@@ -387,11 +394,10 @@ export function backdropNote() {
     } else if (own.backdropState === 'loading') {
       text = 'loading the segmenter';
     } else {
-      // A parked tab has no frame to draw, so it sends the raw camera: the
-      // background goes with the tab and comes back with it.
-      text = state.lookParked
-        ? 'the background pauses while this tab is hidden'
-        : 'the background is drawn in this tab';
+      // A hidden tab draws too, so the background stays on whatever tab is in
+      // front. Saying otherwise would invite a guest to trust a tab that is not
+      // being watched.
+      text = 'the background is drawn in this tab';
     }
   }
   box.textContent = text;

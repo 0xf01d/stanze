@@ -30,7 +30,7 @@ import {
   markAdmins,
 } from '../room/host.js';
 import { ownTile } from '../video/tiles.js';
-import { lookRestart, lookStop, lookTrack } from '../video/look.js';
+import { lookPublish, lookRestart, lookStop, lookTrack } from '../video/look.js';
 import { paintState, refreshCodeCard, sealedSetE2E } from '../p2p/gate.js';
 import { sealedSend } from '../state/sealed.js';
 import { sealedRestart, wipeKeys } from '../p2p/handshake.js';
@@ -62,6 +62,7 @@ export function wirePage(): void {
   up.devices.lookRestart = lookRestart;
   up.devices.lookStop = lookStop;
   up.devices.lookTrack = lookTrack;
+  up.look.publish = lookPublish;
   up.devices.hearsOnly = hearsOnly;
   up.devices.isRouted = isRouted;
   up.devices.reachesVoice = reachesVoice;

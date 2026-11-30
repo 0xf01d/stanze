@@ -16,6 +16,10 @@ export const own = {
   devMics: [], // last enumerateDevices() audio inputs
   camId: '', // deviceId of the chosen camera, '' = the system device
   micId: '', // the same for the microphone
+  // The camera track `state.camTrack` held before the last adopt, so a browser
+  // test can still name a sender that kept the old picture while an effect
+  // restarted. This page reads it for nothing but that readback.
+  prevCam: null,
 };
 import {
   detachMedia,
@@ -39,7 +43,7 @@ import { SPEAK_FFT } from './audio.js';
 import { MIC_AUDIO, applyQuality, ask, camVideo, capVideoSender } from './media.js';
 import { newAudioCtx, resumeAudio, setNoise } from './audio.js';
 import { applyMirror, sendState, updateButtons } from '../ui/flags.js';
-import { lookRestart, lookStop, lookTrack, own as lookOwn } from '../video/look.js';
+import { lookCamera, lookOn, lookRestart, lookStop, own as lookOwn } from '../video/look.js';
 import { stopShare, capScreenSenders } from './screen.js';
 import { playSfx } from '../state/sfx.js';
 import { pairLabel, sealingAvailable } from '../state/sealed.js';
@@ -647,11 +651,14 @@ function setVideoTrack(video, track) {
 }
 
 // camSource is the own preview picture: the frozen still while the freeze is on,
-// else the drawn track, else the camera.
-function camSource() {
+// else the one camera picture an effect allows (lookCamera answers the drawn
+// track under an effect, the camera otherwise, and nothing when the drawing has
+// not painted yet). The raw camera is never a fallback under an effect, not
+// even in the preview.
+export function camSource() {
   if (state.freeze && lookOwn.freezeTrack && lookOwn.freezeTrack.readyState === 'live')
     return lookOwn.freezeTrack;
-  return lookTrack() || state.camTrack;
+  return lookCamera();
 }
 
 // paintSelfCam paints the local preview. A disabled track gives black frames, so
@@ -764,34 +771,60 @@ export function dropPeerScreen(peer) {
 }
 
 // clearFreeze drops the frozen still and unticks its switch, so the live camera
-// comes back with no stale picture in front of it.
+// comes back with no stale picture in front of it. It answers whether there was
+// a freeze to end, which is when the senders need the live picture back: a
+// frozen track that is stopped would otherwise sit on them.
 function clearFreeze() {
-  if (!state.freeze) return;
+  if (!state.freeze) return false;
   if (lookOwn.freezeTrack) stopQuietly(lookOwn.freezeTrack);
   state.freeze = false;
   lookOwn.freezeTrack = null;
   lookOwn.freezeCanvas = null;
   const box = $('freeze');
   if (box) box.checked = false;
+  return true;
 }
 
 // adoptCam makes one camera track the live video. The picture goes to the camera
 // sender, never the share, and a switch needs no renegotiation.
-async function adoptCam(track) {
+//
+// Under an effect the new camera is not the picture that reaches a sender, not
+// even for one tick. `lookRestart` below drops the old pipeline (it was drawing
+// from the camera that just went away) and starts a new one, and that new
+// pipeline publishes the drawn track, or nothing until it has painted a frame.
+// So the sender is given nothing here and the old output track is left on it:
+// with no earshot engine at all (a call room, a page that never loaded a map,
+// a test that never routed the pair) nothing else would ever take the raw
+// camera back off a sender that `publishTrack` had just been handed.
+export async function adoptCam(track) {
   if (!track) return;
   const prev = state.camTrack;
+  own.prevCam = prev;
   state.camTrack = track;
   // A new camera hands the live picture back: the frozen frame is stale.
-  clearFreeze();
+  const wasFrozen = clearFreeze();
   track.contentHint = 'motion';
   track.enabled = true;
   paintSelfCam(true);
   if (state.outStream) {
-    for (const old of state.outStream.getVideoTracks()) {
-      if (old !== track) state.outStream.removeTrack(old);
+    const drawn = lookOn();
+    // The output stream and the camera senders carry the drawn picture while
+    // an effect is on, so neither is handed the raw camera here. The old drawn
+    // track stays until the new pipeline publishes its own (a sender that has
+    // nothing stays with nothing), and `attach` keeps the preview off the raw
+    // camera on its own (`camSource`).
+    if (!drawn) {
+      for (const old of state.outStream.getVideoTracks()) {
+        if (old !== track) state.outStream.removeTrack(old);
+      }
+      if (!state.outStream.getVideoTracks().includes(track)) state.outStream.addTrack(track);
+      publishTrack(track);
+    } else if (wasFrozen) {
+      // The still this track replaced is stopped, so the live picture has to
+      // replace it on the senders; `lookCamera` keeps the raw camera off them
+      // while an effect is on (null then, until the drawing has painted).
+      await up.look.publish(lookCamera());
     }
-    if (!state.outStream.getVideoTracks().includes(track)) state.outStream.addTrack(track);
-    publishTrack(track);
     // A look or a mask follows the camera it was drawn from.
     await lookRestart();
   }

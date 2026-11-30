@@ -34,7 +34,6 @@ export const state = {
   freeze: false, // the outgoing camera picture is locked to one frame
   micTrack: null,
   outStream: null, // what is sent to peers
-  lookParked: false, // true while a hidden tab sends the raw camera
   // Face effect knobs, each a percent of a face measure, so they hold near and far from the camera.
   audioCtx: null, // the microphone graph
   mixer: null,
