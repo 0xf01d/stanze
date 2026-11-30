@@ -27,6 +27,11 @@ const NOT_A_TEST = {
   // state and reaches no other page. It leaves the suite when the gap closes:
   // the spec is reports/floor-wire-spec.md (queue row, floor over the wire).
   'floor-wire-test.mjs': 'red on purpose: it proves a gap until the floor is wired',
+  // Its scenario can not be reached: after a hello this page is the responder,
+  // and a responder never calls its own `idKey.sign`, so the restart the file
+  // waits for never starts and every check measures a handshake that never
+  // paused. The guard this row wanted is on `main` already (`handshake.ts:539`).
+  'sealed-signed-test.mjs': 'its restart never starts: the responder signs nothing',
 };
 
 let fails = 0;
