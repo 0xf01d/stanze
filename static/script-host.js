@@ -208,16 +208,32 @@ const zoneHandlers = { enter: [], leave: [] };
 
 // eventData turns the payload of an emit into text, or answers an empty string
 // when it can not cross a frame boundary: a function, a cycle, a BigInt, or a
-// serialised form over the cap. The page parses it again on the far side.
+// serialised form over the cap. The page runs JSON.parse on what it receives,
+// so this frame requires the same thing: the text it sends must be JSON. A
+// value the page would drop is dropped here, where the script's own call was.
 const eventData = (data) => {
-  if (typeof data === 'string') return data.length <= EVENT_MAX ? data : '';
-  let text;
+  if (typeof data !== 'string') {
+    let text;
+    try {
+      text = JSON.stringify(data);
+    } catch {
+      return '';
+    }
+    if (typeof text !== 'string' || !text.length || text.length > EVENT_MAX) return '';
+    try {
+      JSON.parse(text);
+    } catch {
+      return '';
+    }
+    return text;
+  }
+  if (!data.length || data.length > EVENT_MAX) return '';
   try {
-    text = JSON.stringify(data ?? null);
+    JSON.parse(data);
   } catch {
     return '';
   }
-  return typeof text === 'string' && text.length <= EVENT_MAX ? text : '';
+  return data;
 };
 
 // onChatMessage registers a listener for the lines other guests say. The page
