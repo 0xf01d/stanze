@@ -208,12 +208,20 @@ change is caught by the client suite and not by `go test`.
 
 ## What lands now, and what is a follow-up
 
-This change lands only the two **pinning tests** in
+This change lands the two **pinning tests** in
 `client/tools/protocol-wire-test.mjs` (the client half) and
 `protocol_wire_test.go` (the Go half), which read the *current* sources — no
 consts, no `protocol.ts` — and assert the measured sets above. They are pure
-readers: they change no production code, so they cannot regress the wire, and
-they turn every future rename on either side into a named failure.
+readers of the wire, so they turn every future rename on either side into a
+named failure.
+
+The pins are readers, but the gap they found is fixed here rather than recorded:
+the server already emits `bad-frame` when an `enc` payload is not a JSON string,
+and the client had no line for it, so that failure was silence over a channel
+whose counter the receiver never advanced. `signaling.ts` gains one `bad-frame`
+entry in `ERROR_LINES` so the `error` branch says what happened; that entry is
+the whole of the production change this landing makes, and it adds a string, not
+a wire word, so it cannot move the vocabulary the pins measure.
 
 Where the two are run: the Go half is wired into `go test ./...` and runs in
 CI's `gochecks` job (the `vet and test` and `race` steps). The client half is a
