@@ -707,11 +707,24 @@ export function resetAdmission() {
   doorId = '';
 }
 
+// seatSelf is the one writer of this page's own held flag, `state.waiting`. The
+// flag has one owner because it has one question: is this page inside? The
+// answer is its seat off the server's record. The seat lands in `applySeat`,
+// the join holds the page before the record speaks, and the leave clears it for
+// the next join; all three come through here, and no sealed frame does.
+//
+// `state.waiting` is a reader's name. A member's sealed `in` is news and not a
+// permission, so it never clears the flag: where the news and the record
+// disagree, the record decides.
+export function seatSelf(held) {
+  state.waiting = !!held;
+}
+
 // applySeat installs one seat off the server's record. It is the only writer of
 // seats and doorId, so no path can move the door except the server's frame
 // doing it.
 //
-// It is also the one place the record reaches the flag beside it. `peer.waiting`
+// It is also the one place the record reaches the flags beside it. `peer.waiting`
 // is seeded at the knock (peers.ts, `heldOutside`) and used to mean "held" for
 // the whole call, because the only clearing path was admitPeer(state.self):
 // a guest the server had let in kept the flag, so on every other page it stayed
@@ -719,12 +732,11 @@ export function resetAdmission() {
 // presence line, not reachable for sealed news, dropped by a whisper. The two
 // answers must not disagree, and where they do the record decides, so the flag
 // is derived from the seat here: peer.waiting = !inside on the peer the frame
-// names. The flag is not the whole seat, either: a pair prepared while held has
-// no track on any of its senders, so the seat that lets a remote guest in hands
-// the media over through `admitPeer` in the same frame, and the fingerprint is
-// remembered for the re-admit after a link drop. The two `of === state.self`
-// branches below are left as they are: this page's own admission is more than
-// the flag, and admitPeer already clears it.
+// names. This page's own flag is the same rule, through `seatSelf`. The flag is
+// not the whole seat, either: a pair prepared while held has no track on any of
+// its senders, so the seat that lets a remote guest in hands the media over
+// through `admitPeer` in the same frame, and the fingerprint is remembered for
+// the re-admit after a link drop.
 export function applySeat(of, right, inside) {
   if (typeof right === 'string') doorId = right;
   if (!of) return;
@@ -756,7 +768,7 @@ export function applySeat(of, right, inside) {
   if (of === state.self && !state.waiting && !inside) {
     // This page was inside and the switch held it again: it keeps its pairs and
     // stops being sent room news, which is what held means.
-    state.waiting = true;
+    seatSelf(true);
     up.host.paintWaiting();
     paintHandQueue();
     return;
@@ -765,6 +777,7 @@ export function applySeat(of, right, inside) {
     // The server let this page in. admitPeer hands over the media and the flags
     // that were held back, and says so on every pair — which is news, not a
     // permission: no page reads `in` as one.
+    seatSelf(false);
     up.host.admitPeer(state.self);
     toSealed({ k: 'in' });
     return;

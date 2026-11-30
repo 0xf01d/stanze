@@ -21,7 +21,7 @@ import { sealedHandleOpaque, sealedRestart, sealedSendPub } from './handshake.js
 import { curtainReady } from './curtain.js';
 import { asrProbe, omniProbe } from '../audio/asr.js';
 import { auditWire } from './audit.js';
-import { applySeat, resetAdmission, resealOnLeave, startAuthSeed } from './gate.js';
+import { applySeat, resetAdmission, resealOnLeave, seatSelf, startAuthSeed } from './gate.js';
 import { isWorld, route } from '../room/roomworld.js';
 import { adoptRoomMode } from '../room/roommode.js';
 
@@ -233,7 +233,7 @@ export function handle(msg) {
       // are the state BEFORE this frame and never the answer to it: they are
       // written here, in that order, so the frame below has the last word.
       resetAdmission();
-      state.waiting = true;
+      seatSelf(true);
       // And then the frame answers, once. The seat it carries is the server's
       // record of this page and the only writer of it: `in: true` is the room
       // inside now, and `in: false` — or no seat at all, which leaves the two

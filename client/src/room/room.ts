@@ -36,7 +36,7 @@ import { b64d, b64e, cleanSealedName, pqModule, sealingAvailable } from '../stat
 import { deviceNote, roomRoot, updatePinCount } from '../state/identity.js';
 import { banLoad } from '../p2p/bans.js';
 import { deriveRoomW, paintGate, passBudgetLoad, wipeIdentity } from '../p2p/handshake.js';
-import { rootFingerprint, setRoot, own as gateOwn } from '../p2p/gate.js';
+import { rootFingerprint, setRoot, own as gateOwn, seatSelf } from '../p2p/gate.js';
 import { startSealedWorker } from '../p2p/frame.js';
 import { ensureReady } from '../p2p/wasm.js';
 import { asrStop, omniStop } from '../audio/asr.js';
@@ -460,7 +460,7 @@ export function leave(message) {
   state.samples = [];
   asrStop();
   omniStop();
-  state.waiting = false;
+  seatSelf(false);
   state.waitingRoom = false;
   state.hand = false;
   state.handTs = 0;

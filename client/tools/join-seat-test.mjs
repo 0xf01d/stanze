@@ -571,7 +571,9 @@ function chat(text) {
   const cleared = src.indexOf('resetAdmission()', src.indexOf("case 'joined'"));
   check('the record is cleared inside the joined branch', cleared > 0);
   check('the clear comes before the seat, not after it', cleared < apply, { cleared, apply });
-  const held = src.indexOf('state.waiting = true', src.indexOf("case 'joined'"));
+  // The held default is one call now: the gate's `seatSelf` is the one writer of
+  // `state.waiting`, so the branch asks it for a held page and never assigns.
+  const held = src.indexOf('seatSelf(true)', src.indexOf("case 'joined'"));
   check('the held default comes before the seat too', held > 0 && held < apply, { held, apply });
   const branch = src.slice(src.indexOf("case 'joined'"), src.indexOf("case 'peer-joined'"));
   check(
