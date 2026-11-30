@@ -60,6 +60,29 @@ function reset() {
 
 reset();
 
+// ---- the mark of `reset` writes the clock it is given
+//
+// The page is new here, and `reset` marks it at `T0`. The last block of the
+// file moved the clock, so this block marks the page again. A `statusMark` that
+// returns without a write does not move the clock, and the check below fails.
+{
+  status.statusIdleAt(T0 + state.idleMs);
+  reset();
+  check(
+    'a page that is reset at `T0` is still online one millisecond under the window',
+    status.statusIdleAt(T0 + state.idleMs - 1) === false && status.statusLive() === 'online',
+  );
+  // The window ends at the step of 5 ms, and not at the mark of `reset`.
+  // `statusAwake` can not show this step: the guess is already off here, and a
+  // `statusMark` that writes a wrong number hides behind it. The clock can.
+  reset();
+  status.statusMark(T0 + 5);
+  check(
+    'the window after the step ends at the step, not at the mark before it',
+    status.statusIdleAt(T0 + state.idleMs) === false,
+  );
+}
+
 // ---- the window, and what a still page says
 {
   reset();
@@ -116,6 +139,7 @@ reset();
   check('room noise under the threshold is not a word', status.statusLive() === 'away');
   speak(true, 0.5, T0 + state.idleMs + 10);
   check('a word over the threshold puts the page back', status.statusLive() === 'online');
+  check('and a word shows the page awake too', status.statusAwake() === true);
   state.mic = true;
 }
 
