@@ -17,7 +17,7 @@ import { sendState } from '../ui/flags.js';
 import { dropPeer, ensurePeer, rtcConfig } from './peers.js';
 import { leave, roomBeenNote, roomJoinMode, roomMakingDone } from '../room/room.js';
 import { playSfx, startLost, stopLost } from '../state/sfx.js';
-import { sealedHandleOpaque, sealedSendPub } from './handshake.js';
+import { sealedHandleOpaque, sealedRestart, sealedSendPub } from './handshake.js';
 import { curtainReady } from './curtain.js';
 import { asrProbe, omniProbe } from '../audio/asr.js';
 import { auditWire } from './audit.js';
@@ -62,6 +62,52 @@ export function cancelReconnect() {
   if (own.reconnectTimer) clearTimeout(own.reconnectTimer);
   own.reconnectTimer = null;
   state.reconnectDelay = 500;
+}
+
+// badFrame is the one error code whose fault is a pair and not the socket. The
+// server refuses an `enc` payload that is not a JSON string, and the receiver's
+// sequence counter never saw that frame: every later frame of the pair fails
+// the counter and the pair is silently dead for the rest of the call. The frame
+// names no peer, so this page cannot restart one link; the honest answer is the
+// one a gap gets. Every pair that proved the passphrase starts again (new keys
+// in the worker, a fresh handshake over the live socket), so a pair out of step
+// is built again instead of left silent.
+//
+// The restart is reported and not repaired blindly. A sender that keeps sending
+// malformed frames keeps every pair restarting, which is worse than the one
+// dead link, so a second bad-frame inside BAD_FRAME_PROBE_MS is said and not
+// acted on: the fault is the sender's, and restarting the room on every frame it
+// sends is the outage this handler must not cause. The window is long enough for
+// one round of a link to come back and report itself, and short enough that a
+// fault that goes away and comes back is handled again.
+const BAD_FRAME_PROBE_MS = 20000;
+let badFrameAt = 0;
+
+function restartAfterBadFrame() {
+  let restarted = 0;
+  for (const peer of state.peers.values()) {
+    // Only a pair that proved the passphrase has a counter to reset. A pair
+    // still in its handshake keeps the exchange it is in: a restart here would
+    // throw away a proof that has not finished, which is the passphrase budget
+    // spent for nothing.
+    if (!peer.pass || !peer.pass.done) continue;
+    sealedRestart(peer, true);
+    restarted += 1;
+  }
+  return restarted;
+}
+
+function badFrame() {
+  const now = Date.now();
+  const first = now - badFrameAt > BAD_FRAME_PROBE_MS;
+  badFrameAt = now;
+  const restarted = first ? restartAfterBadFrame() : 0;
+  let line = ERROR_LINES['bad-frame'];
+  if (restarted) line += ' (' + restarted + (restarted === 1 ? ' link' : ' links') + ')';
+  else if (!first)
+    line += '; it arrived again before the last restart settled, so the links were left alone';
+  say(line);
+  return { restarted, first };
 }
 
 export function connectWS() {
@@ -147,6 +193,10 @@ export function handle(msg) {
       // relay; a reload is the whole fix.
       state.fatal = 'this page is out of date; reload it to join';
       leave(state.fatal);
+    } else if (msg.code === 'bad-frame') {
+      // A malformed sealed frame is a pair's problem, not the socket's: the
+      // handler restarts the pairs that proved the passphrase and says so.
+      badFrame();
     } else if (ERROR_LINES[msg.code]) say(ERROR_LINES[msg.code]);
     return;
   }
