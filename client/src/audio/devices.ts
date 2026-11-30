@@ -1040,7 +1040,12 @@ export async function enableCam() {
     say('this browser cannot seal media frames, so the camera stays off');
     return;
   }
+  // The same rule as `enableMic`: a camera request parks on a prompt, and a
+  // mute that lands while it waits is newer than this press. `disableCam`
+  // moves `own.camGen`, so a press that comes back after it opens nothing.
+  const gen = own.camGen;
   if (!state.camTrack && !(await openInput('video'))) return;
+  if (gen !== own.camGen) return;
   state.cam = true;
   store('cam', 1);
   if (state.camTrack) state.camTrack.enabled = true;
