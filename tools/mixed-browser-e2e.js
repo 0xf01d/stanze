@@ -214,6 +214,10 @@ function watch(page, tag, errors, missed) {
         if (!app || !app.peers) return null;
         return app.peers().filter((p) => p.pc === 'connected').length;
       });
+      const detail = await g.page.evaluate(() =>
+        (window.e2eApp ? window.e2eApp.peers() : []).map((p) => p.id.slice(0, 6) + ':' + p.pc + ':' + p.proven),
+      );
+      console.log('INFO  ' + g.tag + ' after mic ' + JSON.stringify(detail));
       check(g.tag + ' keeps its pairs after the mic opens', heard >= 2, 'peers=' + heard);
     }
     // A failed load is reported apart from a broken page: the two are read
