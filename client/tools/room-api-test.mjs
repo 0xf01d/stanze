@@ -320,6 +320,18 @@ globalThis.localStorage = {
   key: () => null,
   length: 0,
 };
+// A fragment written by a walk is the bug a door used to have (it wrote
+// `location.hash` from a step into a zone), so the writes are recorded here and
+// checked after the door's move.
+const hashWritten = [];
+let hashNow = pageLocation.hash;
+Object.defineProperty(pageLocation, 'hash', {
+  get: () => hashNow,
+  set: (value) => {
+    hashWritten.push(String(value));
+    hashNow = String(value);
+  },
+});
 globalThis.location = pageLocation;
 globalThis.history = { replaceState: noop, pushState: noop };
 globalThis.requestAnimationFrame = () => 0;
@@ -409,6 +421,7 @@ fs.writeFileSync(
     `export * as roomapi from ${JSON.stringify(srcFile('worky/roomapi.ts'))};`,
     `export * as bounds from ${JSON.stringify(srcFile('state/bounds.ts'))};`,
     `export * as chat from ${JSON.stringify(srcFile('ui/chat.ts'))};`,
+    `export * as part from ${JSON.stringify(srcFile('worky/part.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -429,14 +442,14 @@ process.on('exit', () => {
 });
 
 const page = await import(pathToFileURL(bundlePath).href);
-const { roomworld, roommode, mapstate, roomapi, bounds, chat } = page;
+const { roomworld, roommode, mapstate, roomapi, bounds, chat, part } = page;
 const { state } = page.state;
 
 // ---------------------------------------------------------------- the room
-// The page stands in the room the fixture map is served for. The room flow's
-// leave is a recorder: a load is proved by the room it named reaching it.
-const doors = [];
-roomworld.setWorldLeave((room, pass) => doors.push({ room, pass }));
+// The page stands in the room the fixture map is served for. A script's load is
+// proved by the map the page ends on: it is a part move, so the room id and this
+// page's own id must be the ones the page started with.
+const roomAtStart = { self: '', room: '' };
 
 state.self = '111111111111';
 state.room = 'roomfixture';
@@ -450,6 +463,8 @@ state.pass = 'the-pass';
 
 roommode.adoptRoomMode('world');
 await roomworld.worldEnter('roomfixture', '', '', true);
+roomAtStart.self = state.self;
+roomAtStart.room = state.room;
 
 // ---------------------------------------------------------------- the frame
 // The shipped bridge document, loaded as a module with the map's own script in
@@ -547,31 +562,31 @@ const repaint = (layer, list) =>
 const floorLoad = floor ? draws.filter((one) => one.on === floor.name).length : -1;
 check('the loader painted every cell of the floor', floorLoad === 12 * 8, floorLoad);
 
-// ---------------------------------------------------------------- WA.room.load
-// The load is the page's door: the text is `roomOfExit`'s, the passphrase is the
-// room being left's, and what reaches the room flow is a bare id and never a URL.
-tick(10_000);
-doors.length = 0;
-heard('ask load');
-check('a script load reaches the room flow', doors.length === 1, doors);
-check(
-  'with the room the door read out of the map name',
-  doors.length === 1 && doors[0].room === 'conference',
-  doors,
-);
-check(
-  'and the passphrase of the room being left',
-  doors.length === 1 && doors[0].pass === 'the-pass',
-  doors,
-);
+// settle lets the page finish what a line started. A door is an `await` chain (a
+// HEAD probe, then `worldEnter` with the map, the sheets and the images), so the
+// check that reads the map after it has to wait for the loop's own turns and not
+// for one microtask.
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((done) => setTimeout(done, 0));
+};
 
-// A text that is not a room on this host is the door's refusal: no navigation,
-// and the page is the end that counts it and says one line.
+// ---------------------------------------------------------------- WA.room.load
+// The load is the page's door: the text is `doorTarget`'s, the move is `movePart`,
+// and what the guest walks to is another map of the room it is already in. It
+// runs before the load below, because a load leaves the fixture's map and its
+// script with it.
+//
+// A text that names no map of this room is the door's refusal: no move, and the
+// page is the end that counts it and says one line.
 tick(10_000);
-doors.length = 0;
+const partBefore = hook.map();
 const refusedBefore = roomapi.roomStats.refused;
 heard('ask load bad');
-check('a script load that names no room walks nowhere', doors.length === 0, doors);
+check(
+  'a script load that names no map walks nowhere',
+  !!partBefore && !!hook.map() && hook.map().part === partBefore.part,
+  { before: partBefore && partBefore.part, after: hook.map() && hook.map().part },
+);
 check(
   'and the page counted the refusal',
   roomapi.roomStats.refused === refusedBefore + 1,
@@ -622,6 +637,50 @@ check(
 );
 check('and the page counted the refusal', roomapi.roomStats.refused === 1, roomapi.roomStats);
 
+// The load itself: the fixture asked for 'conference.tmj#from-office', so the map
+// under the guest becomes the part `conference`, the start area the door named is
+// honoured, and the room and the page's own id are the ones they were.
+tick(10_000);
+heard('ask load');
+await settle();
+const afterLoad = hook.map();
+check(
+  'a script load moves the map under the guest',
+  !!(afterLoad && afterLoad.part === 'conference'),
+  afterLoad && { part: afterLoad.part, base: afterLoad.base, mapFile: afterLoad.mapFile },
+);
+check(
+  'and it stays in the room it was in',
+  state.room === roomAtStart.room && state.self === roomAtStart.self,
+  { room: state.room, self: state.self },
+);
+check(
+  'and the walk wrote no fragment',
+  hashWritten.length === 0 && globalThis.location.hash === '#r=roomfixture',
+  { writes: hashWritten, hash: globalThis.location.hash },
+);
+// `spawnFor` steps a landing aside by the slot its own peer id names (de1dd02), so
+// the check is the start area's band and not one pixel, and it is loose by the six
+// cells that step can cross.
+{
+  const at = hook.pos();
+  const rects = afterLoad
+    ? afterLoad.list.filter((one) => one.start).flatMap((one) => one.rects)
+    : [];
+  check(
+    'and it landed on the start area the door named',
+    !!at &&
+      rects.some(
+        (r) =>
+          at.x >= r.x - 6 * 32 &&
+          at.x < r.x + r.w + 6 * 32 &&
+          at.y >= r.y - 6 * 32 &&
+          at.y < r.y + r.h + 6 * 32,
+      ),
+    { at, rects },
+  );
+}
+
 // A layer the map does not name is a repaint the map answers 0 for, so a script
 // that guessed at a layer learns that nothing was drawn.
 const beforeUnknown = draws.length;
@@ -652,16 +711,20 @@ check(
 );
 
 // `roomAsk` is a bound and not a normalisation: what a text means is the door's
-// rule, so these drive the page's real door (`roomworld.ts` `roomOfExit`) and not
-// a stand-in that says yes to everything.
-const enter = (text) => roomworld.roomOfExit(text);
+// rule, which is `part.doorTarget`. These drive that rule, and the page's own
+// door behind it, and not a stand-in that says yes to everything. A text that
+// names no map of this room walks nowhere, and the page counts it.
+const handed = [];
+const namesPart = (text) => {
+  const to = part.doorTarget(text);
+  return to.kind === 'part' ? to.part : '';
+};
 check(
-  'a text that is not a room never reaches the room flow',
+  'a text that is not a map never reaches the door',
   roomapi.loadRoom(
     (text) => {
-      const to = enter(text);
-      if (!to) return false;
-      doors.push({ room: to, pass: '' });
+      if (!namesPart(text)) return false;
+      handed.push(namesPart(text));
       return true;
     },
     'javascript:alert(1)',
@@ -669,24 +732,31 @@ check(
   ) === false,
 );
 check(
-  'a control character is not a room',
-  roomapi.loadRoom(enter, 'lobby\u0000', clock + 20_000) === false,
+  'a control character is not a map',
+  roomapi.loadRoom((text) => !!namesPart(text), 'lobby\u0000', clock + 20_000) === false,
 );
+const readMap = (text) => {
+  const name = namesPart(text);
+  if (!name) return false;
+  handed.push(name);
+  return true;
+};
 check(
-  'a room the door reads is handed to it unchanged',
-  roomapi.loadRoom(enter, 'lobby', clock + 30_000) === true,
+  'a map the door reads is handed to it unchanged',
+  roomapi.loadRoom(readMap, 'lobby.tmj', clock + 30_000) === true,
 );
+check('and it was the part the map named', handed[handed.length - 1] === 'lobby', handed);
 check(
-  'and a door that reads no room is a refusal',
+  'and a door that reads no map is a refusal',
   roomapi.loadRoom(() => false, 'lobby', clock + 40_000) === false,
 );
 
-// ---------------------------------------------------------------- the room goes
+// ---------------------------------------------------------------- the map goes
 // The rig is read at the moment of the call, so a map that has been left paints
 // nothing and walks nowhere: the frame is closed and the view is gone.
 roomworld.worldLeave();
 const afterLeave = draws.length;
-const roomsAfterLeave = doors.length;
+const mapAfterLeave = roomworld.worldHook().map();
 tick(10_000);
 roomapi.roomReset();
 heard('ask tiles');
@@ -696,7 +766,12 @@ check(
   draws.length - afterLeave,
 );
 heard('ask load');
-check('and a load from the map just left walks nowhere', doors.length === roomsAfterLeave, doors);
+await settle();
+check(
+  'and a load from the map just left walks nowhere',
+  roomworld.worldHook().map() === mapAfterLeave,
+  { before: mapAfterLeave, after: roomworld.worldHook().map() },
+);
 
 // ---------------------------------------------------------------- the bundle
 // The fault this issue names is a module nothing imports. The server serves one

@@ -402,10 +402,10 @@ export const ROOM_TILES_PER_SEC = 8;
 // bug in a script, not against a map.
 export const ROOM_LOADS_PER_SEC = 1;
 
-// ROOM_LOAD_MAX is how long a room a script asks to walk to may be, before the
-// door's own rule (`roomworld.ts` roomOfExit) reads it. WorkAdventure names a
-// door as a map beside this one, as a page of this site, or as a full address,
-// so this is the length of a short path and not of a document.
+// ROOM_LOAD_MAX is how long a map a script asks to walk to may be, before the
+// door's own rule (`worky/part.ts` doorTarget) reads it. WorkAdventure names a
+// door as a map beside this one or as a full address, so this is the length of a
+// short path and not of a document.
 const ROOM_LOAD_MAX = 256;
 
 // How many of each request a page keeps for a test to read. A script that loads
@@ -431,7 +431,7 @@ function roomLayer(raw: unknown): string {
 // It is a bound and not a normalisation: the id a script names is whatever
 // WorkAdventure writes for a door (a map beside this one, a page of this site, a
 // full address), so the shape of it is the door's own rule and lives with the
-// door (`roomworld.ts` roomOfExit, handed in by the page). What is checked here
+// door (`worky/part.ts` doorTarget, called from the page). What is checked here
 // is only that the text is a string of a sane length with no control character:
 // those are the fields that would reach a URL parser looking like one string and
 // parsing as another, and a string over the cap is a path this tree does not

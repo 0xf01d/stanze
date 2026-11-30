@@ -662,25 +662,20 @@ async function mount(mode) {
 
 // ---------------------------------------------------------------- the door
 //
-// A door onto another room moves the guest with a link, and that link carries the
-// target's kind: the segment is built by the same function the copy button uses,
-// so a door onto a call cannot hand out a world link.
+// A door never leaves the call: the one thing a zone with an exitUrl does is swap
+// the map under the guest's feet. `roomLink` is still the builder of a join link,
+// for the copy button and the fragment, but the door no longer writes one.
 {
-  // With the room flow unwired (a map drawn on its own) the move is the fragment.
-  // `roomLink` is what it writes; a call target therefore writes `call/<room>`.
   roommode.adoptRoomMode('world');
   assert.equal(menu.roomLink('target'), '#r=target');
-  assert.equal(
-    menu.roomLink('target').replace(/^#/, ''),
-    'r=target',
-    'a world door keeps the old fragment',
-  );
   const src = fs.readFileSync(srcFile('room/roomworld.ts'), 'utf8');
-  assert.ok(/location\.hash = roomLink\(/.test(src), 'the door builds its link with roomLink');
   assert.ok(
-    !/location\.hash = 'r=' \+ encodeURIComponent/.test(src),
-    'the door no longer hand-builds a world link',
+    !/location\.hash = /.test(src),
+    'the door writes no fragment: a step into a zone can not change the URL',
   );
+  assert.ok(!/leaveRoom|setWorldLeave/.test(src), 'the door has no route out of the call');
+  assert.ok(!/kind === 'room'/.test(src), 'a door names a part and never a room');
+  assert.ok(!/location\.hash = 'r=' \+ encodeURIComponent/.test(src), 'no hand-built world link');
 }
 
 // ---------------------------------------------------------------- the sources

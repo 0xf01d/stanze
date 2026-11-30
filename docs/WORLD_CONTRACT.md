@@ -173,10 +173,11 @@ string. That is a rule, not a shape, and it is written below.
 exitUrl: "part:<map>#<start zone>"
 ```
 
-- `part:` is the word. Nothing else is read as a part, so the three spellings #127
-  §7 and `roomOfExit` already parse — `conference.tmj#from-office`, `/#r=conference`,
-  a full same-host address — keep meaning **leave this room**, and a map ported
-  from WorkAdventure keeps behaving exactly as it did.
+- `part:` is this tree's word. The one WorkAdventure spelling that names a map —
+  `conference.tmj#from-office`, and the same map as a full address — is read as the
+  part its map names: the guest stays in the call and only the map under its feet
+  changes. A link that names a page (`/#r=conference`) or a world (`/_/global/...`)
+  has no map in it and is no door this page walks. **A door never changes the room.**
 - `<map>` is a plain slug, `^[a-z0-9][a-z0-9_-]{0,63}$`, resolved to
   `/world/maps/<map>.tmj` and nowhere else. No scheme, no query, no fragment, no
   `..`, no backslash, no folder: a name with any of those is **no part**, and the
@@ -187,10 +188,9 @@ exitUrl: "part:<map>#<start zone>"
   on the map's own spawn instead would be the page guessing where an author meant
   to put a guest.
 
-`doorTarget` (`client/src/part.ts`) is the whole classifier and it is driven headless
-by `client/tools/part-test.mjs`. `door` calls it before anything moves, and the room
-reader it hands it is `roomOfExit`, so a part and a room are told apart by the pair
-of functions the page already had.
+`doorTarget` (`client/src/worky/part.ts`) is the whole classifier and it is driven
+headless by `client/tools/part-test.mjs`. `door` calls it before anything moves, and
+its answer has one kind, `part`, because a door has one move.
 
 ### What a move is
 
@@ -331,25 +331,27 @@ test is `ZoneWatch` in `client/src/zones.ts`; the world tick
 
 ### `WA.room.load(roomId)`
 
-A script asks this page to walk to another room. There is one router and it is the
-door's: `roomworld.ts` `roomOfExit` is the normalisation a map's own `exitUrl`
-already goes through, and `config.ts` `ROOM_RE` (`/^[a-z0-9._-]{1,64}$/`) is the
-allowlist. A script can not choose a URL, and the frame never resolves one.
+A script asks this page to walk to another map of the room it is in. There is one
+router and it is the door's: `worky/part.ts` `doorTarget` is the classification a
+map's own `exitUrl` already goes through, and the move is `roomworld.ts` `movePart`.
+A script can not choose a URL, and the frame never resolves one. A script can also
+not make the page leave the room: a name that is not a map of this room is a
+refusal.
 
 - The frame posts `{ k: 'rdl', room }`. The room field is bounded by
   `bounds.ts` `roomAsk`: a string, 1..`ROOM_LOAD_MAX` (256) characters, no control
   character — refused, never repaired.
 - The page's `roomapi.ts` `loadRoom` hands the text to the door unchanged. The
-  door reads it the way it reads an `exitUrl`: a fragment `r=<id>` wins,
-  otherwise the last path segment with a `.tmj`/`.json`/`.png` suffix removed. An
-  address of another host and a scheme that is not a path resolve to nothing.
-- What reaches the room flow is always a bare id matching `ROOM_RE`, never a URL.
-  `file:///etc/passwd` therefore names the room `passwd` on this host, exactly as
-  it would as an `exitUrl`; `javascript:` and an address of another host name no
-  room at all. Neither is a navigation to a URL a script wrote.
+  door reads it the way it reads a map's `exitUrl` (`doorTarget`): the map the text
+  names is a part of the room the guest is already in, and the fragment is its
+  start area. A page link, a world link and a scheme that is not a path resolve to
+  nothing, and `javascript:` names no map at all.
+- What the guest walks to is a bare part name, never a URL, and **never another
+  room**: `WA.room.load` and `WA.nav.goToRoom` are the door's `movePart`, so the
+  socket, the pairs, the role claim and the chat are the room's before and after.
 - A refused load is one line from the page's note printer (`proxNote` in
-  `roomworld.ts`) and no navigation.
-- Rate: `ROOM_LOADS_PER_SEC` (1) a second, because the move leaves the map.
+  `roomworld.ts`) and no move.
+- Rate: `ROOM_LOADS_PER_SEC` (1) a second, because the move reloads the map.
 
 ### `WA.room.setTiles(tiles, layer?)`
 
@@ -403,8 +405,8 @@ A small, honest subset of WorkAdventure's call: repaint up to
 
 The wiring is one spread in `roomworld.ts`, at the one `startScript(world.script,
 …)` sink: `...roomSink(enter, rig, proxNote)` beside `...navSink(...)` and
-`...uiSink()`. `enter` is `roomOfExit` plus the room flow's `leaveRoom` with the
-passphrase of the room being left; `rig` is read at the moment of the call off the
+`...uiSink()`. `enter` is `doorTarget` plus `movePart` (`roomworld.ts`
+`walkToPart`); `rig` is read at the moment of the call off the
 view in front, so a map that has been left answers null and paints nothing.
 
 That spread is the thing that can silently go missing — it did once, and the
@@ -863,9 +865,9 @@ line anywhere.
 
 ### What this does not do
 
-Doors between worlds are #98's third piece and are not here: `roomOfExit`, `door`
-and the teleport are untouched, and a door still changes the **room** and not
-just the map. Authoring — where an author puts a `.wam` — is #98's fifth piece,
+Doors between worlds are #98's third piece and are not here: `door` is one move
+now, and it changes the **map** under a guest and never the room. Authoring —
+where an author puts a `.wam` — is #98's fifth piece,
 and this section does not answer it; it only says where the client looks.
 
 ### Where it lives, and what pins it

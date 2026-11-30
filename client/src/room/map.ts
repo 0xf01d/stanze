@@ -65,6 +65,10 @@ export type Paint = {
 
 export type World = {
   room: string;
+  // name is the readable name the map gives itself (`mapName`), or the empty
+  // string for a map that names none. It is the map's title, not its identity:
+  // two pages compare the stem of `map`, and this word is for a person.
+  name: string;
   // map is the file that was actually loaded, resolved: the room's own map, the
   // default office of a room that ships none, or the part a door named. `room`
   // stays the room id, which is what every table keyed by a room reads; `map` is
@@ -939,8 +943,16 @@ async function pickMap(
 // moved from the editor keeps its script. The value is a path, never inline
 // code, so nothing here has to run a string a map chose.
 function scriptPropOf(map: any): string {
+  return stringPropOf(map, 'script');
+}
+
+// stringPropOf is one string property of a map, trimmed, or the empty string. It
+// is what `script` reads for the map's script and `mapName` for its readable name
+// ("Office", "Conference"): a title for a person, never an identity, which is the
+// file's stem.
+function stringPropOf(map: any, name: string): string {
   const prop = (Array.isArray(map.properties) ? map.properties : []).find(
-    (one: any) => one && one.name === 'script',
+    (one: any) => one && one.name === name,
   );
   return prop && typeof prop.value === 'string' ? prop.value.trim() : '';
 }
@@ -1335,7 +1347,6 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
   const own = partPath || mapPath(room);
   const picked = await pickMap(room, part, partPath, own, signal);
   const { map, wam, mapPathUsed } = picked;
-  const scriptRaw = scriptPropOf(map);
   const width = Math.max(1, Math.floor(Number(map.width)) || 1);
   const height = Math.max(1, Math.floor(Number(map.height)) || 1);
   const tw = Math.max(1, Math.floor(Number(map.tilewidth)) || TILE);
@@ -1386,6 +1397,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
   const nav = navGrid({ zones, blocked, width, height, tw, th });
   return {
     room,
+    name: stringPropOf(map, 'mapName'),
     map: mapPathUsed,
     widthPx: px,
     heightPx: py,
@@ -1418,7 +1430,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
     // A script the map names is loaded from beside the map, never from a path
     // that leaves the world folder: a map is public content and its script is
     // one more file of it.
-    script: scriptUrl(scriptRaw, roomBase),
+    script: scriptUrl(scriptPropOf(map), roomBase),
     anim: kit.animated.size
       ? animClock(
           [...kit.animated].map((at) => kit.cells.get(at)).filter((one) => !!one) as AnimCell[],

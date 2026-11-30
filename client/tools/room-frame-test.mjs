@@ -23,7 +23,12 @@
  *                tick;
  *   walking      a guest that walks changes nothing about either number;
  *   line         the tick sees the guest the frame carried and names it on the
- *                presence line, so the map the tick reads is the drawn one.
+ *                presence line, so the map the tick reads is the drawn one;
+ *   drawn        the frame that carried the guest put it in `view.avatars`: a
+ *                guest on this page's map is an avatar, and a guest whose frame
+ *                names another part is deleted from the list on the same frame.
+ *                The counts above pass while nothing is drawn, so this is the
+ *                check that fails when the drawing breaks.
  *
  * The map is a four by four grid of empty cells, so every pair judged is on
  * open ground, and the guest stands beside the own guest's spawn: the pair rule
@@ -469,11 +474,20 @@ globalThis.stanzePQ = {
 };
 
 // frame delivers one position frame for a peer through the real receiver, so
-// the remote table is filled by the code a page fills it with.
-function frame(id, x, y, n) {
+// the remote table is filled by the code a page fills it with. `part` rides the
+// frame only when it is set, the way `posFrame` writes it.
+function frame(id, x, y, n, part = '') {
   const one = state.peers.get(id);
-  answer = { k: 'pos', x, y, d: 0, a: 1, f: 0, n };
+  answer = { k: 'pos', x, y, d: 0, a: 1, f: 0, n, ...(part ? { p: part } : {}) };
   return positions.posOnMessage(one, { s: 'c2VhbGVk' });
+}
+
+// drawn answers whether the page has an avatar for a guest: the list
+// `syncAvatars` fills, which is the one `WorldView.draw` paints. `null` is the
+// same answer `worldHook().drawn()` gives, so a guest on this page's map is a
+// place and a guest on another part is nothing.
+function drawn(id) {
+  return roomworld.worldHook().drawn(id) !== null;
 }
 
 // settle the map: `worldEnter` waits on the room's kind, which is the world in
@@ -494,6 +508,15 @@ frames.length = 0;
 const SPAWN = { x: 64, y: 64 };
 peer(PEER, 'beta');
 frame(PEER, SPAWN.x - 8, SPAWN.y, 0);
+
+// ---- (0) the frame that carried the guest drew it
+//
+// A guest on this page's map is an avatar on the frame its frame landed, before
+// any tick and before anything is routed: the drawing is `herePoints` and not
+// the proximity. The counts below would pass with an empty avatar list, so this
+// one fails when the drawing breaks.
+syncPeers();
+check('a guest on this page map is drawn', drawn(PEER), roomworld.worldHook().here());
 
 // ---- (a) a still frame, and the tick after it
 //
@@ -561,6 +584,61 @@ frame(PEER, SPAWN.x - 8, SPAWN.y, 0);
     'the presence line names the guest the frame carried',
     line.includes('beta'),
     line.slice(0, 80),
+  );
+}
+
+// ---- (e) a guest on another part of the room is drawn nowhere
+//
+// The same peer, on a part of the room this page is not standing on: the frame
+// is legal and accepted, the guest is still in the room, and its place is a
+// pixel of a map this page can not draw it on. The avatar goes on the frame the
+// frame landed, and the rail says where the guest is instead. The guest comes
+// back with a frame that names no part, so this is also the check that a peer
+// is drawn again once its part matches.
+{
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 4, 'conference');
+  syncPeers();
+  check('a guest on another part of the room is not drawn', !drawn(PEER), {
+    here: roomworld.worldHook().here(),
+    points: roomworld.worldHook().points().length,
+  });
+  const away = roomworld.worldHook().away();
+  check(
+    'and the page says which part it is on',
+    away.length === 1 && away[0].word === 'in conference',
+    away,
+  );
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 5);
+  syncPeers();
+  check('a guest back on this page map is drawn again', drawn(PEER));
+}
+
+// ---- (f) a frame this page refuses is counted, by reason
+//
+// The counters are the observable for a guest that never appears: `recv` counts
+// only the frames that were accepted, so a pair whose frames are all refused
+// reads as a guest that stood still. `worldHook().stats().drops` is the same
+// object `positions.ts` raises, by reason, and one frame raises one reason.
+{
+  const drops = () => roomworld.worldHook().stats().drops;
+  const before = { ...drops() };
+  // A frame off the map: the place is a whole number but not on this one.
+  frame(PEER, -1, SPAWN.y, 6);
+  check(
+    'a frame off the map raises the illegal counter on the page',
+    drops().illegal === before.illegal + 1,
+    { before, after: drops() },
+  );
+  // The same counter again: a replay.
+  const again = { ...drops() };
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 5);
+  check(
+    'a frame the session already took raises the replay counter',
+    drops().replay === again.replay + 1,
+    {
+      before: again,
+      after: drops(),
+    },
   );
 }
 

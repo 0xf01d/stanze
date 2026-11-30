@@ -360,11 +360,11 @@ export type ScriptSink = {
   // the client's own alphabet. The page hands it to the door, which leaves this
   // room and joins that one; nothing is repaired into an id.
   room?: (id: string) => boolean;
-  // load is `WA.room.load`: the text of a room a script asked to walk to, held
+  // load is `WA.room.load`: the text of a map a script asked to walk to, held
   // to a length and to printable characters by this file. The page hands it to
-  // the door, which applies the same `roomOfExit` normalisation and the same
-  // `ROOM_RE` allowlist a map's `exitUrl` goes through, and answers whether it
-  // walked. Nothing here resolves a URL and nothing here remembers one.
+  // the door, which applies the same `doorTarget` classification a map's
+  // `exitUrl` goes through, and answers whether it walked. Nothing here resolves
+  // a URL and nothing here remembers one.
   load?: (text: string) => boolean;
   // tiles is `WA.room.setTiles`: one layer name and a closed list of whole
   // cells, all bounded by this file. The page paints them on the map it is
@@ -725,13 +725,13 @@ function scriptAsks(box: Box): MessageHandlers {
       if (onRoom) onRoom(id);
     },
     rdl(data) {
-      // `WA.room.load`: a room a script asked this guest to walk to. The text is
+      // `WA.room.load`: a map a script asked this guest to walk to. The text is
       // bounded here to a short printable string and nothing else is decided:
-      // the room it names is the door's rule (`roomworld.ts` roomOfExit), which
-      // applies the same normalisation and the same allowlist a map's `exitUrl`
-      // goes through. That is deliberate — a script must not be able to name a
-      // URL this page then walks to, and a second normalisation here would be a
-      // second router that could disagree with the door's.
+      // the map it names is the door's rule (`worky/part.ts` doorTarget), which
+      // applies the same classification a map's `exitUrl` goes through. That is
+      // deliberate — a script must not be able to name a URL this page then
+      // walks to, and a second normalisation here would be a second router that
+      // could disagree with the door's.
       const text = roomAsk(data['room']);
       if (!text) return;
       roomLoadsAsked.push({ room: text });

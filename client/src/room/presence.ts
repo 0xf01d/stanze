@@ -23,6 +23,7 @@ import {
   FLAG_BACK_SOON,
   FLAG_DND,
   remoteIdle,
+  remotePart,
   remoteStatus,
   statusWord,
 } from '../state/positions.js';
@@ -519,6 +520,40 @@ export function lineReads(): number {
   return lineWalked;
 }
 
+// herePart is the map this page stands on, set by the room layer on every mount
+// (`setHerePart`). Presence may not import the world, so the one word it needs
+// to tell "with me" from "on another map" is handed to it here. An empty string
+// before the first mount reads every guest as elsewhere, which is right: nothing
+// is drawn and the room is still joining.
+let herePart = '';
+
+export function setHerePart(part: string): void {
+  herePart = String(part || '');
+}
+
+// elsewhere is the other-map guests of the room, grouped by the part they named,
+// each as the name a person reads. A part is printed by its stem, which is the
+// word `acrossWord` already puts on the rail row, so the line and the row agree.
+// A guest whose frame names no part and a page with no map are left out: the
+// first stands on this map and the second can not tell.
+function elsewhere(): { part: string; names: string[] }[] {
+  const groups = new Map<string, string[]>();
+  for (const peer of state.peers.values()) {
+    // A frame with no part field stands on the map the call joined on, so it is
+    // here when this page is and there is nothing to say; a part the same as
+    // this page's is this page's. Only a named, different map is grouped.
+    const part = remotePart(peer.id);
+    if (!part || part === herePart) continue;
+    const names = groups.get(part);
+    const name = peerName(peer);
+    if (names) names.push(name);
+    else groups.set(part, [name]);
+  }
+  return [...groups.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([part, names]) => ({ part, names: names.sort() }));
+}
+
 export function paintPresence(now: number = performance.now()) {
   const room = $('presence-room') as HTMLElement | null;
   const near = $('presence-near') as HTMLElement | null;
@@ -546,6 +581,14 @@ export function paintPresence(now: number = performance.now()) {
     mine.push(peerName(peer) + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + course + ']');
     const list = talkNames(id);
     if (list.length) theirs.push(peerName(peer) + ' with ' + list.join(', '));
+  }
+  // The other maps of this room, under a heading that names each. A guest there
+  // is in the room and not on this map: it is never routed, so the line above can
+  // not name it, and the row is the only other place it could be read. The
+  // heading is the part's own word and the names are the ones a person reads.
+  const away = elsewhere();
+  for (const group of away) {
+    mine.push('in ' + group.part + ': ' + group.names.join(', '));
   }
   // The line is cut with an ellipsis rather than wrapped, so the box never grows
   // and the column below it never moves. The whole sentence stays on the title.

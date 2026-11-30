@@ -471,6 +471,35 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
   });
 }
 
+// posDrops counts the position frames this page refuses, by reason. A frame that
+// is dropped is a guest this page can not draw, and until this object existed
+// every way of losing one was silent: `worldStats.recv` counts the frames that
+// were accepted, so a pair whose frames never open looked exactly like a pair
+// that had not moved. It is one flat object of rising numbers and nothing else,
+// so the hot path pays one increment and allocates nothing.
+//
+// The reasons are disjoint and are raised at the first test that refused the
+// frame, in the order `posOnMessage` asks them:
+//
+//   held          the room has the pair at the door
+//   noKeys        the pair has no keys yet, so no frame can have been sealed
+//   open          the seal did not open with any counter this page could try
+//   malformed     it opened, and it is not a position frame with a counter
+//   illegal       it names a place outside the map
+//   replay        its counter is not news for the session the pair is on
+export const posDrops = { held: 0, noKeys: 0, open: 0, malformed: 0, illegal: 0, replay: 0 };
+
+// posDropReset clears the counters: a page that leaves a room starts counting a
+// new room's frames.
+export function posDropReset() {
+  posDrops.held = 0;
+  posDrops.noKeys = 0;
+  posDrops.open = 0;
+  posDrops.malformed = 0;
+  posDrops.illegal = 0;
+  posDrops.replay = 0;
+}
+
 // posOnMessage opens one position frame of a peer. It answers the frame for the
 // avatar layer, or null for anything that is not a legal one. A hostile page
 // can send anything, so every field is bounded before it is used.
@@ -483,23 +512,45 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
 // the room refused was handed a live map of every admitted guest walking, which
 // is the input the earshot judge reads.
 export function posOnMessage(peer: any, raw: any): PosFrame | null {
-  if (!raw || typeof raw.s !== 'string' || !reachable(peer)) return null;
-  const body = openBody(peer, raw.s);
-  if (!body || body.k !== 'pos') return null;
+  const body = posOpened(peer, raw);
+  if (!body) return null;
   const n = Number(body.n);
-  if (!Number.isSafeInteger(n) || n < 0) return null;
-  if (!posPlaceLegal(body)) return null;
-  // The channel is ordered and every frame is sealed with its own counter, so
-  // a repeat is a replay or a bug and is not news. The number is the session's
+  if (!Number.isSafeInteger(n) || n < 0) return posDrop('malformed');
+  if (!posPlaceLegal(body)) return posDrop('illegal');
+  // The channel is ordered and every frame is sealed with its own counter, so a
+  // repeat is a replay or a bug and is not news. The number is the session's
   // own: a pair that has just been seated is measured against nothing, and a
   // frame of the live pair is still measured against the last one accepted of
   // it. This is what lets a guest that rejoined move on its first frame.
-  if (!posFresh(peer, n)) return null;
+  if (!posFresh(peer, n)) return posDrop('replay');
   markSet(seqIn, peer.id, peer, n);
   const part = posPartOf(body.p);
   const frame = posReadable(body, n, part);
   posRemember(peer, frame, part);
   return frame;
+}
+
+// posDrop raises one reason and answers null, so a refusal is one line at the
+// place it happened and the caller's guard reads as the test it is.
+function posDrop(reason: keyof typeof posDrops): null {
+  posDrops[reason]++;
+  return null;
+}
+
+// posOpened is the first half of the receiver: the pair is reachable and the
+// frame opened into a position body. Every refusal here raises its own reason
+// (`posDrop`) and answers null; a body that opened and is not a position frame
+// is a frame this receiver does not know, and one that did not open is the
+// seal's.
+function posOpened(peer: any, raw: any): any {
+  if (!raw || typeof raw.s !== 'string') return posDrop('held');
+  // `reachable` is keys and the door; a pair with no keys is the one that can
+  // never have sealed a frame for this page, and it is the one a bug report
+  // asks about first.
+  if (!reachable(peer)) return posDrop(peer && peer.keys ? 'held' : 'noKeys');
+  const body = openBody(peer, raw.s);
+  if (!body) return posDrop('open');
+  return body.k === 'pos' ? body : posDrop('malformed');
 }
 
 // posPlaceLegal is the two fields a frame can not be drawn without: a place

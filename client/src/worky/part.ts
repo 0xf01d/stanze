@@ -28,12 +28,19 @@
 import { STEPS, aim, cellAt, free } from './path.js';
 import type { Nav, Point } from './path.js';
 
-// PART_PREFIX is the one spelling that means "a part of this room". WorkAdventure's
-// exitUrl names a room three ways ('conference.tmj#from-office', '/#r=conference',
-// a full address) and every one of them still means "leave this room": a part is a
-// fourth spelling and nothing else is read as one, so a map ported from there keeps
-// behaving exactly as it did.
+// PART_PREFIX is this tree's spelling of a part of the room: `part:<map>`. It is
+// read before the WorkAdventure spellings, which name the same thing another way
+// ('conference.tmj#from-office', a full address), and every one of them is read
+// here as the map it names. Nothing on this page leaves a room for another, so a
+// map ported from WorkAdventure keeps its doors and the call it is held in.
 const PART_PREFIX = 'part:';
+
+// MAP_IN_LINK is the last path segment of a WorkAdventure exitUrl that names a
+// map: a stem, a map suffix and nothing else. The start area of the door is the
+// fragment, and it is read apart from the segment, so neither pattern has to be
+// nested. A link that names a page ('/rooms') or a world ('/_/global/...') has no
+// map in it and is no door.
+const MAP_IN_LINK = /([A-Za-z0-9_-]{1,64})\.(?:tmj|json)$/i;
 
 // PART_RE is the shape of a part name: a plain slug, no scheme, no query, no
 // fragment, no dot and no slash that could climb, and nothing that is not a map of
@@ -78,24 +85,25 @@ export function mapStem(path: unknown): string {
 }
 
 // DoorTarget is what an exitUrl names, decided before anything moves: a part of
-// this room, a room to leave for, or nothing this page can walk to. `why` is the
-// sentence a door with nothing to do hands to the note printer, and it is empty
-// for the two kinds that do move a guest.
+// this room, or nothing this page can walk to. `why` is the sentence a door with
+// nothing to do hands to the note printer, and it is empty for the kind that does
+// move a guest.
 export type DoorTarget =
-  | { kind: 'part'; part: string; start: string }
-  | { kind: 'room'; room: string }
-  | { kind: 'none'; why: string };
+  { kind: 'part'; part: string; start: string } | { kind: 'none'; why: string };
 
-// doorTarget classifies one exitUrl. `roomOf` is the room reader the door already
-// had (`roomOfExit`), handed in rather than imported so this file stays free of
-// `location` and can be driven headless; it answers a room id or null.
+// doorTarget classifies one exitUrl. There is one kind of destination and it is a
+// part: the map this room holds the guest on, never another room.
 //
-// The part spelling is `part:<name>` with an optional `#<start zone>`, which is the
-// shape of a map door ('office.tmj#from-conference') with the one word that says
-// the map is inside the room. A part door whose fragment is not a zone id is
-// refused whole: landing on the map's own spawn instead would be this page
-// guessing where an author meant to put a guest.
-export function doorTarget(exit: unknown, roomOf: (exit: string) => string | null): DoorTarget {
+// Two spellings name a part. `part:<name>` with an optional `#<start zone>` is the
+// one this tree writes, and the WorkAdventure spelling of a map beside this one
+// ('conference.tmj#from-office') is read as the map it names: the stem is the
+// part, the fragment is the start area. A link that names a page, a world or
+// another host has no map in it and is no part.
+//
+// A door whose fragment is not a zone id is refused whole: landing on the map's
+// own spawn instead would be this page guessing where an author meant to put a
+// guest.
+export function doorTarget(exit: unknown): DoorTarget {
   const raw = typeof exit === 'string' ? exit : '';
   const text = raw.trim();
   if (!text) return { kind: 'none', why: 'names nothing' };
@@ -112,9 +120,35 @@ export function doorTarget(exit: unknown, roomOf: (exit: string) => string | nul
     }
     return { kind: 'part', part, start };
   }
-  const room = roomOf(text);
-  if (room) return { kind: 'room', room };
-  return { kind: 'none', why: 'names a room this page cannot walk to: ' + text };
+  // A WorkAdventure link to a map: the last segment, whose stem is the part. A
+  // same-host absolute address is the same parser, because the map is the tail of
+  // it whatever host names it, and a map is a file of this tree either way.
+  const path = linkPath(text);
+  const hash = path.indexOf('#');
+  const found = MAP_IN_LINK.exec(hash < 0 ? path : path.slice(0, hash));
+  if (!found) return { kind: 'none', why: 'names no map this room holds: ' + text };
+  const part = partName(found[1].toLowerCase());
+  if (!part) return { kind: 'none', why: 'names no map this room holds: ' + text };
+  const start = hash < 0 ? '' : path.slice(hash + 1);
+  if (start && !START_RE.test(start)) {
+    return { kind: 'none', why: 'a map door names a start zone or nothing: ' + text };
+  }
+  return { kind: 'part', part, start };
+}
+
+// linkPath is the path and fragment of a door's spelling, without a query: a
+// full address contributes its path and hash, and a relative one is read as it
+// stands. A scheme the page can not resolve is left as its own text, which then
+// matches no map.
+function linkPath(text: string): string {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:|^\/\//.test(text)) return text;
+  try {
+    const url = new URL(text, 'https://link.invalid/');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.pathname + url.hash;
+  } catch {
+    return '';
+  }
 }
 
 // partStep is whether a door may move this guest onto the part it names, and the

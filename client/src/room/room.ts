@@ -43,7 +43,7 @@ import { asrStop, omniStop } from '../audio/asr.js';
 import { canary } from '../p2p/audit.js';
 import { roomW } from '../p2p/gate.js';
 import { applyImmersive } from '../ui/phone.js';
-import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
+import { worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
 import { clearChat, chatRestore } from '../ui/chat.js';
 
@@ -342,22 +342,6 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     throw err;
   }
 }
-
-// leaveFor is what a door calls. It leaves this room with no message and then
-// joins the room the door named, with the passphrase of the room it left. The
-// second join runs after leave finishes, so it never meets the guard that stops
-// a double submit.
-function leaveFor(room: string, pass: string) {
-  if (state.leaving) return;
-  const was = state.name;
-  leave('');
-  if (was) $('name').value = was;
-  // The map of the room being entered says where it lands a guest; nothing
-  // about the room being left travels with the guest.
-  enterRoom(room, pass || '');
-}
-
-setWorldLeave(leaveFor);
 
 export function leave(message) {
   const was = state.room;

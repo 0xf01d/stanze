@@ -14,8 +14,8 @@ and the one `HANDLERS` table at `:341`.
 
 | member | verdict | where it stands today |
 |---|---|---|
-| `WA.nav.openTab(url)` | **absent** | no `nav` key under `static/script-host.js:407`; no page-side module. The nearest thing a map has is a zone's `exitUrl`, which moves the guest to another *room*, never out of this origin (`client/src/roomworld.ts:448` `roomOfExit`, `:492` `door`) |
-| `WA.nav.goToRoom(room)` | **absent as a script call; the mechanism exists** | `client/src/roomworld.ts:492` `door()` already leaves this room and joins the one a zone names, and `client/src/room.ts:200` `leaveFor` carries the passphrase across. What is missing is a way for a script to name a room instead of a zone doing it |
+| `WA.nav.openTab(url)` | **absent** | no `nav` key under `static/script-host.js:407`; no page-side module. The nearest thing a map has is a zone's `exitUrl`, which moves the guest to another *map of the room* and never the room (`client/src/room/roomworld.ts` `door`), and never out of this origin |
+| `WA.nav.goToRoom(room)` | **present, as the door's own move** | a script's id goes to `client/src/worky/navapi.ts` `goToRoom`, bounded by `ROOM_RE`, and on to `client/src/room/roomworld.ts` `walkToPart`: the map it names is a part of the room the guest is already in, moved by `movePart`. It never leaves the room, and a name that is not a map of this room is refused |
 | `WA.nav.openCoWebSite` / `closeCoWebSite` / `getCoWebSites` | **absent, and refused** | there is no co-website and there will be none: the policy names one frame and it is this origin's (`main.go:658` `frame-src 'self'`), and the only frame the page makes is the script bridge itself (`client/src/scripthost.ts:308`) |
 | `WA.nav.goToPage`, `goToLogin` | **absent, out of scope** | `goToPage` unloads this page for a URL a map chose; `goToLogin` needs an identity provider, which #39 declined. Neither is in this issue's scope and neither is taken |
 
@@ -143,8 +143,10 @@ lookup per map load.
    makes**. A script's request arms a visible invitation; it never opens a tab
    by itself and never on load, so a map can not pop a window, or report that a
    guest arrived, without that guest choosing it.
-2. `WA.nav.goToRoom(room)`: the room id is matched against `config.ts` `ROOM_RE`
-   and never repaired, and it goes through the same leave-and-join a door uses.
+2. `WA.nav.goToRoom(room)`: the id is matched against `config.ts` `ROOM_RE`
+   and never repaired, and it goes through the same door a map's `exitUrl` uses:
+   the map it names is a part of the room the guest is already in, and the room
+   is never left.
 3. `WA.controls.disablePlayerControls` / `restorePlayerControls`, capped, with
    the banner above.
 

@@ -344,13 +344,14 @@ function zoneOn(side) {
 }
 
 // roomLoad is `WA.room.load(roomId)`. It bounds the text a script wrote and
-// posts it as `rdl`; the room it names is the page's decision, and the page
-// makes it with the same rule a map's exitUrl goes through (`roomworld.ts`
-// roomOfExit, then `config.ts` ROOM_RE). This frame never resolves a path, never
-// builds a URL and never names a room, because a script that could pick the URL
-// the page walks to would be a script that routes a guest anywhere. A value that
-// is not a string, or one carrying a control character, is refused here so the
-// script's own bad call reads as its own bad call.
+// posts it as `rdl`; the map it names is the page's decision, and the page
+// makes it with the same rule a map's exitUrl goes through (`worky/part.ts`
+// doorTarget): a map of the room the guest is already in, never another room.
+// This frame never resolves a path, never builds a URL and never names a room,
+// because a script that could pick the URL the page walks to would be a script
+// that routes a guest anywhere. A value that is not a string, or one carrying a
+// control character, is refused here so the script's own bad call reads as its
+// own bad call.
 function roomLoad(room) {
   if (typeof room !== 'string') return;
   const text = room.length > ROOM_LOAD_MAX ? '' : room;
