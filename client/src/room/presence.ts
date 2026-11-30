@@ -355,6 +355,14 @@ export function reachesVoice(peerId: string): boolean {
 // The axis that moved is the voice, so only the microphone is touched: a guest
 // that steps onto a stage is heard on that tick, and one that steps off stops,
 // with no renegotiation and no new transceiver.
+//
+// The reach is the page's own half of a talk and may only open a pair the route
+// leaves closed. A pair whose route is open is the route's to write, and the
+// reach leaves it alone: `setRouted` is what puts the voice on such a pair, and
+// it runs on every edge the route has. The old code wrote a live track on it,
+// because `undefined` is the current microphone and `attach` accepts it on an
+// open route. So a page that stepped off a stage put a microphone back on a guest
+// it had left, and the reach and the route could not be told apart.
 export function setVoiceReach(ids: string[]): void {
   const next = new Set(ids);
   const touched: string[] = [];
@@ -370,7 +378,11 @@ export function setVoiceReach(ids: string[]): void {
   }
   for (const id of touched) {
     const peer = state.peers.get(id);
-    if (peer) attach(peer, 'audio', next.has(id) || (isRouted(id) && !hearsOnly(id)) ? undefined : null);
+    // A pair the route holds open already has its answer, and the route is what
+    // writes it. The reach writes the pair the route leaves closed, and it takes
+    // its own microphone back when the guest leaves the reach.
+    if (!peer || (isRouted(id) && !hearsOnly(id))) continue;
+    attach(peer, 'audio', next.has(id) ? undefined : null);
   }
 }
 
