@@ -134,6 +134,7 @@ function replaceScreenTrack(track) {
 // also press the stop switch. One handler runs one stopShare, and stopShare
 // takes it off before it stops the tracks, so the second path finds nothing.
 let shareEnded: (() => void) | null = null;
+let capturePending = false;
 
 function releaseShareEnded(video) {
   if (!shareEnded || !video) return;
@@ -142,6 +143,7 @@ function releaseShareEnded(video) {
 }
 
 export async function startShare() {
+  if (capturePending || state.screen) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
     say('screen sharing is not supported by this browser');
     return;
@@ -150,12 +152,20 @@ export async function startShare() {
     say('this browser cannot seal media frames, so screen sharing stays off');
     return;
   }
+  const worker = state.worker;
   let display;
+  capturePending = true;
   try {
     display = await navigator.mediaDevices.getDisplayMedia({ video: shareVideo(), audio: true });
   } catch (err) {
     if (err && (err as Error).name === 'NotAllowedError') return;
     say('screen sharing failed');
+    return;
+  } finally {
+    capturePending = false;
+  }
+  if (state.worker !== worker || state.leaving || state.deaf) {
+    stopTracks(display);
     return;
   }
   state.screen = display;

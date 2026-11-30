@@ -370,7 +370,7 @@ export function setVoiceReach(ids: string[]): void {
   }
   for (const id of touched) {
     const peer = state.peers.get(id);
-    if (peer) attach(peer, 'audio', next.has(id) ? undefined : null);
+    if (peer) attach(peer, 'audio', next.has(id) || (isRouted(id) && !hearsOnly(id)) ? undefined : null);
   }
 }
 

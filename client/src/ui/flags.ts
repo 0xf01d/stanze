@@ -21,6 +21,7 @@ import { isAdmin } from '../state/util.js';
 import { statusLive } from '../state/status.js';
 import { ownTile, layoutStage } from '../video/tiles.js';
 import { applyFlags } from '../state/volume.js';
+import { handFloor, paintFloor } from './floor.js';
 
 // sendState tells the room that the microphone, the camera, the hand or the
 // share changed. Every guest gets its own sealed copy, and the own tile is
@@ -82,14 +83,16 @@ export function handPlace(id) {
 // hand that the room answers next. An admin gets a button on every row that
 // takes that hand down.
 export function paintHandQueue() {
+  const rows = handRows();
+  handFloor.sync(rows);
   const panel = document.getElementById('hand-queue');
   const list = document.getElementById('hand-queue-list');
   if (!panel || !list) return;
-  const rows = handRows();
   panel.hidden = rows.length === 0;
   list.replaceChildren();
   for (const row of rows) {
     const li = document.createElement('li');
+    li.dataset['peer'] = row.id;
     li.className = 'hq-row';
     const name = document.createElement('span');
     name.className = 'hq-name';
@@ -106,6 +109,7 @@ export function paintHandQueue() {
     }
     list.appendChild(li);
   }
+  paintFloor();
 }
 
 // askLower asks one guest to take its own hand down. The request travels

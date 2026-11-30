@@ -82,7 +82,7 @@ function attach(page, errors) {
     // own counter and the store behind it. The store is the module's, reached
     // through the page's database, so this is the path a real guess writes on.
     const written = await page.evaluate(async (id) => {
-      const open = indexedDB.open('stanze-identity', 4);
+      const open = indexedDB.open('stanze-identity');
       const db = await new Promise((resolve, reject) => {
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
@@ -120,7 +120,7 @@ function attach(page, errors) {
 
     // A proof clears it: the store is dropped, so the next load starts at zero.
     await page.evaluate(async (id) => {
-      const open = indexedDB.open('stanze-identity', 4);
+      const open = indexedDB.open('stanze-identity');
       const db = await new Promise((resolve, reject) => {
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);

@@ -15,7 +15,8 @@ import { send } from '../ui/menu.js';
 import { paintVolume, storedVolume } from '../state/volume.js';
 import { disableMic, preparePeer } from '../audio/devices.js';
 import { sealedSendState } from '../ui/flags.js';
-import { setHand } from '../ui/flags.js';
+import { paintHandQueue, setHand } from '../ui/flags.js';
+import { handFloor } from '../ui/floor.js';
 import { connectPeer, ensurePeer, onCandidate, onDescription } from './peers.js';
 import { chatHeard } from '../ui/chat.js';
 import { sideOnFrame } from '../ui/whisper.js';
@@ -276,6 +277,8 @@ export function sealedRestart(peer, resend) {
   }
   wipeKeys(peer);
   peer.pub = null;
+  peer.sentId = false;
+  peer.sentBundle = null;
   peer.transcript = null;
   peer.sas = '';
   peer.confirmed = false;
@@ -530,8 +533,9 @@ function sealedPair(peer) {
 // answer means the pair is gone or the key cannot sign, and the peer has already
 // heard why while it is still there.
 async function sealedSigned(peer, out) {
+  const generation = peer.gen;
   const sig = await state.idKey.sign(out.transcript);
-  if (!state.peers.has(peer.id) || state.leaving) return '';
+  if (state.peers.get(peer.id) !== peer || peer.gen !== generation || state.leaving) return '';
   if (!sig) {
     sealedRefuse(peer, 'could not sign the handshake');
     return '';
@@ -1220,6 +1224,9 @@ function sealedAppDoor(peer, obj) {
 // itself, its hand or its microphone. Neither is room content and neither moves
 // anything on the wire: the role list decides who may ask.
 function sealedAppHost(peer, obj) {
+  if (obj.k === 'floor' && typeof obj.to === 'string' && handFloor.receive(peer.id, obj.to)) {
+    paintHandQueue();
+  }
   // Only an admin may ask, and only the guest that owns the hand lowers it.
   if (obj.k === 'lower' && isAdmin(peer.id) && state.hand) setHand(false);
   // The host asked for a mute. It is a request to this page; no page can reach

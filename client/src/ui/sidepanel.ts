@@ -212,7 +212,10 @@ function pagePaint(): void {
     node.hidden = tab !== front;
     nodes.push(node);
   }
-  body.replaceChildren(...nodes);
+  for (const child of Array.from(body.children)) {
+    if (!nodes.some((node) => node === child)) body.removeChild(child);
+  }
+  for (const node of nodes) if (node.parentNode !== body) body.appendChild(node);
   for (const tab of pages) {
     const on = tab === front;
     if (tab.button) {

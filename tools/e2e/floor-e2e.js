@@ -120,7 +120,7 @@ async function panel(page) {
     check('a new room made from the lobby carries its maker fingerprint', /[a-z0-9-]/.test(made) && made.split('-').length >= 2, made);
     const bob = await guest(browser, 'bob', false, made);
     guests.push(alice, bob);
-    const admin = await alice.page.evaluate(() => window.e2eApp.state.admins.size >= 1 && [...window.e2eApp.state.admins].includes(window.e2eApp.state.self));
+    const admin = await until(alice.page, () => window.e2eApp.state.admins.has(window.e2eApp.state.self), null, TIMEOUT, 'maker admin').catch(() => false);
     check('the guest that made the room is its admin', admin === true, admin);
     await until(
       bob.page,

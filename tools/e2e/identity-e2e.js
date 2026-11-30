@@ -102,7 +102,7 @@ function attach(page, errors) {
 
     const first = await page.evaluate(() => {
       const id = window.e2eApp.identity();
-      return { ...id, word: window.e2eApp.deviceWord ? window.e2eApp.deviceWord() : '', note: id.note };
+      return { ...id, word: id.word, note: id.note };
     });
     check('the page holds an identity', !!first && !!first.fp, first && first.fp);
     check(
@@ -210,7 +210,7 @@ function attach(page, errors) {
       });
       await new Promise((resolve, reject) => {
         const tx = db.transaction('pins', 'readwrite');
-        tx.objectStore('pins').put({ label: 'self-check', fp, first: Date.now(), last: Date.now() }, 'self-check');
+        tx.objectStore('pins').put({ room: 'identity-test', label: 'self-check', fp, first: Date.now(), last: Date.now() }, '13:identity-test' + fp);
         tx.oncomplete = resolve;
         tx.onerror = () => reject(tx.error);
       });
@@ -226,7 +226,7 @@ function attach(page, errors) {
       const id = window.e2eApp.identity();
       return {
         ...id,
-        word: window.e2eApp.deviceWord ? window.e2eApp.deviceWord() : '',
+        word: id.word,
         literal: document.getElementById('sealed-note').textContent,
       };
     });

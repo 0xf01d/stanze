@@ -74,12 +74,16 @@ async function join(browser, viewport, room, who) {
     if (m.type() !== 'error' || /Failed to load resource/.test(m.text())) return;
     errors.push('console: ' + m.text());
   });
-  await page.goto(BASE + '/#r=' + room, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(BASE + '/' + (room ? '#r=' + encodeURIComponent(room) : ''), { waitUntil: 'load', timeout: 60000 });
   await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm').catch(() => {});
+  if (!room) {
+    await until(page, () => !!window.e2eApp.identity()?.fp, null, 30000, 'maker identity');
+    await page.click('#newid-btn');
+  }
   await page.fill('#name', who);
   await page.click('#enter-btn', { timeout: 20000 });
   await until(page, () => window.e2eApp && window.e2eApp.state.self && !document.getElementById('stage').hidden, null, 30000, who + ' joins');
-  return { ctx, page, errors };
+  return { ctx, page, errors, room: await page.evaluate(() => window.e2eApp.state.room) };
 }
 
 (async () => {
@@ -95,10 +99,10 @@ async function join(browser, viewport, room, who) {
       '--enable-features=RTCRtpScriptTransform',
     ],
   });
-  const room = 'hand' + Math.random().toString(32).slice(2, 10);
+
   try {
-    const a = await join(browser, { width: 1280, height: 820 }, room, 'ana');
-    const b = await join(browser, { width: 390, height: 844 }, room, 'bia');
+    const a = await join(browser, { width: 1280, height: 820 }, '', 'ana');
+    const b = await join(browser, { width: 390, height: 844 }, a.room, 'bia');
     try {
       await until(a.page, () => window.e2eApp.state.peers.size === 1, null, 20000, 'A sees B');
       await until(b.page, () => window.e2eApp.state.peers.size === 1, null, 20000, 'B sees A');

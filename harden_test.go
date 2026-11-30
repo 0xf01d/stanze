@@ -261,21 +261,19 @@ func TestLeavingPeerLeavesTheRoomsTokens(t *testing.T) {
 	srv := newRoomServer()
 	spender := joinRoom(t, srv, "shared-room", "spender")
 	guest := joinRoom(t, srv, "shared-room", "guest")
-	size := 64
-	for srv.spend(spender, size) {
-		// Drain the room's allowance, as a flood would.
+	if !srv.spend(spender, 64) {
+		t.Fatal("the first frame was refused")
 	}
-	if srv.spend(spender, size) {
-		t.Fatal("the room bucket never emptied")
-	}
+	bucket := srv.budgets["room:shared-room"]
+	tokens := bucket.tokens
 
 	if room := srv.hub.leave(guest); room == nil {
 		t.Fatal("leave did not return the room")
 	} else {
 		srv.forget(guest, false)
 	}
-	if srv.spend(spender, size) {
-		t.Fatal("a guest leaving refilled the room's tokens")
+	if got := srv.budgets["room:shared-room"]; got != bucket || got.tokens != tokens {
+		t.Fatal("a guest leaving changed the room's budget")
 	}
 	if len(srv.budgets) != 1 {
 		t.Fatalf("budgets = %d entries, want only the room's", len(srv.budgets))

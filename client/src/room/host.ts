@@ -12,7 +12,7 @@ import { setPeerNoise } from '../audio/audio.js';
 import { paintHandQueue } from '../ui/flags.js';
 import { sendState } from '../ui/flags.js';
 import { playSfx } from '../state/sfx.js';
-import { handFloor, paintFloor } from '../ui/floor.js';
+import { handFloor } from '../ui/floor.js';
 import { updatePinCount } from '../state/identity.js';
 import { banOf, banPeer, unbanPeer } from '../p2p/bans.js';
 import { sideOn, sideOpen } from '../ui/whisper.js';
@@ -26,7 +26,7 @@ import {
   sealedKick,
   sealedMute,
 } from '../p2p/gate.js';
-import { toSealed } from '../state/sealed.js';
+import { forEachReachable, sealedSend, toSealed } from '../state/sealed.js';
 
 // ---------------------------------------------------------------- host control
 // hostMenu returns the menu element of one member. A tile holds its own menu,
@@ -91,7 +91,9 @@ export function wireDots(host) {
       const ahead = handFloor.head();
       if (peer && ahead && ahead === String(peer.id)) {
         add(`give the floor to ${peer.name || 'this guest'}`, () => {
-          if (handFloor.grant(state.self, peer.id)) repaintFloor();
+          if (!handFloor.grant(state.self, peer.id)) return;
+          forEachReachable(state.peers, (guest) => sealedSend(guest, { k: 'floor', to: peer.id }));
+          paintHandQueue();
         });
       }
       add('give admin', () => {
@@ -206,7 +208,7 @@ export function paintWaiting() {
   const self = up.host.ownTile();
   if (self) applyFlags(self, state.mic, state.cam, isAdmin(state.self));
   updateCount();
-  repaintFloor();
+  paintHandQueue();
 }
 
 // admitPeer runs when a guest is inside now and hands it the media that was
@@ -267,22 +269,6 @@ export function closeMenus() {
   openMenus.clear();
 }
 
-// repaintFloor derives the queue from the hand bits the page already holds and
-// paints it. Every visitor keeps its own hand bit, so the list is rebuilt and
-// never appended to: a hand that went down leaves, and the order of the rest is
-// the room's, not this repaint's.
-function repaintFloor() {
-  const rows = [];
-  for (const peer of state.peers.values()) {
-    if (peer.hand) rows.push({ id: String(peer.id), name: peer.name || '', ts: peer.handTs || 0 });
-  }
-  if (state.hand)
-    rows.push({ id: String(state.self), name: state.name || 'you', ts: state.handTs || 0 });
-  handFloor.sync(rows);
-  paintHandQueue();
-  paintFloor();
-}
-
 // markAdmins redraws the host chip on every tile and the page level admin flag,
 // and repaints the hand queue.
 export function markAdmins() {
@@ -297,7 +283,7 @@ export function markAdmins() {
   }
   const self = up.host.ownTile();
   applyFlags(self, state.mic, state.cam, mine);
-  repaintFloor();
+  paintHandQueue();
   // The role is half of who sees the present list, and it can arrive after the
   // room has drawn itself: the panel follows the same answer as the chips.
   paintVisitors();

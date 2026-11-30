@@ -98,6 +98,10 @@ function node(tag) {
       if (kid) kid.parentNode = this;
       return kid;
     },
+    removeChild(kid) {
+      this.children.splice(this.children.indexOf(kid), 1);
+      kid.parentNode = null;
+    },
     replaceChildren(...kids) {
       for (const kid of this.children) kid.parentNode = null;
       this.children = kids;
