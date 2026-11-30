@@ -70,6 +70,10 @@ const SUITES = [
   ['world', 'world-e2e.js', 'the world contract, case by case'],
   ['maps', 'map-e2e.js', 'the map behaviours a ported map relies on'],
   ['door', 'door-e2e.js', 'a door carries a guest'],
+  ['follow', 'follow-e2e.js', 'a tap follows a guest, and a second tap lets them go'],
+  ['megaphone', 'megaphone-e2e.js', 'the podium is a place: the room hears the stage'],
+  ['floor', 'floor-e2e.js', 'the host gives a raised hand the floor'],
+  ['callroom', 'callroom-e2e.js', 'a call room is a grid, and a mid-call guest appears'],
   ['omni', 'omni-e2e.js', 'multilingual transcription through the fake microphone'],
 ];
 
@@ -77,7 +81,7 @@ const SUITES = [
 // and which suiteCoverage must still see: a helper, a shared expectation, or a
 // screenshot tool. Naming them here is what lets a new `*-e2e.js` on disk fail
 // the run instead of being silently unrun.
-const NOT_A_SUITE = new Set(['run-all.js', 'expected-404.js', 'shots.js', 'wsjoin.py']);
+const NOT_A_SUITE = new Set(['run-all.js', 'expected-404.js', 'browser-kit.js', 'shots.js', 'wsjoin.py']);
 
 const OUT = process.env.OUTDIR || '';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT || 900) * 1000;

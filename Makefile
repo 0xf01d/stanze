@@ -17,7 +17,7 @@ ROOMSBASE ?= http://127.0.0.1:8095
 
 .PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check vuln check clean \
 	e2e smoke budget identity join tabmute water browser mixed-browser quartet relay-quartet relay-nodev join-race \
-	presence-box pos-rate screen hand deafen freeze-late mobile whisper sealed pq-mesh pq-file gate wam world maps door omni e2e-all
+	presence-box pos-rate screen hand deafen freeze-late mobile whisper sealed pq-mesh pq-file gate wam world maps door follow megaphone floor callroom omni e2e-all
 
 # CHROME overrides the browser an e2e launches; PW is the playwright-core directory.
 CHROME ?=
@@ -114,7 +114,9 @@ format:
 # `make e2e-all` runs the whole folder one after another and does not stop at
 # the first red: `tools/e2e/run-all.js` prints a SUITE / RESULT / TIME line per
 # suite and a summary, and exits nonzero if any failed. A subset by name is
-# `node tools/e2e/run-all.js whisper world`, or `make whisper world`.
+# `node tools/e2e/run-all.js whisper world`; the single-suite targets below are
+# one make invocation each (two in one invocation would disagree about which
+# suite the shared body runs).
 
 E2E := PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) \
 	WORLD_ROOM=$(WORLD_ROOM) CHROME=$(CHROME)
@@ -237,6 +239,25 @@ maps: e2e
 # A door carries a guest to another room and lands them on its start area.
 door: E2E_SUITES = door
 door: e2e
+
+# A tap on a guest follows them; a second tap lets go; a guest on another part is
+# not followed (#18).
+follow: E2E_SUITES = follow
+follow: e2e
+
+# The podium is a place: a guest on a map's speaker zone is heard by the room,
+# the seats hear it at any distance, and a silent area wins over it.
+megaphone: E2E_SUITES = megaphone
+megaphone: e2e
+
+# The host gives a raised hand the floor; every page reads the same holder, and
+# the hand coming down frees it.
+floor: E2E_SUITES = floor
+floor: e2e
+
+# A room opened as a call: the grid and no map, and a guest who joins mid-call.
+callroom: E2E_SUITES = callroom
+callroom: e2e
 
 # Transcription through the fake microphone. Needs static/omni, which this tree
 # does not ship: without the model the suite is red, and says so.
