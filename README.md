@@ -267,8 +267,8 @@ Every flag has an environment variable of the same name; flags win.
 | `-max-peers` | `MAX_PEERS` | `8` | peers per room (2..32) |
 | `-max-rooms` | `MAX_ROOMS` | `200` | rooms alive at the same time; the live sockets together are capped at `MAX_ROOMS × MAX_PEERS` |
 | `-max-msg-bytes` | `MAX_MSG_BYTES` | `262144` | largest accepted WebSocket message |
-| `-behind-proxy` | `BEHIND_PROXY` | off | trust `X-Forwarded-For` for per-IP limits |
-| `-allowed-origin` | `ALLOWED_ORIGIN` | same host | extra allowed WebSocket `Origin` |
+| `-behind-proxy` | `BEHIND_PROXY` | off | a TLS proxy fronts this server; requires `-allowed-origin` |
+| `-allowed-origin` | `ALLOWED_ORIGIN` | same host | the deployment's own WebSocket `Origin`, e.g. `https://stanze.example`; requires `-behind-proxy` |
 | `-static-dir` | `STATIC_DIR` | empty | serve the client from disk while developing |
 | `-vosk-dir` | `VOSK_DIR` | empty | Vosk files and `model-<lang>.tar.gz` models |
 | `-omni-dir` | `OMNI_DIR` | empty | sherpa-onnx bundle and the multilingual model |
@@ -295,8 +295,10 @@ server {
 }
 ```
 
-Add `-behind-proxy` only when the proxy is the sole way in, otherwise the header
-is spoofable and the per-IP limits are meaningless.
+Run it with `-behind-proxy -allowed-origin https://stanze.example.com` only when
+the proxy is the sole way in. The two refuse to start apart, and an `Origin`
+that is not one `scheme://host[:port]` is refused at start, so a typo is a
+sentence and not a socket that refuses every page.
 
 Firewall: TCP `8095` from the proxy only, plus UDP `3478` and the relay range
 `49200-49300` when TURN is enabled (and the TCP relay port if set). One UDP port

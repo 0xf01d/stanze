@@ -163,20 +163,55 @@ func newServer(cfg *Config, hub *Hub, log *slog.Logger) *server {
 // handleWSHandler is the websocket route as an http.Handler.
 func (s *server) handleWSHandler() http.Handler { return http.HandlerFunc(s.handleWS) }
 
+// checkOrigin is the websocket upgrade's Origin check: the one defence a
+// browser's socket has against another site opening it on the guest's behalf.
+//
+// An empty Origin is allowed. It is not a browser: every browser sends one on
+// a websocket, and the tools and bin/selftest in this tree send none. The CSRF
+// surface this check exists for is a page, and a page always names itself.
+//
+// A named Origin must be this Host (the listener's own, or the one the proxy
+// passes through) or, when one is configured, the deployment's own
+// -allowed-origin. The comparison is host and port and case-insensitive:
+// https://x:8443 is a different origin from https://x, and a `null` or another
+// scheme is not an origin a page has at all. A path on the header is refused:
+// a browser sends none, so one is a tool that is not this page. A trailing
+// slash is the one spelling that is not refused, because a presence check is
+// still a good origin and refusing it turns a broken URL into "cannot
+// connect"; -allowed-origin, which is compared whole, still refuses it, as
+// config.validate does for the flag itself. config.validate has already
+// refused an allowed origin that is not scheme://host[:port], so two spellings
+// of one origin cannot both be accepted here.
 func (s *server) checkOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
-		// Non-browser clients (tests, tooling) send no Origin.
+		// Non-browser clients (tests, tooling, bin/selftest) send no Origin.
+		return true
+	}
+	if strings.EqualFold(origin, s.cfg.AllowedOrigin) && s.cfg.AllowedOrigin != "" {
 		return true
 	}
 	u, err := url.Parse(origin)
 	if err != nil {
 		return false
 	}
-	if strings.EqualFold(u.Host, r.Host) {
-		return true
+	// A named Origin is a page, and a page is http or https: a `null` Origin
+	// (a sandboxed frame, a data: document) parses with no host and must not
+	// pass by matching an empty one. A browser sends scheme, host and port and
+	// nothing else, so a path is not an Origin a page has.
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
 	}
-	return s.cfg.AllowedOrigin != "" && strings.EqualFold(origin, s.cfg.AllowedOrigin)
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return false
+	}
+	// The browser spells the origin without a default port (https on 443, http
+	// on 80); Go keeps the Host's port. Comparing the same origin is not a new
+	// allowance: only a port the scheme means by itself is dropped.
+	if port := u.Port(); (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		u.Host = u.Hostname()
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 // clientAddr is the key of the per address limits. Behind the proxy the right

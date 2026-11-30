@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -119,11 +120,11 @@ func loadConfig(args []string) (*Config, error) {
 	fs.IntVar(&cfg.MaxPeers, "max-peers", envInt("MAX_PEERS", 8), "maximum peers in one room")
 	fs.IntVar(&cfg.MaxRooms, "max-rooms", envInt("MAX_ROOMS", 200), "maximum simultaneously existing rooms")
 	fs.Int64Var(&cfg.MaxMsgBytes, "max-msg-bytes", int64(envInt("MAX_MSG_BYTES", 256*1024)), "maximum websocket message size in bytes")
-	fs.BoolVar(&cfg.BehindProxy, "behind-proxy", envStr("BEHIND_PROXY", "") != "", "trust X-Forwarded-For for rate limiting (only behind a proxy you control)")
+	fs.BoolVar(&cfg.BehindProxy, "behind-proxy", envStr("BEHIND_PROXY", "") != "", "a TLS proxy fronts this server: -allowed-origin is required, and X-Forwarded-For is believed only from the proxy's own address")
 	fs.StringVar(&cfg.StaticDir, "static-dir", envStr("STATIC_DIR", ""), "serve the web client from this directory instead of the embedded copy")
 	fs.StringVar(&cfg.VoskDir, "vosk-dir", envStr("VOSK_DIR", ""), "directory with vosk.js and model.tar.gz for the optional in-browser transcription (empty: the feature is not offered)")
 	fs.StringVar(&cfg.OmniDir, "omni-dir", envStr("OMNI_DIR", ""), "directory with the sherpa-onnx wasm bundle and the Omnilingual ASR model for the optional multilingual transcription (empty: the feature is not offered)")
-	fs.StringVar(&cfg.AllowedOrigin, "allowed-origin", envStr("ALLOWED_ORIGIN", ""), "extra allowed websocket Origin (default: same host only)")
+	fs.StringVar(&cfg.AllowedOrigin, "allowed-origin", envStr("ALLOWED_ORIGIN", ""), "the browser Origin this deployment is served on, e.g. https://stanze.example (required with -behind-proxy; without it, same host only)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -176,6 +177,9 @@ func (c *Config) validate() error {
 		c.requireRelayRange,
 		c.requireRelayListenPorts,
 		c.requireCredentialTTL,
+		c.requireServeOrigin,
+		c.requireAllowedOrigin,
+		c.requireProxyOrigin,
 	} {
 		if err := check(); err != nil {
 			return err
@@ -266,6 +270,66 @@ func (c *Config) requireCredentialTTL() error {
 	}
 	if c.TurnTTL > time.Hour {
 		return fmt.Errorf("-turn-ttl above an hour makes the relay a lasting credential, refusing %s", c.TurnTTL)
+	}
+	return nil
+}
+
+// requireServeOrigin refuses a -allowed-origin that is not one origin. The
+// browser sends scheme, host and port and nothing else, and the check compares
+// the whole string, so a path, a query or a trailing slash would refuse every
+// real page while reading like it allowed one. The scheme is http or https
+// because a browser's Origin is the page's scheme, never wss.
+func (c *Config) requireServeOrigin() error {
+	if c.AllowedOrigin == "" {
+		return nil
+	}
+	if strings.TrimSpace(c.AllowedOrigin) != c.AllowedOrigin || strings.ContainsAny(c.AllowedOrigin, ", ") {
+		return fmt.Errorf("-allowed-origin must name one scheme, host and port, got %q", c.AllowedOrigin)
+	}
+	if strings.Contains(c.AllowedOrigin, "*") {
+		return fmt.Errorf("-allowed-origin must name one scheme, host and port, not a wildcard: %q", c.AllowedOrigin)
+	}
+	u, err := url.Parse(c.AllowedOrigin)
+	if err != nil {
+		return fmt.Errorf("-allowed-origin %q: %v", c.AllowedOrigin, err)
+	}
+	if u.Scheme == "" {
+		return fmt.Errorf("-allowed-origin must include the scheme, e.g. https://stanze.example (got %q)", c.AllowedOrigin)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("-allowed-origin must be http or https, got %q", c.AllowedOrigin)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("-allowed-origin must name a host, got %q", c.AllowedOrigin)
+	}
+	if u.User != nil {
+		return fmt.Errorf("-allowed-origin must not carry credentials, got %q", c.AllowedOrigin)
+	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return fmt.Errorf("-allowed-origin must not carry a path or a query, got %q (a browser's Origin has none)", c.AllowedOrigin)
+	}
+	return nil
+}
+
+// requireAllowedOrigin makes -behind-proxy name the origin it serves. Behind a
+// TLS terminator the listener's own Host is an internal name, so a websocket
+// Origin can only be matched against a configured one; an empty one leaves the
+// check to a Host the proxy may rewrite, which is the F1 footgun.
+func (c *Config) requireAllowedOrigin() error {
+	if c.BehindProxy && c.AllowedOrigin == "" {
+		return errors.New("-behind-proxy needs -allowed-origin: behind a proxy the page's Origin is the public name, not the listener's")
+	}
+	return nil
+}
+
+// requireProxyOrigin is the other half, and it is pinned by the F1 report: an
+// allowed origin without -behind-proxy trusts X-Forwarded-For from nobody, so
+// every guest keys on the proxy's address and the per-address caps become one
+// global cap. An operator who names the public origin is deploying behind a
+// proxy; saying so with the flag is the difference between that and an outage.
+func (c *Config) requireProxyOrigin() error {
+	if c.AllowedOrigin != "" && !c.BehindProxy {
+		return errors.New("-allowed-origin needs -behind-proxy: without it the proxy's X-Forwarded-For is not believed and every guest shares one address")
 	}
 	return nil
 }
