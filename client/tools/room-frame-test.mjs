@@ -286,7 +286,9 @@ globalThis.fetch = (url) => {
 //
 // A four by four map of empty tiles. The walker lands on its spawn, the pair
 // rule reads one guest, and no zone is declared, so nothing but the frame path
-// runs.
+// runs. It carries the one door the end of this file feeds the page's own
+// `door`: one that names another room (`hall.json#from-office`, off the map so no
+// walk reaches it).
 const MAP = {
   type: 'map',
   version: '1.10',
@@ -304,11 +306,26 @@ const MAP = {
       height: 4,
       data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     },
+    {
+      name: 'zones',
+      type: 'objectgroup',
+      objects: [
+        {
+          id: 1,
+          name: 'far',
+          x: 480,
+          y: 0,
+          width: 32,
+          height: 32,
+          properties: [{ name: 'exitUrl', type: 'string', value: 'hall.json#from-office' }],
+        },
+      ],
+    },
   ],
   tilesets: [],
   properties: [],
-  nextlayerid: 2,
-  nextobjectid: 1,
+  nextlayerid: 3,
+  nextobjectid: 3,
 };
 
 // ---------------------------------------------------------------- the bundle
@@ -366,7 +383,10 @@ const countPoints = {
           `import { step as countedStep } from ${JSON.stringify(counters)};\n` +
           text
             .replace(STEP_GUARD, 'countedStep();\n  ' + STEP_GUARD)
-            .replace(/^function (syncPeers|step)\(/gm, 'export function $1('),
+            .replace(/^function (syncPeers|step)\(/gm, 'export function $1(')
+            // `door` is private to the page. The block that walks through it
+            // drives the shipping function, so it is the one exported here.
+            .replace(/^function door\(/m, 'export function door('),
         loader: 'ts',
         resolveDir: path.dirname(args.path),
       };
@@ -490,6 +510,14 @@ function drawn(id) {
   return roomworld.worldHook().drawn(id) !== null;
 }
 
+// list answers the user list's other-map groups: the page's own groups where the
+// page offers them, and nothing on a build that has no list at all, so the check
+// below is a failure and not a `TypeError`.
+function list() {
+  const hook = roomworld.worldHook();
+  return typeof hook.list === 'function' ? hook.list() : [];
+}
+
 // settle the map: `worldEnter` waits on the room's kind, which is the world in
 // this room (`roomMode` defaults to it and `roomModeReset` says the page has not
 // settled yet), and then on the load.
@@ -587,8 +615,7 @@ check('a guest on this page map is drawn', drawn(PEER), roomworld.worldHook().he
   );
 }
 
-// ---- (e) a guest on another part of the room is drawn nowhere
-//
+// ---- (e) a guest on another part of the room is drawn nowhere//
 // The same peer, on a part of the room this page is not standing on: the frame
 // is legal and accepted, the guest is still in the room, and its place is a
 // pixel of a map this page can not draw it on. The avatar goes on the frame the
@@ -639,6 +666,123 @@ check('a guest on this page map is drawn', drawn(PEER), roomworld.worldHook().he
       before: again,
       after: drops(),
     },
+  );
+}
+
+
+// ---- (g) a door that names another map is a room change
+//
+// A WorkAdventure map's exitUrl ('hall.json#from-office') names the room the map
+// is the map of, so the door moves the guest to that room and not to another part
+// of this one. That is what a ported map always meant, and a guest that walked
+// such a door and then could not see the people it joined is the bug this block
+// pins: the move is the room flow's, with the start area the door named. The
+// page's own `door` is driven with the zone from its own map, and the room flow
+// is a recorder, because `room.ts` is the one place a room is joined.
+{
+  // A build before the seam has no page-visible zone list; the checks below are
+  // then failures on `null` and not a TypeError.
+  const roomDoor =
+    typeof roomworld.worldZones === 'function'
+      ? roomworld.worldZones().find((one) => one.id === 'far') || null
+      : null;  check(
+    'the map carries a door that names a room',
+    !!roomDoor && roomDoor.exit === 'hall.json#from-office',
+    roomDoor,
+  );
+  const joined = [];
+  const wire =
+    typeof roomworld.setWorldLeave === 'function'
+      ? (fn) => roomworld.setWorldLeave(fn)
+      : () => {};
+  wire((room, start) => joined.push({ room, start }));
+  roomworld.door(roomDoor ? [roomDoor] : [], []);
+  check(
+    'a door that names a map joins the room the map is the map of',
+    joined.length === 1 && joined[0].room === 'hall',
+    joined,
+  );
+  check(
+    'and lands the guest on the start area the door named',
+    joined.length === 1 && joined[0].start === 'from-office',
+    joined,
+  );
+  check(
+    'and the page keeps its own id, because the page joins and does not reload',
+    state.self === SELF,
+    { self: state.self },
+  );
+  // The room flow is unwired again, as a page drawn on its own has it: the door
+  // names a room this page can not join, it says so, and nothing navigates by
+  // itself (no `location.hash`, no reload).
+  wire(null);
+  const hash = globalThis.location.hash;
+  joined.length = 0;
+  roomworld.door([], roomDoor ? [roomDoor] : []);
+  clock += 5000;
+  roomworld.door(roomDoor ? [roomDoor] : [], []);
+  check('a door with no room flow joins nothing', joined.length === 0, joined);
+  check('and writes no fragment of its own', globalThis.location.hash === hash, globalThis.location.hash);
+}
+
+// ---- (h) a part door changes the map and not the room, and the guest that joins
+//          that map is drawn on it
+//
+// The same room, one map further in: the page is put on a part the way a part
+// door leaves it (`worldLeave(true)` then `worldEnter(room, start, part)`, and
+// `room-api-test.mjs` drives the script's load of a shipped part end to end). A
+// guest on that map is drawn on the frame it lands in, because a guest the page
+// draws is one that is in the room and on the page's own map; a page that carried
+// the guests of the map it left would draw nobody who walked to the new map.
+{
+  roomworld.worldLeave(true);
+  await roomworld.worldEnter('office', '', 'conference', false);
+  for (let i = 0; i < 5 && !frames.length; i++)
+    await new Promise((done) => setTimeout(done, 0));
+  const moved = roomworld.worldHook().map();
+  check('a part is the map under the guest', !!moved && moved.part === 'conference', moved && moved.part);
+  check('and it is still the room it was in', state.room === 'office', state.room);
+  peer(PEER, 'beta');
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 60, 'conference');
+  syncPeers();
+  check(
+    'a guest on the map the part door named is drawn',
+    drawn(PEER),
+    roomworld.worldHook().here(),
+  );
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 61, 'office');
+  syncPeers();
+  check(
+    'and a guest back on the room own map is named, not drawn',
+    !drawn(PEER) && (list()[0] || {}).part === 'office',
+    list(),
+  );
+}
+
+// ---- (i) the user list names the map of a guest that is not on this page's map
+//
+// The list is the page's own `elsewhere()`, which `paintPresence` prints and
+// `worldHook().list()` reads: a guest standing on another map of this room is
+// named under that map, and the rail row carries the same word, so a guest that
+// stayed behind reads who is on which map rather than a bare count. The page is
+// on the part it landed on in (h), so this is the side that would be invisible.
+{
+  step();
+  const away = list();
+  check(
+    'the user list names the map of a guest that is not on this page map',
+    away.length === 1 && away[0].part === 'office' && away[0].names.includes('beta'),
+    away,
+  );
+  check(
+    'and the rail says the same word about the same guest',
+    roomworld.worldHook().away().every((one) => one.word === 'in office'),
+    roomworld.worldHook().away(),
+  );
+  check(
+    'and the presence line says so once',
+    element('presence-near').textContent.split('in office: beta').length === 2,
+    element('presence-near').textContent,
   );
 }
 

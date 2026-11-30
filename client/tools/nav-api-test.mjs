@@ -285,6 +285,12 @@ globalThis.location = {
 // What `roomworld.ts` binds to `startScript`, in the same shape: the sink for a
 // door move, the view as the hold's clock, and one more call to count.
 const doors = [];
+// parts and rooms split what reached the door: a part is the page's in-room move
+// and a room would be a call left. Nothing in this file is a part, because the
+// fixture script writes bare ids as WorkAdventure did, so `rooms` is what the
+// door was asked to join.
+const parts = [];
+const rooms = [];
 // The page's clock is `Date.now()` and the test moves it: one seam, so a rate
 // window, a hold deadline and a stale offer all run on the clock the page reads
 // rather than on a second clock this test invented.
@@ -295,7 +301,17 @@ const tick = (ms) => {
 };
 const host = startScript('/world/maps/nav-fixture.js', {
   ...nav.navSink(
-    (id) => doors.push(id),
+    (id) => {
+      doors.push(id);
+      // The page's own door is `walkToPart`, and it books a part of the room the
+      // guest is in and refuses a room (`room-api-test` drives that refusal on
+      // the page). A door that isn't a part is therefore a room leaving the call,
+      // and this test is about the module's half, so it says so by name. The
+      // scripts of this fixture speak the real bridge, which reads a part as
+      // `part:<map>`, so every id here is a room until the last check below.
+      if (/^part:/.test(id)) parts.push(id);
+      else rooms.push(id);
+    },
     () => view,
   ),
 });
@@ -442,7 +458,6 @@ check(
   host.rooms().length === 1 && host.rooms()[0].id === 'conference',
   host.rooms(),
 );
-
 // The rate is one a second: the move leaves the map and closes the frame that
 // asked, so a second id in the same second is a bug and not a guest's choice.
 const afterOne = doors.length;
@@ -454,6 +469,20 @@ check(
   doors,
 );
 
+// What reached the door is never a part: a bare id is a name a script wrote the
+// way WorkAdventure does, and the page's own door reads it, refusing a room. The
+// module hands the door the id and nothing else, so a part, if a script wrote one,
+// is the only thing this sink could tell apart.
+check(
+  'no id a script wrote in this file was booked as a part by the module',
+  parts.length === 0,
+  { parts },
+);
+check(
+  'and each one is a name the page would read as a room, which it refuses',
+  rooms.length >= 1,
+  { parts, rooms },
+);
 // A `room` message with an id the host should have refused never reaches the page.
 const roomsBefore = host.rooms().length;
 speakTo(pageListeners, frameWindow, { k: 'room', id: 'FLOOR-ONE' });

@@ -37,6 +37,11 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 const repoDir = path.resolve(clientDir, '..');
+// PART_SRC points the bundle at another copy of the sources, which is how this
+// file is run against the tree before the change and shown to fail on it. The
+// shipped maps are always this tree's: they did not change.
+const srcDir = process.env.PART_SRC ? path.resolve(process.env.PART_SRC) : path.join(clientDir, 'src');
+const srcFile = (name) => path.join(srcDir, name);
 const ESBUILD = path.join(clientDir, 'node_modules/.bin/esbuild');
 
 let fails = 0;
@@ -146,13 +151,13 @@ const sharedOut = path.join(sharedDir, 'shared.mjs');
 fs.writeFileSync(
   sharedEntry,
   [
-    `export * as part from ${JSON.stringify(path.join(clientDir, 'src/worky/part.ts'))};`,
-    `export * as roomworld from ${JSON.stringify(path.join(clientDir, 'src/room/roomworld.ts'))};`,
-    `export * as positions from ${JSON.stringify(path.join(clientDir, 'src/state/positions.ts'))};`,
-    `export * as mapstate from ${JSON.stringify(path.join(clientDir, 'src/worky/mapstate.ts'))};`,
-    `export * as prefs from ${JSON.stringify(path.join(clientDir, 'src/state/prefs.ts'))};`,
-    `export * as world from ${JSON.stringify(path.join(clientDir, 'src/room/world.ts'))};`,
-    `export * as state from ${JSON.stringify(path.join(clientDir, 'src/state/state.ts'))};`,
+    `export * as part from ${JSON.stringify(srcFile('worky/part.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
+    `export * as positions from ${JSON.stringify(srcFile('state/positions.ts'))};`,
+    `export * as mapstate from ${JSON.stringify(srcFile('worky/mapstate.ts'))};`,
+    `export * as prefs from ${JSON.stringify(srcFile('state/prefs.ts'))};`,
+    `export * as world from ${JSON.stringify(srcFile('room/world.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -176,38 +181,44 @@ check(
   partDoor.kind === 'part' && partDoor.part === 'conference',
   partDoor,
 );
-check('a part door is not a room', partDoor.kind !== 'room');
+check('a part door keeps the guest in the room', partDoor.kind !== 'room');
 check(
   'a part door with a start zone carries it',
   part.doorTarget('part:conference#from-office').start === 'from-office',
 );
 check('a part door with no start zone lands on the map spawn', partDoor.start === '');
 
-// The WorkAdventure spelling of a map beside this one names the same thing: the
-// map it names is a part of this room, and its fragment is the start area. Work
-// Adventure's other two spellings name a page or a world, not a map, and are no
-// door this page walks.
-for (const [exit, name] of [
+// The WorkAdventure spelling of a map beside this one names a **room**: the map
+// is the map of that room, and a door onto it joins it, as every ported map has
+// always expected. The fragment is the start area the guest lands on, so it is
+// carried with the room and not dropped.
+for (const [exit, room] of [
   ['conference.tmj#from-office', 'conference'],
   ['office.tmj#from-conference', 'office'],
   ['/world/maps/conference.tmj#from-office', 'conference'],
   ['https://stanze.test/world/maps/conference.tmj', 'conference'],
+  ['https://stanze.test/#r=conference', 'conference'],
+  ['/#r=lounge', 'lounge'],
 ]) {
   const got = part.doorTarget(exit);
   check(
-    'the map spelling ' + exit + ' names the part ' + name,
-    got.kind === 'part' && got.part === name,
+    'the map spelling ' + exit + ' names the room ' + room,
+    got.kind === 'room' && got.room === room,
     got,
   );
 }
-for (const exit of ['/#r=conference', 'https://stanze.test/#r=conference', '/_/global/x.wam']) {
-  const got = part.doorTarget(exit);
-  check('the page spelling ' + exit + ' is no door this page walks', got.kind === 'none', got);
-}
 check(
-  'and a map door carries its start area',
+  'and a map door carries its start area, so the guest lands in the doorway',
   part.doorTarget('conference.tmj#from-office').start === 'from-office',
 );
+check(
+  'a map door with no fragment lands on the room map own spawn',
+  part.doorTarget('/world/maps/conference.tmj').start === '',
+);
+for (const exit of ['/_/global/x.wam', '/rooms', 'https://other.test/world/', '#/x']) {
+  const got = part.doorTarget(exit);
+  check('the link ' + exit + ' is no door this page walks', got.kind === 'none', got);
+}
 
 // A door naming a part that is not a part is a note and no move, and every one of
 // these is a name that would leave `/world/maps/` or a link in a field that is not
@@ -228,6 +239,7 @@ for (const exit of [
   'javascript:alert(1)',
   'conference.tmj#Not A Zone',
   'conference.tmj#from-office/../',
+  'data:text/html,x',
 ]) {
   const got = part.doorTarget(exit);
   check('the door ' + exit + ' names no part and no room', got.kind === 'none' && !!got.why, got);
@@ -235,10 +247,6 @@ for (const exit of [
 
 check('a door naming nothing is a note', part.doorTarget('').kind === 'none');
 check('a door whose value is not a string is a note', part.doorTarget(null).kind === 'none');
-check(
-  'a door to another host that names no map is still refused',
-  part.doorTarget('https://other.test/#r=office').kind === 'none',
-);
 
 // ------------------------------------------------------- 2. the part itself
 check(
@@ -316,21 +324,50 @@ check('a frame naming a part is understood', part.posPartOf('conference') === 'c
 check('a frame naming junk is refused', part.posPartOf('../../x') === null);
 check('a frame naming a non-string part is refused', part.posPartOf(7) === null);
 
+// The map a guest is on is named in every place the page says where somebody
+// is: the user list's `in <map>` group and the rail row are the two. The word is
+// the map's stem, and it works for a guest on another part of this room, for a
+// guest that named no part from a page that is on a part, and for a guest whose
+// frame named a map this page can not read. The `place` is the map this call
+// joined on, which is what a frame with no part field stands on.
+const PLACE = { here: BASE };
 check(
-  'the row says which part a peer is in',
-  part.acrossWord('office', 'conference', BASE) === 'in conference',
+  'the user list names the map of a guest on another map',
+  part.acrossWord('office', 'conference', PLACE) === 'in conference',
 );
 check(
-  'the row says nothing for a peer on this map',
-  part.acrossWord('office', 'office', BASE) === '',
+  'the list says nothing about a guest on this map',
+  part.acrossWord('office', 'office', PLACE) === '',
 );
 check(
-  'the row says nothing for a peer with no frame',
-  part.acrossWord('office', null, BASE) === '',
+  'a guest with no frame on this map is not named',
+  part.acrossWord('conference', '', PLACE) === 'in office' &&
+    part.samePlace('office', part.posPartOf(''), BASE) === true,
 );
 check(
-  'the row says which part a base-map peer is on, from another part',
-  part.acrossWord('conference', '', BASE) === 'in office',
+  'a guest on the room own map is named from a page on a part',
+  part.acrossWord('conference', '', PLACE) === 'in office',
+);
+// A null is a peer with no frame this page can read: one that has not sent its
+// first yet, or one whose frame named a map this tree does not know. The list says
+// nothing about it, because a guest that has just joined is not a guest on another
+// map: the row would otherwise read `in office` for every naive joiner and for
+// every guest held at the door. That is the answer this rule had before the list
+// existed, and it is the one the map drawing already gives (see `samePlace`).
+check(
+  'a guest whose frame this page can not read is not named at all',
+  part.acrossWord('office', null, PLACE) === '',
+  part.acrossWord('office', null, PLACE),
+);
+check(
+  'and a page with no map of its own names nobody it can not read',
+  part.acrossWord('', null, PLACE) === '',
+  part.acrossWord('', null, PLACE),
+);
+check(
+  'a peer on another part gets the same word on the row and in the list',
+  part.acrossWord('office', 'conference', PLACE) ===
+    part.acrossWord('office', 'conference', { here: 'office' }),
 );
 
 // The stale place: a peer that was at (900, 700) on the office and is now on the
@@ -469,15 +506,29 @@ const conferenceDoors = doorsOf(conference);
 check('the office carries a door', officeDoors.length > 0, officeDoors);
 check('the conference room carries a door', conferenceDoors.length > 0, conferenceDoors);
 check(
-  'the office door names a part of the room, not another room',
-  officeDoors.every((one) => part.doorTarget(one.exit).kind === 'part'),
+  'the office door names a room, not a part of the room it stands in',
+  officeDoors.every((one) => part.doorTarget(one.exit).kind === 'room'),
   officeDoors,
 );
 check(
   'and the conference door does too',
-  conferenceDoors.every((one) => part.doorTarget(one.exit).kind === 'part'),
+  conferenceDoors.every((one) => part.doorTarget(one.exit).kind === 'room'),
   conferenceDoors,
 );
+{
+  const officeTo = part.doorTarget(officeDoors[0].exit);
+  const back = part.doorTarget(conferenceDoors[0].exit);
+  check(
+    'the office door joins the conference room at the doorway it names',
+    officeTo.kind === 'room' && officeTo.room === 'conference' && officeTo.start === 'from-office',
+    officeTo,
+  );
+  check(
+    'and the conference door joins the office again at from-conference',
+    back.kind === 'room' && back.room === 'office' && back.start === 'from-conference',
+    back,
+  );
+}
 // The two maps are different sizes, which is the whole reason a place from one is
 // nothing on the other: a guest at the office's far corner is outside the
 // conference room entirely.

@@ -43,14 +43,21 @@ import { asrStop, omniStop } from '../audio/asr.js';
 import { canary } from '../p2p/audit.js';
 import { roomW } from '../p2p/gate.js';
 import { applyImmersive } from '../ui/phone.js';
-import { worldEnter, worldLeave } from './roomworld.js';
+import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
 import { clearChat, chatRestore } from '../ui/chat.js';
 
 // worldStart is the start area the next join of a room lands on. It comes from
 // the link of a door, never from a stored value, so it cannot outlive the step
-// that set it.
+// that set it. It is written before `enterRoom`'s guard, because the join that
+// uses it runs after `leave` has finished and the guard has cleared.
 let worldStart = '';
+
+// joinedPass is the passphrase of the room this page is in, as `enterRoom` was
+// given it. A door that names a room joins it with this one and no other, so two
+// guests that walked into the same room from the same call open the same room
+// rather than one of them opening an empty key and pairing with nobody.
+let joinedPass = '';
 
 // ------------------------------------------------------- a room, or its kind
 // Which room field value means "the guest is making a room": an empty field, or
@@ -177,7 +184,18 @@ export function roomJoinMode(): string {
 // link, the last room, a door): a room's kind is decided once, by whoever made
 // it, and every later join is told it on the `joined` frame instead.
 export async function enterRoom(room, pass, start?: string, mode?: string) {
+  // The start area is recorded before the guard below, because a door joins the
+  // room after `leave` has finished: a join refused while another was loading
+  // must still leave the next one the place to land. `leave` clears it with the
+  // room, so it can not outlive the step that set it.
   worldStart = start || '';
+  // The passphrase this page joined with, kept here because nothing else holds
+  // it: the field in the lobby is one join's, and a door opens the room it names
+  // with the passphrase of the room it leaves, which is this one. It is not
+  // `state`'s, because it is not part of the call's sealed state and nothing a
+  // page announces may read it. Written before the guard for the same reason the
+  // start area is: the join a door makes runs after `leave` has finished.
+  joinedPass = String(pass || '');
   // A second submit while the first join is still loading would start the room
   // twice and leave the first pass holding a worker nobody owns any more.
   if (own.entering || state.ws) return;
@@ -343,9 +361,38 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
   }
 }
 
+// leaveFor is what a door that names a room calls. It leaves this room with no
+// message and then joins the room the door named, landing on the start area the
+// door named so the guest arrives in the doorway that led there rather than on
+// the map's own spawn. The passphrase of the room being left opens the room being
+// entered; nothing else about the room being left travels with the guest.
+//
+// The second join runs after `leave` finishes and this page holds no socket, so
+// it does not meet the guard that stops a double submit.
+function leaveFor(room: string, start: string) {
+  if (state.leaving) return;
+  const was = state.name;
+  // The room being entered is opened by the passphrase this page joined the room
+  // it is leaving with. It is read before `leave`, because the page has left the
+  // room with that line and there is nothing left to read it from. The map of the
+  // room being entered says where a guest lands, and the door's start area is
+  // that place when it named one.
+  const pass = joinedPass;
+  leave('');
+  if (was) $('name').value = was;
+  enterRoom(room, pass, start || '');
+}
+
+setWorldLeave(leaveFor);
+
 export function leave(message) {
-  const was = state.room;
   state.leaving = true;
+  // The passphrase this call was opened with goes with the call. A door has read
+  // it already (`leaveFor`, which runs before this function) and hands the next
+  // join its own copy, so the room after this one is never opened with the key of
+  // the room before it. It is cleared before the teardown, because a door that
+  // joins the next room starts while that teardown is still running.
+  joinedPass = '';
   up.signaling.cancelReconnect();
   if (state.ws) {
     const ws = state.ws;
@@ -490,6 +537,7 @@ export function leave(message) {
   // Nor is the page making anything any more: the next join is what says so.
   noteRoomMaking('', '');
   // The room field keeps the last room, so another try needs no retyping.
+  const was = state.room;
   if (was) $('room').value = was;
   else suggestRoom();
   if (message) {

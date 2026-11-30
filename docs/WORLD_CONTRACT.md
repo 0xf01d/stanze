@@ -150,6 +150,27 @@ Extends #127 §7 (zones and map geometry) and §10 (loader API and map selection
 It adds **one exitUrl spelling**, **one field of the position frame**, and **one
 rule about the character**; nothing else about a zone, a room or a frame changes.
 
+### Two kinds of door
+
+A door is a zone with an `exitUrl`, and the spelling of the value says which kind
+it is:
+
+- **`part:<map>#<start>`** is a map of the **room the guest is already in**: the
+  call, its socket, its pairs, its chat and its media stay, and only the map under
+  the guest changes (all of this section).
+- **the WorkAdventure spelling of a map** — `conference.tmj#from-office`, the same
+  map as a full address, or a `#r=<room>` page link — names a **room**: the guest
+  leaves this call and joins that one, landing on the start area the fragment
+  names (`room.ts` `leaveFor`, handed to the door through `setWorldLeave`). The
+  room is the map's stem, which is the name the old `roomOfExit` read, and this is
+  what every ported map expects.
+
+A **script** may only reach a part: `WA.room.load` and `WA.nav.goToRoom` are
+`roomworld.ts` `walkToPart`, which refuses the room kind with one `proxNote` line
+and moves nobody, because the socket, the pairs and the guest's media are the
+room's and only a person's step through a door (or the guest's own link) changes
+them.
+
 A **part** is a map file of the room the guest is already in. `office.tmj` and
 `conference.tmj` are two parts of one room and there is nothing to write in either
 file: a door is still a zone with an `exitUrl`, and the word in the value is what
@@ -271,7 +292,7 @@ is not standing on, and a door on one map has no counterpart the other map can f
 
 So:
 
-- `samePlace` (`client/src/part.ts`) is the whole rule, and a false answer removes
+- `samePlace` (`client/src/worky/part.ts`) is the whole rule, and a false answer removes
   the avatar from the drawn list and forgets its samples. A stale place is not
   clamped and not kept — it is gone, so **an avatar can not be painted inside a
   wall**.
@@ -335,20 +356,24 @@ A script asks this page to walk to another map of the room it is in. There is on
 router and it is the door's: `worky/part.ts` `doorTarget` is the classification a
 map's own `exitUrl` already goes through, and the move is `roomworld.ts` `movePart`.
 A script can not choose a URL, and the frame never resolves one. A script can also
-not make the page leave the room: a name that is not a map of this room is a
-refusal.
+not make the page leave the room: a `part:` name is the only kind it may reach, and
+a WorkAdventure map link (which is a room) or a name that is not a map of this room
+is a refusal.
 
 - The frame posts `{ k: 'rdl', room }`. The room field is bounded by
   `bounds.ts` `roomAsk`: a string, 1..`ROOM_LOAD_MAX` (256) characters, no control
   character — refused, never repaired.
 - The page's `roomapi.ts` `loadRoom` hands the text to the door unchanged. The
-  door reads it the way it reads a map's `exitUrl` (`doorTarget`): the map the text
-  names is a part of the room the guest is already in, and the fragment is its
-  start area. A page link, a world link and a scheme that is not a path resolve to
-  nothing, and `javascript:` names no map at all.
+  door reads it the way it reads a map's `exitUrl` (`doorTarget`): a `part:` text
+  names a part of the room the guest is already in and the fragment is its start
+  area, and a WorkAdventure map link names a room, which a script may not reach —
+  the page refuses it with one line and no move. A page link, a world link and a
+  scheme that is not a path resolve to nothing, and `javascript:` names no map at
+  all.
 - What the guest walks to is a bare part name, never a URL, and **never another
-  room**: `WA.room.load` and `WA.nav.goToRoom` are the door's `movePart`, so the
-  socket, the pairs, the role claim and the chat are the room's before and after.
+  room**: `WA.room.load` and `WA.nav.goToRoom` are the door's `movePart` for the
+  part kind, and the room kind is refused before it, so the socket, the pairs, the
+  role claim and the chat are the room's before and after.
 - A refused load is one line from the page's note printer (`proxNote` in
   `roomworld.ts`) and no move.
 - Rate: `ROOM_LOADS_PER_SEC` (1) a second, because the move reloads the map.

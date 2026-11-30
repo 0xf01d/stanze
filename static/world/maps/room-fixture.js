@@ -19,14 +19,18 @@ const say = (text) => WA.chat.sendChatMessage(text);
 // knowing this frame is alive is not a matter of faith.
 say('room fixture script is running');
 
-// `WA.room.load`: a room the page's door is asked for. The text is what a
-// WorkAdventure map writes for a door, and the page applies the same rule it
-// applies to a map's own `exitUrl`; nothing here resolves it.
+// `WA.room.load`: a map of this room the script asks the guest to walk to. The
+// text is the part spelling the page writes (`part:<map>#<start>`), because a
+// script may only name a part and never a room: a map link without the word is a
+// room change, and the page refuses it. Nothing here resolves the text.
 WA.chat.onChatMessage((text) => {
-  if (text === 'ask load') WA.room.load('conference.tmj#from-office');
+  if (text === 'ask load') WA.room.load('part:conference#from-office');
   // A room that is not one on this host: the page answers with one line and
   // walks nowhere.
   if (text === 'ask load bad') WA.room.load('javascript:alert(1)');
+  // A map link is a room change, and a script does not change rooms: refused,
+  // one line, and the guest stays in the call it is in.
+  if (text === 'ask load room') WA.room.load('conference.tmj#from-office');
 });
 
 // `WA.room.setTiles`: a bounded repaint of the map in front of this guest, in

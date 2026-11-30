@@ -346,7 +346,9 @@ function zoneOn(side) {
 // roomLoad is `WA.room.load(roomId)`. It bounds the text a script wrote and
 // posts it as `rdl`; the map it names is the page's decision, and the page
 // makes it with the same rule a map's exitUrl goes through (`worky/part.ts`
-// doorTarget): a map of the room the guest is already in, never another room.
+// doorTarget): there is a `part:` spelling, which is a map of the room the guest
+// is already in, and the WorkAdventure spelling, which is another room — and a
+// script may only name the part. A room name is the page's counted refusal.
 // This frame never resolves a path, never builds a URL and never names a room,
 // because a script that could pick the URL the page walks to would be a script
 // that routes a guest anywhere. A value that is not a string, or one carrying a
@@ -776,13 +778,12 @@ const WA = {
     // looser than WA.
     onEnterZone: zoneOn('enter'),
     onLeaveZone: zoneOn('leave'),
-    // Ask the page to walk this guest to another room. `load` takes the text
-    // WorkAdventure's own call takes (a map beside this one, a page of this
-    // site, a full address) and posts it; the page's door decides whether it
-    // names a room here. This frame resolves nothing, so a script can not choose
-    // the URL the page walks to. Nothing is loaded and nothing navigates before
-    // that answer, and a text that is not a room on this host is one refused
-    // line and no movement.
+    // Ask the page to walk this guest onto another map of this room. `load`
+    // takes the text WorkAdventure's own call takes (a map beside this one, a
+    // page of this site, a full address) and posts it; the page's door decides
+    // what it names, and a script may only reach a `part:` map: a room is one
+    // refused line and no movement. This frame resolves nothing, so a script can
+    // not choose the URL the page walks to.
     load: roomLoad,
     // Repaint cells of the map this guest is standing on. This is the small
     // honest subset of WA's call: one layer, at most ROOM_TILES_MAX whole cells,
@@ -917,11 +918,12 @@ const WA = {
   // `data:` would carry a document of this script's own making, and `file:` and
   // `blob:` name things only the opener can resolve.
   //
-  // `goToRoom` names a room id and nothing else. WorkAdventure's own call takes a
-  // path, a global address or a relative map URL; this tree's rooms are ids
-  // matched against the client's alphabet, and a value that is not one is refused
-  // rather than cleaned into one, because a repaired id takes a guest to a room
-  // the author did not name.
+  // `goToRoom` names a map of this room and nothing else. WorkAdventure's own
+  // call takes a path, a global address or a relative map URL; this tree's ids
+  // are matched against the client's alphabet, and a value that is not one is
+  // refused rather than cleaned into one, because a repaired id takes a guest to
+  // a map the author did not name. A name the page reads as a room is its
+  // refusal, so a script never changes rooms.
   nav: {
     openTab: (url) => {
       const one = navUrl(url);

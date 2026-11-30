@@ -8,11 +8,17 @@
  * existed in the bundle. What is proved here is the path a browser runs:
  *
  *   load     `worldEnter('roomfixture')` loads a shipped map, `roomfixture.tmj`,
- *            whose script calls `WA.room.load('conference.tmj#from-office')`.
+ *            whose script calls `WA.room.load('part:conference#from-office')`.
  *            The frame is the shipped `static/script-host.js`, the page end is
  *            the shipped `scripthost.ts` and `roomapi.ts`, and the sink is the
  *            one `roomworld.ts` builds. A recorded room flow is the proof that
- *            the text reached the door and the door's answer reached the flow.
+ *            the text reached the door, the door's answer reached the flow, and
+ *            that a script's `WA.room.load('conference.tmj#from-office')` — a
+ *            map link, which is a room change — reaches no room at all.
+ *   door     the fixture map carries `conference.tmj#from-office` as its exitUrl.
+ *            A guest that walks it leaves the room (the page's own `door` with the
+ *            zone from its own map and the room flow) and the voice of the room it
+ *            left goes with it.
  *   tiles    the same script calls `WA.room.setTiles([[0,0,2],[1,0,3]], 'floor')`
  *            and the cells are copied onto the map's own canvas through `map.ts`
  *            `World.repaint`. A cell past the map's width refuses the list whole,
@@ -47,7 +53,7 @@ const srcDir = process.env.ROOM_API_SRC
   ? path.resolve(process.env.ROOM_API_SRC)
   : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
-const { buildSync } = await import(
+const { build, buildSync } = await import(
   pathToFileURL(path.join(clientDir, 'node_modules/esbuild/lib/main.js')).href
 );
 
@@ -422,16 +428,35 @@ fs.writeFileSync(
     `export * as bounds from ${JSON.stringify(srcFile('state/bounds.ts'))};`,
     `export * as chat from ${JSON.stringify(srcFile('ui/chat.ts'))};`,
     `export * as part from ${JSON.stringify(srcFile('worky/part.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
   ].join('\n'),
   'utf8',
 );
-buildSync({
+// `door` is private to the page, and the last block walks a guest through a real
+// door zone of the fixture map: it is exported here and nothing else is changed.
+// A build without it (a tree from before the door had a room change) keeps it
+// private, and the block fails on `undefined` and not on a bundling error.
+const exportDoor = {
+  name: 'export-door',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]room[/\\]roomworld\.ts$/ }, (args) => {
+      const text = fs.readFileSync(args.path, 'utf8');
+      return {
+        contents: text.replace(/^function door\(/m, 'export function door('),
+        loader: 'ts',
+        resolveDir: path.dirname(args.path),
+      };
+    });
+  },
+};
+await build({
   entryPoints: [entry],
   bundle: true,
   format: 'esm',
   platform: 'neutral',
   logLevel: 'error',
   outfile: bundlePath,
+  plugins: [exportDoor],
 });
 process.on('exit', () => {
   try {
@@ -442,7 +467,7 @@ process.on('exit', () => {
 });
 
 const page = await import(pathToFileURL(bundlePath).href);
-const { roomworld, roommode, mapstate, roomapi, bounds, chat, part } = page;
+const { roomworld, roommode, mapstate, roomapi, bounds, chat, part, presence } = page;
 const { state } = page.state;
 
 // ---------------------------------------------------------------- the room
@@ -450,6 +475,14 @@ const { state } = page.state;
 // proved by the map the page ends on: it is a part move, so the room id and this
 // page's own id must be the ones the page started with.
 const roomAtStart = { self: '', room: '' };
+// The room flow is a recorder for the whole run: the script block below asks it
+// for nothing, and the door block asks it for one room and nothing else.
+const scriptJoined = [];
+let wire = (fn) =>
+  typeof roomworld.setWorldLeave === 'function' ? roomworld.setWorldLeave(fn) : undefined;
+// A page from before the seam has no room flow to hand in, and then the script
+// can not join a room either: the check below reads the same answer either way.
+wire((room, start) => scriptJoined.push({ room, start }));
 
 state.self = '111111111111';
 state.room = 'roomfixture';
@@ -593,6 +626,29 @@ check(
   roomapi.roomStats,
 );
 
+// A map link is a room change, and a script does not change rooms: the same
+// script names 'conference.tmj#from-office', which the page's door reads as the
+// room conference, and the page refuses it before the room flow is reached. The
+// guest stays on the map it is on and the refusal is counted.
+{
+  const partBeforeRoom = hook.map().part;
+  tick(10_000);
+  await settle();
+  roomapi.roomReset();
+  heard('ask load room');
+  await settle();
+  check(
+    'a script that names a map this tree holds as a room joins no room',
+    scriptJoined.length === 0 && roomworld.worldHook().map().part === partBeforeRoom,
+    { before: partBeforeRoom, after: roomworld.worldHook().map().part, joined: scriptJoined },
+  );
+  check(
+    'and it is a counted refusal that loaded nothing',
+    roomapi.roomStats.loads === 0 && roomapi.roomStats.refused === 1,
+    roomapi.roomStats,
+  );
+}
+
 // ---------------------------------------------------------------- WA.room.setTiles
 // The cells the script names are copied onto the map's own canvas, at the pixel
 // of the cell: cell (0,0) is the first the loader painted and (1,0) is one tile
@@ -637,9 +693,11 @@ check(
 );
 check('and the page counted the refusal', roomapi.roomStats.refused === 1, roomapi.roomStats);
 
-// The load itself: the fixture asked for 'conference.tmj#from-office', so the map
-// under the guest becomes the part `conference`, the start area the door named is
-// honoured, and the room and the page's own id are the ones they were.
+// The load is the page's part move: the fixture asks for 'part:conference#from-office',
+// so the map under the guest becomes the part `conference`, the start area the door
+// named is honoured, and the room and the page's own id are the ones they were. A
+// map link without the word is a room change and a script may not name one, which
+// is the refusal checked below.
 tick(10_000);
 heard('ask load');
 await settle();
@@ -742,15 +800,14 @@ const readMap = (text) => {
   return true;
 };
 check(
-  'a map the door reads is handed to it unchanged',
-  roomapi.loadRoom(readMap, 'lobby.tmj', clock + 30_000) === true,
+  'a part the door reads is handed to it unchanged',
+  roomapi.loadRoom(readMap, 'part:lobby', clock + 30_000) === true,
 );
 check('and it was the part the map named', handed[handed.length - 1] === 'lobby', handed);
 check(
   'and a door that reads no map is a refusal',
   roomapi.loadRoom(() => false, 'lobby', clock + 40_000) === false,
 );
-
 // ---------------------------------------------------------------- the map goes
 // The rig is read at the moment of the call, so a map that has been left paints
 // nothing and walks nowhere: the frame is closed and the view is gone.
@@ -857,6 +914,53 @@ check('the room sink offers nothing but the two members', offered === 'load,tile
 // `mapstate` is imported so the page's table is the page's; a bundle that dropped
 // it would be a second table and the checks above would still pass.
 check('the page table is the one the page holds', typeof mapstate.stKeys === 'function');
+
+// A voice is reachable through the door a guest took and nowhere else: a guest
+// that walks into another room leaves the voice of the room it left behind. The
+// page's own `door` is driven with the zone of its own map, and the room flow is a
+// recorder, because `room.ts` is the one place a room is joined.
+{
+  // The page has left the room by now, so the map is loaded again: the door block
+  // is about a guest that walks one, and a guest walks it on a map.
+  roommode.adoptRoomMode('world');
+  await roomworld.worldEnter('roomfixture', '', '', true);
+  const doorZone = roomworld.worldZones().find((one) => one.exit) || null;
+  check(
+    'the fixture map carries a door out of the room',
+    !!doorZone && /\.tmj/.test(doorZone.exit),
+    doorZone,
+  );
+  // The page's own list of its doors says which kind each one is: a map door is
+  // a room, and the room is the name the map answers to. This is the one
+  // observable a headless page has for a door that leaves the call.
+  const listed = roomworld.worldHook().doors().find((one) => one.id === (doorZone && doorZone.id));
+  check(
+    'and the page lists it as a room door, naming the room',
+    !!listed && listed.room === 'conference' && listed.part === '',
+    listed,
+  );
+  // The reach set is the presence layer's, and it is what a call is built on.
+  presence.setVoiceReach(['222222222222']);
+  check('a voice is reachable from this room to start with', presence.reachesVoice('222222222222'));
+  const joined = [];
+  wire((room, start) => joined.push({ room, start }));
+  if (typeof roomworld.door === 'function') roomworld.door(doorZone ? [doorZone] : [], []);
+  check(
+    'a door that names a map is a room change',
+    joined.length === 1 && !!joined[0].room,
+    joined,
+  );
+  // The old room is torn down before the new one is joined, and the voice goes
+  // with it: a guest that walks into another room leaves the voice of the room it
+  // left behind, which is how a door stays a leave and not a silent swap.
+  roomworld.worldLeave();
+  check(
+    'and the voice of the room it left goes with it',
+    joined.length === 1 && !presence.reachesVoice('222222222222'),
+    joined,
+  );
+  wire(null);
+}
 
 console.log(fails ? '\nRESULT: FAIL (' + fails + ')' : '\nRESULT: PASS');
 process.exit(fails ? 1 : 0);

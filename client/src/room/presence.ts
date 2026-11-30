@@ -531,12 +531,16 @@ export function setHerePart(part: string): void {
   herePart = String(part || '');
 }
 
-// elsewhere is the other-map guests of the room, grouped by the part they named,
+// elsewhere is the other-map guests of the room, grouped by the map they stand on,
 // each as the name a person reads. A part is printed by its stem, which is the
 // word `acrossWord` already puts on the rail row, so the line and the row agree.
 // A guest whose frame names no part and a page with no map are left out: the
 // first stands on this map and the second can not tell.
-function elsewhere(): { part: string; names: string[] }[] {
+//
+// It is exported because it is the user list's own answer to "who is on which
+// map": `paintPresence` prints it below, and `worldHook().list()` reads it, so a
+// test checks the list the page draws and not a second copy of the rule.
+export function elsewhere(): { part: string; names: string[] }[] {
   const groups = new Map<string, string[]>();
   for (const peer of state.peers.values()) {
     // A frame with no part field stands on the map the call joined on, so it is

@@ -15,7 +15,7 @@ and the one `HANDLERS` table at `:341`.
 | member | verdict | where it stands today |
 |---|---|---|
 | `WA.nav.openTab(url)` | **absent** | no `nav` key under `static/script-host.js:407`; no page-side module. The nearest thing a map has is a zone's `exitUrl`, which moves the guest to another *map of the room* and never the room (`client/src/room/roomworld.ts` `door`), and never out of this origin |
-| `WA.nav.goToRoom(room)` | **present, as the door's own move** | a script's id goes to `client/src/worky/navapi.ts` `goToRoom`, bounded by `ROOM_RE`, and on to `client/src/room/roomworld.ts` `walkToPart`: the map it names is a part of the room the guest is already in, moved by `movePart`. It never leaves the room, and a name that is not a map of this room is refused |
+| `WA.nav.goToRoom(room)` | **present, as the door's own move, part kind only** | a script's id goes to `client/src/worky/navapi.ts` `goToRoom`, bounded by `ROOM_RE`, and on to `client/src/room/roomworld.ts` `walkToPart`: the map it names must be a part of the room the guest is already in, moved by `movePart`. A name the page reads as a room (`conference.tmj`) or as no map at all is a counted refusal, and nothing leaves the room |
 | `WA.nav.openCoWebSite` / `closeCoWebSite` / `getCoWebSites` | **absent, and refused** | there is no co-website and there will be none: the policy names one frame and it is this origin's (`main.go:658` `frame-src 'self'`), and the only frame the page makes is the script bridge itself (`client/src/scripthost.ts:308`) |
 | `WA.nav.goToPage`, `goToLogin` | **absent, out of scope** | `goToPage` unloads this page for a URL a map chose; `goToLogin` needs an identity provider, which #39 declined. Neither is in this issue's scope and neither is taken |
 

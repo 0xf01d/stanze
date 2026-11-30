@@ -89,12 +89,13 @@ export function roomReset() {
   roomStats.cells = 0;
 }
 
-// loadRoom is `WA.room.load`: it asks the door to carry this guest to another
-// room, and answers whether the door took it. The text is bounded here and the
-// door is the page's (`roomworld.ts` `walkToPart`, through `doorTarget`), so a
-// `javascript:` string, a page link, a world link and a value that names no map
-// of this room all stop at the same place a bad `exitUrl` stops: no move, one
-// refusal counted.
+// loadRoom is `WA.room.load`: it asks the door to move this guest onto another
+// map of the room it is in, and answers whether the door took it. The text is
+// bounded here and the door is the page's (`roomworld.ts` `walkToPart`, through
+// `doorTarget`), so a `javascript:` string, a page link, a world link, a map the
+// page reads as a room and a value that names no map of this room all stop at the
+// same place a bad `exitUrl` stops: no move, one refusal counted. A script names
+// a part and never a room.
 //
 // The rate is one a second because the move leaves the map and closes the frame
 // that asked; a second load in the same second is a bug in a script and not a
@@ -192,7 +193,8 @@ export type RoomRig = () => RoomCanvas | null;
 // (`client/tools/room-api-test.mjs`) instead of a second copy of it. `enter` is
 // the door's move, handed in for the same reason `navSink`'s is: this module
 // must not import the room flow back into itself, and the door's rule
-// (`doorTarget`) is the one the page already applies to a map's `exitUrl`.
+// (`doorTarget`) is the one the page already applies to a map's `exitUrl`. That
+// rule has two kinds, and `enter` is the part one: a script never changes rooms.
 // `note` is the page's one line printer (`roomworld.ts` proxNote): a refused
 // load says so in one line and walks nowhere, which is what the issue asks for
 // and what an author needs in order to see that their id was wrong.
