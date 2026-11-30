@@ -662,11 +662,19 @@ async function mount(mode) {
 
 // ---------------------------------------------------------------- the door
 //
-// A door has two kinds. `part:<map>` swaps the map under the guest's feet and
-// never leaves the call. A WorkAdventure map link (`conference.tmj#from-office`)
-// is the room the map is the map of, and joining it is `room.ts`'s flow: the door
-// hands the room and the start area to it and never navigates by itself, so the
-// URL a step into a zone writes is not a room.
+// A door has two kinds, and exactly one route out of the call.
+//
+// - `part:<map>` swaps the map under the guest's feet: the room id, the socket,
+//   the pairs and the media are untouched, and `worldEnter` is called with the
+//   part and no room change.
+// - a WorkAdventure map link (`conference.tmj#from-office`) is the room that map
+//   is the map of. The door hands it to `leaveRoom`, which is the one seam
+//   `room.ts` fills with `leaveFor`, and `leaveFor` is the only place a room is
+//   joined: no navigation of its own, and no second route around it.
+//
+// A script may name a part and never a room: `walkToPart` refuses the room kind
+// before anything moves. This block reads the sources because a comment is not a
+// check, and the shape it names is the one the user chose.
 {
   roommode.adoptRoomMode('world');
   assert.equal(menu.roomLink('target'), '#r=target');
@@ -675,16 +683,45 @@ async function mount(mode) {
     !/location\.hash = /.test(src),
     'the door writes no fragment: a step into a zone can not change the URL',
   );
-  assert.ok(
-    /setWorldLeave/.test(src) && /leaveRoom\(to\.room, to\.start\)/.test(src),
-    "a door that names a room joins it through the room flow, with the start area it named",
+  // The one route out of the call: the door's room kind goes to `leaveRoom`, and
+  // nothing else in this file calls it.
+  assert.equal(
+    (src.match(/\bleaveRoom\(/g) || []).length,
+    1,
+    'the room flow is called in one place: the door',
   );
-  assert.ok(/to\.kind === 'room'/.test(src), 'a map link is read as a room');
+  assert.ok(
+    /leaveRoom\(to\.room, to\.start\)/.test(src),
+    'a door that names a room joins it through the room flow, with the start area it named',
+  );
+  assert.ok(
+    /export function setWorldLeave\(/.test(src),
+    'the room flow is handed in by room.ts, not imported back into this file',
+  );
+  assert.ok(!/from '\.\/room\.js'/.test(src), 'roomworld.ts does not import the room flow');
   assert.ok(!/location\.hash = 'r=' \+ encodeURIComponent/.test(src), 'no hand-built world link');
+  // The two kinds are told apart before anything moves, and a script is held to
+  // the part kind: the refusal is in `walkToPart`, the move is in `door`.
+  const walk = src.slice(src.indexOf('function walkToPart'), src.indexOf('function openDoor'));
+  assert.ok(/kind === 'room'/.test(src), 'a map link is read as a room');
+  assert.ok(
+    /to\.kind === 'room'/.test(walk) && /return false;/.test(walk.split("to.kind === 'room'")[1] || ''),
+    'a script that names a room is refused before anything moves',
+  );
+  assert.ok(!/leaveRoom|setWorldLeave|enterRoom/.test(walk), 'a script has no room route at all');
   // The room flow lives in `room.ts` and the door only asks for it.
   const room = fs.readFileSync(srcFile('room/room.ts'), 'utf8');
   assert.ok(/setWorldLeave\(leaveFor\)/.test(room), 'room.ts hands the door its move');
-  assert.ok(/enterRoom\(room, .*start/.test(room), 'the move carries the start area it named');
+  assert.ok(/enterRoom\(room, \w+, start \|\| ''\)/.test(room), 'the move carries the start area it named');
+  assert.ok(/const pass = joinedPass;/.test(room), 'the move carries the passphrase the page joined with');
+  // A part door is not a room move: the part branch is `movePart`, and that one
+  // calls `worldEnter` with the room and the part and no `leaveFor`.
+  const part = src.slice(src.indexOf("function movePart"), src.indexOf('function pagesOn'));
+  assert.ok(/worldEnter\(String\(state\.room/.test(part), 'a part move re-enters the same room');
+  assert.ok(
+    !/leaveRoom|setWorldLeave|enterRoom/.test(part),
+    'a part door has no room route either',
+  );
 }
 
 // ---------------------------------------------------------------- the sources

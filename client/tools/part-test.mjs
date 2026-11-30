@@ -348,16 +348,19 @@ check(
   'a guest on the room own map is named from a page on a part',
   part.acrossWord('conference', '', PLACE) === 'in office',
 );
-// A guest whose map this page could not read is not drawn, and it is still a
-// guest of this room: the list names the map the room joined on, because that is
-// where a frame with no part of its own would have stood.
+// A null is a peer with no frame this page can read: one that has not sent its
+// first yet, or one whose frame named a map this tree does not know. The list says
+// nothing about it, because a guest that has just joined is not a guest on another
+// map: the row would otherwise read `in office` for every naive joiner and for
+// every guest held at the door. That is the answer this rule had before the list
+// existed, and it is the one the map drawing already gives (see `samePlace`).
 check(
-  'a guest whose map this page can not read is named by the map of the room',
-  part.acrossWord('office', null, PLACE) === 'in office',
+  'a guest whose frame this page can not read is not named at all',
+  part.acrossWord('office', null, PLACE) === '',
   part.acrossWord('office', null, PLACE),
 );
 check(
-  'and a page with no map of its own says nothing, because it knows no map',
+  'and a page with no map of its own names nobody it can not read',
   part.acrossWord('', null, PLACE) === '',
   part.acrossWord('', null, PLACE),
 );

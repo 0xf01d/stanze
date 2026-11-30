@@ -126,9 +126,9 @@ func TestBridgePublishesRoomLoadAndSetTiles(t *testing.T) {
 }
 
 // `WA.room.load` must never be a second router. The door's rule is
-// `roomworld.ts` `roomOfExit`, and the page half is `roomapi.ts`: the text a
+// `worky/part.ts` `doorTarget`, and the page half is `roomapi.ts`: the text a
 // script wrote is handed to `enter` unchanged, so the only place a string becomes
-// a room is the one a map's own `exitUrl` already goes through.
+// a room or a part is the one a map's own `exitUrl` already goes through.
 //
 // This reads the page half as text because the property is a shape and not a
 // value: `loadRoom` may not call `URL`, may not read `location`, and may not

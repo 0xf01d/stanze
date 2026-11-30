@@ -1,15 +1,22 @@
 /*
- The parts of one room: a map a door names inside the room the guest is already
- in, and the few decisions every page has to make the same way.
+ The parts of one room, the two kinds of door, and the few decisions every page has
+ to make the same way.
 
  A room is a call with one conversation in it. A part is one of the maps that
- conversation is held on: `office` and `conference` are two parts of one room, and
- walking from one to the other does not leave the call. The room id is the room's
- and never the map's, so the socket, the pairs, the role claim, the chat log and
- every media track are the same before and after a move. What changes is the map
- and everything drawn from it. Walking through a door that names another map the
- WorkAdventure way is not a part: it joins the room that map is the map of, and
- that is a room change like any other.
+ conversation is held on: `office` and `conference` are two parts of one room, and a
+ `part:` door moves the guest from one to the other without leaving the call. The
+ room id is the room's and never the map's, so the socket, the pairs, the role
+ claim, the chat log and every media track are the same before and after a part
+ move. What changes is the map and everything drawn from it.
+
+ A door has two kinds, and the spelling is what tells them apart. `part:<map>`
+ keeps the call and changes the map under the guest. The WorkAdventure spelling of
+ a map (`conference.tmj#from-office`, a full address, a `#r=<room>` page link)
+ names a **room**: the guest leaves this call and joins that one, landing on the
+ start area the fragment names. That is the room the map is the map of, and it is
+ the move every ported map expects. A map script may name a part and never a room
+ (`WA.room.load`, `WA.nav.goToRoom`): a room name in a script is a counted refusal,
+ because only a person's step through a door changes the room.
 
  **A part is a map file, and its identity is the file.** `office.tmj` is the part
  `office` whoever asked for it: the room that is named office, or a `part:` door of
@@ -278,11 +285,17 @@ export function samePlace(mine: string, theirs: string | null, base: string): bo
 // comparison is the one the drawing makes: a guest that named no part stands on the
 // room's own map, and this page is somewhere else only after a part move. The word
 // is the map's stem, which is the word the user list and the rail both print.
+//
+// A null is a peer with no frame this page can read — one that has not sent its
+// first yet, or one whose frame named a map this tree does not know — and it says
+// nothing: a guest that has just joined is not a guest on another map, and a list
+// that guessed would label every joining guest as away until its first frame.
+// `samePlace` draws nothing for the same null, so the row and the map agree.
 export function acrossWord(mine: string, theirs: string | null, place: Place): string {
-  const here = mapStem(mine);
-  const base = partName(place && place.here);
-  if (theirs === null) return here && place && place.here ? 'in ' + (base || 'another room') : '';
-  return samePlace(mine, theirs, base) ? '' : 'in ' + (theirs || base || 'another room');
+  if (theirs === null) return '';
+  return samePlace(mine, theirs, place && place.here)
+    ? ''
+    : 'in ' + (theirs || partName(place && place.here) || 'another room');
 }
 
 // ------------------------------------------------------------- the landing

@@ -211,10 +211,24 @@ function openUrl(url: string, features: string): void {
   }
 }
 
-// goToRoom is `WA.nav.goToRoom`: it hands a room id to the door, which leaves
-// this room and joins the one it names. The rate is one a second, because the
-// move leaves the map and closes the frame that asked; a second move in the same
-// second is a bug in the script and not a guest's choice.
+// goToRoom is `WA.nav.goToRoom`: it hands a part of this room to the door, which
+// moves the guest onto that map. It is never a room move: the socket, the pairs,
+// the role claim and the media are the room's, and only a person walking through
+// a map door (or the guest's own link) changes them. A text the page's own door
+// (`roomworld.ts` `walkToPart`) reads as a room is its counted refusal, one line
+// from `proxNote`, and the guest stays where it stands. This module can not tell
+// a part from a room and does not guess: it hands the id on, as a door's exitUrl
+// is handed on.
+//
+// The rate is one a second, because the move reloads the map and closes the frame
+// that asked; a second move in the same second is a bug in the script and not a
+// guest's choice.
+//
+// `navRoom` (above) holds an id to the room alphabet, and the bridge
+// (`static/script-host.js` `NAV_ROOM`) drops `part:<map>` before it gets here,
+// so the only text that reaches this function is a bare name. That name is a
+// part of this room as far as this module can tell and a room as far as the page
+// can: the page's door refuses it, and `room-api-test` drives that refusal.
 export function goToRoom(
   enter: (id: string) => void,
   raw: unknown,
@@ -315,8 +329,8 @@ export function navSink(enter: (id: string) => void, keys: () => NavKeyHold | nu
     tab(url: string): boolean {
       return armTab(url);
     },
-    // room is a room a script asked this guest to enter. It is the same move a
-    // door makes, with the passphrase of the room being left.
+    // room is a part a script asked this guest to walk onto. It is a `part:` move
+    // of the room the guest is in and never a room change.
     room(id: string): boolean {
       return goToRoom(enter, id);
     },

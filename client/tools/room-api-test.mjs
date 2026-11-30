@@ -930,6 +930,15 @@ check('the page table is the one the page holds', typeof mapstate.stKeys === 'fu
     !!doorZone && /\.tmj/.test(doorZone.exit),
     doorZone,
   );
+  // The page's own list of its doors says which kind each one is: a map door is
+  // a room, and the room is the name the map answers to. This is the one
+  // observable a headless page has for a door that leaves the call.
+  const listed = roomworld.worldHook().doors().find((one) => one.id === (doorZone && doorZone.id));
+  check(
+    'and the page lists it as a room door, naming the room',
+    !!listed && listed.room === 'conference' && listed.part === '',
+    listed,
+  );
   // The reach set is the presence layer's, and it is what a call is built on.
   presence.setVoiceReach(['222222222222']);
   check('a voice is reachable from this room to start with', presence.reachesVoice('222222222222'));

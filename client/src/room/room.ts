@@ -53,6 +53,12 @@ import { clearChat, chatRestore } from '../ui/chat.js';
 // uses it runs after `leave` has finished and the guard has cleared.
 let worldStart = '';
 
+// joinedPass is the passphrase of the room this page is in, as `enterRoom` was
+// given it. A door that names a room joins it with this one and no other, so two
+// guests that walked into the same room from the same call open the same room
+// rather than one of them opening an empty key and pairing with nobody.
+let joinedPass = '';
+
 // ------------------------------------------------------- a room, or its kind
 // Which room field value means "the guest is making a room": an empty field, or
 // a name this browser has never been inside. Every other name is a room that
@@ -183,6 +189,13 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
   // must still leave the next one the place to land. `leave` clears it with the
   // room, so it can not outlive the step that set it.
   worldStart = start || '';
+  // The passphrase this page joined with, kept here because nothing else holds
+  // it: the field in the lobby is one join's, and a door opens the room it names
+  // with the passphrase of the room it leaves, which is this one. It is not
+  // `state`'s, because it is not part of the call's sealed state and nothing a
+  // page announces may read it. Written before the guard for the same reason the
+  // start area is: the join a door makes runs after `leave` has finished.
+  joinedPass = String(pass || '');
   // A second submit while the first join is still loading would start the room
   // twice and leave the first pass holding a worker nobody owns any more.
   if (own.entering || state.ws) return;
@@ -359,21 +372,27 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
 function leaveFor(room: string, start: string) {
   if (state.leaving) return;
   const was = state.name;
-  const pass = (state as unknown as Record<string, unknown>)['pass'];
+  // The room being entered is opened by the passphrase this page joined the room
+  // it is leaving with. It is read before `leave`, because the page has left the
+  // room with that line and there is nothing left to read it from. The map of the
+  // room being entered says where a guest lands, and the door's start area is
+  // that place when it named one.
+  const pass = joinedPass;
   leave('');
   if (was) $('name').value = was;
-  // The room being entered is opened by the passphrase the guest joined this one
-  // with, read before `leave` (which knows nothing of it) and never carried by a
-  // map or a position frame. The map of the room being entered says where a guest
-  // lands, and the door's start area is that place when it named one.
-  enterRoom(room, typeof pass === 'string' ? pass : '', start || '');
+  enterRoom(room, pass, start || '');
 }
 
 setWorldLeave(leaveFor);
 
 export function leave(message) {
-  const was = state.room;
   state.leaving = true;
+  // The passphrase this call was opened with goes with the call. A door has read
+  // it already (`leaveFor`, which runs before this function) and hands the next
+  // join its own copy, so the room after this one is never opened with the key of
+  // the room before it. It is cleared before the teardown, because a door that
+  // joins the next room starts while that teardown is still running.
+  joinedPass = '';
   up.signaling.cancelReconnect();
   if (state.ws) {
     const ws = state.ws;
@@ -518,6 +537,7 @@ export function leave(message) {
   // Nor is the page making anything any more: the next join is what says so.
   noteRoomMaking('', '');
   // The room field keeps the last room, so another try needs no retyping.
+  const was = state.room;
   if (was) $('room').value = was;
   else suggestRoom();
   if (message) {

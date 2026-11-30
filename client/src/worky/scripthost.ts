@@ -43,10 +43,11 @@
  guest a place to be trusted with.
 
  A script may also point a guest somewhere: `WA.nav.openTab` offers one link, and
- `WA.nav.goToRoom` asks to leave for another room. Neither is a fetch — a link is
- a string this file checks the scheme of and the page opens only on a click the
- guest makes, and a room is an id matched against the client's own alphabet and
- handed to the door the map already uses. `WA.controls` is one member: a hold on
+ `WA.nav.goToRoom` names a map of the room the guest is in. Neither is a fetch —
+ a link is a string this file checks the scheme of and the page opens only on a
+ click the guest makes, and a map is an id matched against the client's own
+ alphabet and handed to the door the map already uses. A script never changes
+ rooms: a room name is the page's counted refusal. `WA.controls` is one member: a hold on
  this guest's walk keys, which the page caps and ends on its own clock. The
  members this tree refuses, and why, are in NAV_CONTROLS.md.
 
@@ -128,10 +129,10 @@ import {
 // is allowed to write must not be dropped after the trip into a frame, and the
 // frame is held to the same two values in its own file. Imported, never copied.
 import { ZONE_ID, ZONE_ID_MAX, ZONE_NAME_MAX } from './zones.js';
-// A room id's alphabet is the page's own (`config.ts` ROOM_RE), imported rather
-// than copied: a `goToRoom` id that the loader would refuse is a room this page
-// must not walk to either, and the frame's own copy is held to it by a Go test
-// for the same reason the zone alphabet is.
+// A map id's alphabet is the page's own (`config.ts` ROOM_RE), imported rather
+// than copied: a `goToRoom` id that the loader would refuse is a name this page
+// must not hand a door either, and the frame's own copy is held to it by a Go
+// test for the same reason the zone alphabet is.
 import { ROOM_RE } from '../state/config.js';
 // A script's place and its numbered fields are held to a band, and the band is
 // the page's `clamp`, imported rather than spelled again here.
@@ -356,9 +357,10 @@ export type ScriptSink = {
   // opens nothing: the tab appears on the guest's click. This is the one member
   // that carries a destination out of this origin, so it carries a checked one.
   tab?: (url: string) => boolean;
-  // room is a room the script asked this guest to enter, already matched against
-  // the client's own alphabet. The page hands it to the door, which leaves this
-  // room and joins that one; nothing is repaired into an id.
+  // room is a map the script asked this guest to walk onto, already matched
+  // against the client's own alphabet. The page hands it to the door as a part
+  // of the room the guest is in; a name it reads as a room is a refusal, and
+  // nothing is repaired into an id.
   room?: (id: string) => boolean;
   // load is `WA.room.load`: the text of a map a script asked to walk to, held
   // to a length and to printable characters by this file. The page hands it to

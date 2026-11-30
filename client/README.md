@@ -22,8 +22,8 @@ module in `src` has no row yet.
 | [src/base/boot.ts](src/base/boot.ts) | 1215 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/room/follow.ts](src/room/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/worky/megaphone.ts](src/worky/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
-| [src/worky/part.ts](src/worky/part.ts) | 400 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
-| [src/worky/roomapi.ts](src/worky/roomapi.ts) | 216 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
+| [src/worky/part.ts](src/worky/part.ts) | 413 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
+| [src/worky/roomapi.ts](src/worky/roomapi.ts) | 218 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
 | [src/worky/zones.ts](src/worky/zones.ts) | 273 | Zones and areas: a named rectangle, which of them holds a point, whether one is full, and the exit or start a map may put on it. |
 | [src/state/state.ts](src/state/state.ts) | 155 | The client state, one object per page. |
 | [src/state/config.ts](src/state/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
@@ -42,7 +42,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/room/room.ts](src/room/room.ts) | 532 | Create, join, wait, leave, and the lobby that drives them. |
+| [src/room/room.ts](src/room/room.ts) | 552 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/room/roommode.ts](src/room/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
 | [src/p2p/signaling.ts](src/p2p/signaling.ts) | 288 | The websocket frames, both directions. |
 | [src/p2p/peers.ts](src/p2p/peers.ts) | 402 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
@@ -100,13 +100,13 @@ module in `src` has no row yet.
 | [src/audio/keys.ts](src/audio/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/worky/proximity.ts](src/worky/proximity.ts) | 315 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 | [src/state/positions.ts](src/state/positions.ts) | 662 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
-| [src/worky/scripthost.ts](src/worky/scripthost.ts) | 1234 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, one `/world/` script of this origin, and the one checked channel it speaks to the room through. |
+| [src/worky/scripthost.ts](src/worky/scripthost.ts) | 1236 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, one `/world/` script of this origin, and the one checked channel it speaks to the room through. |
 | [src/worky/playerapi.ts](src/worky/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
 | [src/worky/events.ts](src/worky/events.ts) | 120 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 | [src/worky/npcs.ts](src/worky/npcs.ts) | 112 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |
 | [src/worky/mapstate.ts](src/worky/mapstate.ts) | 291 | The `WA.state` tables a map script writes: one shared register per key over the sealed pair channel, one per-player table that never leaves this page. |
 | [src/worky/playerapi.ts](src/worky/playerapi.ts) | 186 | `WA.player` on the page's side: the place the walker reads, a `moveTo` that is a goal walked through the map's collision and never a write, the rate it is held to, and the tags the sealed claim grants. |
-| [src/worky/navapi.ts](src/worky/navapi.ts) | 337 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
+| [src/worky/navapi.ts](src/worky/navapi.ts) | 345 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/worky/uiapi.ts](src/worky/uiapi.ts) | 363 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/state/chatstore.ts](src/state/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
 | [src/room/roomworld.ts](src/room/roomworld.ts) | 2030 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
