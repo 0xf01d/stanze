@@ -100,6 +100,11 @@ function fakeNode(tag = 'div') {
     querySelectorAll: (selector) => collectIn(node, selector),
     closest: () => null,
     focus: noop,
+    // An input's text edit, which the lobby's room field makes on a leave.
+    setRangeText(text) {
+      this.value = String(text);
+    },
+    select: noop,
     click: noop,
     play: () => Promise.resolve(),
     pause: noop,
@@ -266,11 +271,33 @@ globalThis.AudioContext = function () {
     createMediaStreamDestination: () => ({ stream: {} }),
     destination: {},
     resume: () => Promise.resolve(),
-    close: noop,
+    // A browser's close() answers a promise, and `leave` awaits it.
+    close: () => Promise.resolve(),
   };
 };
+// A worker answers through `onmessage`, one turn later, with the scalar of the
+// word it was handed. `terminate` stops the answer, as a killed thread does.
+export function fakeWorker() {
+  return {
+    terminated: false,
+    onmessage: null,
+    onerror: null,
+    postMessage(msg) {
+      setTimeout(() => {
+        if (this.terminated || !this.onmessage) return;
+        this.onmessage({
+          data: { w: 'scalar:' + String(msg.pass) },
+        });
+      }, 5);
+    },
+    terminate() {
+      this.terminated = true;
+    },
+    addEventListener: noop,
+  };
+}
 globalThis.Worker = function () {
-  return { postMessage: noop, terminate: noop, addEventListener: noop };
+  return fakeWorker();
 };
 
 // ---------------------------------------------------------- the client
@@ -311,6 +338,9 @@ const entries = [
   `export * as wire from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   `export * as metrics from ${JSON.stringify(srcFile('state/metrics.ts'))};`,
   `export * as flags from ${JSON.stringify(srcFile('ui/flags.ts'))};`,
+  `export * as room from ${JSON.stringify(srcFile('room/room.ts'))};`,
+  `export * as roommode from ${JSON.stringify(srcFile('room/roommode.ts'))};`,
+  `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
 ];
 
 // A module this harness knows about may not exist in the sources under test --
