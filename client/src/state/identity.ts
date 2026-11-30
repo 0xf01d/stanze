@@ -593,6 +593,7 @@ function loadPins() {
       return moved;
     })
     .then((moved) => moveLegacy(moved))
+    .then(() => sweepPins())
     .catch(() => {
       /* no local database: the pins live in this page only */
     });
@@ -635,8 +636,9 @@ async function moveLegacy(moved) {
 
 // sweepPins bounds the pins this page and its database hold, the way sweepBans
 // bounds the bans: over a cap, the pins seen longest ago go, and their rows go
-// with them. It runs after every write, so a page open for a week holds the same
-// list a fresh load would.
+// with them. It runs after every write and once after the load, so a page open
+// for a week holds the same list a fresh load would, and a store a build without
+// this sweep left over its cap is bound by the first load that reads it.
 function sweepPins() {
   const { kept, removed } = prunePins([...own.pins.values()]);
   if (!removed.length) return;
