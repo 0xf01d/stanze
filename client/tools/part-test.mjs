@@ -42,6 +42,8 @@ const repoDir = path.resolve(clientDir, '..');
 // shipped maps are always this tree's: they did not change.
 const srcDir = process.env.PART_SRC ? path.resolve(process.env.PART_SRC) : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
+// Print the source path, so a transcript shows which tree ran.
+console.log('TREE ' + srcDir + ' (' + (process.env.PART_SRC ? 'PART_SRC' : 'default') + ')');
 const ESBUILD = path.join(clientDir, 'node_modules/.bin/esbuild');
 
 let fails = 0;
