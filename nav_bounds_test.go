@@ -7,18 +7,23 @@ import (
 	"testing"
 )
 
+// This file is a drift pin. It is not a bound guard. It compares the frame's
+// copy of each bound with the page's copy, and it fails if the two differ. It
+// does not compare a copy with an absolute value, so a change that widens both
+// ends in one edit passes. That is correct for what this file does: it catches
+// one end that moved alone.
+//
 // The bounds WA.nav and WA.controls are held to exist twice and only twice: in
 // the frame that runs a map's script (static/script-host.js) and in the page that
 // talks to it (client/src/bounds.ts, and client/src/config.ts for the room id).
 // The frame is sandboxed to `allow-scripts` alone, so its origin is opaque and it
-// can not import the page's module; that is why its copy stays, and this is what
-// keeps the copy from drifting.
+// can not import the page's module; that is why its copy stays.
 //
 // The same shape zone_script_test.go uses for the zone alphabet: a link scheme
 // the frame accepts and the page refuses (or the other way round) is a call that
 // vanishes on one side of the trip with nothing erroring, which is exactly the
 // fault a reviewer can not see in a diff.
-func TestNavBoundsAreThePageBounds(t *testing.T) {
+func TestNavBoundsDoNotDrift(t *testing.T) {
 	read := func(path string) string {
 		t.Helper()
 		raw, err := os.ReadFile(path)
