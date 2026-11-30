@@ -280,6 +280,61 @@ func TestConfigValidateRefusesWhatItCannotHonour(t *testing.T) {
 	}
 }
 
+// The allowed origin must be one origin: one scheme, one host, one port.
+// A browser sends these three and nothing else. The check compares the whole
+// string. So a path, a query or a trailing slash would refuse every real page.
+// The tests set BehindProxy, because an allowed origin needs it.
+func TestConfigRefusesAnAllowedOriginThatIsNotOneOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		origin string
+		want   string // empty means the config is accepted
+	}{
+		{"a bare origin", "https://stanze.example", ""},
+		{"an origin with a port", "https://stanze.example:8443", ""},
+		{"plain http", "http://127.0.0.1:8095", ""},
+		{"a trailing slash", "https://stanze.example/",
+			"-allowed-origin must not carry a path or a query"},
+		{"a path", "https://stanze.example/room",
+			"-allowed-origin must not carry a path or a query"},
+		{"a query", "https://stanze.example/?a=1",
+			"-allowed-origin must not carry a path or a query"},
+		{"a list of origins", "https://a.example,https://b.example",
+			"-allowed-origin must name one scheme, host and port"},
+		{"a space", "https://stanze.example ",
+			"-allowed-origin must name one scheme, host and port"},
+		{"a wildcard", "https://*.example",
+			"-allowed-origin must name one scheme, host and port, not a wildcard"},
+		{"no scheme", "stanze.example",
+			"-allowed-origin must include the scheme"},
+		{"a websocket scheme", "wss://stanze.example",
+			"-allowed-origin must be http or https"},
+		{"no host", "https://",
+			"-allowed-origin must name a host"},
+		{"credentials", "https://user:pw@stanze.example",
+			"-allowed-origin must not carry credentials"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.BehindProxy = true
+			cfg.AllowedOrigin = tc.origin
+			err := cfg.validate()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("validate refused %q: %v", tc.origin, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("validate accepted %q; want %q", tc.origin, tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %q, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // The range check the listening ports share is only about ports it would hand
 // out. A port of zero asks the kernel for one and is never an allocation, and a
 // port outside the range is already the operator's answer.
