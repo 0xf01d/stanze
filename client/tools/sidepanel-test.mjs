@@ -101,9 +101,12 @@ function node(tag) {
     removeChild(kid) {
       this.children.splice(this.children.indexOf(kid), 1);
       kid.parentNode = null;
+      // A frame taken out of the document is a reload in every browser, so the
+      // node counts it here and the panel is held to keeping it mounted.
+      if (kid.tag === 'iframe') kid.detached = (kid.detached || 0) + 1;
     },
     replaceChildren(...kids) {
-      for (const kid of this.children) kid.parentNode = null;
+      for (const kid of this.children.slice()) this.removeChild(kid);
       this.children = kids;
       for (const kid of kids) if (kid) kid.parentNode = this;
     },
@@ -382,6 +385,34 @@ side.pageWire();
 side.pageOpen(board);
 byId.get('world-page-close').click();
 check('the panel close empties it', side.pageZoneIds().length === 0);
+
+// A frame stays mounted across every paint after its first. Taking it out of the
+// document and putting it back is a reload: a guest who walks into a second zone
+// or presses a tab loses the page they were reading. Entering the same zone
+// again is the same panel and the same frame.
+const boardFrame = () => byId.get('world-page-body').children.find((one) => one.tag === 'iframe');
+side.pageOpen(board);
+const kept = boardFrame();
+check('a second zone enter loads the frame once', side.pageOpen(board) === true && !!kept);
+side.pageOpen(elsewhere);
+check(
+  'a second zone keeps the first frame mounted and loads no other',
+  boardFrame() === kept && frames() === 1 && (kept.detached || 0) === 0,
+  { same: boardFrame() === kept, frames: frames(), detached: kept && kept.detached },
+);
+side.pageFront('elsewhere');
+side.pageFront('board');
+check(
+  'pressing a tab repaints and never reloads the frame',
+  boardFrame() === kept && (kept.detached || 0) === 0,
+  kept && kept.detached,
+);
+side.pageClose('elsewhere');
+check(
+  'leaving the other zone leaves the frame mounted',
+  boardFrame() === kept && (kept.detached || 0) === 0,
+  kept && kept.detached,
+);
 
 // A URL is checked where it is used, not only where it was parsed: a zone a
 // script or a test built reaches the panel's own gate.
