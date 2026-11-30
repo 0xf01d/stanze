@@ -373,12 +373,11 @@ function sealedOnPub(peer, msg) {
   // first. The session id makes it once per rendezvous, not once per frame.
   if (peer.sentBundle !== state.sid) sealedSendPub(peer).catch(() => {});
   if (carried) {
-    // A page that puts its identity in the clear has no curtain: it reads a
-    // bundle and nothing else, so answer there, once per rendezvous. `sentBundle`
-    // is the knock's mark; clearing it would let two pages trade bundles.
+    // It reads a bundle and nothing else, so answer there — but only from a page
+    // that can derive, or two fallback pages would answer each other forever.
     if (peer.answerId !== state.sid) {
       peer.answerId = state.sid;
-      sealedSendPub(peer, true).catch(() => {});
+      curtainReady().then((has) => has && sealedSendPub(peer, true).catch(() => {}));
     }
     sealedMaybeInitiate(peer);
   } else if (!kept) {
