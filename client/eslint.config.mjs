@@ -67,11 +67,11 @@ const PINS = {
   // at 31, which is the next one in #209's list and not this refactor's to
   // split. The function pin is unchanged at 255 because the measurement did not
   // move (`worldHook` is still the worst at 242, and 242 plus 5 per cent is
-  // 254.1, which is 255). The line pin is unchanged at 1175 for the same reason
-  // and one more: the file measures 1175 with skipBlankLines and skipComments, so
-  // it is already at its floor — a pin may only fall, and this one cannot fall
-  // without red on arrival.
-  'src/room/roomworld.ts': { lines: 1175, fn: 255, complexity: 35 },
+  // 254.1, which is 255). The line pin is 1200 by the owner's call on the
+  // position-set work: the file grew past the old 1175 floor, and what the
+  // branch added is named steps rather than a longer body, so the ceiling
+  // moves once, with intent, instead of a comment being cut to fit it.
+  'src/room/roomworld.ts': { lines: 1200, fn: 255, complexity: 35 },
   // #209 split `omniWorker` from 302 lines into the ordering plus its steps:
   // `omniStoreSteps` (38), `omniCacheSteps` (38), `omniFetchSteps` (48),
   // `omniPhraseSteps` (96) and `omniEngineSteps` (59). The function pin it was
