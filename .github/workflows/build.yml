@@ -328,6 +328,31 @@ jobs:
       - name: gocyclo
         run: tools/gocyclo.sh
 
+      # A green `go test` says the tests pass in the scheduler they ran under. It
+      # says nothing about whether the hub, the peer sockets and the relay share
+      # state safely: that needs the race detector, which the release build can
+      # never turn on because it is built CGO_ENABLED=0 for a static binary.
+      #
+      # It is a step in this job and not a job of its own so it reuses the bake
+      # this job already downloaded: a `-race` run of the artifact-gated tests
+      # has to see the artifacts, or it green-lights the skipped half. CGO is
+      # overridden to 1 here only, because the race runtime is the one part of
+      # Go that needs a C toolchain; the runner image ships gcc and g++, and the
+      # Dockerfile is untouched (the shipped binary is still CGO_ENABLED=0). The
+      # `-race` build is in GOFLAGS only for this step, so nothing after it
+      # inherits a slower, cgo-linked build. `go test | tee` reports tee's status,
+      # so the step reads PIPESTATUS[0] (the same trap #276 fixed in "vet and
+      # test") and also fails on a skip, because `-race` is meant to run the
+      # artifact-gated tests here and not quietly step around them.
+      - name: race
+        run: |
+          CGO_ENABLED=1 GOFLAGS=-race go test ./... 2>&1 | tee /tmp/race.log
+          [ "${PIPESTATUS[0]}" = 0 ] || { echo "go test -race failed" >&2; exit 1; }
+          if grep -qE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/race.log; then
+            echo "a test skipped under -race; it should have run with the artifacts in place" >&2
+            exit 1
+          fi
+
   binaries:
     name: stanze ${{ matrix.label }}
     needs: [fresh-clone]
