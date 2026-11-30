@@ -17,6 +17,12 @@
 // command, so the list may name something other than a `.mjs` later without
 // this file changing.
 //
+// `test:list` is still a string, and `npm run test:list` still runs it as a
+// shell chain: that is the fail-fast legacy path, not this suite, and it stops
+// at the first failure. `npm test` (this file) is the only documented way to
+// run the suite; `tools/suite-list-test.mjs` is a member of the list and fails
+// when a `tools/*-test.mjs` exists that the list does not name.
+//
 // Each part is a child process of its own, run one after another — not in
 // parallel, because these scripts read and write shared fixtures and a
 // concurrency defect here would report as a test failure. A failure does not
@@ -29,6 +35,15 @@
 // line per check, so the useful part of a failed run is the end, and the full
 // output of a script that fails is in its own log below. The tail length is a
 // constant here so a run is reproducible.
+//
+// A script that never exits is a failure too, not a hang: each part gets
+// `RUN_TESTS_TIMEOUT` seconds (default 300, which is over twice the whole
+// suite's measured 140 s) and is killed with its children when it runs out,
+// with "timed out after N s" printed in the same place as any other failure.
+// The children matter: a script starts timers and servers of its own, and those
+// are in the child's process group (it is spawned detached), so the timeout and
+// a SIGTERM/SIGINT to this runner signal the whole group and not just the node
+// process that happened to be first in the list.
 
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -67,6 +82,16 @@ if (picked.length === 0) {
 // print a PASS line per check, so the answer is at the end of a failed run.
 const TAIL = 40;
 
+// How long one part may run. A number of seconds, or 0 to wait forever.
+const rawTimeout = process.env.RUN_TESTS_TIMEOUT;
+const TIMEOUT_S = rawTimeout === undefined ? 300 : Number(rawTimeout);
+if (!Number.isFinite(TIMEOUT_S) || TIMEOUT_S < 0) {
+  console.error(
+    'run-tests: RUN_TESTS_TIMEOUT must be a number of seconds, got ' + JSON.stringify(rawTimeout),
+  );
+  process.exit(2);
+}
+
 const tty = isatty(1);
 const paint = (code) => (tty ? (s) => `\x1b[${code}m${s}\x1b[0m` : (s) => s);
 const red = paint(31);
@@ -83,24 +108,73 @@ function argvOf(part) {
   return { cmd: process.execPath, args: m[1].match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [] };
 }
 
+// live is the part running now, if any. The signal handlers below need it: a
+// SIGTERM to the runner should take the child's group down with it rather than
+// leave an orphaned script printing into a closed pipe.
+let live = null;
+
+// killGroup signals the child's whole process group (it is spawned detached, so
+// its pid is the group id). The direct kill is the fallback for a child that
+// never made it into a group.
+function killGroup(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
 function run(part) {
   return new Promise((done) => {
     const { cmd, args } = argvOf(part);
-    const child = spawn(cmd, args, { cwd: clientDir, stdio: ['ignore', 'pipe', 'pipe'] });
+    // detached: the child leads its own process group, so a timeout or a
+    // signal to this runner can take down the whole tree it started.
+    const child = spawn(cmd, args, {
+      cwd: clientDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    });
+    live = child;
     let out = '';
+    let timedOut = false;
+    let timer = null;
     const keep = (b) => {
       out += b.toString();
       // Bound what a runaway script can make this process hold: keep only the
       // last TAIL lines' worth of bytes plus some slack.
       if (out.length > 64 * 1024) out = out.slice(out.length - 32 * 1024);
     };
+    const finish = (result) => {
+      if (timer) clearTimeout(timer);
+      if (live === child) live = null;
+      done(result);
+    };
+    if (TIMEOUT_S > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        killGroup(child, 'SIGKILL');
+      }, TIMEOUT_S * 1000);
+    }
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
     child.on('error', (err) => {
-      done({ part, code: -1, signal: null, out: out + '\n' + err.message });
+      finish({ part, code: -1, signal: null, timedOut, out: out + '\n' + err.message });
     });
-    child.on('close', (code, signal) => done({ part, code, signal, out }));
+    child.on('close', (code, signal) => finish({ part, code, signal, timedOut, out }));
   });
+}
+
+// describe says how a part ended, once, so the live failure line and the
+// summary list cannot word the same ending differently.
+function describe(result) {
+  if (result.timedOut) return 'timed out after ' + TIMEOUT_S + ' s';
+  if (result.signal) return 'killed by ' + result.signal;
+  if (result.code === -1) return 'could not start';
+  return 'exit ' + result.code;
 }
 
 function tail(text) {
@@ -110,6 +184,15 @@ function tail(text) {
     '… ' + (lines.length - TAIL) + ' earlier line(s) not shown …',
     ...lines.slice(-TAIL),
   ].join('\n');
+}
+
+// A runner that is told to stop stops its child too: the group gets the same
+// signal, and then this process exits the way the shell expects for 143/130.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    if (live) killGroup(live, sig);
+    process.exit(128 + (sig === 'SIGINT' ? 2 : 15));
+  });
 }
 
 const started = Date.now();
@@ -145,11 +228,7 @@ for (const [i, part] of picked.entries()) {
     // printed nothing gets its reason and no empty indented block.
     const body = tail(result.out);
     if (body) console.log(body.replace(/^/gm, '    '));
-    const how = result.signal
-      ? 'killed by ' + result.signal
-      : result.code === -1
-        ? 'could not start'
-        : 'exit ' + result.code;
+    const how = describe(result);
     console.log('    run-tests: ' + how);
   }
 }
@@ -159,12 +238,9 @@ console.log('');
 if (failed.length) {
   console.log(red(failed.length + ' of ' + picked.length + ' script(s) failed:'));
   for (const f of failed) {
-    const how = f.signal
-      ? 'killed by ' + f.signal
-      : f.code === -1
-        ? 'could not start'
-        : 'exit ' + f.code;
-    console.log('  ' + red('✗') + ' ' + f.part.replace(/^node\s+/, '') + dim(' (' + how + ')'));
+    console.log(
+      '  ' + red('✗') + ' ' + f.part.replace(/^node\s+/, '') + dim(' (' + describe(f) + ')'),
+    );
   }
   console.log('');
   console.log('re-run one on its own:  node client/tools/run-tests.mjs <filter>');

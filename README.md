@@ -418,11 +418,15 @@ PW=/tmp/pw/node_modules/playwright-core ROOMSBASE=http://127.0.0.1:8095 \
 ```
 
 The client suite is `npm --prefix client test`, which runs every script in
-`package.json` `scripts["test:list"]` through `client/tools/run-tests.mjs`. Each
-script is its own child process, the run does not stop at the first failure, and
-every failure is printed with the tail of its own output before one summary
-line, so one pass names every broken script. A filter narrows the run to the
-scripts whose name matches: `npm --prefix client test -- walk`.
+`package.json` `scripts["test:list"]` through `client/tools/run-tests.mjs` (and
+is the `client tests` step of CI's `quality` job). Each script is its own child
+process, the run does not stop at the first failure, and every failure is
+printed with the tail of its own output before one summary line, so one pass
+names every broken script. A script that hangs is killed with its children after
+`RUN_TESTS_TIMEOUT` seconds (300 by default) and named as a timeout. A filter
+narrows the run to the scripts whose name matches: `npm --prefix client test --
+walk`. `npm --prefix client run test:list` is the old `&&` chain and stops at the
+first failure; `npm test` is the suite.
 
 `make` targets: `build`, `client`, `selftest`, `run`, `test` (selftest against
 `ADDR`), `typecheck` (the TypeScript client), `lint`, `format`, `deps` (client
