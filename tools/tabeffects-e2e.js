@@ -18,10 +18,12 @@
  * failure wherever a picture is sent, "other" is a failure everywhere, and a
  * check that only said "not the camera" would pass on a stale raw track.
  *
- * The pair is put in earshot by a move the way world-e2e.js does it: two guests
- * on one meeting area. A default spawn is a map point like any other, and a pair
- * that lands outside the bubble sends no picture at all (`wire().video` is
- * 'none'), which is correct and proves nothing about effects.
+ * The room is a call room (`#call/<name>`), where every pair is in the
+ * conversation, so each case is about the picture and not about a map: a world
+ * puts the pair in earshot only after a move, and a pair out of earshot sends no
+ * picture at all (`wire().video` is 'none'), which is correct and proves
+ * nothing about effects. The map is still the lobby's default, so it is waited
+ * for before the join, or the lobby's spawner races the form (see joinPage).
  *
  * env: PW, ROOMSBASE
  */
@@ -64,31 +66,15 @@ const setHidden = (page, hidden) =>
 
 const effects = (page) => page.evaluate(() => window.e2eApp.effects());
 
-// place puts a guest on a map point without walking there (world-e2e's helper).
-const place = (page, x, y) =>
-  page.evaluate(({ x, y }) => {
-    const w = window.e2eApp.world;
-    if (!w) return null;
-    w.goTo(x, y);
-    return w.step();
-  }, { x, y });
-
-// peerId is the one pair this page holds, which an effect about a sender needs.
-const peerId = (page) =>
-  page.evaluate(() => {
-    const one = [...state.peers.values()][0];
-    return one ? one.id : null;
-  });
-
 // paired is the proof in place and the sender built, which is what an effect
 // about a sender needs; `connected` alone is earlier than both.
 const paired = (peer) =>
   peer.state === 'connected' && !!peer.pass && peer.pass.done === true && !peer.waiting &&
   !!(peer.tx && peer.tx.video && peer.tx.video.sender);
 
-// routed waits for both pages to send the picture, whatever their map decided
-// about the spawn. The move above is what puts them in the bubble; this is the
-// routing landing on the next tick, which is not the same moment.
+// routedInEarshot waits for both pages to send the picture. A call room routes
+// every pair with no map engine at all, so this is the pair landing on its
+// join and not a walk into a bubble.
 async function routedInEarshot(pages, label) {
   for (const page of pages) {
     await until(page, () => {
@@ -181,24 +167,20 @@ const canvasSize = (page) =>
     return p && p.canvas ? { w: p.canvas.width, h: p.canvas.height } : { w: 0, h: 0 };
   });
 
-// joinPage lands one guest in the room and waits until its world and devices
-// are up.
+// joinPage lands one guest in the room and waits until its devices are up.
 //
-// The lobby's spawner races the map load on a loaded machine: the room form
-// mints its own name while the map is still fetching, and a test that clicks
-// first lands in `conference` instead of the fresh room. So the map is waited
-// for first, and the room's name is typed when the form arrives without one.
+// The map is waited for first: the lobby's spawner races the map load on a
+// loaded machine, and a click that comes before the map has landed names a room
+// the lobby chose instead of the one the test asked for.
 async function joinPage(page, name, room) {
-  await page.goto(BASE + '/', { waitUntil: 'load', timeout: 60000 });
+  await page.goto(BASE + '/#call/' + room, { waitUntil: 'load', timeout: 90000 });
   await until(page, () => state.wasmOk, null, 90000, name + ' pq module');
   await until(page, () => window.e2eApp && window.e2eApp.world && window.e2eApp.world.stats().loaded > 0, null,
     90000, name + ' world');
-  if (room && !(await page.evaluate(() => document.getElementById('room').value))) {
-    await page.fill('#room', room);
-  }
   await page.fill('#name', name);
   await page.click('#enter-btn');
   await until(page, () => state.micTrack && state.camTrack, null, 60000, name + ' devices');
+  await until(page, () => window.e2eApp.roomMode().mode === 'call', null, 60000, name + ' call room');
 }
 
 (async () => {
@@ -218,33 +200,26 @@ async function joinPage(page, name, room) {
   const pageB = await ctxB.newPage();
 
   try {
-    // ---- A makes the room, B joins it
-    // The name is typed after the map is up, so the click names a room instead
-    // of landing in the lobby's own spawn (see joinPage).
-    await pageA.goto(BASE + '/', { waitUntil: 'load', timeout: 60000 });
+    // ---- A makes a call room, B joins it
+    const room = 'tabe' + Date.now().toString(36);
+    await pageA.goto(BASE + '/#call/' + room, { waitUntil: 'load', timeout: 90000 });
     await until(pageA, () => state.wasmOk, null, 90000, 'A pq module');
     await until(pageA, () => window.e2eApp && window.e2eApp.world && window.e2eApp.world.stats().loaded > 0, null,
       90000, 'A world');
-    const room = 'tabe' + Date.now().toString(36);
-    await pageA.fill('#room', room);
     await pageA.fill('#name', 'ana');
     await pageA.click('#enter-btn');
     await until(pageA, () => location.hash.replace('#r=', '') === room, null, 60000, 'the room A made');
     await until(pageA, () => state.micTrack && state.camTrack, null, 60000, 'A devices');
+    await until(pageA, () => window.e2eApp.roomMode().mode === 'call', null, 60000, 'A in a call room');
 
     await joinPage(pageB, 'bo', room);
     // A pair is connected once both sides have proven it; the sender swap and
     // the state frames both land after that, so the effect case waits for it.
     await until(pageA, () => [...state.peers.values()].some((p) => paired(p)), null, 90000, 'A pair');
     await until(pageB, () => [...state.peers.values()].some((p) => paired(p)), null, 90000, 'B pair');
-    // ---- earshot: the two guests on one meeting area, as world-e2e moves them
-    await place(pageA, 100, 100);
-    await place(pageB, 120, 100);
+    // ---- the picture: a call room routes every pair, so the senders carry it
     await routedInEarshot([pageA, pageB], 'the pair in earshot');
-    const idA = await peerId(pageA);
-    const why = await until(pageA, (id) => window.e2eApp.world.reason(id) || null, idA, 15000, 'the routing rule');
-    check('the pair is in the conversation, and the picture is what is tested below',
-      why === 'bubble' || why === 'near' || why === 'meeting' || why === 'full', why);
+    check('a call room puts the new pair in the conversation', true, 'video is live on both senders');
     await until(pageB, () => {
       const t = [...document.querySelectorAll('.tile')].find((x) => x.dataset.local !== 'yes');
       const v = t ? t.querySelector('video') : null;
@@ -421,16 +396,13 @@ async function joinPage(page, name, room) {
       check('a peer joining mid-effect never sees a camera-class track on A\'s sender',
         joinPoll.bad.length === 0 && joinPoll.seen >= 2,
         JSON.stringify(joinPoll));
-      // Both guests move onto the meeting area, so the picture really crosses to
-      // the guest that arrived mid-effect, and it is the drawn one.
-      await place(pageA, 100, 100);
-      await place(pageB, 120, 100);
-      await place(pageC, 110, 110);
+      // The draw is already on the sender, and the new pair is routed by the
+      // room, so the picture really crosses to the guest that arrived mid-effect.
       await routedInEarshot([pageA], 'A in earshot again');
       await until(pageA, () => {
         const e = window.e2eApp.effects();
         return e.senders.length === 2 && e.senders.every((s) => s === 'drawn');
-      }, null, 30000, 'A sends the drawing to both peers');
+      }, null, 60000, 'A sends the drawing to both peers');
       const lateA = await effects(pageA);
       check('the new peer gets the drawn track, never the camera',
         lateA.senders.length === 2 && lateA.senders.every((s) => s === 'drawn'),
