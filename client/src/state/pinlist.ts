@@ -156,5 +156,8 @@ function byRoom(pins: PinRec[]) {
 // sorted, so the caller's list keeps its order.
 function oldestOver(rows: PinRec[], cap: number, oldestFirst: (a, b) => number) {
   if (rows.length <= cap) return [];
-  return rows.slice().sort(oldestFirst).slice(0, rows.length - cap);
+  return rows
+    .slice()
+    .sort(oldestFirst)
+    .slice(0, rows.length - cap);
 }

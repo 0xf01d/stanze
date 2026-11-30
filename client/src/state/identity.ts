@@ -641,7 +641,8 @@ function sweepPins() {
   const { kept, removed } = prunePins([...own.pins.values()]);
   if (!removed.length) return;
   const keep = new Set(kept.map((rec) => pinKey(rec.room, rec.fp)));
-  for (const rec of own.pins.values()) if (!keep.has(pinKey(rec.room, rec.fp))) own.pins.delete(pinKey(rec.room, rec.fp));
+  for (const rec of own.pins.values())
+    if (!keep.has(pinKey(rec.room, rec.fp))) own.pins.delete(pinKey(rec.room, rec.fp));
   for (const rec of removed) idbDelete('pins', pinKey(rec.room, rec.fp)).catch(() => {});
 }
 
