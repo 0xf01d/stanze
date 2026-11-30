@@ -233,11 +233,11 @@ func TestAShutDoorIsAnnouncedAndARepeatIsSilent(t *testing.T) {
 	if room == nil {
 		t.Fatal("the room went")
 	}
-	if len(srv.hub.Held(room)) != 0 {
+	if len(seatIDs(srv, room, false)) != 0 {
 		t.Fatal("the shut door held a guest that was already inside")
 	}
-	if srv.hub.AdmittedIDs(room) == nil || len(srv.hub.AdmittedIDs(room)) != len(all) {
-		t.Fatalf("the shut door moved an admission: %v", srv.hub.AdmittedIDs(room))
+	if got := seatIDs(srv, room, true); len(got) != len(all) {
+		t.Fatalf("the shut door moved an admission: %v", got)
 	}
 
 	// And again, and again: a held door shut again is still shut, and each of
@@ -258,8 +258,8 @@ func TestAShutDoorIsAnnouncedAndARepeatIsSilent(t *testing.T) {
 	for _, c := range append(all, late) {
 		settle(c)
 	}
-	if len(srv.hub.Held(room)) != 1 {
-		t.Fatalf("held = %v, want just the guest that knocked", srv.hub.Held(room))
+	if held := seatIDs(srv, room, false); len(held) != 1 {
+		t.Fatalf("held = %v, want just the guest that knocked", held)
 	}
 	host.send(holdRequest(false))
 	time.Sleep(120 * time.Millisecond)
