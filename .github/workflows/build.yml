@@ -451,9 +451,10 @@ jobs:
         run: FE_TIER="$(cat tools/fewasm/tier)" node tools/fe-check.mjs
 
       # What the filter does to the audio it is handed, which fe-check does not
-      # measure: an unasked gain, a short frame, a wet+dry sum, a bed let
-      # through. It reads the same pair, needs no browser, and fails if any of
-      # its mutations stops failing its own check.
+      # measure: a level out of unity, a short frame, a wet+dry sum, a bed let
+      # through, a silent frame that is not silent, a worklet delay that is not
+      # whole frames. It reads the same pair, needs no browser, and fails if
+      # any of its mutations stops failing its own check.
       - name: filter gain check
         run: node tools/fe-gain.mjs
 

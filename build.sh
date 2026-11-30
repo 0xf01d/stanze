@@ -138,7 +138,7 @@ stage_fe() {
 	# module and fe.q8 initialise together and cut the tier that was asked for
 	# (a mismatch is one line in a corner of a page and nothing anywhere
 	# else), and tools/fe-gain.mjs measures what the pair does to the audio
-	# (unity on a voice, the bed removed, one frame in per frame out).
+	# (the voice's level, the bed removed, one frame in per frame out).
 	# FE_TIER_FILE points at the bake's own record, which is removed with the
 	# rest of out/.
 	if find_node; then
