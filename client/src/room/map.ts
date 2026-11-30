@@ -649,7 +649,7 @@ function worldFileUrl(raw: unknown, base: string, ok: (path: string) => boolean)
 // office opens office.tmj. One room per file and no probing: a miss would be a
 // 404 in the console of every join, which a person reads as a broken room.
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
-// tools/map-e2e.js: one small map per map behaviour, so a case can walk the
+// tools/e2e/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
 // evtshare and evtbad are its two scripted rooms: one map script that
 // broadcasts an event the other guests hear, and one that breaks every bound of
@@ -658,6 +658,9 @@ function worldFileUrl(raw: unknown, base: string, ok: (path: string) => boolean)
 // roomfixture is the room-api room: a shipped small map whose script calls
 // `WA.room.load` and `WA.room.setTiles`, so a test drives those two members
 // through the page's own `worldEnter` and not through a sink built by hand.
+// The podium is a world (`worlds/podium.wam` beside its map) rather than a room
+// in this list: it carries a `speaker` stage, a block of seats and a `silent`
+// corner, and `tools/e2e/megaphone-e2e.js` walks a guest onto each.
 const OWN_MAPS =
   /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad|sidepanel|roomfixture)$/;
 

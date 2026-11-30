@@ -94,7 +94,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/video/tiles.ts](src/video/tiles.ts) | 632 | The stage: one tile per peer, the row list, the corner layout, the spotlight and the volume slider. |
 | [src/room/world.ts](src/room/world.ts) | 1443 | The world: the Tiled map with its tilesets and avatars, the collision grid, the spawn, the walking avatar and the camera. |
-| [src/room/map.ts](src/room/map.ts) | 1501 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
+| [src/room/map.ts](src/room/map.ts) | 1504 | The map: a Tiled file read into its tilesets, layers, collision grid, zones, a spawn and a script URL. A loader over JSON, not a drawer. |
 | [src/room/mapdraw.ts](src/room/mapdraw.ts) | 317 | The drawing half of the map loader: the canvases a map is painted onto, the gid lookup, the stack every painted cell keeps and the clock that repairs an animated one. |
 | [src/worky/path.ts](src/worky/path.ts) | 408 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
 | [src/audio/keys.ts](src/audio/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |

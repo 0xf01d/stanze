@@ -10,7 +10,7 @@
  */
 'use strict';
 
-const { expectedMiss, expectedStatus } = require('./expected-404');
+const { expectedMiss, expectedStatus } = require('./e2e/expected-404');
 
 let fails = 0;
 function check(name, ok, detail) {

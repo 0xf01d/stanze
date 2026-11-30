@@ -11,7 +11,7 @@
  *
  * The body here is a point. The body box is `map.ts` `bodyBlocked` and it is
  * proved where it lives, against a real map and real pixels, by
- * `tools/world-e2e.js`; here the nav grid is the whole of the geometry, so the
+ * `tools/e2e/world-e2e.js`; here the nav grid is the whole of the geometry, so the
  * collision the walker tests and the grid the router reads come from one source
  * and can not disagree.
  *

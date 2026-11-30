@@ -436,7 +436,11 @@ relaying is dropped, an unnamed or wildcard relay ask is refused, oversized
 messages close the connection, and two peers connect directly and through the
 embedded relay with the issued credentials.
 
-Browser suites in `tools/` (each needs a server and a `playwright-core`):
+Browser suites in `tools/e2e/` (each needs a server and a `playwright-core`).
+`make e2e-all` runs them all through `tools/e2e/run-all.js`, which does not stop
+at the first failure and prints one PASS/FAIL line and duration per suite; a
+subset is `node tools/e2e/run-all.js whisper world`, and `make whisper` runs the
+one. Every suite also has its own target of the same name:
 
 | Script | What it proves |
 | --- | --- |
@@ -448,10 +452,14 @@ Browser suites in `tools/` (each needs a server and a `playwright-core`):
 | `pq-file-e2e.js` | file offers, chunked transfer, cancel, refuse, SHA-256 match |
 | `join-race-e2e.js` | a lost handshake step is retried instead of never completing |
 | `water-e2e.js` | the meter over the map counts from the join, the drink resets it, and it stays in the map box at 360 px |
+| `follow-e2e.js` | a tap on a guest follows them, a second tap lets go, and a guest on another part is not followed |
+| `megaphone-e2e.js` | a guest on a map's speaker zone is heard by the room; the seats hear it at any distance; a silent area wins |
+| `floor-e2e.js` | the host gives a raised hand the floor, every page reads the holder, and the hand coming down frees it |
+| `callroom-e2e.js` | `#call/<room>` is a grid with no map, and a guest who joins mid-call appears |
 
 ```sh
 PW=/tmp/pw/node_modules/playwright-core ROOMSBASE=http://127.0.0.1:8095 \
-  node tools/browser-e2e.js
+  node tools/e2e/browser-e2e.js
 ```
 
 The client suite is `npm --prefix client test`, which runs every script in
@@ -468,10 +476,11 @@ first failure; `npm test` is the suite.
 `make` targets: `build`, `client`, `selftest`, `run`, `test` (selftest against
 `ADDR`), `typecheck` (the TypeScript client), `lint`, `format`, `deps` (client
 dependencies behind the registry), `vuln` (known advisories against a Go
-dependency the tree calls), `smoke`, `tabmute` (the microphone on a hidden
-tab, two browsers), `sealed`, `check` (typecheck, lint,
-then smoke). `tools/wsjoin.py` is a dependency-free WebSocket client
-for a one-shot join. With gcc present, `go test -race ./...` also runs.
+dependency the tree calls), one target per browser suite (`smoke`, `tabmute`,
+`sealed`, `world`, `follow`, ...), `e2e-all` (every suite, none hidden behind a
+red), and `check` (typecheck, lint, artifact invariants, then smoke).
+`tools/e2e/wsjoin.py` is a dependency-free WebSocket client for a one-shot join.
+With gcc present, `go test -race ./...` also runs.
 
 `tools/reapstale.mjs` is the operations sweep for issue #144: a worktree per
 agent gets its own TypeScript language server, and one whose directory is

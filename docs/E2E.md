@@ -159,13 +159,15 @@ manifest is `deploy/deployment.json`.
   nothing.
 - `cmd/selftest` — 47 checks, 0 failed, including the join form, the blind relay and the
   three removed page assets.
-- `tools/pq-browser-e2e.js` — two real headless browsers on the one join form:
+- `tools/e2e/pq-browser-e2e.js` — two real headless browsers on the one join form:
   video and audio play through the transform, chat and names decrypt, the short
   codes match and the badge carries the peer code, every sampled frame is
   exactly 29 bytes larger, no name or chat text appears in signaling, and an
   isolated frame lab proves that a wrong key decodes nothing while a correct key
   installed live starts decoding.
-- `tools/gate-e2e.js` — two browsers in one room, the passphrase changed through
+- `tools/e2e/run-all.js` — every browser suite in `tools/e2e/` in one run, none
+  hidden behind a red: `make e2e-all`.
+- `tools/e2e/gate-e2e.js` — two browsers in one room, the passphrase changed through
   the real menu and prompt: the admin holds the new value with the next counter,
   the peer learns it sealed, the menu names the state without the value, and the
   pair that was open still carries chat.
