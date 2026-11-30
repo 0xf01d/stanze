@@ -33,6 +33,11 @@ const ERROR_LINES: Record<string, string> = {
   'relay-exhausted':
     'the relay was already given to this connection; leave and join again for a new one',
   'bad-message': 'the server could not read a frame this page sent; the link may be out of date',
+  // The server refuses an `enc` payload that is not a JSON string, which is the
+  // sender's bug and not this page's: the receiver never took the frame, so the
+  // channel is out of step and one side has to notice. Say so instead of
+  // failing in silence.
+  'bad-frame': 'a sealed frame arrived malformed and was not delivered; that link starts again',
 };
 
 // ---------------------------------------------------------------- signaling
