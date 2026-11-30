@@ -4,7 +4,7 @@
 No third-party modules: it performs the HTTP upgrade and speaks just enough of
 RFC 6455 to send one JSON message and read one reply.
 
-    python3 tools/wsjoin.py http://127.0.0.1:8095 <room-id> [passphrase]
+    python3 tools/e2e/wsjoin.py http://127.0.0.1:8095 <room-id> [passphrase]
 """
 
 import base64

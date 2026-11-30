@@ -15,7 +15,12 @@ NODEBIN ?= $(patsubst %/node,%,$(shell command -v node 2>/dev/null))
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check smoke tabmute sealed wam gate world maps door vuln check clean
+.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check vuln check clean \
+	e2e smoke budget identity join tabmute water browser mixed-browser quartet relay-quartet relay-nodev join-race \
+	presence-box pos-rate screen hand deafen freeze-late mobile whisper sealed pq-mesh pq-file gate wam world maps door omni e2e-all
+
+# CHROME overrides the browser an e2e launches; PW is the playwright-core directory.
+CHROME ?=
 
 all: build
 
@@ -99,47 +104,149 @@ deps:
 format:
 	PATH=$(NODEBIN):$$PATH client/node_modules/.bin/prettier --write "client/src/**/*.ts" client/build.mjs client/eslint.config.mjs
 
-# One real browser, one real join. Fails on the first uncaught exception.
-smoke:
-	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) node tools/smoke.js
+# --- the browser suites -----------------------------------------------------
+#
+# Every suite lives in tools/e2e/, and every suite has a target here. The
+# targets share one body (`e2e` below, which fills E2E and runs it through the
+# runner), so a single target and `e2e-all` can not drift into two commands and
+# a suite's name is written once, in tools/e2e/run-all.js.
+#
+# `make e2e-all` runs the whole folder one after another and does not stop at
+# the first red: `tools/e2e/run-all.js` prints a SUITE / RESULT / TIME line per
+# suite and a summary, and exits nonzero if any failed. A subset by name is
+# `node tools/e2e/run-all.js whisper world`, or `make whisper world`.
 
-# Two browsers in one room, and the microphone on a hidden tab: the gain, the
-# button, the peer's view and the return, which the smoke of one page can not see.
-tabmute:
+E2E := PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) \
+	WORLD_ROOM=$(WORLD_ROOM) CHROME=$(CHROME)
+
+# e2e is the one body every suite target calls. It refuses to run without PW
+# rather than launching without the browser this tree is testing.
+e2e:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) node tools/tabmute-e2e.js
+	$(E2E) node tools/e2e/run-all.js $(E2E_SUITES)
+
+# One real browser, one real join. Fails on the first uncaught exception.
+smoke: E2E_SUITES = smoke
+smoke: e2e
+
+# The passphrase attempt budget is not a free reset on reload.
+budget: E2E_SUITES = budget
+budget: e2e
+
+# The identity, the pin and the handle survive a reload in a real browser.
+identity: E2E_SUITES = identity
+identity: e2e
+
+# The homepage, one join, from every window size that counts.
+join: E2E_SUITES = join
+join: e2e
+
+# The microphone on a hidden tab: the gain, the button, the peer's view, the return.
+tabmute: E2E_SUITES = tabmute
+tabmute: e2e
+
+# The meter over the map counts from the join, the drink resets it, it fits 360 px.
+water: E2E_SUITES = water
+water: e2e
+
+# Two users, one room: tiles, media frames, mute, volume, stats, reconnect.
+browser: E2E_SUITES = browser
+browser: e2e
+
+# One room joined from two engines: two Firefox guests and one Chromium guest.
+mixed-browser: E2E_SUITES = mixed-browser
+mixed-browser: e2e
+
+# Four guests in one room, all at once: six links.
+quartet: E2E_SUITES = quartet
+quartet: e2e
+
+# The same four guests with every link through the relay.
+relay-quartet: E2E_SUITES = relay-quartet
+relay-quartet: e2e
+
+# A room with no camera and no microphone at all still holds every pair.
+relay-nodev: E2E_SUITES = relay-nodev
+relay-nodev: e2e
+
+# The join/boot race: simultaneous, staggered, and a guest that leaves mid-handshake.
+join-race: E2E_SUITES = join-race
+join-race: e2e
+
+# The presence line keeps its box: the right column never jumps.
+presence-box: E2E_SUITES = presence-box
+presence-box: e2e
+
+# How often a remote avatar is actually drawn moving.
+pos-rate: E2E_SUITES = pos-rate
+pos-rate: e2e
+
+# Screen share: the sharer's tile, and the other guest's copy of it.
+screen: E2E_SUITES = screen
+screen: e2e
+
+# Raised hands: the button, the queue order and the host command.
+hand: E2E_SUITES = hand
+hand: e2e
+
+# Deafen closes the microphone, the outgoing camera and every incoming picture.
+deafen: E2E_SUITES = deafen
+deafen: e2e
+
+# Freeze frame: a still picture reaches a guest who joins afterwards.
+freeze-late: E2E_SUITES = freeze-late
+freeze-late: e2e
+
+# Phone and tablet: the page fits the screen and a finger can use it.
+mobile: E2E_SUITES = mobile
+mobile: e2e
+
+# A whisper: a private side conversation a third guest never sees.
+whisper: E2E_SUITES = whisper
+whisper: e2e
 
 # Two browsers in a sealed room: handshake, media frames, sealed chat, audit.
-sealed:
-	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/pq-browser-e2e.js
+sealed: E2E_SUITES = sealed
+sealed: e2e
 
-# One browser, a room saved as a .wam world: the tmj it names is drawn.
-wam:
-	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/wam-e2e.js
+# Three guests sealed: unsigned peer, unpinned key, stripped identity refused.
+pq-mesh: E2E_SUITES = pq-mesh
+pq-mesh: e2e
+
+# Sealed file transfer: offers, chunks, cancel, refuse, SHA-256 match.
+pq-file: E2E_SUITES = pq-file
+pq-file: e2e
 
 # Two browsers, one room, the passphrase changed mid call.
-gate:
-	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/gate-e2e.js
+gate: E2E_SUITES = gate
+gate: e2e
+
+# One browser, a room saved as a .wam world: the tmj it names is drawn.
+wam: E2E_SUITES = wam
+wam: e2e
 
 # Two browsers on one map: the world contract, case by case.
-world:
-	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) WORLD_ROOM=$(WORLD_ROOM) node tools/world-e2e.js
+world: E2E_SUITES = world
+world: e2e
 
 # The map behaviours a ported WorkAdventure map relies on, one fixture room to a
 # case: the floorLayer split, animated tiles, a scroll factor, an ellipse area.
-maps:
-	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/map-e2e.js
+maps: E2E_SUITES = maps
+maps: e2e
 
 # A door carries a guest to another room and lands them on its start area.
-door:
+door: E2E_SUITES = door
+door: e2e
+
+# Transcription through the fake microphone. Needs static/omni, which this tree
+# does not ship: without the model the suite is red, and says so.
+omni: E2E_SUITES = omni
+omni: e2e
+
+# Every suite in tools/e2e/, one after another, none hidden behind a red.
+e2e-all:
 	@test -n "$(PW)" || { echo "set PW to the playwright-core directory (see README)"; exit 1; }
-	PATH=$(NODEBIN):$$PATH PW=$(PW) ROOMSBASE=$(ROOMSBASE) OUTDIR=$(OUTDIR) node tools/door-e2e.js
+	$(E2E) node tools/e2e/run-all.js
 
 # What a normal check runs: the artifact invariants, the types, the lint, the
 # readme table, then the browser. The invariants first: if an artifact is back

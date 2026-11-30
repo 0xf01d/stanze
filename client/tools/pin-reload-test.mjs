@@ -49,7 +49,7 @@
  * NOT PROVED HERE, and it needs a browser: that Chrome and Firefox clone the
  * sealed record and the wrapping key across a real tab. The unit test takes the
  * storage behaviour as its premise and drives the logic; the browser half is
- * tools/identity-e2e.js.
+ * tools/e2e/identity-e2e.js.
  *
  *   node client/tools/pin-reload-test.mjs
  *   PAIR_SRC=/path/to/old/client/src node client/tools/pin-reload-test.mjs

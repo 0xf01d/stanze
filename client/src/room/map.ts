@@ -649,7 +649,7 @@ function worldFileUrl(raw: unknown, base: string, ok: (path: string) => boolean)
 // office opens office.tmj. One room per file and no probing: a miss would be a
 // 404 in the console of every join, which a person reads as a broken room.
 // floorlayer, anim, parallax and ellipse are the fixture rooms of
-// tools/map-e2e.js: one small map per map behaviour, so a case can walk the
+// tools/e2e/map-e2e.js: one small map per map behaviour, so a case can walk the
 // thing it names instead of hunting for it on a room somebody plays in.
 // evtshare and evtbad are its two scripted rooms: one map script that
 // broadcasts an event the other guests hear, and one that breaks every bound of

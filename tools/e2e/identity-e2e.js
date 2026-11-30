@@ -27,7 +27,7 @@
  * the README's promise.
  *
  *   env: PW (path to playwright-core), ROOMSBASE, CHROME (optional)
- *   node tools/identity-e2e.js
+ *   node tools/e2e/identity-e2e.js
  */
 'use strict';
 

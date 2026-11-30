@@ -31,3 +31,7 @@ tools/gocache
 tools/govulncheck/
 # The scanner tools/gocyclo.sh installs, same rule.
 tools/gocyclo/
+
+# The machine-readable copy of the omni suite's checks, written beside the
+# suite on every run.
+/tools/e2e/omni-e2e.json

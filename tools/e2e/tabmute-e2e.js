@@ -1,6 +1,6 @@
 /* Focused proof of the tab-hidden microphone mute, two real pages, one room.
  *
- * The full tools/browser-e2e.js stops earlier in this sandbox (the first
+ * The full tools/e2e/browser-e2e.js stops earlier in this sandbox (the first
  * remote video never decodes on A, on unmodified main as well), so this file
  * exercises exactly the state machine of issue #32 and the peer's view of it.
  *

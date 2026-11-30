@@ -27,7 +27,15 @@ const { chromium } = require(process.env.PW);
 const { expectedMiss } = require('./expected-404');
 
 const BASE = process.env.ROOMSBASE || 'http://127.0.0.1:8096';
-const OUT = process.env.OUTDIR || '/tmp/shots';
+// OUT is the caller's screenshot folder, empty when there is none: it used to
+// default to /tmp/shots and the first mkdirSync threw on a box without it, so a
+// guest with the model installed still got a red run from the screenshot path
+// and this suite's own checks never ran. A folder named is used, a folder not
+// named means no picture and no crash.
+const OUT = process.env.OUTDIR || '';
+// REPORT is the machine-readable copy of the checks, next to the suite and not
+// in a /tmp path the box may not have.
+const REPORT = path.join(__dirname, 'omni-e2e.json');
 const CLIPS = process.env.CLIPS || '';
 const VOSK_DIR = process.env.VOSK_DIR || '';
 
@@ -253,6 +261,12 @@ async function runOneClip(browser, truth, engine) {
         files.map((f) => f.name + ':' + f.size).join(' '));
       check('the listed model is the 348 MB one', model.size === 365352120
         && model.sha256 === 'e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c', model.size + ' ' + model.sha256);
+      // The model is a 348 MB download a tree does not carry: it is served from
+      // -omni-dir. A server started without it must say so here, in the red, and
+      // not let this suite go quiet in a timeout that reads like a green skip.
+      check('the omni model is installed on this server; not run without it',
+        files.length > 0,
+        files.length ? 'listed' : 'omni model not installed at static/omni (-omni-dir); not run');
     } else {
       const vosk = await b.page.evaluate(async () => {
         const res = await fetch('/vosk/models', { cache: 'no-store' });
@@ -321,11 +335,11 @@ async function runOneClip(browser, truth, engine) {
     check('the engine holds the model without a second copy, ' + engine,
       after.heapMB === null || after.heapMB < 1400, after.heapMB + ' MB');
 
-    await b.page.screenshot({ path: OUT + '/omni-' + engine + '-' + path.basename(truth.file, '.wav') + '.png' });
+    if (OUT) await b.page.screenshot({ path: OUT + '/omni-' + engine + '-' + path.basename(truth.file, '.wav') + '.png' });
     check('the listener logged no page errors, ' + engine, b.errors.length === 0, b.errors.slice(0, 3).join(' | '));
   } catch (err) {
     check('the ' + engine + ' run of ' + path.basename(truth.file) + ' ran to the end', false, String(err && err.stack || err));
-    if (b) await b.page.screenshot({ path: OUT + '/omni-fail-' + engine + '.png' }).catch(() => {});
+    if (b && OUT) await b.page.screenshot({ path: OUT + '/omni-fail-' + engine + '.png' }).catch(() => {});
   } finally {
     await ctxA.close().catch(() => {});
     await ctxB.close().catch(() => {});
@@ -333,7 +347,7 @@ async function runOneClip(browser, truth, engine) {
 }
 
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true });
+  if (OUT) fs.mkdirSync(OUT, { recursive: true });
   const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : '');
   const all = truths();
   const want = all.filter((t) => /clip00|clip04/.test(t.file));
@@ -344,6 +358,19 @@ async function runOneClip(browser, truth, engine) {
     const page = await ctx.newPage();
     await page.goto(BASE + '/', { waitUntil: 'load', timeout: 60000 });
     check('the page is cross-origin isolated', await page.evaluate(() => crossOriginIsolated) === true);
+    // Even without the clips there is one thing to say, and it has to be said in
+    // the red when it is not true: a server with no model offers no engine, and
+    // a suite that passed here would be a suite that proved nothing about the
+    // engine it exists for.
+    const listed = await page.evaluate(async () => {
+      const res = await fetch('/omni/models', { cache: 'no-store' });
+      if (!res.ok) return { status: res.status, files: [] };
+      const body = await res.json();
+      return { status: res.status, files: body.files || [] };
+    });
+    check('the omni model is installed on this server; not run without it',
+      (listed.files || []).length > 0,
+      (listed.files || []).length ? 'listed' : 'omni model not installed at static/omni (-omni-dir); not run (HTTP ' + listed.status + ')');
     await browser.close().catch(() => {});
   } else {
     for (const truth of want) {
@@ -366,6 +393,6 @@ async function runOneClip(browser, truth, engine) {
   }
   const failed = results.filter((r) => !r.ok);
   console.log('SUMMARY ' + (results.length - failed.length) + '/' + results.length + ' pass');
-  fs.writeFileSync(OUT + '/omni-e2e.json', JSON.stringify(results, null, 2));
+  fs.writeFileSync(REPORT, JSON.stringify(results, null, 2));
   process.exit(failed.length ? 1 : 0);
 })();

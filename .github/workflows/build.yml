@@ -537,28 +537,28 @@ jobs:
         run: |
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/smoke.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/smoke.js; code=$?; kill $pid || true; exit $code
 
       - name: join
         env: {PW: /tmp/pw/node_modules/playwright-core, ROOMSBASE: "http://127.0.0.1:8095", OUTDIR: shots}
         run: |
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/join-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/join-e2e.js; code=$?; kill $pid || true; exit $code
 
       - name: mixed engines
         env: {PW: /tmp/pw/node_modules/playwright-core, ROOMSBASE: "http://127.0.0.1:8095", OUTDIR: shots}
         run: |
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/mixed-browser-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/mixed-browser-e2e.js; code=$?; kill $pid || true; exit $code
 
       - name: world
         env: {PW: /tmp/pw/node_modules/playwright-core, ROOMSBASE: "http://127.0.0.1:8095", OUTDIR: shots}
         run: |
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/wam-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/wam-e2e.js; code=$?; kill $pid || true; exit $code
 
       # The role has a root, and this is the only suite that says so. Two pages
       # in one room where the first one opened it: the second must not hold a
@@ -578,7 +578,7 @@ jobs:
         run: |
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/gate-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/gate-e2e.js; code=$?; kill $pid || true; exit $code
 
       # Four guests in one room: six links, every pair agreed on by both ends,
       # and the mesh still whole after all four mics open.
@@ -587,7 +587,7 @@ jobs:
         run: |
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 0 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/quartet-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/quartet-e2e.js; code=$?; kill $pid || true; exit $code
 
       # The same four guests with every link told to use the relay. This is the
       # only suite that catches a page which never asked for the relay list, or
@@ -599,7 +599,7 @@ jobs:
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 3478 -turn-public-ip 127.0.0.1 \
             -turn-min-port 49200 -turn-max-port 49300 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/relay-quartet-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/relay-quartet-e2e.js; code=$?; kill $pid || true; exit $code
 
       # A machine with no webcam is not a second-class guest: the pair setup
       # adds a transceiver per kind whether or not there is a device behind it.
@@ -610,7 +610,7 @@ jobs:
           /tmp/stanze -listen 127.0.0.1:8095 -turn-port 3478 -turn-public-ip 127.0.0.1 \
             -turn-min-port 49200 -turn-max-port 49300 & pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8095/ && break; sleep 1; done
-          node tools/relay-nodev-e2e.js; code=$?; kill $pid || true; exit $code
+          node tools/e2e/relay-nodev-e2e.js; code=$?; kill $pid || true; exit $code
 
   image:
     name: image

@@ -106,7 +106,7 @@ then, in the same commit:
   model would otherwise ship as a silently inert feature with no error until a
   guest picks it. (This is the only Go change the feature needs, and it is one
   string.)
-- **`tools/browser-e2e.js`** — a case beside the look ones: `setBackdrop('blur')`,
+- **`tools/e2e/browser-e2e.js`** — a case beside the look ones: `setBackdrop('blur')`,
   wait for `effects().senders[0] === 'drawn'` and `backdropState === 'ready'`, and
   check that B's decoded frame differs from the raw camera's. The check the
   existing suite already makes for a look is the same check, so this is a

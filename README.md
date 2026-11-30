@@ -428,7 +428,7 @@ Browser suites in `tools/` (each needs a server and a `playwright-core`):
 
 ```sh
 PW=/tmp/pw/node_modules/playwright-core ROOMSBASE=http://127.0.0.1:8095 \
-  node tools/browser-e2e.js
+  node tools/e2e/browser-e2e.js
 ```
 
 The client suite is `npm --prefix client test`, which runs every script in
@@ -447,7 +447,7 @@ first failure; `npm test` is the suite.
 dependencies behind the registry), `vuln` (known advisories against a Go
 dependency the tree calls), `smoke`, `tabmute` (the microphone on a hidden
 tab, two browsers), `sealed`, `check` (typecheck, lint,
-then smoke). `tools/wsjoin.py` is a dependency-free WebSocket client
+then smoke). `tools/e2e/wsjoin.py` is a dependency-free WebSocket client
 for a one-shot join. With gcc present, `go test -race ./...` also runs.
 
 `tools/reapstale.mjs` is the operations sweep for issue #144: a worktree per
