@@ -844,6 +844,38 @@ const peer = (key) => ({ fp: key.fp, name: 'bob', pin: '', pinLabel: '', tile: n
   );
 }
 
+// ---- 10. a store that is already over the cap is swept by the load
+//
+// The sweep ran after a write and never after the load, so a store a build
+// without it left over a room's cap stayed over it: a page that only read never
+// wrote, and never swept. The load now bounds what it reads, and the rows it
+// drops go from the store too.
+{
+  await clearStores();
+  const over = 40; // over the room cap of 32
+  for (let i = 0; i < over; i++)
+    db.seed('pins', roomKey(ROOM_A, 'fp-' + i), {
+      fp: 'fp-' + i,
+      room: ROOM_A,
+      label: 'bob ' + i,
+      first: 1000 + i,
+      last: 1000 + i,
+    });
+  const first = await page();
+  check('the page has not loaded the over-cap store yet', first.own.pins.size === 0);
+  await first.ensureIdentity();
+  await settle();
+  check('a load of an over-cap store keeps the room cap', first.own.pins.size === 32, first.own.pins.size);
+  check('and the over-cap rows are gone from the store too', db.rows('pins').length === 32, db.rows('pins').length);
+  check(
+    'the oldest went and the newest stayed',
+    !db.has('pins', roomKey(ROOM_A, 'fp-0')) && db.has('pins', roomKey(ROOM_A, 'fp-' + (over - 1))),
+    db.rows('pins')
+      .map(([k]) => k)
+      .slice(0, 2),
+  );
+}
+
 try {
   fs.rmSync(bundleDir, { recursive: true, force: true });
 } catch {
