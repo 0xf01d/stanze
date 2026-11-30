@@ -265,9 +265,33 @@ let clock = 1000;
 globalThis.performance = { now: () => clock };
 // The frame queue: `startLoop` asks for the next frame at the end of every
 // one, so a frame helper that runs the queue once runs one frame of the page.
+// A cancelled frame stays in the queue and does nothing, as a browser's
+// cancelled one does, because `startLoop` cancels before it asks and a page that
+// stopped its loop has one dead frame in hand.
 const frames = [];
-globalThis.requestAnimationFrame = (fn) => frames.push(fn);
-globalThis.cancelAnimationFrame = noop;
+globalThis.requestAnimationFrame = (fn) => {
+  const slot = { fn, live: true };
+  frames.push(slot);
+  return slot;
+};
+globalThis.cancelAnimationFrame = (slot) => {
+  if (slot) slot.live = false;
+};
+
+// drain runs the frames the page has queued, in the page's order, and answers
+// how many of them ran. A frame the loop runs queues the next one, so the queue
+// is taken as it was and every live frame runs once: a run that kept taking the
+// queue would run forever. A cancelled frame is dropped.
+function drain() {
+  const due = frames.splice(0);
+  let ran = 0;
+  for (const slot of due) {
+    if (slot.live === false) continue;
+    slot.fn(clock);
+    ran++;
+  }
+  return ran;
+}
 globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, addListener: noop });
 globalThis.fetch = (url) => {
   const text = String(url);
@@ -279,6 +303,12 @@ globalThis.fetch = (url) => {
       text: () => Promise.resolve(JSON.stringify(MAP)),
     });
   }
+  // A guest's picture is a page of its own. The canvas draws nothing, so an
+  // image that never loads is what this test means by a picture, and the world
+  // must draw the guest without one: a frame that waits on a missing file is a
+  // frame that fails and stops the loop.
+  if (text.includes('/avatars/'))
+    return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
   return Promise.reject(new Error('no network in this test: ' + text));
 };
 
@@ -488,8 +518,16 @@ globalThis.stanzePQ = {
   open: () =>
     JSON.stringify({ pt: Buffer.from(JSON.stringify(answer), 'utf8').toString('base64') }),
   seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
-  sealMany: () => JSON.stringify({ b: [] }),
-  sealBatchShared: () => JSON.stringify({ b: [] }),
+  // One blob per pair, as the module answers a burst: `posSend` writes a pair's
+  // frame only when that pair's own blob came back.
+  sealMany: (json) => {
+    const many = (JSON.parse(String(json)) || {}).many || [];
+    return JSON.stringify({ b: many.map(() => Buffer.from('sealed').toString('base64')) });
+  },
+  sealBatchShared: (json) => {
+    const many = (JSON.parse(String(json)) || {}).many || [];
+    return JSON.stringify({ b: many.map(() => Buffer.from('sealed').toString('base64')) });
+  },
   spakeverify: () => JSON.stringify({ ok: true }),
 };
 
@@ -526,8 +564,12 @@ client.roommode.adoptRoomMode('world');
 await roomworld.worldEnter('office');
 for (let i = 0; i < 5 && !frames.length; i++) await new Promise((done) => setTimeout(done, 0));
 check('the join starts the loop', frames.length > 0, { frames: frames.length });
-// The loop asks for its next frame at the end of each one, so the queue holds
-// the joins' own frames and one more for every frame run below.
+// The loop asks for its next frame at the end of each one, and `startLoop`
+// cancels the frame it had before it asks for the next, so the queue the join
+// leaves is one dead frame and the loop's live one. The test keeps the live one
+// as `loopFrame` and clears the queue: the blocks below drive the loop's halves
+// by hand, and a queued frame would run them a second time under their numbers.
+const loopFrame = frames.filter((slot) => slot.live !== false).pop() || null;
 frames.length = 0;
 
 // A guest stands still beside the own avatar, which lands on the spawn of this
@@ -536,8 +578,50 @@ frames.length = 0;
 const SPAWN = { x: 64, y: 64 };
 peer(PEER, 'beta');
 frame(PEER, SPAWN.x - 8, SPAWN.y, 0);
+// ---- (0) a frame the loop runs is the page's whole frame
+//
+// Everything above calls the frame's halves by hand, which is what the loop
+// does, and an empty `startLoop`, a frame that skips `draw`, or a `posSend` that
+// refuses every pair would still pass them. This block is the one that runs the
+// queue `requestAnimationFrame` fills, so the numbers here are the page's frame
+// and not a test's idea of it. A guest stands sixty pixels from the own avatar,
+// outside the conversation radius, so this frame is a still one: it draws the
+// guest and sends the own place and opens no pair.
+{
+  frame(PEER, SPAWN.x + 60, SPAWN.y, 0);
+  const avatars = state.peers.get(PEER).sent.length;
+  // A frame off the idle cadence and past the judge's own period, so this frame
+  // sends its position and ticks as well as drawing.
+  clock += 1000;
+  const before = asked();
+  const ran = steps();
+  // The loop's own frame goes back in the queue, where the loop left it, and
+  // `drain` runs it: the next one it queues is the loop's next frame.
+  frames.push(...(loopFrame ? [loopFrame] : []));
+  const due = drain();
+  check('draining the queue runs a frame', due >= 1, due);
+  check(
+    'and the frame asks the remote table once',
+    due >= 1 && asked() - before === 1,
+    asked() - before,
+  );
+  check('and the frame ticks', due >= 1 && steps() - ran === 1, steps() - ran);
+  check('and the frame draws the guest', due >= 1 && drawn(PEER), {
+    due,
+    drawn: drawn(PEER),
+  });
+  const wire = state.peers.get(PEER).sent.length;
+  check('and the frame puts the own place on the wire', due >= 1 && wire > avatars, {
+    before: avatars,
+    after: wire,
+  });
+  check('and the frame asks for the next one', due >= 1 && frames.length > 0, {
+    due,
+    queued: frames.length,
+  });
+}
 
-// ---- (0) the frame that carried the guest drew it
+// ---- (0b) the frame that carried the guest drew it
 //
 // A guest on this page's map is an avatar on the frame its frame landed, before
 // any tick and before anything is routed: the drawing is `herePoints` and not
