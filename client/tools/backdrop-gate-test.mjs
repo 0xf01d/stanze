@@ -295,6 +295,9 @@ if (typeof client.look.lookHold === 'function') {
     /^p\.track$/,
     /^track$/,
     /^lookCamera\(\)$/,
+    // The drawing of the pipe that just went away, put back for the frames a
+    // new camera's pipeline has not painted yet (own.lastDrawn, never a camera).
+    /^held$/,
   ];
   const files = ['video/look.ts', 'video/backdrop.ts', 'audio/devices.ts'];
   const calls = [];

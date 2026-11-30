@@ -366,6 +366,9 @@ if (typeof client.devices.adoptCam === 'function' && SEAM) {
     /^track$/,
     /^lookCamera\($/, // `()` is outside the match: the parentheses close the call
     /^lookCamera\(\)$/,
+    // The drawing of the pipe that just went away, put back for the frames a
+    // new camera's pipeline has not painted yet (own.lastDrawn, never a camera).
+    /^held$/,
   ];
   const bad = publishes.filter((one) => !ALLOWED.some((ok) => ok.test(one.arg)));
   const named = (one) => one.where + ': ' + one.arg;

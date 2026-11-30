@@ -133,13 +133,20 @@ import {
 } from '../room/world.js';
 
 // senderName names a camera sender's track: a raw camera reads 'camera' even
-// after a switch, and 'other' fails a test.
+// after a switch, and 'other' fails a test. The drawing is every canvas track
+// this page has drawn with and not stopped, not only the live one: a switch
+// builds a new pipeline and `lookOut` points at its track, while the sender can
+// still hold the drawing of the pipe that went away until the new one paints.
+// An ended track is nothing: the browser drops a stopped one from a sender on
+// its own, and a check must not read it as a picture.
 function senderName(peer) {
   const tr = peer.tx && peer.tx.video;
   const track = tr && tr.sender ? tr.sender.track : null;
   if (!track) return 'none';
   if ([state.camTrack, devicesOwn.prevCam].includes(track)) return 'camera';
-  return [state.lookOut, lookOwn.lastDrawn].includes(track) ? 'drawn' : 'other';
+  if (track.readyState !== 'live') return 'none';
+  const drawn = [state.lookOut, lookOwn.lastDrawn].includes(track) || lookOwn.drawnTracks.has(track);
+  return drawn ? 'drawn' : 'other';
 }
 
 // window.e2eApp is the hook the browser test drives; a person never needs it.
@@ -375,12 +382,6 @@ win().e2eApp = {
     live: camSource(),
     // "camera" or "other" is what a test fails on (senderName).
     senders: [...state.peers.values()].map((peer) => senderName(peer)),
-    senderSizes: [...state.peers.values()].map((peer) => {
-      const tr = peer.tx && peer.tx.video;
-      const track = tr && tr.sender ? tr.sender.track : null;
-      const s = track && track.getSettings ? track.getSettings() : {};
-      return track ? [s.width || 0, s.height || 0] : null;
-    }),
   }),
   // wire is what this page sends each pair, per kind: the sender's track, or
   // 'none'. A guest out of earshot reads 'none' for the picture: that is the

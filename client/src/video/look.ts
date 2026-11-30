@@ -36,6 +36,10 @@ export const own = {
   lastDrawn: null,
   freezeTrack: null, // the still that carries that frame
   freezeCanvas: null, // the canvas behind the still, kept so it stays live
+  // Every canvas track a pipeline has drawn with, live or not yet stopped, so
+  // the effects probe can tell the drawing of a pipeline that just went away
+  // (a camera switch) from a track this page did not make.
+  drawnTracks: new WeakSet(),
 };
 import { clamp, detachMedia, say, stopQuietly, stopTracks } from '../state/util.js';
 import { load, store } from '../state/prefs.js';
@@ -302,7 +306,16 @@ async function lookStart() {
     if (playing && playing.catch) playing.catch(() => {});
   };
   document.addEventListener('visibilitychange', () => pipe.wake && pipe.wake());
+  // The camera element may have decoded nothing yet (a source switching under
+  // an effect, a join while the tab is hidden, a slow open), and then there is
+  // no drawn frame to hand anyone. NOTHING is published on that path: no `src`
+  // and no `track`, so `attach` is handed null and takes the camera picture off
+  // every sender. The raw camera is never a candidate here; the senders hold
+  // nothing until `armPublish` fires on the first painted frame. The canvas
+  // track is the drawing from this moment, painted or not, so the name of a
+  // sender reads it as the drawing rather than as a track from elsewhere.
   state.lookOut = track;
+  own.drawnTracks.add(track);
   // A hidden tab draws too: the frame clock below is a worker timer and paints
   // whether or not the tab is in front, so a pipeline that starts while the
   // tab is away still swaps the drawn track in on its first painted frame and
@@ -2542,18 +2555,34 @@ export async function lookRestart() {
     return;
   }
   if (!lookOn() || !state.camTrack) return;
+  // The drawing of the pipe that just went away is what a sender may carry
+  // until the new one paints, so the start is given it: a start that paints
+  // nothing (no camera frame yet, a canvas the browser refuses) leaves it on
+  // the senders instead of taking the picture off them for a frame. Only under
+  // an effect: with none on, a start that draws nothing is answered by
+  // `lookStop` below, whose restore is the camera, which is right there.
+  const held = own.lastDrawn;
   await lookStart();
   if (state.lookPipe) {
+    // A start with no camera frame to draw publishes nothing while it arms, and
+    // that takes the picture off every sender (a canvas that never painted
+    // would send black). The drawing of the pipe that just went away is the
+    // better picture for those frames: it is what the senders held, it is still
+    // the drawing, and it goes back until the new pipeline paints. Only when
+    // the output stream is empty, which is exactly that act's mark.
+    const empty = !state.outStream || state.outStream.getVideoTracks().length === 0;
+    if (held && empty) await lookPublish(held);
     own.lookGrace = 0;
     armLookTearDown();
     return;
   }
-  // The start found nothing to draw with. Under an effect that is answered
-  // with the drawing or nothing (`lookStop` goes through `lookCamera`), and the
-  // senders are handed it here as well, so no caller of this function can be
-  // left holding whatever it had before the restart.
+  // The start painted nothing. Under an effect the answer is the drawing of
+  // the pipe that just went away, or nothing when there is none: `lookStop`
+  // drops the pipeline and hands out `lookCamera`, which is the drawing or
+  // nothing and never the camera.
+  const before = lookTrack();
   lookStop();
-  await lookPublish(lookCamera());
+  if (lookTrack() === before) await lookPublish(lookCamera());
 }
 
 // lookInit puts the stored choice on the menu rows and wires them. A change
