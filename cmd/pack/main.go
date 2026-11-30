@@ -30,14 +30,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+
+	"stanze/internal/artifact"
 )
 
-// notClient is the one file under static/ that is not a client file: the
-// module's own record of the bake that produced it. build.sh generates it
-// beside the module, and tools/fe-check.mjs reads it to prove the module and
-// the tier agree; the page never asks for it, so it is kept out of the archive
-// and out of the bundle key.
-var notClient = map[string]bool{"fe.tier": true}
+// notClient is what under static/ is not a client file: the bake's own record
+// of the filter tier (build.sh generates it beside the module and
+// tools/fe-check.mjs reads it, and the page never asks for it), and the record
+// of the key agreement module's digest, which the packer reads to refuse a
+// stale or edited pq.wasm. Neither is served, so neither is packed and neither
+// is in the bundle key.
+var notClient = map[string]bool{"fe.tier": true, "pq.wasm.sha256": true}
 
 func main() {
 	src := flag.String("src", "static", "directory of client files")
@@ -50,6 +53,7 @@ func main() {
 		fail(fmt.Errorf("no files under %s", *src))
 	}
 	requireFeatures(*src)
+	requirePqModule(*src)
 
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 		fail(err)
@@ -122,6 +126,18 @@ func requireFeatures(src string) {
 		if st.Size() == 0 {
 			fail(fmt.Errorf("%s is empty: build the filter first (./build.sh)", p))
 		}
+	}
+}
+
+// requirePqModule refuses to pack a key agreement module that the record
+// beside it does not name. The module is the one artifact whose replacement is
+// a key stealer, and the record is written by the build step that made the
+// bytes, so two builds of one source agree and a stale or edited module does
+// not. The check is this package's own (artifact_integrity.go), the same one
+// loadAssets runs when it serves a directory.
+func requirePqModule(src string) {
+	if err := artifact.CheckPQModule(src); err != nil {
+		fail(err)
 	}
 }
 

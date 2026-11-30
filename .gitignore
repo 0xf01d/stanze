@@ -17,6 +17,9 @@ tools/fewasm/out/
 # archive in it says so in one line and names that command.
 /static/app.js
 /static/pq.wasm
+# The record build.sh wasm writes beside the module, read by `pack` and by the
+# -static-dir loader: generated with the module, gitignored with it.
+/static/pq.wasm.sha256
 /static/fe.wasm
 /static/fe.q8
 /static/fe.tier

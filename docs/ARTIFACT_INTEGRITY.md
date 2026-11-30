@@ -1,9 +1,18 @@
 # Artifact integrity for `/pq.wasm` and `/app.js`
 
-Status: design note, needs a decision. Nothing here is implemented. This is the
-blue report's F3 (`/tmp/opencode/reports/blue-security.md`, item 3 of the P1
-batch in `PLAN.md`), written so a person can choose a shape before any serving
-code changes.
+Status: **B is implemented, A is not.** The record (`static/pq.wasm.sha256`,
+written by `./build.sh wasm`, checked by `cmd/pack` and by `loadAssets` for
+`-static-dir`) is below (`internal/artifact/artifact.go`,
+`artifact_integrity_test.go`). SRI on `/app.js` is not implemented, because it
+needs a build-time rewrite of `index.html` (whose bytes `pack` also hashes into
+the bundle key) and the page would still trust the build that wrote the
+attribute; option A below says why that is a weaker control than it looks. What
+the record does not catch is a build that rewrites the module *and* the record,
+which is the remaining gap option A closes for a page that did not build its own
+bundle. The page's own half of A (a digest substituted at pack time and checked
+in `wasm.ts`) is the next step, not this one. This note was the blue report's
+F3 (`/tmp/opencode/reports/blue-security.md`, item 3 of the P1 batch in
+`PLAN.md`).
 
 ## What ships today
 

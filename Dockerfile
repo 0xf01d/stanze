@@ -69,8 +69,9 @@ RUN npm ci --prefix client
 # through the script that verifies them, so this file names neither.
 RUN tools/fewasm/wasi-sdk.sh /opt/wasi-sdk
 # The whole artifact sequence, from source, in the order build.sh defines. The
-# pack inside it refuses a missing or empty filter pair, so a broken bake fails
-# here and never reaches a page.
+# pack inside it refuses a missing or empty filter pair and a key agreement
+# module that its record (static/pq.wasm.sha256, written by the stage above it)
+# does not name, so a broken or stale bake fails here and never reaches a page.
 RUN WASI_SDK_DIR=/opt/wasi-sdk ./build.sh artifacts
 # And the four the server serves, stated again: a stage that half-succeeded must
 # not reach the next one. The archive is the fifth, and the server stage copies

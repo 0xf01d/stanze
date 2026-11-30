@@ -99,8 +99,17 @@ stage_client() {
 }
 
 # static/pq.wasm: the key agreement half of the client, Go built to WebAssembly.
+# Its digest is written beside it in the same step, and `pack` and the server's
+# -static-dir loader refuse a module the record does not name
+# (internal/artifact). Writing the record here and nowhere else is what makes
+# it a record of this build: a module left by an older one does not match it,
+# and a contributor who rebuilds only the module gets a refusal, not a ship.
+# The writer is cmd/record and not sha256sum: the bytes are hashed by the same
+# Go code that checks them, so the writer and the reader cannot disagree about
+# a record format.
 stage_wasm() {
 	GOOS=js GOARCH=wasm "$GO" build -trimpath -buildvcs=false -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
+	"$GO" run -trimpath -buildvcs=false ./cmd/record static/pq.wasm
 }
 
 # static/fe.wasm and static/fe.q8: the packing filter. Its builder needs a clang

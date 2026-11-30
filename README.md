@@ -174,8 +174,9 @@ That is the whole build, and it needs Node with an install, a wasi-sdk clang
 for the filter and Go. From there the binaries are in `bin/`.
 
 The client is generated, not committed: `static/app.js`, `static/pq.wasm`,
-`static/fe.wasm`, `static/fe.q8`, `static/fe.tier`, and `packed/static.tgz`,
-which is packed from `static/`. All six are in `.gitignore`. The reason is that
+`static/pq.wasm.sha256`, `static/fe.wasm`, `static/fe.q8`, `static/fe.tier`,
+and `packed/static.tgz`, which is packed from `static/`. All seven are in
+`.gitignore`. The reason is that
 git cannot merge a binary — a committed artifact takes one side of a merge
 whole, and a branch that changes `static/` without regenerating it leaves the
 committed copy stale the moment it lands. Out of git, neither can happen.
@@ -187,7 +188,7 @@ compiles on a fresh clone, and the binary it makes says one line:
 stanze: no client artifacts: run ./build.sh artifacts, then build again
 ```
 
-`./build.sh artifacts` is the one command that makes all six, in dependency
+`./build.sh artifacts` is the one command that makes all seven, in dependency
 order (esbuild, then the Go wasm, then the filter, then the pack). It needs
 Node (and `npm --prefix client install` once) and a wasi-sdk clang, which
 `tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`.
@@ -267,8 +268,9 @@ Every flag has an environment variable of the same name; flags win.
 | `-max-peers` | `MAX_PEERS` | `8` | peers per room (2..32) |
 | `-max-rooms` | `MAX_ROOMS` | `200` | rooms alive at the same time; the live sockets together are capped at `MAX_ROOMS × MAX_PEERS` |
 | `-max-msg-bytes` | `MAX_MSG_BYTES` | `262144` | largest accepted WebSocket message |
-| `-behind-proxy` | `BEHIND_PROXY` | off | trust `X-Forwarded-For` for per-IP limits |
-| `-allowed-origin` | `ALLOWED_ORIGIN` | same host | extra allowed WebSocket `Origin` |
+| `-behind-proxy` | `BEHIND_PROXY` | off | a TLS proxy fronts this server; requires `-allowed-origin` |
+| `-trusted-proxy-cidr` | `TRUSTED_PROXY_CIDR` | empty | CIDRs whose `X-Forwarded-For` is believed for the per-IP limits |
+| `-allowed-origin` | `ALLOWED_ORIGIN` | same host | the deployment's own WebSocket `Origin`, e.g. `https://stanze.example`; requires `-behind-proxy` |
 | `-static-dir` | `STATIC_DIR` | empty | serve the client from disk while developing |
 | `-vosk-dir` | `VOSK_DIR` | empty | Vosk files and `model-<lang>.tar.gz` models |
 | `-omni-dir` | `OMNI_DIR` | empty | sherpa-onnx bundle and the multilingual model |
@@ -295,8 +297,21 @@ server {
 }
 ```
 
-Add `-behind-proxy` only when the proxy is the sole way in, otherwise the header
-is spoofable and the per-IP limits are meaningless.
+Run it with `-behind-proxy -allowed-origin https://stanze.example.com` only when
+the proxy is the sole way in, and name the proxy's own address with
+`-trusted-proxy-cidr`:
+
+```
+./stanze -behind-proxy -allowed-origin https://stanze.example.com \
+         -trusted-proxy-cidr 127.0.0.1/32, ::1/128
+```
+
+`X-Forwarded-For` is read from the rightmost entry, and only on a connection
+whose peer is inside `-trusted-proxy-cidr`; from anywhere else the header is
+whatever the client typed and is ignored, so one guest cannot hand itself a
+fresh rate limit. The two flags refuse to start apart, and an `Origin` that is
+not one `scheme://host[:port]` or a mask that is not a CIDR is refused at start,
+so a typo is a sentence and not a socket that refuses every page.
 
 Firewall: TCP `8095` from the proxy only, plus UDP `3478` and the relay range
 `49200-49300` when TURN is enabled (and the TCP relay port if set). One UDP port
@@ -346,12 +361,20 @@ Changing the post-quantum module requires rebuilding the Wasm file with
 
 ```sh
 GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
+go run -trimpath -buildvcs=false ./cmd/record static/pq.wasm
 ```
 
 `static/pq.wasm` is a generated build artifact, like `static/app.js`, and it is
 gitignored: a change to `cmd/pqwasm` reaches a binary the next time
 `./build.sh artifacts` runs, and it is never committed. There is nothing to
 forget, because there is no copy in the tree to leave behind.
+
+The record `static/pq.wasm.sha256` is written by that same step, and `pack` and
+the `-static-dir` loader refuse a module the record does not name, so a module
+left by an older build or edited in place is a failed build and not a page.
+Rebuild the module with `./build.sh wasm`, which rewrites both, and run
+`./build.sh artifacts` before packing: the check catches a module and its record
+out of step, it is not a running process proving its own in-memory state.
 
 ## Signaling protocol
 
@@ -471,6 +494,8 @@ signaling.go                message handling and per-IP limits
 ice.go                      embedded TURN/STUN and credential issuing
 config.go                   flags and their environment variables
 internal/pq                 post-quantum handshake, built to static/pq.wasm
+internal/artifact           the pq.wasm digest record: read by pack and -static-dir
+cmd/record                  writes that record; ./build.sh wasm runs it
 cmd/selftest                end-to-end suite against a live server
 cmd/pack                    client packer (embedded archive)
 static/                     browser client: app.js, workers, styles

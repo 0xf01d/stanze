@@ -38,12 +38,20 @@
               "-c"
             ],
             "args": [
-              "install -m 0755 /files/stanze-server /tmp/stanze && exec /tmp/stanze -listen 0.0.0.0:8095 -behind-proxy -allowed-origin $(PUBLIC_ORIGIN) -turn-public-ip 152.53.49.131 -turn-port 3478 -turn-min-port 49200 -turn-max-port 49300 -vosk-dir /files/vosk -omni-dir /files/omni"
+              "install -m 0755 /files/stanze-server /tmp/stanze && exec /tmp/stanze -listen 0.0.0.0:8095 -behind-proxy -allowed-origin $(PUBLIC_ORIGIN) -trusted-proxy-cidr $(TRUSTED_PROXY_CIDR) -turn-public-ip $(PUBLIC_IP) -turn-port 3478 -turn-min-port 49200 -turn-max-port 49300 -vosk-dir /files/vosk -omni-dir /files/omni"
             ],
             "env": [
               {
                 "name": "PUBLIC_ORIGIN",
                 "value": "https://stanze.example.test"
+              },
+              {
+                "name": "PUBLIC_IP",
+                "value": "203.0.113.10"
+              },
+              {
+                "name": "TRUSTED_PROXY_CIDR",
+                "value": "127.0.0.1/32, ::1/128"
               },
               {
                 "name": "TURN_SECRET",

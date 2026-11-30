@@ -29,7 +29,7 @@ set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here"
 
-artifacts="static/app.js static/pq.wasm static/fe.wasm static/fe.q8 static/fe.tier packed/static.tgz"
+artifacts="static/app.js static/pq.wasm static/pq.wasm.sha256 static/fe.wasm static/fe.q8 static/fe.tier packed/static.tgz"
 
 fail=0
 

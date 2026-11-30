@@ -11,10 +11,16 @@ import (
 )
 
 func main() {
-	host := flag.String("host", "152.53.49.131:3478", "relay address")
+	host := flag.String("host", "", "relay address, host:port (required; an empty one is refused)")
 	user := flag.String("user", "", "turn user")
 	pass := flag.String("pass", "", "turn pass")
 	flag.Parse()
+	if *host == "" {
+		// The relay's address is the deployment's, not this tool's: a default
+		// here would be one host's address frozen into every checkout.
+		fmt.Println("-host is required, e.g. -host relay.example:3478")
+		return
+	}
 
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{
 		ICEServers: []webrtc.ICEServer{

@@ -27,6 +27,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"stanze/internal/artifact"
 )
 
 // The client ships as one gzip compressed tar, not as loose files: the page is
@@ -430,6 +432,12 @@ func binaryHash() string {
 func loadAssets(dir string) (map[string][]byte, error) {
 	out := make(map[string][]byte)
 	if dir != "" {
+		// A directory is the one source of the key agreement module that is
+		// not the archive this binary built with, so it gets the same check
+		// the packer runs: the module must be the one its record names.
+		if err := artifact.CheckPQModule(dir); err != nil {
+			return nil, err
+		}
 		for _, name := range assetNames() {
 			if name == workletBundle {
 				continue

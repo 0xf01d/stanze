@@ -91,6 +91,12 @@ type server struct {
 	readTimeout time.Duration
 	joinTimeout time.Duration
 
+	// proxyNets is -trusted-proxy-cidr, parsed once. A request whose RemoteAddr
+	// is inside it may have its X-Forwarded-For believed; any other request's
+	// header is the client's own words (see clientAddr). It is built here and
+	// read-only after, so handleWS needs no lock for it.
+	proxyNets []*net.IPNet
+
 	// mint is the relay credential, minted for one named pair of a connection.
 	mint turnMinter
 
@@ -141,6 +147,7 @@ func newServer(cfg *Config, hub *Hub, log *slog.Logger) *server {
 
 		readTimeout: wsReadTimeout,
 		joinTimeout: joinTimeout,
+		proxyNets:   parseProxyNets(cfg.TrustedProxyCIDR),
 		mint: func(tag string) []iceServer {
 			ice, err := iceServersFor(cfg, tag)
 			if err != nil {
@@ -163,47 +170,122 @@ func newServer(cfg *Config, hub *Hub, log *slog.Logger) *server {
 // handleWSHandler is the websocket route as an http.Handler.
 func (s *server) handleWSHandler() http.Handler { return http.HandlerFunc(s.handleWS) }
 
+// checkOrigin is the websocket upgrade's Origin check: the one defence a
+// browser's socket has against another site opening it on the guest's behalf.
+//
+// An empty Origin is allowed. It is not a browser: every browser sends one on
+// a websocket, and the tools and bin/selftest in this tree send none. The CSRF
+// surface this check exists for is a page, and a page always names itself.
+//
+// A named Origin must be this Host (the listener's own, or the one the proxy
+// passes through) or, when one is configured, the deployment's own
+// -allowed-origin. The comparison is host and port and case-insensitive:
+// https://x:8443 is a different origin from https://x, and a `null` or another
+// scheme is not an origin a page has at all. A path on the header is refused:
+// a browser sends none, so one is a tool that is not this page. A trailing
+// slash is the one spelling that is not refused, because a presence check is
+// still a good origin and refusing it turns a broken URL into "cannot
+// connect"; -allowed-origin, which is compared whole, still refuses it, as
+// config.validate does for the flag itself. config.validate has already
+// refused an allowed origin that is not scheme://host[:port], so two spellings
+// of one origin cannot both be accepted here.
 func (s *server) checkOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
-		// Non-browser clients (tests, tooling) send no Origin.
+		// Non-browser clients (tests, tooling, bin/selftest) send no Origin.
+		return true
+	}
+	if strings.EqualFold(origin, s.cfg.AllowedOrigin) && s.cfg.AllowedOrigin != "" {
 		return true
 	}
 	u, err := url.Parse(origin)
 	if err != nil {
 		return false
 	}
-	if strings.EqualFold(u.Host, r.Host) {
-		return true
+	// A named Origin is a page, and a page is http or https: a `null` Origin
+	// (a sandboxed frame, a data: document) parses with no host and must not
+	// pass by matching an empty one. A browser sends scheme, host and port and
+	// nothing else, so a path or a trailing slash is not an Origin a page has
+	// and is refused rather than compared as if it were one.
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
 	}
-	return s.cfg.AllowedOrigin != "" && strings.EqualFold(origin, s.cfg.AllowedOrigin)
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return false
+	}
+	// The browser spells the origin without a default port (https on 443, http
+	// on 80); Go keeps the Host's port. Comparing the same accent is not a new
+	// allowance: only a port the scheme means by itself is dropped.
+	if port := u.Port(); (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		u.Host = u.Hostname()
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
-// clientAddr is the key of the per address limits. Behind the proxy the right
-// end of X-Forwarded-For is the address the proxy itself saw: it appends to the
-// header, so every entry to the left of it is whatever the client sent and can
-// name any address it likes. Taking the left end would hand a new rate limit to
-// anyone who writes a different first entry on each join.
-func clientAddr(r *http.Request, behindProxy bool) string {
-	if behindProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			for i := len(parts) - 1; i >= 0; i-- {
-				if ip := strings.TrimSpace(parts[i]); ip != "" {
-					return ip
-				}
-			}
+// parseProxyNets parses -trusted-proxy-cidr into the form the door reads. A
+// value that does not parse was already refused by config.validate; the empty
+// result here is "trust nobody's header", which is the safe reading.
+func parseProxyNets(list string) []*net.IPNet {
+	var out []*net.IPNet
+	for _, part := range strings.Split(list, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if _, n, err := net.ParseCIDR(part); err == nil {
+			out = append(out, n)
 		}
 	}
+	return out
+}
+
+// clientAddr is the key of the per address limits, and it is believed only as
+// far as the socket proves it. X-Forwarded-For is read when, and only when, the
+// request's own RemoteAddr is a trusted proxy (-trusted-proxy-cidr); any other
+// socket's header is whatever the client typed and is ignored, so a guest
+// cannot hand itself a fresh rate limit by writing a new address per join.
+//
+// From a trusted proxy the right end of the header is the address the proxy
+// itself saw: it appends to the header, so every entry to its left is whatever
+// the client sent. Taking the left end would be the same forgery one hop in.
+// With no usable entry the proxy's own address is the key, which is the worst
+// case for throttling and never a bypass for it.
+func clientAddr(r *http.Request, trusted []*net.IPNet) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if !trustedProxy(host, trusted) {
+		return host
+	}
+	xff := r.Header.Get("X-Forwarded-For")
+	parts := strings.Split(xff, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if ip := strings.TrimSpace(parts[i]); ip != "" {
+			return ip
+		}
 	}
 	return host
 }
 
+// trustedProxy reports whether an address is one whose header the server may
+// believe. An empty list trusts nobody, which is the limb every server without
+// -trusted-proxy-cidr runs on.
+func trustedProxy(host string, trusted []*net.IPNet) bool {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	for _, n := range trusted {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
-	addr := clientAddr(r, s.cfg.BehindProxy)
+	addr := clientAddr(r, s.proxyNets)
 	conn, ok := s.acceptSocket(w, r, addr)
 	if !ok {
 		return
