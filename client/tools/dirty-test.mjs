@@ -276,9 +276,9 @@ let avatars = new Map();
 // passes, and the answer is what the page would have marked on. `near` is the
 // Set `syncPeers` hands it: the page's conversation set, not a list.
 let clock = 1000;
-function tick(near = new Set()) {
+function tick(near = new Set(), points = positions.remotePoints()) {
   clock += 16;
-  return roomworld.syncAvatars(avatars, state.peers, near, SHEETS, clock, positions.remotePoints());
+  return roomworld.syncAvatars(avatars, state.peers, near, SHEETS, clock, points);
 }
 
 // reset empties the receiver table and the avatar list, so a block starts from
@@ -577,6 +577,40 @@ state.status = 0;
     typeof points.values === 'function' && points.size === 1,
   );
   check('a place is two numbers', points.get(PEER).x === 10 && points.get(PEER).y === 20);
+}
+
+// ---- a move between maps of one room keeps every peer's stream
+//
+// `worldLeave(true)` is a part move: the map under the guest changes and the room
+// does not. It used to forget the pair's sequence rows with the places, so the
+// next frame every peer sent failed `posFresh`: the guest walked through a door
+// and the room went empty until each stream restarted, and a guest that walked
+// back was missing for as long.
+{
+  reset();
+  seed(PEER, { x: 100, y: 120 });
+  tick(new Set());
+  check('the guest is drawn before the move', avatars.has(PEER));
+  const before = positions.posSeqCounts();
+  check('the pair has a sequence row', before.in >= 1, before);
+  // The move itself: the page tears the map down and puts the next one in, and
+  // the places of the old map mean nothing on the new one.
+  roomworld.worldLeave(true);
+  check('the old map places are forgotten', positions.posSeqCounts().places === 0, positions.posSeqCounts());
+  check('and the stream is kept', positions.posSeqCounts().in === before.in, positions.posSeqCounts());
+  answer = { k: 'pos', x: 100, y: 120, d: 0, a: 1, f: 0, n: 1 };
+  check(
+    'the next frame after the move opens',
+    positions.posOnMessage(state.peers.get(PEER), { s: 'sealed' }) !== null,
+  );
+  answer = { k: 'pos', x: 100, y: 120, d: 0, a: 1, f: 0, n: 1 };
+  check(
+    'and the one already seen is still a replay',
+    positions.posOnMessage(state.peers.get(PEER), { s: 'sealed' }) === null,
+  );
+  // Leaving the room for good does give the rows back.
+  roomworld.worldLeave(false);
+  check('leaving the room gives the rows back', positions.posSeqCounts().in === 0, positions.posSeqCounts());
 }
 
 if (fails) {

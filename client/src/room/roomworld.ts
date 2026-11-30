@@ -53,6 +53,7 @@ import { roomIsCall, roomModeSettled } from './roommode.js';
 import {
   posAt,
   posDrops,
+  posForgetPlaces,
   posDropReset,
   posFrame,
   posForget,
@@ -709,7 +710,13 @@ export function worldLeave(keep = false) {
   // means nothing on another: (900, 700) is a corner of the office and a wall of
   // the conference room, so the only honest answer for the frames that arrived
   // before the move is to forget them and wait for the next one.
-  posReset();
+  //
+  // The places go; the stream does not. `seqIn`/`seqOut` are the pair's and a move
+  // between maps of one room is not a new pair: clearing them made the next frame
+  // of every peer fail `posFresh`, so the room under the guest was empty until
+  // each stream restarted, and a guest that walked back was missing for as long.
+  if (keep) posForgetPlaces();
+  else posReset();
   lastOwnX = Number.NaN;
   lastOwnY = Number.NaN;
   // The place this browser holds for the room goes with the room, on every map of
@@ -1221,8 +1228,14 @@ function judgePairs(
   near = next;
   nearSet = new Set(next);
   worldStats.near = next.length;
-  setVoiceReach(prox.voiceIds());
+  // The stage is written after the route, and that order is the fix: `route` is
+  // what opens a pair, and a guest who steps onto a speaker zone while a listener
+  // is still in the earshot bubble is routed two-way by it, which takes the track
+  // off the pair. `setVoiceReach` only moves a sender whose answer changed, so
+  // called first it had nothing to put back. After the route it puts the
+  // microphone on the pair the route just closed — a talk heard and not seen.
   route(peers, next, (id: string) => prox.reason(id));
+  setVoiceReach(prox.voiceIds());
   return { next, changed, guests };
 }
 

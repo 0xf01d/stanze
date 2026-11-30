@@ -199,6 +199,17 @@ export function posReset() {
   seqIn.clear();
 }
 
+// posForgetPlaces forgets where every peer stands and keeps the stream: `remotes`
+// is a pixel of one map, and a map's place means nothing on the next one, but
+// `seqIn`/`seqOut` are the pair's and survive a move inside the room. A part move
+// is not a new room: clearing the sequence with the places made every peer's next
+// frame fail `posFresh`, so a guest who walked through a door was missing from the
+// room until its stream restarted, and a guest left behind on the old map was
+// dropped for good.
+export function posForgetPlaces() {
+  remotes.clear();
+}
+
 // markOf answers the number this page accepted from this session on this key,
 // and answers undefined both for a key it has never seen and for a number that
 // belongs to another session. The session is the pair's session id: one guest,
