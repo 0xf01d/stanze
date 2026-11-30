@@ -35,7 +35,13 @@ import { clearStatsPanel, stopStats } from '../ui/stats.js';
 import { b64d, b64e, cleanSealedName, pqModule, sealingAvailable } from '../state/sealed.js';
 import { deviceNote, roomRoot, updatePinCount } from '../state/identity.js';
 import { banLoad } from '../p2p/bans.js';
-import { deriveRoomW, paintGate, passBudgetLoad, wipeIdentity } from '../p2p/handshake.js';
+import {
+  deriveRoomW,
+  paintGate,
+  passBudgetLoad,
+  wipeIdentity,
+  own as hsOwn,
+} from '../p2p/handshake.js';
 import { rootFingerprint, setRoot, own as gateOwn } from '../p2p/gate.js';
 import { startSealedWorker } from '../p2p/frame.js';
 import { ensureReady } from '../p2p/wasm.js';
@@ -254,7 +260,10 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
       // The passphrase becomes the SPAKE2 scalar before the socket opens; the
       // join frame carries the room id and no secret. The typed value never goes
       // to the server, and the derivation runs off this thread (see deriveRoomW).
+      // The join is a new room word, so it moves the generation: a derivation a
+      // gate change started before the join fails its guard and installs nothing.
       canary(pass);
+      hsOwn.wGen++;
       state.w = '';
       try {
         const derived = await deriveRoomW(pass, room);
