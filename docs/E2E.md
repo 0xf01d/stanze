@@ -139,8 +139,11 @@ a root needs a record on the server and is not part of this format.
 ## Deployment
 
 The proof first ran as its own deployment and route, next to the classic
-server: host networking, HTTP on 8096, TURN on 3479, relay range 49310-49400,
-public address 152.53.49.131.
+server: host networking, HTTP on 8096, TURN on 3479, relay range 49310-49400.
+The address itself is not written down here or in `deploy/*.json`: the manifest
+reads it from the `PUBLIC_IP` environment variable beside `PUBLIC_ORIGIN`, and an
+operator names it on their own cluster. `docs` is published under `/world/`, so
+this page is readable by anyone the deployment serves.
 
 The merged build needs no second deployment: the single `stanze` process serves
 every room from one binary. The separate `stanze-e2e` deployment, service and
