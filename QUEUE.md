@@ -87,6 +87,10 @@ against, with the reason.
 | TODO | **No test runs the loop**: `room-frame-test` never drains its rAF queue, so an empty `startLoop`, a tick without `draw`, or a `posSend` that returns all pass | t2, world audit |
 | TODO | Store invariants with no test: load-vs-write, over-cap load, second tab/stale handle, reload after rename/forget/reset | t3, 10 invariants |
 | TODO | The whole ban store (`bans.ts`), the root/budget stores, and `ChatBook.sweep()`'s LRU have no test | t3 #5/#8/#9 |
+| TODO | **Floor and podium paint are decoration**: `floor-test` never calls `paintFloor`; `paintFloor→return`, the `hq-floor` toggle and `paintPodium→return` all pass | t5 (a) |
+| TODO | **The frame's outbound `say`/`emit` is tested by nothing** — stubbing both leaves all seven tests green; that is why `emit`'s frame/page mismatch exists | t5 (c) |
+| TODO | The four `*_bounds_test.go` pins compare two text copies for **equality**, so widening both ends passes; only `zone_script_test.go` anchors an absolute value. Keep them as drift pins, stop calling them bound guards | t5 (b), verified at `mapstate_bounds_test.go:36-45` |
+| TODO | Fixture faults: `sidepanel-test` fabricates `world-page-head` as an id (it is a class), `status-test` has `check(..., true)`, `podium-test`'s panel check passes on a default-`hidden:false` stub | t5 §D |
 | TODO | `run-tests.mjs` and `e2e/run-all.js` duplicate their run/tail/kill core | q8 #15 |
 | TODO | **`make check` is not the gate**: `Makefile:282` runs `artifacts-check typecheck lint readme-check smoke` — no `go test`, no client suite, no `e2e-all` | navigator §7 |
 
