@@ -132,6 +132,45 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
+// The debug line names the answer, never the path it was asked for. A path can
+// carry anything a proxy or a client wrote, and nothing it could name is worth
+// an operator's log: the server only answers fixed names and files of its own
+// tree, so the route is all a line needs.
+func TestDebugLogNamesTheRouteNotThePath(t *testing.T) {
+	for path, want := range map[string]string{
+		"/":                          "page",
+		"/ws":                        "ws",
+		"/version.txt":               "version",
+		"/app.js":                    "asset:app.js",
+		"/pq.wasm":                   "asset:pq.wasm",
+		"/world/":                    "folder:world",
+		"/world/maps/lobby.js":       "folder:world",
+		"/openmoji/1F3A4.svg":        "folder:openmoji",
+		"/nope":                      "other",
+		"/app.js/secret":             "other",
+		"/../../etc/passwd":          "other",
+		"/tom%20s/private-room.html": "other",
+	} {
+		if got := requestRoute(path); got != want {
+			t.Errorf("requestRoute(%q) = %q, want %q", path, got, want)
+		}
+	}
+
+	// And the line itself: a debug request log carries the route and no path.
+	rec := &strings.Builder{}
+	log := slog.New(slog.NewTextHandler(rec, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+	securityHeaders(next, log, false, false).
+		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/tom%20s/private-room.html", nil))
+	line := rec.String()
+	if !strings.Contains(line, "route=folder") && !strings.Contains(line, "route=other") {
+		t.Fatalf("the debug line names no route: %q", line)
+	}
+	if strings.Contains(line, "private-room") || strings.Contains(line, "path=") {
+		t.Fatalf("the debug line carries the path it was asked for: %q", line)
+	}
+}
+
 // HSTS belongs to a deployment that answers https. A local run over plain
 // http must not send it: the browser would pin the name to https for a year and
 // lock the operator out of a working server. Behind the proxy the public name

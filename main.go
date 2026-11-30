@@ -828,11 +828,44 @@ func securityHeaders(next http.Handler, log *slog.Logger, asr, tlsOnly bool) htt
 			start := time.Now()
 			rec := &statusRecorder{ResponseWriter: w, status: 200}
 			next.ServeHTTP(rec, r)
-			log.Debug("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "dur", time.Since(start).String())
+			log.Debug("request", "method", r.Method, "route", requestRoute(r.URL.Path), "status", rec.status, "dur", time.Since(start).String())
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// requestRoute names the answer a path is about in one word for the debug
+// line. The path itself is never logged: every path this server answers is
+// fixed or looked up in a list of this tree's own files, so the name of the
+// answer is all a debug line needs, and a path a proxy or a client invents is
+// counted as "other" rather than copied into an operator's log as it arrived.
+func requestRoute(path string) string {
+	if path == "/ws" {
+		return "ws"
+	}
+	if path == "/version.txt" {
+		return "version"
+	}
+	if path == "/" {
+		return "page"
+	}
+	name := strings.TrimPrefix(path, "/")
+	for _, one := range assetNames() {
+		if name == one {
+			return "asset:" + one
+		}
+	}
+	dir, _, ok := strings.Cut(name, "/")
+	if !ok {
+		return "other"
+	}
+	for _, one := range folderRoutes() {
+		if dir == one {
+			return "folder:" + dir
+		}
+	}
+	return "other"
 }
 
 type statusRecorder struct {
