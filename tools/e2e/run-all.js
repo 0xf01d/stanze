@@ -18,9 +18,10 @@
 // A suite passes when its process exits 0. Every suite in this folder ends with
 // a `RESULT:`/`SUMMARY` line and sets a nonzero exit status on a failed check,
 // so the exit status is the whole answer and the runner does not re-read the
-// checks. A suite that times out (`E2E_TIMEOUT` seconds, default 900, which is
-// over twice the slowest suite's measured run) is killed with its group and
-// reported as a timeout, which is a failure like any other.
+// suites. A suite that times out (`E2E_TIMEOUT` seconds, default 900, which is
+// over twice the slowest suite's measured run) gets a SIGTERM on its group, then
+// a SIGKILL five seconds later, and is reported as a timeout, which is a
+// failure like any other.
 //
 // `omni` is the one suite that needs a model on disk that this tree does not
 // ship. It fails loud like everything else already: the page tells the guest
@@ -29,12 +30,17 @@
 //
 // env: PW (path to playwright-core), ROOMSBASE, OUTDIR, CHROME, plus anything
 // the suites themselves read (`WORLD_ROOM`, `CLIPS`, ...). Passed through.
+//
+// The child core — own process group, timeout kill, output tail — is
+// `./runner.js`, the same one `client/tools/run-tests.mjs` uses. Both runners
+// print the same `summary:` line. A SIGTERM or SIGINT to this runner takes the
+// running suite's group down with it.
 
 'use strict';
 
-const { spawn } = require('node:child_process');
-const { readdirSync } = require('node:fs');
+const { readdirSync, mkdirSync, writeFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
+const { makeRunner, secs, tailOf, summaryLine, pad } = require('./runner');
 
 const HERE = __dirname;
 
@@ -79,19 +85,24 @@ const SUITES = [
 ];
 
 // NOT_A_SUITE is every other file in this folder, which the runner does not run
-// and which suiteCoverage must still see: a helper, a shared expectation, or a
-// screenshot tool. Naming them here is what lets a new `*-e2e.js` on disk fail
-// the run instead of being silently unrun.
-const NOT_A_SUITE = new Set(['run-all.js', 'expected-404.js', 'browser-kit.js', 'shots.js', 'wsjoin.py']);
+// and which suiteCoverage must still see: a helper, a shared expectation, a
+// screenshot tool, or the child core both runners share. Naming them here is
+// what lets a new `*-e2e.js` on disk fail the run instead of being silently
+// unrun.
+const NOT_A_SUITE = new Set([
+  'run-all.js',
+  'runner.js',
+  'expected-404.js',
+  'browser-kit.js',
+  'shots.js',
+  'wsjoin.py',
+]);
 
 const OUT = process.env.OUTDIR || '';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT || 900) * 1000;
 // The last lines of a failed suite are the useful ones: these print a PASS line
 // per check, so the end of the run is where its red is.
 const TAIL = 40;
-
-const pad = (text, n) => (text + ' '.repeat(n)).slice(0, n);
-const secs = (ms) => (ms / 1000).toFixed(1) + 's';
 
 // suiteCoverage fails when a suite file is on disk that SUITES does not name, so
 // the list above cannot fall behind the folder.
@@ -106,52 +117,26 @@ function suiteCoverage() {
   return loose;
 }
 
-// run starts one suite and answers its status and how long it took. The child
-// leads its own process group (detached), so the timeout kills the browser it
-// started and not only the node process that opened it.
-function run(file) {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const env = { ...process.env };
-    env.PW = process.env.PW || '';
-    const child = spawn(process.execPath, [join(HERE, file)], {
-      cwd: dirname(HERE),
-      env,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let out = '';
-    const keep = (buf) => {
-      out += buf.toString();
-      if (out.length > 400000) out = out.slice(-400000);
-    };
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        process.kill(-child.pid, 'SIGTERM');
-      } catch (_) {
-        /* already gone */
-      }
-      setTimeout(() => {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch (_) {
-          /* already gone */
-        }
-      }, 5000).unref();
-    }, TIMEOUT);
-    const done = (code, signal) => {
-      clearTimeout(timer);
-      resolve({ code: timedOut ? 'timeout' : code, signal, out, ms: Date.now() - started });
-    };
-    child.on('error', (err) => {
-      out += '\nspawn error: ' + err.message;
-      done(-1, null);
-    });
-    child.on('close', (code, signal) => done(code, signal));
+// run starts one suite. The child core is `./runner.js`: its own process group
+// (detached), the timeout kill of the whole group, and the tail of its output.
+// `client/tools/run-tests.mjs` runs its scripts through the same core.
+const runner = makeRunner({
+  name: 'run-all',
+  cwd: dirname(HERE),
+  limit: 200000,
+  timeout: TIMEOUT,
+  killWait: 5000,
+  envOf: () => ({ ...process.env, PW: process.env.PW || '' }),
+  // Each suite is given by its file name; it runs from this folder by its path.
+  create: (file) => ({ cmd: process.execPath, args: [join(HERE, file)] }),
+});
+
+// A runner that is told to stop stops its suite too: the group gets the same
+// signal, and this process exits the way the shell expects for 143/130.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    runner.stop(sig);
+    process.exit(128 + (sig === 'SIGINT' ? 2 : 15));
   });
 }
 
@@ -166,10 +151,7 @@ function resultLine(out) {
   return failedLine || '';
 }
 
-function tailOf(out) {
-  const lines = out.split('\n').filter((one) => one.length > 0);
-  return lines.slice(-TAIL).join('\n');
-}
+const tail = (out) => tailOf(out, TAIL);
 
 (async () => {
   const loose = suiteCoverage();
@@ -192,7 +174,7 @@ function tailOf(out) {
   const rows = [];
   for (const [name, file, says] of picked) {
     process.stdout.write('running ' + name + ' (' + file + ') ... ');
-    const r = await run(file);
+    const r = await runner.run(file);
     const ok = r.code === 0;
     rows.push({ name, file, says, ok, ms: r.ms, result: resultLine(r.out), code: r.code });
     console.log(ok ? 'PASS ' + secs(r.ms) : 'FAIL ' + secs(r.ms) + (r.code === 'timeout' ? ' (timed out)' : ' (exit ' + r.code + ')'));
@@ -204,10 +186,9 @@ function tailOf(out) {
       console.log('--- end ' + name + ' ---');
     }
     if (OUT) {
-      const fs = require('node:fs');
       try {
-        fs.mkdirSync(OUT, { recursive: true });
-        fs.writeFileSync(join(OUT, 'e2e-' + name + '.log'), r.out);
+        mkdirSync(OUT, { recursive: true });
+        writeFileSync(join(OUT, 'e2e-' + name + '.log'), r.out);
       } catch (_) {
         /* a log is a convenience, never a failure */
       }
@@ -231,17 +212,15 @@ function tailOf(out) {
     );
   }
   const bad = rows.filter((r) => !r.ok);
-  const total = rows.reduce((sum, r) => sum + r.ms, 0);
   console.log('');
   console.log(
-    'summary: ' +
-      (rows.length - bad.length) +
-      '/' +
-      rows.length +
-      ' passed, ' +
-      bad.length +
-      ' failed, ' +
-      secs(total) +
+    summaryLine({
+      passed: rows.length - bad.length,
+      skipped: 0,
+      failed: bad.length,
+      total: rows.length,
+      ms: runner.totalMs(),
+    }) +
       (bad.length ? '; failed: ' + bad.map((r) => r.name).join(' ') : '') +
       (loose.length ? '; unrun on disk: ' + loose.join(' ') : ''),
   );
