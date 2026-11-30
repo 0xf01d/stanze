@@ -53,6 +53,8 @@ const srcDir = process.env.ROOMMODE_PATH_SRC
   ? path.resolve(process.env.ROOMMODE_PATH_SRC)
   : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
+// Print the source path, so a transcript shows which tree ran.
+console.log('TREE ' + srcDir + ' (' + (process.env.ROOMMODE_PATH_SRC ? 'ROOMMODE_PATH_SRC' : 'default') + ')');
 
 // ---------------------------------------------------------------- the page
 const noop = () => {};
