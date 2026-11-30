@@ -483,132 +483,81 @@ export function statusLine(peerId: string, now: number): string {
   return idleNow(peerId, now) ? 'idle' : '';
 }
 
-// putText is the one write of the line: a node's text and its title, each
-// compared first, so a word that did not change is no DOM at all (#173).
+// paintPresence draws the one line. It is called on the world tick, five times a
+// second and for the whole of a session, so every write here is compared first:
+// an unchanged word costs no DOM write at all (#173). The comparison is per
+// node and not one flag for the line, because the room count, the names and the
+// talks note change on different events and a flag would repaint all three for
+// any of them. What this does NOT skip is the walk: `statusLine` is asked on
+// every call, so a guest going idle on this page's own clock still turns up in
+// the line on the tick it happened.
+//
+// A signature cache was tried here (fold the inputs, skip the walk when the fold
+// has not moved) and measured against this function at 8, 40, 120 and 300 routed
+// guests. The fold runs the same walk it would skip, so at steady state it saved
+// between nothing and one part in seven, and on the tick a guest was renamed it
+// paid the fold and the walk: twice the cost at forty guests and more above. It
+// is out; `client/tools/tick-tail-test.mjs` now counts the reads a still tick
+// makes so a cache can only come back with a number behind it.
 function putText(node: HTMLElement, text: string) {
   if (node.textContent !== text) node.textContent = text;
   if (node.title !== text) node.title = text;
 }
 
-// presenceSig folds what the line is made of into one number: the routed guests
-// and the direction of each pair, how many guests are in the room, what each peer
-// on the line is named by (its stored name and id, read through `peerName`), its
-// channel word, the availability word it declared, its talks list, and the second
-// `statusLine` measures idle against (an idle mark is not finer than one, so a
-// whole second is the precision the sentence has). Anything that is not one of
-// these can not change a character of the sentence, and folding raw values is the
-// point:
-// the fold sorts nothing and builds no name, which is what the walk it skips was
-// paying for. `declared` and `channel` are passed in because they are the words
-// the line prints: `statusLine` is the one read that is not a field of the peer,
-// so it is the one the fold is handed.
-function presenceSig(
-  now: number,
-  declared: (id: string) => string,
-  channel: (id: string) => string,
-): number {
-  let h = 0x811c9dc5;
-  const mix = (one: number) => {
-    h ^= one;
-    h = Math.imul(h, 0x01000193);
-  };
-  const word = (one: unknown) => {
-    const text = String(one ?? '');
-    for (let i = 0; i < text.length; i++) mix(text.charCodeAt(i));
-    mix(0xffff);
-  };
-  mix(state.peers.size);
-  mix(Math.floor(now / 1000));
-  for (const [id, on] of routed) {
-    if (!on) continue;
-    const peer = state.peers.get(id);
-    // A routed id with no peer is skipped by the walk, and a routed one with no
-    // frame has no name of its own (`peerName` reads the id then).
-    if (!peer) continue;
-    word(id);
-    mix(routeDir.get(id) === 'hear' ? 1 : 0);
-    word(peer.name);
-    word(channel(id));
-    word(declared(id));
-    for (const other of talks.get(id) || []) {
-      if (other === state.self) continue;
-      if (!state.peers.get(other)) continue;
-      word(other);
-    }
-    mix(0xfffe);
-  }
-  return h;
+// lineReads counts the guests the line walked: one per routed guest whose name,
+// channel word and status word the tick asked for. It stays zero in a page that
+// does not ask for it, and the tick-tail test asks by setting
+// `window.e2eLineReads`: how much of the line a still tick rebuilt is a thing to
+// count and not a thing to guess.
+let lineWalked = 0;
+function countedLine(): boolean {
+  const w = window as any;
+  return !!(w && w.e2eLineReads);
 }
 
-// pressed is the line as it was written: the three sentences, and the signature
-// they were made from. `via` is empty when the node is hidden.
-const pressed = { sig: 0, room: '', near: '', via: '' };
+export function lineReads(): number {
+  return lineWalked;
+}
 
-// paintPresence draws the one line. It runs five times a second for the whole of
-// a session, and it used to sort the conversation, name every guest and join the
-// sentence on every one of those ticks — about 17 µs at forty routed guests,
-// with no DOM write to show for it. The sentence is a function of the routed set,
-// the names, the two words per guest, the talks lists, the room count and the
-// second `statusLine` measures idle against, and of nothing else: `pressed.sig`
-// folds exactly that, so a tick whose inputs did not move is one hash and no
-// walk.
-//
-// `now` is the caller's clock, so a test can move the idle clock; the page passes
-// none and the line reads `performance.now()`.
 export function paintPresence(now: number = performance.now()) {
   const room = $('presence-room') as HTMLElement | null;
   const near = $('presence-near') as HTMLElement | null;
   const via = $('presence-via') as HTMLElement | null;
   if (!room || !near) return;
-  const sig = presenceSig(now, statusDeclared, channelOf);
-  if (sig === pressed.sig) {
-    // The inputs did not move, but a node that went away and came back did: the
-    // pressed text is written again where the node no longer holds it.
-    putPressing(room, near, via);
-    return;
-  }
-  pressed.sig = sig;
+  const count = countedLine();
   const total = state.peers.size;
-  pressed.room = total ? 'room: ' + total + ' other' + (total === 1 ? '' : 's') : 'room: you alone';
-  pressed.near = '';
-  pressed.via = '';
-  pressedRows(now);
-  putPresence(room, near, via);
-}
-
-// pressedRows walks the routed set once and fills the two sentences of the line:
-// whom this page hears, with the media word and the availability word of each,
-// and whom each of them hears. A guest's own row is its name and the words about
-// it, in the order the line prints them, so a busy guest's line is built here and
-// folded by `presenceSig` from the same reads.
-function pressedRows(now: number) {
+  putText(room, total ? 'room: ' + total + ' other' + (total === 1 ? '' : 's') : 'room: you alone');
   const mine: string[] = [];
   const theirs: string[] = [];
   for (const id of [...routed.keys()].sort()) {
     if (!isRouted(id)) continue;
     const peer = state.peers.get(id);
     if (!peer) continue;
-    // The podium rides the media word. A pair this page only listens to is marked
-    // as such: a name in the line and a pair this page offers nothing back on are
-    // two different things and the line is where a guest reads which one it is.
+    if (count) lineWalked++;
+    // The availability word rides the media word of the same guest, so the line
+    // that already says whether a guest can be heard also says whether it asked
+    // to be left alone or has stood still.
     const mark = statusLine(id, now);
-    mine.push(lineRow(id, peer, mark));
+    // The podium rides the same word. A pair this page only listens to is marked
+    // as such, because a name in the line and a pair this page offers nothing
+    // back on are two different things and the line is where a guest reads which
+    // one it is.
+    const course = hearsOnly(id) ? ', podium' : '';
+    mine.push(peerName(peer) + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + course + ']');
     const list = talkNames(id);
     if (list.length) theirs.push(peerName(peer) + ' with ' + list.join(', '));
   }
   // The line is cut with an ellipsis rather than wrapped, so the box never grows
   // and the column below it never moves. The whole sentence stays on the title.
-  pressed.near = mine.length
-    ? 'hearing: ' + mine.join(' · ')
-    : 'hearing: nobody, walk closer or into an area';
-  pressed.via = theirs.length ? 'also: ' + theirs.join('; ') : '';
-}
-
-// lineRow is one guest in the line: its name and, in brackets, the media word,
-// the availability word it declared or this page measured, and the podium.
-function lineRow(id: string, peer: any, mark: string): string {
-  const course = hearsOnly(id) ? ', podium' : '';
-  return peerName(peer) + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + course + ']';
+  putText(
+    near,
+    mine.length ? 'hearing: ' + mine.join(' · ') : 'hearing: nobody, walk closer or into an area',
+  );
+  if (via) {
+    putText(via, theirs.length ? 'also: ' + theirs.join('; ') : '');
+    const hidden = !theirs.length;
+    if (via.hidden !== hidden) via.hidden = hidden;
+  }
 }
 
 // talkNames is the names of the guests one peer says it talks to, as the line
@@ -621,24 +570,4 @@ function talkNames(id: string): string[] {
     if (one) list.push(peerName(one));
   }
   return list;
-}
-
-// putPresence writes the three sentences of the last build.
-function putPresence(room: HTMLElement, near: HTMLElement, via: HTMLElement | null) {
-  putText(room, pressed.room);
-  putText(near, pressed.near);
-  if (via) {
-    putText(via, pressed.via);
-    if (via.hidden !== !pressed.via) via.hidden = !pressed.via;
-  }
-}
-
-// putPressing writes the last build again, but only where a node no longer holds
-// it: a line whose words did not change costs no DOM at all.
-function putPressing(room: HTMLElement, near: HTMLElement, via: HTMLElement | null) {
-  if (room.textContent !== pressed.room || room.title !== pressed.room) putText(room, pressed.room);
-  if (near.textContent !== pressed.near || near.title !== pressed.near) putText(near, pressed.near);
-  if (!via) return;
-  if (via.textContent !== pressed.via || via.title !== pressed.via) putText(via, pressed.via);
-  if (via.hidden !== !pressed.via) via.hidden = !pressed.via;
 }

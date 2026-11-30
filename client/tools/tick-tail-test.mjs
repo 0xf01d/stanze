@@ -620,24 +620,35 @@ const ALL = PEERS.slice();
   });
 }
 
-// ---- (i) a still tick does not walk the line
+// ---- (i) a still tick walks the line again, and writes nothing
 //
-// `route` paints the line on every tick, five times a second, and it used to
-// sort the conversation, name every guest and join the sentence on every one of
-// those ticks only to write the text the line already had. The line is built from
-// the inputs it is made of now, so a tick whose inputs did not move writes
-// nothing at all — and the words it is made of are not read for it. That last
-// part is the cache, and it is pinned where the line's own module can be counted:
-// the still tick of a busy room reads no guest's declared word (the block below),
-// a rename is a new line, and a guest leaving the conversation is a new line.
+// `route` paints the line on every tick, five times a second, and the line is
+// built from scratch every time: it is what makes a guest going idle on this
+// page's own clock turn up on the tick it happened, with no event to tell the
+// page about it. What the tick does not do is write: the sentences it builds
+// are the ones the nodes hold, so a still tick is a walk and no DOM.
+//
+// This block pins that shape, and it is what a "skip the build when nothing
+// changed" cache has to beat: it counts the guests the line walked per tick
+// (`presence.lineReads`, switched on below) and says it is the whole conversation
+// on a tick that changed nothing. A cache that walks instead of building the
+// line would fail here, and one that skipped a real change would fail (c).
 {
+  globalThis.e2eLineReads = true;
   const nearNode = element('presence-near');
   oneTick(ALL);
   const line = nearNode.textContent;
   check('the line names the conversation', line.startsWith('hearing:'), line.slice(0, 60));
+  const before = client.presence2.lineReads();
   const still = oneTick(ALL);
+  const walked = client.presence2.lineReads() - before;
   check('a still tick writes nothing at all', still.writes === 0, still);
   check('and the line is the one it was', nearNode.textContent === line);
+  check(
+    'and it walked the whole conversation to know that',
+    walked === ALL.length,
+    { walked, guests: ALL.length },
+  );
   const renamed = state.peers.get(PEERS[0]);
   const name = renamed.name;
   renamed.name = 'patched name';
@@ -660,6 +671,7 @@ const ALL = PEERS.slice();
     nearNode.textContent.includes('guest ' + PEERS[7].slice(-2)),
     nearNode.textContent.slice(0, 80),
   );
+  globalThis.e2eLineReads = false;
 }
 
 // The measured still tick, for the record.
