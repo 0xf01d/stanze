@@ -11,8 +11,11 @@ import (
 
 // The per address limits hang off clientAddr, so the header order decides who
 // gets a fresh window. A proxy appends the address it saw, which makes every
-// entry on the left the client's own words.
+// entry on the left the client's own words. The header is only read from a
+// trusted proxy: the socket here is the loopback one TestClientAddrTrustsOnlyTheProxy
+// also names, because that is who a test dials as.
 func TestClientAddrTakesTheAddressTheProxySaw(t *testing.T) {
+	proxy := parseProxyNets("10.0.0.1/32")
 	for _, tc := range []struct {
 		name   string
 		remote string
@@ -29,19 +32,19 @@ func TestClientAddrTakesTheAddressTheProxySaw(t *testing.T) {
 			r := httptest.NewRequest("GET", "/ws", nil)
 			r.RemoteAddr = tc.remote
 			r.Header.Set("X-Forwarded-For", tc.xff)
-			if got := clientAddr(r, true); got != tc.want {
+			if got := clientAddr(r, proxy); got != tc.want {
 				t.Fatalf("clientAddr = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-// Without -behind-proxy the header is not read at all.
+// Without a trusted proxy the header is not read at all, whoever sent it.
 func TestClientAddrWithoutAProxy(t *testing.T) {
 	r := httptest.NewRequest("GET", "/ws", nil)
 	r.RemoteAddr = "10.0.0.1:1234"
 	r.Header.Set("X-Forwarded-For", "203.0.113.9")
-	if got := clientAddr(r, false); got != "10.0.0.1" {
+	if got := clientAddr(r, nil); got != "10.0.0.1" {
 		t.Fatalf("clientAddr = %q, want the socket address", got)
 	}
 }

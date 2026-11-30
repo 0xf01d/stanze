@@ -1,54 +1,42 @@
 package main
 
 import (
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-// What an operator may write into -allowed-origin, and which Origin a websocket
-// upgrade may carry. The blue report's F1 and F6: -allowed-origin was
-// documented as an optional extra, never validated, and compared as a whole
-// string, so a trailing slash or a wildcard-shaped value read like an allowance
-// and refused every real page (or accepted one that was not this deployment's).
+// The trusted proxy of -behind-proxy. The F1 report's point was that
+// X-Forwarded-For was believed from every socket once the flag was set, so any
+// client could hand itself a fresh per-address budget by writing a different
+// address on each join, and a forgotten flag collapsed every guest onto the
+// proxy's one key. The fix is a list of proxies whose header is believed.
 
-// TestValidateAllowedOriginShapes pins every shape of -allowed-origin. The
-// accepted ones are the forms a browser sends as Origin: scheme, host, and
-// nothing else. Anything else is refused with the flag's name, so an operator
-// who typed a wildcard, a path or a trailing slash reads which flag to fix.
-func TestValidateAllowedOriginShapes(t *testing.T) {
+// TestValidateTrustedProxyCIDR is the third flag of the F1 fix: only a socket
+// whose RemoteAddr is inside it may have its X-Forwarded-For believed. It is a
+// list of CIDRs so a proxy fleet or a loopback v4 mask can be named, and a
+// value that is not a CIDR is refused at start rather than ignored at the door
+// (an ignored value would silently fall back to the proxy's own address for
+// every guest, which is the F1 availability bug).
+func TestValidateTrustedProxyCIDR(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		value string
-		want  string // "" means accepted
+		want  string
 	}{
-		{"empty is same host only", "", ""},
-		{"https origin", "https://stanze.example", ""},
-		{"http origin with a port", "http://127.0.0.1:8095", ""},
-		{"https origin on a non-default port", "https://stanze.example:8443", ""},
-		{"the wildcard", "https://*", "-allowed-origin must name one scheme, host and port"},
-		{"a bare wildcard", "*", "-allowed-origin must name one scheme, host and port"},
-		{"a scheme wildcard", "*://stanze.example", "-allowed-origin must name one scheme, host and port"},
-		{"no scheme", "stanze.example", "-allowed-origin must include the scheme"},
-		{"a websocket scheme", "wss://stanze.example", "-allowed-origin must be http or https"},
-		{"a file scheme", "file:///etc/passwd", "-allowed-origin must be http or https"},
-		{"no host", "https://", "-allowed-origin must name a host"},
-		{"a path", "https://stanze.example/app", "-allowed-origin must not carry a path or a query"},
-		{"a trailing slash", "https://stanze.example/", "-allowed-origin must not carry a path or a query"},
-		{"a query", "https://stanze.example?x=1", "-allowed-origin must not carry a path or a query"},
-		{"a fragment", "https://stanze.example#x", "-allowed-origin must not carry a path or a query"},
-		{"user information", "https://user:pw@stanze.example", "-allowed-origin must not carry credentials"},
-		{"two origins", "https://a.example,https://b.example", "-allowed-origin must name one scheme, host and port"},
-		{"surrounding spaces", " https://stanze.example ", "-allowed-origin must name one scheme, host and port"},
+		{"empty trusts nothing", "", ""},
+		{"a v4 mask", "127.0.0.1/32", ""},
+		{"two masks", "127.0.0.1/32, ::1/128", ""},
+		{"a bare address is not a mask", "127.0.0.1", "-trusted-proxy-cidr must be a CIDR"},
+		{"a host name is not a mask", "proxy.internal/32", "-trusted-proxy-cidr must be a CIDR"},
+		{"a bad width", "10.0.0.0/33", "-trusted-proxy-cidr must be a CIDR"},
+		{"a space inside the list", "127.0.0.1/32, ,", "-trusted-proxy-cidr must be a CIDR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validConfig()
-			// The shape is the subject here. The flag is set with the proxy the
-			// pairing rule asks for, which has a test of its own; the empty row
-			// is neither, and is accepted.
-			cfg.BehindProxy = tc.value != ""
-			cfg.AllowedOrigin = tc.value
-			err := cfg.validate()
+			cfg.TrustedProxyCIDR = tc.value
+			err := validateTrusted(tc.value)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("validate refused %q: %v", tc.value, err)
@@ -56,7 +44,7 @@ func TestValidateAllowedOriginShapes(t *testing.T) {
 				return
 			}
 			if err == nil {
-				t.Fatalf("validate accepted -allowed-origin %q", tc.value)
+				t.Fatalf("validate accepted -trusted-proxy-cidr %q", tc.value)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %q, want it to name %q", err, tc.want)
@@ -65,95 +53,62 @@ func TestValidateAllowedOriginShapes(t *testing.T) {
 	}
 }
 
-// TestValidateOriginNeedsTheProxy is the pairing rule: an allowed origin is the
-// deployment's public name, which only a TLS proxy can be serving, and behind a
-// proxy an empty origin would leave the Origin check to a Host the proxy may
-// rewrite. Each flag refuses to start without the other, with a sentence that
-// names both.
-func TestValidateOriginNeedsTheProxy(t *testing.T) {
+// TestClientAddrTrustsOnlyTheProxy drives clientAddr through the three cases the
+// F1 remediation names: a header from an address that is not a trusted proxy is
+// the client's own words and is ignored; a header from a trusted proxy is read
+// from the rightmost hop, because that is the address the proxy itself saw and
+// appended; and with no trusted mask at all the header is never read.
+func TestClientAddrTrustsOnlyTheProxy(t *testing.T) {
+	trusted := mustProxyNets(t, "127.0.0.1/32, ::1/128")
 	for _, tc := range []struct {
 		name   string
-		proxy  bool
-		origin string
+		remote string
+		xff    string
+		nets   []*net.IPNet
 		want   string
 	}{
-		{"an origin without a proxy", false, "https://stanze.example",
-			"-allowed-origin needs -behind-proxy"},
-		{"an origin with a proxy", true, "https://stanze.example", ""},
-		{"a proxy without an origin", true, "", "-behind-proxy needs -allowed-origin"},
-		{"neither", false, "", ""},
+		{"untrusted remote, header ignored", "203.0.113.9:1234", "198.51.100.7", trusted, "203.0.113.9"},
+		{"untrusted remote, forged left hop", "203.0.113.9:1234", "1.2.3.4, 198.51.100.7", trusted, "203.0.113.9"},
+		{"trusted v4 remote, rightmost hop", "127.0.0.1:1234", "1.2.3.4, 198.51.100.7", trusted, "198.51.100.7"},
+		{"trusted v6 remote", "[::1]:1234", "198.51.100.7", trusted, "198.51.100.7"},
+		{"trusted remote, no header", "127.0.0.1:1234", "", trusted, "127.0.0.1"},
+		{"no mask at all reads nothing", "127.0.0.1:1234", "198.51.100.7", nil, "127.0.0.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := validConfig()
-			cfg.BehindProxy = tc.proxy
-			cfg.AllowedOrigin = tc.origin
-			err := cfg.validate()
-			if tc.want == "" {
-				if err != nil {
-					t.Fatalf("validate refused proxy=%v origin=%q: %v", tc.proxy, tc.origin, err)
-				}
-				return
+			r := httptest.NewRequest("GET", "/ws", nil)
+			r.RemoteAddr = tc.remote
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
 			}
-			if err == nil {
-				t.Fatalf("validate accepted proxy=%v origin=%q", tc.proxy, tc.origin)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("error = %q, want it to name %q", err, tc.want)
+			if got := clientAddr(r, tc.nets); got != tc.want {
+				t.Fatalf("clientAddr = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-// TestCheckOrigin is the F1(c)/F6 table: every Origin a browser or a tool can
-// put on a websocket upgrade, against the two settings the server may run with.
-//
-// An empty Origin stays allowed. It is not a browser: every browser sends one
-// on a websocket, and the tools and bin/selftest in this tree send none. The
-// CSRF surface this check exists for is a page, and a page always names itself,
-// so the empty case neither widens nor narrows what a page may do.
-func TestCheckOrigin(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		host    string
-		origin  string
-		allowed string // -allowed-origin, at most one host
-		want    bool
-	}{
-		{"no origin at all (a tool, not a browser)", "stanze.example", "", "", true},
-		{"no origin with an allowed origin set", "stanze.example", "", "https://other.example", true},
-		{"same host", "stanze.example", "https://stanze.example", "", true},
-		{"same host with a port", "stanze.example:8095", "http://stanze.example:8095", "", true},
-		{"host case mismatch", "Stanze.Example", "https://STANZE.example", "", true},
-		{"the https default port is spelled out", "stanze.example", "https://stanze.example:443", "", true},
-		{"port mismatch", "stanze.example:8095", "https://stanze.example", "", false},
-		{"different host", "stanze.example", "https://evil.example", "", false},
-		{"sibling subdomain", "stanze.example", "https://a.stanze.example", "", false},
-		{"origin with a trailing slash", "other.example", "https://other.example/", "", true},
-		{"origin with a page path", "other.example", "https://other.example/app", "", false},
-		{"another scheme for the same host", "other.example", "ftp://other.example", "", false},
-		{"null origin", "stanze.example", "null", "", false},
-		{"null origin with an allowed origin", "stanze.example", "null", "https://other.example", false},
-		{"allowed origin", "stanze.example", "https://other.example", "https://other.example", true},
-		{"allowed origin, case mismatch", "stanze.example", "https://Other.Example", "https://other.example", true},
-		{"allowed origin with the wrong port", "stanze.example", "https://other.example:8443", "https://other.example", false},
-		{"allowed origin, scheme mismatch", "stanze.example", "http://other.example", "https://other.example", false},
-		{"allowed origin, trailing slash on the header", "stanze.example", "https://other.example/", "https://other.example", false},
-		{"allowed origin, page path on the header", "stanze.example", "https://other.example/app", "https://other.example", false},
-		{"allowed origin, host match does not need it", "other.example", "https://other.example", "https://third.example", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := validConfig()
-			cfg.AllowedOrigin = tc.allowed
-			s := newServer(cfg, newHub(cfg), nil)
-			r := httptest.NewRequest("GET", "/ws", nil)
-			r.Host = tc.host
-			if tc.origin != "" {
-				r.Header.Set("Origin", tc.origin)
-			}
-			if got := s.checkOrigin(r); got != tc.want {
-				t.Fatalf("checkOrigin(host %q, origin %q, allowed %q) = %v, want %v",
-					tc.host, tc.origin, tc.allowed, got, tc.want)
-			}
-		})
+// validateTrusted is the one rule of the CIDR flag, in isolation, so a table row
+// reads as the flag and not as a whole Config.
+func validateTrusted(value string) error {
+	c := &Config{TrustedProxyCIDR: value}
+	return c.requireTrustedProxyCIDR()
+}
+
+// mustProxyNets is parseProxyNets, the production parser, with a bad value fatal
+// to the test instead of returned.
+func mustProxyNets(t *testing.T, list string) []*net.IPNet {
+	t.Helper()
+	var out []*net.IPNet
+	for _, part := range strings.Split(list, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		_, n, err := net.ParseCIDR(part)
+		if err != nil {
+			t.Fatalf("ParseCIDR(%q): %v", part, err)
+		}
+		out = append(out, n)
 	}
+	return out
 }

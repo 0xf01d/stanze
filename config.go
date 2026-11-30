@@ -38,10 +38,16 @@ type Config struct {
 	MaxRooms       int
 	MaxMsgBytes    int64
 	BehindProxy    bool
-	StaticDir      string
-	VoskDir        string
-	OmniDir        string
-	AllowedOrigin  string
+	// TrustedProxyCIDR is the comma separated list of masks that may speak for
+	// a client through X-Forwarded-For, and nothing else may. -behind-proxy
+	// without it trusts nobody's header, so the door keys on the proxy's own
+	// address and the per-address caps collapse to one bucket: the two flags
+	// are refused apart for that reason (requireProxyOrigin).
+	TrustedProxyCIDR string
+	StaticDir        string
+	VoskDir          string
+	OmniDir          string
+	AllowedOrigin    string
 }
 
 func envStr(key, def string) string {
@@ -120,7 +126,8 @@ func loadConfig(args []string) (*Config, error) {
 	fs.IntVar(&cfg.MaxPeers, "max-peers", envInt("MAX_PEERS", 8), "maximum peers in one room")
 	fs.IntVar(&cfg.MaxRooms, "max-rooms", envInt("MAX_ROOMS", 200), "maximum simultaneously existing rooms")
 	fs.Int64Var(&cfg.MaxMsgBytes, "max-msg-bytes", int64(envInt("MAX_MSG_BYTES", 256*1024)), "maximum websocket message size in bytes")
-	fs.BoolVar(&cfg.BehindProxy, "behind-proxy", envStr("BEHIND_PROXY", "") != "", "a TLS proxy fronts this server: -allowed-origin is required, and X-Forwarded-For is believed only from the proxy's own address")
+	fs.BoolVar(&cfg.BehindProxy, "behind-proxy", envStr("BEHIND_PROXY", "") != "", "a TLS proxy fronts this server: X-Forwarded-For is believed only from -trusted-proxy-cidr, and -allowed-origin is required")
+	fs.StringVar(&cfg.TrustedProxyCIDR, "trusted-proxy-cidr", envStr("TRUSTED_PROXY_CIDR", ""), "comma separated CIDRs whose X-Forwarded-For is believed (env TRUSTED_PROXY_CIDR); empty trusts none")
 	fs.StringVar(&cfg.StaticDir, "static-dir", envStr("STATIC_DIR", ""), "serve the web client from this directory instead of the embedded copy")
 	fs.StringVar(&cfg.VoskDir, "vosk-dir", envStr("VOSK_DIR", ""), "directory with vosk.js and model.tar.gz for the optional in-browser transcription (empty: the feature is not offered)")
 	fs.StringVar(&cfg.OmniDir, "omni-dir", envStr("OMNI_DIR", ""), "directory with the sherpa-onnx wasm bundle and the Omnilingual ASR model for the optional multilingual transcription (empty: the feature is not offered)")
@@ -177,6 +184,7 @@ func (c *Config) validate() error {
 		c.requireRelayRange,
 		c.requireRelayListenPorts,
 		c.requireCredentialTTL,
+		c.requireTrustedProxyCIDR,
 		c.requireServeOrigin,
 		c.requireAllowedOrigin,
 		c.requireProxyOrigin,
@@ -270,6 +278,26 @@ func (c *Config) requireCredentialTTL() error {
 	}
 	if c.TurnTTL > time.Hour {
 		return fmt.Errorf("-turn-ttl above an hour makes the relay a lasting credential, refusing %s", c.TurnTTL)
+	}
+	return nil
+}
+
+// requireTrustedProxyCIDR refuses a -trusted-proxy-cidr that names no usable
+// mask. A bare address is the mistake to expect (it looks like a CIDR), and an
+// ignored value would key every guest on the proxy's own address, which is the
+// availability loss -behind-proxy exists to avoid.
+func (c *Config) requireTrustedProxyCIDR() error {
+	for _, part := range strings.Split(c.TrustedProxyCIDR, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			if c.TrustedProxyCIDR != "" {
+				return fmt.Errorf("-trusted-proxy-cidr must be a CIDR, got an empty entry in %q", c.TrustedProxyCIDR)
+			}
+			continue
+		}
+		if _, _, err := net.ParseCIDR(part); err != nil {
+			return fmt.Errorf("-trusted-proxy-cidr must be a CIDR (an address and a /prefix), got %q", part)
+		}
 	}
 	return nil
 }

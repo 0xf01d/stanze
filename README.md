@@ -268,6 +268,7 @@ Every flag has an environment variable of the same name; flags win.
 | `-max-rooms` | `MAX_ROOMS` | `200` | rooms alive at the same time; the live sockets together are capped at `MAX_ROOMS × MAX_PEERS` |
 | `-max-msg-bytes` | `MAX_MSG_BYTES` | `262144` | largest accepted WebSocket message |
 | `-behind-proxy` | `BEHIND_PROXY` | off | a TLS proxy fronts this server; requires `-allowed-origin` |
+| `-trusted-proxy-cidr` | `TRUSTED_PROXY_CIDR` | empty | CIDRs whose `X-Forwarded-For` is believed for the per-IP limits |
 | `-allowed-origin` | `ALLOWED_ORIGIN` | same host | the deployment's own WebSocket `Origin`, e.g. `https://stanze.example`; requires `-behind-proxy` |
 | `-static-dir` | `STATIC_DIR` | empty | serve the client from disk while developing |
 | `-vosk-dir` | `VOSK_DIR` | empty | Vosk files and `model-<lang>.tar.gz` models |
@@ -296,9 +297,20 @@ server {
 ```
 
 Run it with `-behind-proxy -allowed-origin https://stanze.example.com` only when
-the proxy is the sole way in. The two refuse to start apart, and an `Origin`
-that is not one `scheme://host[:port]` is refused at start, so a typo is a
-sentence and not a socket that refuses every page.
+the proxy is the sole way in, and name the proxy's own address with
+`-trusted-proxy-cidr`:
+
+```
+./stanze -behind-proxy -allowed-origin https://stanze.example.com \
+         -trusted-proxy-cidr 127.0.0.1/32, ::1/128
+```
+
+`X-Forwarded-For` is read from the rightmost entry, and only on a connection
+whose peer is inside `-trusted-proxy-cidr`; from anywhere else the header is
+whatever the client typed and is ignored, so one guest cannot hand itself a
+fresh rate limit. The two flags refuse to start apart, and an `Origin` that is
+not one `scheme://host[:port]` or a mask that is not a CIDR is refused at start,
+so a typo is a sentence and not a socket that refuses every page.
 
 Firewall: TCP `8095` from the proxy only, plus UDP `3478` and the relay range
 `49200-49300` when TURN is enabled (and the TCP relay port if set). One UDP port
