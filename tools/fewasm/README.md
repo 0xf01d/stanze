@@ -40,7 +40,11 @@ The `static/fe.wasm` the build produces is the tier in `tier` (small, today)
 compiled with the pinned `wasi-sdk` clang and `-O3`. It is generated and
 gitignored, so no hash of it lives in the tree to go stale; the module records
 the tier and frame it was baked at in `static/fe.tier`, and `tools/fe-check.mjs`
-proves that record, the module and the worklet agree.
+proves that record, the module and the worklet agree. `tools/fe-gain.mjs`
+measures what the pair does to the audio it is handed (unity on a voice, the
+noise bed removed, one frame in per frame out, a silent frame out silent) and
+fails if any of its mutations stops failing its own check. Both run in
+`./build.sh fe` and in CI.
 
 A matching bake is byte-identical to the one #113 shipped, which is how the
 regeneration was checked when the artifacts left git.

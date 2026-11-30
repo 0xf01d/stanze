@@ -450,6 +450,13 @@ jobs:
       - name: filter check
         run: FE_TIER="$(cat tools/fewasm/tier)" node tools/fe-check.mjs
 
+      # What the filter does to the audio it is handed, which fe-check does not
+      # measure: an unasked gain, a short frame, a wet+dry sum, a bed let
+      # through. It reads the same pair, needs no browser, and fails if any of
+      # its mutations stops failing its own check.
+      - name: filter gain check
+        run: node tools/fe-gain.mjs
+
       # The suites below share one answer to "which failed resource load is a
       # feature saying 'not here'": a room with no world file (#98 §5) is the
       # normal case, and a missing map is not. That answer is a test of its own,

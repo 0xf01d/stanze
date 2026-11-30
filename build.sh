@@ -134,13 +134,17 @@ stage_fe() {
 	# them and they double the module.
 	FE_STRIP="$(dirname "$FE_CC")/llvm-strip"
 	[ -x "$FE_STRIP" ] && "$FE_STRIP" --strip-all static/fe.wasm
-	# The pair is checked before it is packed, and against the tier that was
-	# asked for: the module and fe.q8 only work together, and a mismatch is one
-	# line in a corner of a page and nothing anywhere else. FE_TIER_FILE points
-	# at the bake's own record, which is removed with the rest of out/.
+	# The pair is checked before it is packed: tools/fe-check.mjs proves the
+	# module and fe.q8 initialise together and cut the tier that was asked for
+	# (a mismatch is one line in a corner of a page and nothing anywhere
+	# else), and tools/fe-gain.mjs measures what the pair does to the audio
+	# (unity on a voice, the bed removed, one frame in per frame out).
+	# FE_TIER_FILE points at the bake's own record, which is removed with the
+	# rest of out/.
 	if find_node; then
 		FE_TIER="$tier" FE_TIER_FILE="$here/tools/fewasm/out/fe.tier" \
 			"$NODE" "$here/tools/fe-check.mjs" || exit 1
+		"$NODE" "$here/tools/fe-gain.mjs" || exit 1
 	fi
 	rm -rf "$here/tools/fewasm/out"
 }
