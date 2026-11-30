@@ -20,17 +20,11 @@ func TestRunSweeperSweepsThenStops(t *testing.T) {
 	h := newTestHub(t)
 	p, _ := joinPeer(t, h, "idle")
 
-	// The count is taken under lock, because the loop adds it on its own
-	// goroutine. The lock outlives the add.
-	h.mu.Lock()
 	stop := make(chan struct{})
-	go h.runSweeper(stop)
-	select {
-	case <-time.After(20 * time.Millisecond):
-	}
-	h.mu.Unlock()
-
-	// roomSweepEvery is 30 s. The shutdown wait proves the loop returned.
+	h.startSweeper(stop)
+	// roomSweepEvery is 30 s, so the first tick is not due. The shutdown wait
+	// proves the loop returned. No hub lock is held here: a sweep takes it, and
+	// a test that held it across the wait would deadlock a sweep that runs.
 	done := make(chan struct{})
 	go func() {
 		close(stop)

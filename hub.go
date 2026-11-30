@@ -491,9 +491,16 @@ func (h *Hub) sweepIdle(now time.Time) int {
 	return len(stale)
 }
 
-// runSweeper sweeps until stop is closed.
-func (h *Hub) runSweeper(stop <-chan struct{}) {
+// startSweeper counts the sweeper and starts it, so waitSweeper cannot see a
+// wait of zero beside a loop that has not counted itself yet. The Add is on the
+// caller's goroutine, before the go statement, as WaitGroup requires.
+func (h *Hub) startSweeper(stop <-chan struct{}) {
 	h.sweepWg.Add(1)
+	go h.runSweeper(stop)
+}
+
+// runSweeper sweeps until stop is closed. The caller counts it: startSweeper.
+func (h *Hub) runSweeper(stop <-chan struct{}) {
 	defer h.sweepWg.Done()
 	t := time.NewTicker(roomSweepEvery)
 	defer t.Stop()

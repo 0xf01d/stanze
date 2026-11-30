@@ -117,7 +117,7 @@ func main() {
 		log.Warn("room cap reached: new rooms refused until a room closes", "rooms", rooms, "limit", limit)
 	}
 	stopSweep := make(chan struct{})
-	go hub.runSweeper(stopSweep)
+	hub.startSweeper(stopSweep)
 
 	var turnSrv interface{ Close() error }
 	if cfg.turnWanted() {
