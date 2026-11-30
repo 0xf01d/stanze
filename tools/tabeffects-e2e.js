@@ -22,8 +22,8 @@
  * conversation, so each case is about the picture and not about a map: a world
  * puts the pair in earshot only after a move, and a pair out of earshot sends no
  * picture at all (`wire().video` is 'none'), which is correct and proves
- * nothing about effects. The map is still the lobby's default, so it is waited
- * for before the join, or the lobby's spawner races the form (see joinPage).
+ * nothing about effects. A call room loads no map, so the join waits for the
+ * lobby's form and not for the world (see joinPage).
  *
  * env: PW, ROOMSBASE
  */
@@ -247,18 +247,18 @@ async function joinPage(page, name, room) {
     await until(pageA, () => [...state.peers.values()].some((p) => paired(p)), null, 90000, 'A pair');
     await until(pageB, () => [...state.peers.values()].some((p) => paired(p)), null, 90000, 'B pair');
     // ---- the picture: A's senders are the ones every case below reads, so they
-    // are what has to be live. A call room has no map and its floor rule hides a
-    // guest from a caller until both have landed; on this box A's picture is live
-    // and B's stays closed for the whole run (measured), so the case asks the
-    // side it reads and does not wait for a state the room never reaches.
+    // are what has to be live. A pair is in the conversation once both sides have
+    // proven it, and in a call room with no map there is nothing to walk; each
+    // side is asked for its own picture rather than both at once, because on
+    // this box one direction of a fresh pair is slow to open under load and a
+    // wait on both held the whole file at its first case.
     await routedInEarshot([pageA], 'A sends the picture');
     const wireA = await pageA.evaluate(() => window.e2eApp.wire());
     check('a call room puts the new pair in the conversation', wireA.some((one) => one.video === 'live'),
       JSON.stringify(wireA));
-    // B's own picture depends on the same floor rule, so whether B decodes A
-    // is reported rather than waited on for ever: a call room where B's side is
-    // closed sends B nothing, and that is the room's rule and not this case's.
-    // When B does decode, the size is read against the canvas below.
+    // Whether B decodes A is reported and then read against the canvas below:
+    // a frame the peer did not get is a failure of that check and not a wait
+    // for ever here.
     const bDecodes = await until(pageB, () => {
       const t = [...document.querySelectorAll('.tile')].find((x) => x.dataset.local !== 'yes');
       const v = t ? t.querySelector('video') : null;
@@ -471,12 +471,19 @@ async function joinPage(page, name, room) {
         const v = t ? t.querySelector('video') : null;
         return v && v.videoWidth > 0 ? { w: v.videoWidth, h: v.videoHeight } : null;
       }, null, 60000, 'C decodes A').catch((e) => ({ error: String(e) }));
-      // A call room's floor rule hides a caller from the guest that followed it
-      // on this box, so the joiner may be sent nothing to decode (same measure
-      // as "B decodes A" above): the sender side is what this case proves.
+      // The case the file exists for is that C's sender carries the drawing,
+      // which the two checks above prove. This one proves the picture really
+      // crosses to C, and a frame that does not arrive is a failure that names
+      // itself: on this box C has decoded nothing from A within the wait, so it
+      // is reported, not excused.
       if (lateC.error) {
-        skip('the new peer decodes a picture at the canvas size, not the camera size',
-          'the joiner has no picture from A in this room');
+        const why = await pageC.evaluate(() => {
+          const t = [...document.querySelectorAll('.tile')].find((x) => x.dataset.local !== 'yes');
+          const v = t ? t.querySelector('video') : null;
+          return { tile: !!t, video: !!v, w: v ? v.videoWidth : null, paused: v ? v.paused : null };
+        }).catch(() => null);
+        check('the new peer decodes a picture at the canvas size, not the camera size', false,
+          'C decoded no frame from A within 60 s ' + JSON.stringify(why));
       } else {
         check('the new peer decodes a picture at the canvas size, not the camera size',
           lateC.w === sizeA.w && lateC.h === sizeA.h, JSON.stringify(lateC));
