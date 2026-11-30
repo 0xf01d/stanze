@@ -1,11 +1,37 @@
 # QUEUE
 
 One line per item. Status is what the evidence says, not what an agent claimed.
-`main` = `a3141a5`. Last updated by the coordinator.
+The `main` base at write time was `a3141a5` after wave one. The "Wave one
+landed" and "Browser-suite / test work" tables name the newer commits on
+`main`. A row is `DONE` only when a commit on `main` proves it. Last updated
+by the wave-two queue pass.
 
 Status words: `TODO` not started · `RUNNING` an agent is on it now · `DONE` landed
 and gated · `BLOCKED` waiting on a decision or an environment · `DROP` decided
 against, with the reason.
+
+## Wave one landed (proof: the commit on `main`)
+
+| Status | Item | Commit on `main` |
+|---|---|---|
+| DONE | The avatar sweep keeps a peer's stream when the peer moves to another part (the other half of `8f3353e`) | `6812030` (`client/src/room/roomworld.ts:1583`) |
+| DONE | `connectWS` keeps the reconnect backoff instead of resetting it on every dial | `6812030` (`signaling.ts`) |
+| DONE | `budgetKey` is a locked getter under `h.mu` | `6812030` (`hub.go:546`) |
+| DONE | The door marker is set after the cool check, so a re-entered door opens | `6812030` (`client/src/room/roomworld.ts:947`) |
+| DONE | `up.audio.sendState` is assigned in `wire.ts`, so a filter change ships | `6812030` (`client/src/base/wire.ts:49`) |
+| DONE | The floor scopes its visitors head to `#hand-queue .hq-head` | `6812030` (`client/src/ui/floor.ts:231`) |
+| DONE | The runner reads the script output by `verdictOf`, not exit 0 alone | `6812030` (`run-tests.mjs`) |
+| DONE | `emit` requires JSON text, as the page does | `80d165c` (`script-host.js`), boxed `3dbd1b2` |
+| DONE | A restarted pair clears `sentId`/`sentBundle`, so it can handshake again | `c3870d5` (`client/src/p2p/handshake.ts:284`) |
+| DONE | `sealedSigned` checks the peer generation after its `await` | `c3870d5` (`client/src/p2p/handshake.ts`) |
+| DONE | A double-click share drops the losing capture | `c3870d5` (`client/src/audio/screen.ts:146`) |
+| DONE | Stepping off a stage keeps audio on every routed pair | `c3870d5` (`client/src/room/presence.ts:373`) |
+| DONE | The floor grant crosses the wire as a sealed `floor` frame | `c3870d5` (`client/src/p2p/handshake.ts`), `57eb275` (`sealedFloor`) |
+| DONE | `sidepanel` keeps the same iframe on a second zone enter | `c3870d5` (`client/src/ui/sidepanel.ts:208`) |
+| DONE | `adoptCam` in flight when `disableCam` lands stops the capture | `119cbf8` (`devices.ts`) |
+| DONE | The pin store sweeps once after the load | `a991ee0` (`client/src/state/identity.ts:596`) |
+| DONE | A test holds the scoped visitors head | `fd8753a` (`floor-head-test.mjs`) |
+| DONE | Two new client tests are back in `test:list` after the merges | `1286d1c`, `c68d3cd` |
 
 ## In flight (agents running now)
 
@@ -25,7 +51,7 @@ against, with the reason.
 | RUNNING | Test audit 7 — Go tests; coverage of the 0% security functions, why `-race` misses `budgetKey` | `/tmp/opencode/t7/report.md` |
 | RUNNING | Test audit 8 — the runner itself; every way a test can silently pass | `/tmp/opencode/t8/report.md` |
 
-## Landed today (for reference, nothing to do)
+## Landed before wave one (for reference, nothing to do)
 
 | Status | Item | Evidence |
 |---|---|---|
@@ -33,7 +59,7 @@ against, with the reason.
 | DONE | A part move keeps every peer's position stream (`posForgetPlaces`) | `8f3353e`, red-on-old in `dirty-test.mjs` |
 | DONE | `resetDevice` revokes the device it replaced under another name | `c3e2095`, red-on-old in `pin-scope-test.mjs` |
 | DONE | `build.sh` removes `pq.wasm` before rebuilding (stale trailing byte) | `125ef5d` |
-| DONE | The stage is written after the route, so a guest stepping on is heard | `7c…`/`a3141a5`, `megaphone-test` |
+| DONE | The stage is written after the route, so a guest stepping on is heard | `a3141a5`, `megaphone-test` |
 | DONE | The stage's voice is asked for every pair, not only unrouted ones | `a3141a5` |
 | DONE | The hidden-tab effects privacy fix and its node gate are in the suite | `1ecba22` (merge of `audit/effects-hidden`) |
 | DONE | `tools/e2e/` holds all 38 browser suites, with a runner that does not stop early | `17b02c6` |
@@ -41,36 +67,21 @@ against, with the reason.
 
 ## Fixes ready to brief (evidence in hand, no agent yet)
 
+Rows that wave one fixed are in the "Wave one landed" table. This table holds
+only the open rows.
+
 | Status | Item | Evidence |
 |---|---|---|
-| TODO | The **other half** of the neighbour bug: the avatar sweep still calls `posForget(id)` on `!points.has(id)` (`roomworld.ts:1581`), so a peer scrolled off the map loses the pair's stream — `8f3353e` fixed only the part-move path | navigator §5 #1, read at the line |
-| TODO | `posSend` spends the counter for a refused frame; the reachable trigger is the **held** form, not an illegal place (`posFrame` clamps x/y) | race5 #1 narrowed, race-triage |
-| TODO | A held guest spends counters on refused frames; on admission the pair never opens | race5 #2, probe reproduced |
-| TODO | `setVoiceReach` detaches the mic and nothing re-attaches it on the way **off** a stage | race5 #3, probe reproduced |
-| TODO | A restarted pair never re-sends `idv`, so it can never handshake again | race1 #1, probe reproduced |
-| DROP | ~~`state.w` crossing rooms~~ — **refuted**: `deriveRoomW` is a singleton, `stopRun` supersedes room A and `adoptGate` returns on `tookSuperseded`; the probe hand-wrote `state.w` | race-triage §settled 2 |
-| TODO | (insurance only) bump `own.wGen` in `enterRoom` — one line, not a repair | race-triage §settled 2 |
-| TODO | `sealedSigned` installs stale keys/transcript after its await (no generation check) | race1 #3, probe reproduced |
-| TODO | `budgetKey` reads `p.room` unlocked; the race detector fires and `-race` is a CI gate | race8 A, `-race` |
-| TODO | A replaced socket's `onmessage` can rewrite `state.self` on a page that left | race8 B, node probe |
-| TODO | `peer-left` then a late `enc` leaves a permanent ghost peer | race8 E, node probe |
-| TODO | `movePart`'s door marker is set before the cool check, so a re-entered door stays shut | race3 #3, read off the code |
-| TODO | `adoptCam` in flight when `disableCam` lands puts the camera back on the senders | race4 F1, probe journal |
-| TODO | `enableMic`/`enableCam` parked on a prompt re-enable after a host mute | race4 F2, probe |
-| TODO | A double-click share leaves a capture running with no handle to stop it | race4 F3, probe |
-| TODO | `route()` has no edge for a `voiceReach` change, so stepping **off** a stage leaves the mic detached for the call — fix is an addition to `route`, **not** moving `setVoiceReach` back | race5 #3, race-triage |
-| TODO | A map `evt` posted while the iframe is still loading is counted as delivered and lost | race7 #1, 9/9 probe |
-| TODO | `sidepanel` re-inserts the same iframe on a second zone enter, reloading the page | race7 #2, probe |
-| TODO | `up.audio.sendState` is declared and called but never assigned, so a filter change never ships | q1, one line |
-| TODO | `ui/floor.ts:221` writes the visitors heading on every non-host page | q5 #1, confirmed by the floor e2e |
-| TODO | `.hq-floor` has no CSS rule; the "answered" mark paints nothing while a test reads the class | q5 #12, confirmed |
-| TODO | `ui/floor.ts:221` uses `document.querySelector('.hq-head')`; scope it to `#hand-queue`. On a host the visitors head is overwritten **permanently**, not transiently | q5 #1, confirmed-but |
-| TODO | `up.audio.sendState` is never assigned in `wire.ts`, so a noise-filter change never reaches the room; no test can see it (every test calls `flags.sendState` by name) | q1, confirmed |
-| NEEDS-DECISION | **The floor never crosses the wire** — `handFloor` is a per-page singleton and the sealed ladder has no floor kind, so `floor-e2e`'s premise cannot hold | found by quality-triage |
-| TODO | `emit`: the frame accepts any string, the page requires `JSON.parse` — `emit('ping','hello')` is silently dropped. (`say` is **fine**: the frame stringifies, the page's `typeof` passes) | q6 #5 confirmed, #6 FALSE |
-| TODO | The identity store: a taken-back revocation returns on reload; a stale-handle retry deletes a renamed pin | race6 #1/#2, probes |
-| TODO | The pin store is never swept on load; an over-cap store stays over cap for ever | race6 #4 |
-| TODO | `connectWS` calls `cancelReconnect`, which resets the backoff, so it is a constant 500 ms | race2 #2, probe |
+| TODO | `posSend` spends the counter for a refused frame. The reachable trigger is the held form, not an illegal place (`posFrame` clamps x/y). | race5 #1 narrowed, race-triage |
+| TODO | A held guest spends counters on refused frames. On admission the pair never opens. | race5 #2, probe reproduced |
+| TODO | `setVoiceReach` keeps audio on a routed pair (`c3870d5`). A test for the unwired case is the follow-up. | race5 #3, fixed in `c3870d5` |
+| TODO | Bump `own.wGen` in `enterRoom`. This is insurance only, not a repair. | race-triage §settled 2 |
+| TODO | A replaced socket's `onmessage` can rewrite `state.self` on a page that left. | race8 B, node probe |
+| TODO | `peer-left` then a late `enc` leaves a permanent ghost peer. | race8 E, node probe |
+| TODO | `enableMic`/`enableCam` parked on a prompt re-enable after a host mute. | race4 F2, probe |
+| TODO | A map `evt` posted while the iframe is still loading is counted as delivered and lost. | race7 #1, 9/9 probe |
+| TODO | The floor now crosses the wire as a sealed `floor` frame (`c3870d5`, `57eb275`). `floor-e2e` still holds the old per-page premise. | quality-triage, frame fixed in `c3870d5` |
+| TODO | The identity store: a taken-back revocation returns on reload. A stale-handle retry deletes a renamed pin. | race6 #1/#2, probes |
 
 ## Browser-suite / test work
 
@@ -81,23 +92,23 @@ against, with the reason.
 | TODO | Eight e2e suites are **test bugs**, so their features have no gate (`budget`, `identity`, `hand`, `mobile`, `maps`, `sealed`, `pq-mesh`, `pq-file`) | `e2e-ownership.md` |
 | TODO | Six e2e features are **environment-only** on this box (remote video decode, firefox, omni, freeze-late) — recorded, not gated | `e2e-ownership.md` |
 | TODO | Four tests spend ~101 s of a 147 s suite waiting out production timers; inject the constants | q8 |
-| TODO | **The runner never reads the output**: `run-tests.mjs:216` counts `ok` on exit 0 alone. Require a terminal token (`RESULT: PASS`/`all checks passed`), fail on a `FAIL` line, and match `skip:` case-insensitively | t8 §1, 7 silent-pass modes |
-| TODO | `suite-list-test` checks a file exists, not that it does anything; a comment-only stub passes | t8 #7 |
-| TODO | Every `*_SRC` harness must print which tree it ran, or a red-on-old proof cannot be verified from its output | t8 #2 |
-| TODO | **No test runs the loop**: `room-frame-test` never drains its rAF queue, so an empty `startLoop`, a tick without `draw`, or a `posSend` that returns all pass | t2, world audit |
+| DONE | The runner reads the script output by `verdictOf` (a terminal PASS word, any FAIL line, skip in either spelling) | `6812030` (`run-tests.mjs`, `verdict.mjs`) |
+| DONE | `suite-list-test` names itself in `test:list` | `412075d` |
+| DONE | Each `*_SRC` harness prints the tree it ran | `2ac8bdc` |
+| DONE | `room-frame-test` drains the loop's rAF queue | `dc32f3b` |
 | TODO | Store invariants with no test: load-vs-write, over-cap load, second tab/stale handle, reload after rename/forget/reset | t3, 10 invariants |
 | TODO | The whole ban store (`bans.ts`), the root/budget stores, and `ChatBook.sweep()`'s LRU have no test | t3 #5/#8/#9 |
-| TODO | **Floor and podium paint are decoration**: `floor-test` never calls `paintFloor`; `paintFloor→return`, the `hq-floor` toggle and `paintPodium→return` all pass | t5 (a) |
-| TODO | **The frame's outbound `say`/`emit` is tested by nothing** — stubbing both leaves all seven tests green; that is why `emit`'s frame/page mismatch exists | t5 (c) |
-| TODO | The four `*_bounds_test.go` pins compare two text copies for **equality**, so widening both ends passes; only `zone_script_test.go` anchors an absolute value. Keep them as drift pins, stop calling them bound guards | t5 (b), verified at `mapstate_bounds_test.go:36-45` |
+| DONE | `paintFloor` has a test (`floor-paint-test.mjs` fails when it returns); the `.hq-floor` class now has a CSS rule | `58eaaef`, `60d6579` |
+| TODO | **The frame's outbound `say`/`emit` is tested by nothing** — stubbing both leaves all seven tests green; `emit`'s frame/page mismatch is fixed (`80d165c`) but the gate is still absent | t5 (c) |
+| DONE | The four `*_bounds_test.go` pins are named drift pins; `bounds_pin_drift_test.go` holds the name | `34aa87c` |
 | TODO | Fixture faults: `sidepanel-test` fabricates `world-page-head` as an id (it is a class), `status-test` has `check(..., true)`, `podium-test`'s panel check passes on a default-`hidden:false` stub | t5 §D |
 | TODO | `run-tests.mjs` and `e2e/run-all.js` duplicate their run/tail/kill core | q8 #15 |
-| TODO | **`checkOrigin` has no test**: disabling its entire rejection logic leaves all 139 Go tests green; the one websocket test replaces `CheckOrigin` with `return true` itself. 20% coverage, lines 198–222 never run | t7 mutation 1 |
-| TODO | `requireServeOrigin` 10% — no test sets `AllowedOrigin` at all | t7 §1 |
-| TODO | 0% security/lifecycle: `runSweeper`, `waitSweeper`, `pruneLocked`, `broadcast`, `startTURN`, `ReadFrom` | t7 §1 |
-| TODO | The relay-budget guard is caught only as a **hang**, not an assertion | t7 mutation 4 |
+| DONE | `checkOrigin` refuses what it must (disabling its rejection now fails the test) | `e780732` (`checkorigin_test.go`) |
+| DONE | `requireServeOrigin` has a test that sets `AllowedOrigin` | `39142b9` (`config_test.go`) |
+| DONE | The security lifecycle functions (`runSweeper`, `waitSweeper`, `pruneLocked`, `broadcast`, `startTURN`, `ReadFrom`) have tests | `55a6909` (`security_lifecycle_test.go`) |
+| DONE | The relay-budget refusal fails the test, it does not hang | `2fc116c` (`relay_budget_hang_test.go`) |
 | TODO | `TestRelaySeesOnlyCiphertext` flakes 6/300 and only the `"bob"` needle ever hits (22× vs 0 for `alice`/`secret words`) — assert the decoded body, not base64 substrings | t7 §5 |
-| TODO | **`make check` is not the gate**: `Makefile:282` runs `artifacts-check typecheck lint readme-check smoke` — no `go test`, no client suite, no `e2e-all` | navigator §7 |
+| DONE | `make check` now runs `gotest clienttest smoke`; `make verify` adds `gorace build selftest` | `6812030` (`Makefile:294`, `:304`) |
 
 ## Decisions — all made by the user
 
