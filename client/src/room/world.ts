@@ -603,6 +603,11 @@ export class WorldView {
   private held = new Set<string>();
   private dirty = true;
   private raf = 0;
+  // frame is the one callback of the loop. `requestAnimationFrame` is handed the
+  // same function every frame, so the inner loop of the page allocates no closure
+  // per frame; the field is initialised before the constructor runs and `start`
+  // asks for the first frame with it.
+  private frame = (time: number) => this.tick(time);
   scale = 1;
   camX = 0;
   camY = 0;
@@ -689,7 +694,7 @@ export class WorldView {
       observe.observe(canvas);
       this.observer = observe;
     }
-    this.raf = requestAnimationFrame((t) => this.tick(t));
+    this.raf = requestAnimationFrame(this.frame);
   }
 
   // holdKeys takes the walk keys away for `ms` and answers how long it took them,
@@ -1009,6 +1014,7 @@ export class WorldView {
     if (this.pad && this.pad.parentNode) this.pad.parentNode.removeChild(this.pad);
     this.pad = null;
     this.avatars.clear();
+    this.own = undefined;
     this.held.clear();
   }
 
@@ -1051,9 +1057,14 @@ export class WorldView {
     this.dirty = true;
   }
 
-  // local is the avatar of this page.
+  // local is the avatar of this page. The list is walked once: the own avatar is
+  // put in the map before the loop starts and is never taken out again (the sweep
+  // keeps the self key), so the answer is kept beside the view and found by a
+  // walk only while it is not known.
+  private own: Avatar | undefined = undefined;
   get local(): Avatar | undefined {
-    for (const one of this.avatars.values()) if (one.local) return one;
+    if (this.own) return this.own;
+    for (const one of this.avatars.values()) if (one.local) return (this.own = one);
     return undefined;
   }
 
@@ -1115,7 +1126,7 @@ export class WorldView {
       this.dirty = false;
       this.draw();
     }
-    this.raf = requestAnimationFrame((t) => this.tick(t));
+    this.raf = requestAnimationFrame(this.frame);
   }
 
   // draw paints one frame: the visible window of the floor, then every avatar
