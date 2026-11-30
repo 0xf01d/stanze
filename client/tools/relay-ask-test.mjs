@@ -88,7 +88,11 @@ function proved(id) {
   const ask = iceFrames();
   check('a proved pair asks for the relay once', ask.length === 1, ask);
   check('the ask names the pair', ask.length === 1 && ask[0].to === peer.id, ask[0] && ask[0].to);
-  check('the ask carries no other field', ask.length === 1 && Object.keys(ask[0]).sort().join(',') === 't,to', ask[0]);
+  check(
+    'the ask carries no other field',
+    ask.length === 1 && Object.keys(ask[0]).sort().join(',') === 't,to',
+    ask[0],
+  );
 
   // ---- and a second proved pair asks for nothing more
   frames.length = 0;

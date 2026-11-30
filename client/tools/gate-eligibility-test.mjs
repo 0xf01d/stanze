@@ -106,7 +106,11 @@ function stopCapture() {
   check('an empty object is not eligible', !eligible({}));
   // A pair whose proof is under way but not finished is not proved: the tag is
   // checked before `done` is set, so a half-exchange must never read as a proof.
-  const half = { id: '5', keys: KEYS, pass: { id: 'p', finished: true, peerOk: true, done: false } };
+  const half = {
+    id: '5',
+    keys: KEYS,
+    pass: { id: 'p', finished: true, peerOk: true, done: false },
+  };
   check('a half-finished proof is not proved', !proved(half));
   check('a half-finished proof is not eligible', !eligible(half));
   // A pair with a proof object but no keys can not be sealed to at all.
@@ -122,7 +126,7 @@ function stopCapture() {
   const before = { cleared: cleared.seqOut, held: held.seqOut };
 
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  sealed.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   stopCapture();
 
   const toCleared = frames.filter((f) => f.to === CLEARED).length;
@@ -149,7 +153,7 @@ function stopCapture() {
   const keyed = pair(CLEARED);
   keyed.pass = null;
   const frames = capture();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
+  sealed.toSealed({ k: 'chat', n: 'alpha', x: 'hello', ts: 1 });
   stopCapture();
   check(
     'a keyed pair with no proof still receives the broadcast, for its buffer to hold',
@@ -227,12 +231,16 @@ function stopCapture() {
         if (decl) fn = decl[1];
         if (owns.has(fn)) return;
         // sealed.ts is where the rule lives; its one spelling is the definition.
-        if (name === 'sealed.ts' && fn === 'proved') return;
+        if (name === 'state/sealed.ts' && fn === 'proved') return;
         const code = line.replace(/\/\/.*$/, '');
         if (spelled.test(code)) offenders.push(name + ':' + (at + 1) + ' ' + code.trim());
       });
   }
-  check('no module spells the room proof by hand outside the exchange', offenders.length === 0, offenders);
+  check(
+    'no module spells the room proof by hand outside the exchange',
+    offenders.length === 0,
+    offenders,
+  );
 }
 
 report();

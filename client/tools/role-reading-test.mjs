@@ -39,7 +39,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // ROLE_SRC points the bundle at another copy of the sources, which is how this
 // file is run against the code before a change and shown to fail on it.
-const srcDir = process.env.ROLE_SRC ? path.resolve(process.env.ROLE_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.ROLE_SRC
+  ? path.resolve(process.env.ROLE_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const noop = () => {};
@@ -221,14 +223,23 @@ globalThis.RTCPeerConnection = function () {
       const tr = {
         direction: '',
         mid: String(trs.length),
-        sender: { track: null, replaceTrack: () => Promise.resolve(), getParameters: () => ({ encodings: [] }) },
+        sender: {
+          track: null,
+          replaceTrack: () => Promise.resolve(),
+          getParameters: () => ({ encodings: [] }),
+        },
         receiver: { track: { kind } },
       };
       trs.push(tr);
       return tr;
     },
     getSenders: () => [],
-    createDataChannel: () => ({ readyState: 'open', label: 'file', addEventListener: noop, close: noop }),
+    createDataChannel: () => ({
+      readyState: 'open',
+      label: 'file',
+      addEventListener: noop,
+      close: noop,
+    }),
     setConfiguration: noop,
     setLocalDescription: () => Promise.resolve(),
     setRemoteDescription: () => Promise.resolve(),
@@ -272,20 +283,27 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rolereading-'));
 const entry = path.join(dir, 'entry.ts');
 const bundle = path.join(dir, 'rolereading.mjs');
 const lines = [
-  `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
-  `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
-  `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
-  `export * as sealed from ${JSON.stringify(srcFile('sealed.ts'))};`,
-  `export * as util from ${JSON.stringify(srcFile('util.ts'))};`,
+  `export * as gate from ${JSON.stringify(srcFile('p2p/gate.ts'))};`,
+  `export * as peers from ${JSON.stringify(srcFile('p2p/peers.ts'))};`,
+  `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
+  `export * as sealed from ${JSON.stringify(srcFile('state/sealed.ts'))};`,
+  `export * as util from ${JSON.stringify(srcFile('state/util.ts'))};`,
 ];
-if (fs.existsSync(srcFile('claimchain.ts'))) {
-  lines.push(`export * as claimchain from ${JSON.stringify(srcFile('claimchain.ts'))};`);
+if (fs.existsSync(srcFile('p2p/claimchain.ts'))) {
+  lines.push(`export * as claimchain from ${JSON.stringify(srcFile('p2p/claimchain.ts'))};`);
 }
 fs.writeFileSync(entry, lines.join('\n'), 'utf8');
 
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--platform=neutral', '--log-level=error', '--outfile=' + bundle],
+  [
+    entry,
+    '--bundle',
+    '--format=esm',
+    '--platform=neutral',
+    '--log-level=error',
+    '--outfile=' + bundle,
+  ],
   { stdio: 'inherit' },
 );
 
@@ -368,16 +386,28 @@ function proved(id, fp) {
   gate.sealedOnClaim(rootPeer, { n: 0, admins: [ROOT_PEER], by: ROOT_PEER, sig: 'c2ln' });
 
   check('a guest adopts the step the room id anchors', state.auth.n === 0, state.auth);
-  check("and the list it holds is the room's list", state.auth.admins.join(',') === ROOT_PEER, state.auth);
+  check(
+    "and the list it holds is the room's list",
+    state.auth.admins.join(',') === ROOT_PEER,
+    state.auth,
+  );
   check('and that list does not name the guest', !state.admins.has(GUEST), [...state.admins]);
-  check('so the guest is not an admin, by the reading every gated frame makes', !util.isAdmin(GUEST));
+  check(
+    'so the guest is not an admin, by the reading every gated frame makes',
+    !util.isAdmin(GUEST),
+  );
 
   // The handover to the members: still signed by the root, and now the guest is
   // in the list because the room put it there.
   gate.sealedOnClaim(rootPeer, { n: 1, admins: [ROOT_PEER, GUEST], by: ROOT_PEER, sig: 'c2ln' });
   check('the guest follows the room to the next step', state.auth.n === 1, state.auth);
-  check('and is an admin only because the room named it', util.isAdmin(GUEST) && util.isAdmin(ROOT_PEER));
-  check('and a page the room never named stays outside the list', !util.isAdmin(STRANGER), [...state.admins]);
+  check(
+    'and is an admin only because the room named it',
+    util.isAdmin(GUEST) && util.isAdmin(ROOT_PEER),
+  );
+  check('and a page the room never named stays outside the list', !util.isAdmin(STRANGER), [
+    ...state.admins,
+  ]);
 }
 
 // ------------------------------------------------------ authorship is narrow
@@ -387,8 +417,15 @@ function proved(id, fp) {
 {
   roomAs(GUEST);
   const seeded = await gate.issueClaim(0, [GUEST]);
-  check('a guest signs no step 0 for a room it does not root', seeded === false, { seeded, auth: state.auth });
-  check('and nothing of the sort went on the wire', frames.filter((f) => f.t === 'enc').length === 0, frames);
+  check('a guest signs no step 0 for a room it does not root', seeded === false, {
+    seeded,
+    auth: state.auth,
+  });
+  check(
+    'and nothing of the sort went on the wire',
+    frames.filter((f) => f.t === 'enc').length === 0,
+    frames,
+  );
 }
 
 // ---------------------------------------------------------- the anchor bites

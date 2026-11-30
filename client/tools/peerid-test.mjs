@@ -53,7 +53,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // PAIR_SRC points the bundle at another copy of the sources, which is how this
 // file is run against the tree before the change and shown to fail on it.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'peerid-'));
@@ -63,8 +65,8 @@ const bundle = path.join(dir, 'peerid.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as config from ${JSON.stringify(srcFile('config.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
+    `export * as config from ${JSON.stringify(srcFile('state/config.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -92,7 +94,9 @@ let fails = 0;
 function check(name, ok, detail) {
   if (!ok) fails++;
   console.log(
-    (ok ? 'PASS ' : 'FAIL ') + name + (detail === undefined ? '' : ' [' + JSON.stringify(detail) + ']'),
+    (ok ? 'PASS ' : 'FAIL ') +
+      name +
+      (detail === undefined ? '' : ' [' + JSON.stringify(detail) + ']'),
   );
 }
 
@@ -170,7 +174,8 @@ if (hasRule) {
   );
   check(
     'the predicate refuses what the regexp coerces',
-    legalPeerId(123456789012) === false && legalPeerId({ toString: () => '0123456789ab' }) === false,
+    legalPeerId(123456789012) === false &&
+      legalPeerId({ toString: () => '0123456789ab' }) === false,
   );
 
   // A regexp is stateful only with `g`; this one must not be, or a lastIndex
@@ -193,7 +198,10 @@ if (hasRule) {
 
 check('sideIds takes a legal id', proximity.sideIds(['0123456789ab']).join() === '0123456789ab');
 check('sideIds still refuses eleven hex', proximity.sideIds(['0123456789a']).length === 0);
-check('sideIds drops a number instead of stringifying it', proximity.sideIds([123456789012]).length === 0);
+check(
+  'sideIds drops a number instead of stringifying it',
+  proximity.sideIds([123456789012]).length === 0,
+);
 check(
   'sideIds drops an object that stringifies to an id',
   proximity.sideIds([{ toString: () => '0123456789ab' }]).length === 0,
@@ -202,17 +210,35 @@ check(
   'sideIds keeps the order and drops the rest',
   proximity.sideIds(['0123456789ab', 'x', 'ffffffffffff']).join() === '0123456789ab,ffffffffffff',
 );
-check('sideIds still drops a repeat', proximity.sideIds(['0123456789ab', '0123456789ab']).length === 1);
+check(
+  'sideIds still drops a repeat',
+  proximity.sideIds(['0123456789ab', '0123456789ab']).length === 1,
+);
 check(
   'sideIds still bounds the list at SIDE_MAX',
-  proximity.sideIds(['000000000001', '000000000002', '000000000003', '000000000004', '000000000005'])
-    .length === proximity.SIDE_MAX,
+  proximity.sideIds([
+    '000000000001',
+    '000000000002',
+    '000000000003',
+    '000000000004',
+    '000000000005',
+  ]).length === proximity.SIDE_MAX,
 );
 
 const { sideClean, sideSet } = proximity;
-check('sideClean reads an invite list the same way', sideClean('111111111111', ['222222222222']).join() === '222222222222');
-check('sideClean never lets a guest invite itself', sideClean('111111111111', ['111111111111']).length === 0);
-check('a whisper membership never holds a non-string', sideSet('111111111111', '111111111111', ['222222222222', 333]).join() === '111111111111,222222222222');
+check(
+  'sideClean reads an invite list the same way',
+  sideClean('111111111111', ['222222222222']).join() === '222222222222',
+);
+check(
+  'sideClean never lets a guest invite itself',
+  sideClean('111111111111', ['111111111111']).length === 0,
+);
+check(
+  'a whisper membership never holds a non-string',
+  sideSet('111111111111', '111111111111', ['222222222222', 333]).join() ===
+    '111111111111,222222222222',
+);
 
 // ------------------------------------------------------------- the four sites
 //
@@ -222,26 +248,40 @@ check('a whisper membership never holds a non-string', sideSet('111111111111', '
 // whole client (a DOM, a worker) to reach, and a test that builds that is a
 // different test.
 
-const sites = ['gate.ts', 'handshake.ts', 'proximity.ts'];
+const sites = ['p2p/gate.ts', 'p2p/handshake.ts', 'worky/proximity.ts'];
 const ownRule = /\[0-9a-f\]\{12\}/;
 
 for (const name of sites) {
   const text = fs.readFileSync(srcFile(name), 'utf8');
-  const copies = text.split('\n').filter((line) => ownRule.test(line) && !line.trim().startsWith('*'));
+  const copies = text
+    .split('\n')
+    .filter((line) => ownRule.test(line) && !line.trim().startsWith('*'));
   check(name + ' no longer spells the rule itself', copies.length === 0, copies[0]);
   check(name + ' calls legalPeerId', /\blegalPeerId\b/.test(text));
-  check(name + ' takes it from config', /import \{[^}]*legalPeerId[^}]*\} from '\.\/config\.js'/.test(text));
+  check(
+    name + ' takes it from config',
+    // The import path is relative to the module's group now, so it is `../state/`
+    // from a group directory and `./` only from src/ itself.
+    /import \{[^}]*legalPeerId[^}]*\} from '(?:\.\.\/)*state\/config\.js'/.test(text),
+  );
 }
 
 // And nothing anywhere in src/ keeps a second copy of the rule, comments
 // included: the thirty-two prose words in npcs.ts describe it, they do not
 // check it.
-const all = fs
-  .readdirSync(srcDir)
-  .filter((name) => name.endsWith('.ts'))
-  .map((name) => ({ name, text: fs.readFileSync(path.join(srcDir, name), 'utf8') }));
+const all = (() => {
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) return walk(at);
+      return e.name.endsWith('.ts') ? [at] : [];
+    });
+  return walk(srcDir);
+})().map((name) => ({ name, text: fs.readFileSync(name, 'utf8') }));
 
-const holders = all.filter((one) => ownRule.test(one.text) && one.name !== 'config.ts').map((one) => one.name);
+const holders = all
+  .filter((one) => ownRule.test(one.text) && !one.name.endsWith('state/config.ts'))
+  .map((one) => one.name);
 check('no module but config.ts holds the rule', holders.length === 0, holders);
 
 // A site that converted before testing is a site that still coerces. None of the

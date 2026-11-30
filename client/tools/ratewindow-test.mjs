@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const entry = path.join(clientDir, 'src/util.ts');
+const entry = path.join(clientDir, 'src/state/util.ts');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ratewindow-'));
 const bundle = path.join(dir, 'util.mjs');
 

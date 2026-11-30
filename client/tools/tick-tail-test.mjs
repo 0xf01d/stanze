@@ -123,7 +123,9 @@ function fakeNode(tag = 'div', cls = '') {
       // A toggle with a force writes only when the class really changes, which
       // is what the DOM does and what the issue's table counts.
       toggle(one, force) {
-        const have = String(node.className || '').split(/\s+/).filter(Boolean);
+        const have = String(node.className || '')
+          .split(/\s+/)
+          .filter(Boolean);
         const on = have.includes(one);
         const want = force === undefined ? !on : !!force;
         if (want === on) return on;
@@ -131,7 +133,10 @@ function fakeNode(tag = 'div', cls = '') {
         node.className = want ? [...have, one].join(' ') : have.filter((c) => c !== one).join(' ');
         return want;
       },
-      contains: (one) => String(node.className || '').split(/\s+/).includes(one),
+      contains: (one) =>
+        String(node.className || '')
+          .split(/\s+/)
+          .includes(one),
     },
     setAttribute(name, value) {
       writes++;
@@ -370,11 +375,11 @@ const bundle = path.join(dir, 'tick.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(src('roomworld.ts'))};`,
-    `export * as presence from ${JSON.stringify(src('presence.ts'))};`,
-    `export * as tiles from ${JSON.stringify(src('tiles.ts'))};`,
-    `export * as state from ${JSON.stringify(src('state.ts'))};`,
-    `export * as positions from ${JSON.stringify(src('positions.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as presence from ${JSON.stringify(src('room/presence.ts'))};`,
+    `export * as tiles from ${JSON.stringify(src('video/tiles.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -532,11 +537,10 @@ const ALL = PEERS.slice();
   const walked = ALL.filter((id) => id !== PEERS[9]);
   const tick = oneTick(walked);
   check('a walk that leaves the conversation repaints', tick.writes > 0, tick);
-  check(
-    'and the line really changed',
-    element('presence-near').textContent !== before,
-    { before: before.slice(0, 80), after: element('presence-near').textContent.slice(0, 80) },
-  );
+  check('and the line really changed', element('presence-near').textContent !== before, {
+    before: before.slice(0, 80),
+    after: element('presence-near').textContent.slice(0, 80),
+  });
   const back = oneTick(ALL);
   check('and walking back in repaints again', back.writes > 0, back);
 }
@@ -570,7 +574,8 @@ const ALL = PEERS.slice();
   // this stub answers what the test put in.
   let body = null;
   globalThis.stanzePQ = {
-    open: () => JSON.stringify({ pt: Buffer.from(JSON.stringify(body), 'utf8').toString('base64') }),
+    open: () =>
+      JSON.stringify({ pt: Buffer.from(JSON.stringify(body), 'utf8').toString('base64') }),
     seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
   };
   const frameAt = (n) => {

@@ -33,7 +33,9 @@ const clientDir = path.resolve(here, '..');
 // PAIR_SRC is the harness's way of pointing at another copy of the sources, and
 // it is how this file is shown to fail on the tree before the change: the
 // source checks read that same tree, not this one.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 
 const { curtain, sealed } = client;
 
@@ -60,7 +62,8 @@ check('the two ends of a mirrored pair build the same curtain AAD', fromA === fr
 
 // The literal is the shape from before this change, written out by hand: the
 // AAD is what an open pair is sealed against, so it must not move.
-const expect = 'stanze curtain v1 id ' + [A, B].sort().join('|') + ' ' + [SID_A, SID_B].sort().join(' ');
+const expect =
+  'stanze curtain v1 id ' + [A, B].sort().join('|') + ' ' + [SID_A, SID_B].sort().join(' ');
 
 check('the AAD bytes are the ones the frame was always sealed with', fromA === expect, {
   fromA,
@@ -81,16 +84,21 @@ check('the pair half is sealed.pairLabel', fromA.split(' ')[4] === sealed.pairLa
 state.self = A;
 state.sid = '';
 const bare = curtain.curtainAAD({ id: B });
-check('a missing session id and a missing bundle still build a string', typeof bare === 'string' && bare.startsWith('stanze curtain v1 id '), { bare });
+check(
+  'a missing session id and a missing bundle still build a string',
+  typeof bare === 'string' && bare.startsWith('stanze curtain v1 id '),
+  { bare },
+);
 
 // The behaviour above holds for a copy of the rule as well as for the rule, so
 // the sentence that stops the copy coming back is read off the source: the
 // module must import pairLabel, and must not spell the sort out again.
-const text = fs.readFileSync(path.join(srcDir, 'curtain.ts'), 'utf8');
+const text = fs.readFileSync(path.join(srcDir, 'p2p/curtain.ts'), 'utf8');
 
 check(
   'curtain.ts imports pairLabel from sealed.js',
-  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'\.\/sealed\.js'/.test(text),
+  // sealed.ts is in state/ now, so the specifier is relative to the group.
+  /import\s*\{[^}]*\bpairLabel\b[^}]*\}\s*from\s*'(?:\.\.?\/)*state\/sealed\.js'/.test(text),
   { imports: (text.match(/^import .*$/m) || [])[0] },
 );
 

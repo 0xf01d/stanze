@@ -83,7 +83,9 @@ function check(name, ok, detail) {
 // bridge installed above: does this signature belong to this key?
 function verify(pub, msg, sig) {
   try {
-    return JSON.parse(globalThis.stanzePQ.idverify(JSON.stringify({ id: pub, msg, sig }))).ok === true;
+    return (
+      JSON.parse(globalThis.stanzePQ.idverify(JSON.stringify({ id: pub, msg, sig }))).ok === true
+    );
   } catch {
     return false;
   }
@@ -168,7 +170,13 @@ class ShimIDB {
   }
 
   open() {
-    const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    const req = {
+      result: null,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
     const store = (name) => {
       const held = this.stores.get(name);
       // An unknown store is the NotFoundError a browser throws, which
@@ -236,8 +244,9 @@ const entry = path.join(bundleDir, 'entry.ts');
 fs.writeFileSync(
   entry,
   [
-    `export * from ${JSON.stringify(path.join(srcDir, 'identity.ts'))};`,
-    `export { state } from ${JSON.stringify(path.join(srcDir, 'state.ts'))};`,
+    `export * from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
+    `export { state } from ${JSON.stringify(path.join(srcDir, 'state/state.ts'))};`,
+    `export { own } from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -373,8 +382,12 @@ stubPQ();
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
-  check('a browser with WebCrypto Ed25519 gets the WebCrypto shape', keyA.kind === 'webcrypto', keyA.kind);
-  check('the first load reports the identity kept', first.state.device === 'kept', first.state.device);
+  check(
+    'a browser with WebCrypto Ed25519 gets the WebCrypto shape',
+    keyA.kind === 'webcrypto',
+    keyA.kind,
+  );
+  check('the first load reports the identity kept', first.own.device === 'kept', first.own.device);
 
   const rec = db.row('id', 'self');
   check('the WebCrypto record is a sealed secret', !!rec && rec.kind === 'sealed', rec && rec.kind);
@@ -386,7 +399,11 @@ stubPQ();
   );
   const wrap = db.row('idwrap', 'self');
   check('the wrapping key lives in its own store', wrap instanceof CryptoKey, typeof wrap);
-  check('and it is a non-extractable AES key', !!wrap && wrap.extractable === false, wrap && wrap.extractable);
+  check(
+    'and it is a non-extractable AES key',
+    !!wrap && wrap.extractable === false,
+    wrap && wrap.extractable,
+  );
 
   // The reload.
   const second = await page();
@@ -399,8 +416,8 @@ stubPQ();
   check('and the same fingerprint', keyB.fp === keyA.fp, { before: keyA.fp, after: keyB.fp });
   check(
     "the reload says 'kept', not 'page' and not 'fresh' -- the bug this fixes",
-    second.state.device === 'kept',
-    second.state.device,
+    second.own.device === 'kept',
+    second.own.device,
   );
 }
 
@@ -473,13 +490,19 @@ async function rawHandleOf(key) {
   const keyA = await first.ensureIdentity();
   await settle();
   const peerA = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
-  check('a first sighting of a peer is new', first.pinState(peerA) === 'new', first.pinState(peerA));
+  check(
+    'a first sighting of a peer is new',
+    first.pinState(peerA) === 'new',
+    first.pinState(peerA),
+  );
   check('pinning it makes it known', first.pinPeer(peerA, 'peer') === 'known');
 
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
-  check('the pin list survived the reload', second.state.pins.size === 1, [...second.state.pins.keys()]);
+  check('the pin list survived the reload', second.own.pins.size === 1, [
+    ...second.own.pins.keys(),
+  ]);
   const peerB = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
   check(
     'the pinned peer is still known after the reload, on a WebCrypto browser',
@@ -508,15 +531,19 @@ async function rawHandleOf(key) {
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
-  check('a browser without WebCrypto Ed25519 gets the sealed shape', keyA.kind === 'sealed', keyA.kind);
+  check(
+    'a browser without WebCrypto Ed25519 gets the sealed shape',
+    keyA.kind === 'sealed',
+    keyA.kind,
+  );
 
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
   check(
     'the sealed identity still reopens with the same key',
-    keyB.pub === keyA.pub && keyB.fp === keyA.fp && second.state.device === 'kept',
-    { before: keyA.fp, after: keyB.fp, device: second.state.device },
+    keyB.pub === keyA.pub && keyB.fp === keyA.fp && second.own.device === 'kept',
+    { before: keyA.fp, after: keyB.fp, device: second.own.device },
   );
   check(
     'the reopened sealed key still signs for its own public key',
@@ -545,8 +572,8 @@ async function rawHandleOf(key) {
   await settle();
   check(
     'a sealed record that will not decrypt is still reported as fresh',
-    broken.state.device === 'fresh',
-    broken.state.device,
+    broken.own.device === 'fresh',
+    broken.own.device,
   );
 
   // The record the build before this one wrote: the public half, by design.
@@ -558,8 +585,8 @@ async function rawHandleOf(key) {
   await settle();
   check(
     "the old public-half-only record is named 'page', not a broken key",
-    legacy.state.device === 'page',
-    legacy.state.device,
+    legacy.own.device === 'page',
+    legacy.own.device,
   );
   check(
     'and the load it makes is a working key that is written for the next one',
@@ -573,8 +600,8 @@ async function rawHandleOf(key) {
   await settle();
   check(
     'the load after the legacy record reopens the key it wrote',
-    afterKey.pub === legacyKey.pub && after.state.device === 'kept',
-    { before: legacyKey.pub, after: afterKey.pub, device: after.state.device },
+    afterKey.pub === legacyKey.pub && after.own.device === 'kept',
+    { before: legacyKey.pub, after: afterKey.pub, device: after.own.device },
   );
 }
 
@@ -607,7 +634,7 @@ async function rawHandleOf(key) {
 {
   const shape = await page();
   const noteFor = (device) => {
-    shape.state.device = device;
+    shape.own.device = device;
     return shape.deviceNote();
   };
   const kept = noteFor('kept');
@@ -619,7 +646,11 @@ async function rawHandleOf(key) {
     new Set([kept, pageOnly, fresh, session]).size === 4,
   );
   check('the page note names the reload', /reload/.test(pageOnly), pageOnly);
-  check('the page note does not claim a failure', !/could not|failed|unusable/.test(pageOnly), pageOnly);
+  check(
+    'the page note does not claim a failure',
+    !/could not|failed|unusable/.test(pageOnly),
+    pageOnly,
+  );
   check('the fresh note keeps the failure', /could not be reopened/.test(fresh), fresh);
   check('the kept note claims the browser keeps it', /kept in this browser/.test(kept), kept);
 }
@@ -672,8 +703,8 @@ async function legacyRow() {
   await settle();
   check(
     'an upgraded browser keeps the identity it had',
-    keyA.pub === legacy.pub && upgraded.state.device === 'kept',
-    { same: keyA.pub === legacy.pub, device: upgraded.state.device },
+    keyA.pub === legacy.pub && upgraded.own.device === 'kept',
+    { same: keyA.pub === legacy.pub, device: upgraded.own.device },
   );
 
   const rowA = db.row('id', 'self');
@@ -693,11 +724,7 @@ async function legacyRow() {
     wrapA instanceof CryptoKey && wrapA.extractable === false,
     { present: wrapA instanceof CryptoKey, extractable: wrapA && wrapA.extractable },
   );
-  check(
-    'and the row itself names no wrapping key',
-    !('wrap' in rowA),
-    Object.keys(rowA),
-  );
+  check('and the row itself names no wrapping key', !('wrap' in rowA), Object.keys(rowA));
 
   // The convergence is not a one-way door: the row it wrote must open.
   const after = await page();
@@ -705,8 +732,8 @@ async function legacyRow() {
   await settle();
   check(
     'the row the migration wrote reopens on the next load',
-    keyB.pub === keyA.pub && after.state.device === 'kept',
-    { before: keyA.pub, after: keyB.pub, device: after.state.device },
+    keyB.pub === keyA.pub && after.own.device === 'kept',
+    { before: keyA.pub, after: keyB.pub, device: after.own.device },
   );
   check(
     'and that reopened key signs for its own public half',
@@ -727,8 +754,8 @@ async function legacyRow() {
   await settle();
   check(
     'a legacy row that will not decrypt is still the alarm, not a quiet rewrite',
-    failed.state.device === 'fresh',
-    failed.state.device,
+    failed.own.device === 'fresh',
+    failed.own.device,
   );
   check(
     'and the key it hands out is the new one it made, not the key of the blob',
@@ -757,7 +784,11 @@ async function legacyRow() {
     !Object.values(sealedRow).some((v) => v instanceof CryptoKey) &&
       sealedRow.shape === 'sealed' &&
       sealedKey.pub === sealedLegacy.pub,
-    { keys: Object.keys(sealedRow), shape: sealedRow.shape, same: sealedKey.pub === sealedLegacy.pub },
+    {
+      keys: Object.keys(sealedRow),
+      shape: sealedRow.shape,
+      same: sealedKey.pub === sealedLegacy.pub,
+    },
   );
 }
 

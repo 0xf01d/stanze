@@ -6,11 +6,11 @@
  *
  *   1. the loader reads WorkAdventure's `openWebsite` off an area and carries it
  *      into the runtime zone, and a URL the allowlist refuses is a zone with no
- *      page rather than a zone that failed (`client/src/map.ts` `zoneObjects`
- *      and `client/src/zones.ts` `zoneFromObject`, run over a real Tiled map and
+ *      page rather than a zone that failed (`client/src/room/map.ts` `zoneObjects`
+ *      and `client/src/worky/zones.ts` `zoneFromObject`, run over a real Tiled map and
  *      its `.wam` twin);
  *   2. the panel opens on entering the zone, holds one page per zone, closes on
- *      leaving it, and empties when the room is left (`client/src/sidepanel.ts`);
+ *      leaving it, and empties when the room is left (`client/src/ui/sidepanel.ts`);
  *   3. a page of this origin is framed in a sandbox, and a page of another
  *      origin is never framed at all: it is the host and a button the guest
  *      presses, which opens exactly `(url, '_blank', 'noopener,noreferrer')`
@@ -48,9 +48,13 @@ function check(name, ok, detail) {
 const bundleIn = (entry, name) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidepanel-'));
   const out = path.join(dir, name);
-  execFileSync(ESBUILD, [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-    stdio: 'inherit',
-  });
+  execFileSync(
+    ESBUILD,
+    [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out],
+    {
+      stdio: 'inherit',
+    },
+  );
   return { dir, out };
 };
 
@@ -159,7 +163,7 @@ const CTX = new Proxy(
   },
 );
 
-const panel = bundleIn(path.join(clientDir, 'src/sidepanel.ts'), 'sidepanel.mjs');
+const panel = bundleIn(path.join(clientDir, 'src/ui/sidepanel.ts'), 'sidepanel.mjs');
 const side = await import(pathToFileURL(panel.out).href);
 
 // --------------------------------------------------------------- the loader
@@ -189,9 +193,9 @@ globalThis.Image = class {
   }
 };
 
-const mapMod = bundleIn(path.join(clientDir, 'src/map.ts'), 'map.mjs');
+const mapMod = bundleIn(path.join(clientDir, 'src/room/map.ts'), 'map.mjs');
 const { loadWorld } = await import(pathToFileURL(mapMod.out).href);
-const zonesMod = bundleIn(path.join(clientDir, 'src/zones.ts'), 'zones.mjs');
+const zonesMod = bundleIn(path.join(clientDir, 'src/worky/zones.ts'), 'zones.mjs');
 const { zoneList, zoneFromObject } = await import(pathToFileURL(zonesMod.out).href);
 
 // ------------------------------------------------------------ 1. the loader
@@ -204,12 +208,17 @@ check(
   !!board && board.page === 'https://stanze.test/world/board.html',
   board && { page: board.page, trigger: board.pageTrigger },
 );
-check('and opens it on enter when the map named no trigger', !!board && board.pageTrigger === 'enter');
+check(
+  'and opens it on enter when the map named no trigger',
+  !!board && board.pageTrigger === 'enter',
+);
 
 const press = byIdOfZone.get('press');
 check(
   'a zone that asks for a press keeps its URL and says so',
-  !!press && press.page === 'https://stanze.test/world/press.html' && press.pageTrigger === 'action',
+  !!press &&
+    press.page === 'https://stanze.test/world/press.html' &&
+    press.pageTrigger === 'action',
   press && { page: press.page, trigger: press.pageTrigger },
 );
 
@@ -251,8 +260,8 @@ check(
 );
 check(
   'a sidecar page with no scheme is refused',
-  (zoneFromObject({ id: 'x', rects: [{ x: 0, y: 0, w: 1, h: 1 }], page: '/local' }, 0).page ===
-    undefined),
+  zoneFromObject({ id: 'x', rects: [{ x: 0, y: 0, w: 1, h: 1 }], page: '/local' }, 0).page ===
+    undefined,
 );
 
 // ------------------------------------------------------------- 2. the panel
@@ -267,11 +276,7 @@ check(
   side.pageUrlOf('board') === 'https://stanze.test/world/board.html',
   side.pageUrlOf('board'),
 );
-check(
-  'the page is in a frame of the panel, once',
-  frames() === 1,
-  frames(),
-);
+check('the page is in a frame of the panel, once', frames() === 1, frames());
 check(
   'the body holds that frame and the node is no longer hidden',
   byId.get('world-page').hidden === false &&
@@ -296,11 +301,7 @@ check(
   byId.get('world-page-body').children[0] &&
     byId.get('world-page-body').children[0].getAttribute('sandbox'),
 );
-check(
-  'a page this tree framed is not fetched by any other means',
-  OPENED.length === 0,
-  OPENED,
-);
+check('a page this tree framed is not fetched by any other means', OPENED.length === 0, OPENED);
 
 // An area that asked for a press opens nothing on entry, which is what the
 // shipped conference map means with `openWebsiteTrigger: onaction`.
@@ -313,8 +314,7 @@ check('a second zone with a page opens another', side.pageOpen(elsewhere) === tr
 check('the panel holds both, in order', side.pageZoneIds().join(',') === 'board,elsewhere');
 check(
   'the strip is drawn now that there are two',
-  byId.get('world-page-tabs').hidden === false &&
-    byId.get('world-page-tabs').children.length === 2,
+  byId.get('world-page-tabs').hidden === false && byId.get('world-page-tabs').children.length === 2,
   byId.get('world-page-tabs').children.length,
 );
 check(
@@ -391,7 +391,9 @@ check(
 );
 
 // ------------------------------------------------------------ 3. the map itself
-const map = JSON.parse(fs.readFileSync(path.join(repoDir, 'static/world/maps/sidepanel.tmj'), 'utf8'));
+const map = JSON.parse(
+  fs.readFileSync(path.join(repoDir, 'static/world/maps/sidepanel.tmj'), 'utf8'),
+);
 const areas = (map.layers || [])
   .filter((layer) => layer.type === 'objectgroup')
   .flatMap((layer) => layer.objects || []);
@@ -402,9 +404,7 @@ check(
 );
 check(
   'and the placeholder area carries the one a WorkAdventure variable read leaves',
-  areas.some((one) =>
-    (one.properties || []).some((p) => p.value === '{{{ websiteURL }}}'),
-  ),
+  areas.some((one) => (one.properties || []).some((p) => p.value === '{{{ websiteURL }}}')),
 );
 
 function frames() {

@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const entry = path.join(clientDir, 'src/world.ts');
+const entry = path.join(clientDir, 'src/room/world.ts');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bandstest-'));
 const bundle = path.join(dir, 'world.mjs');
 
@@ -142,7 +142,12 @@ function tracked(store, key) {
   };
 }
 
-const store = { filter: 'none', font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic' };
+const store = {
+  filter: 'none',
+  font: '10px sans-serif',
+  textAlign: 'start',
+  textBaseline: 'alphabetic',
+};
 const ctx = {
   imageSmoothingEnabled: false,
   globalAlpha: 1,
@@ -399,10 +404,14 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
 
   const mine = paint.join(',');
   const theirs = want.join(',');
-  check('every guest in the window is drawn', paint.filter((n) => !n.startsWith('band:')).length === kept.length, {
-    drawn: paint.filter((n) => !n.startsWith('band:')).length,
-    kept: kept.length,
-  });
+  check(
+    'every guest in the window is drawn',
+    paint.filter((n) => !n.startsWith('band:')).length === kept.length,
+    {
+      drawn: paint.filter((n) => !n.startsWith('band:')).length,
+      kept: kept.length,
+    },
+  );
   // The first place the paint leaves the rule, with a few steps of both sides:
   // a whole frame of 60-odd entries is unreadable in a failure, and the first
   // divergence is the only one that matters.
@@ -436,11 +445,14 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
   for (let t = 0; t < 400; t++) {
     const room = [];
     for (let i = 0; i < 40; i++) {
-      room.push(['g' + String(i).padStart(2, '0'), Math.floor(next() * MAP_W), Math.floor(next() * (MAP_H + 32))]);
+      room.push([
+        'g' + String(i).padStart(2, '0'),
+        Math.floor(next() * MAP_W),
+        Math.floor(next() * (MAP_H + 32)),
+      ]);
     }
     const cover = (y) => Math.max(0, Math.min(ROWS - 1, Math.floor((y + HALO_RY) / TILE)));
-    const byBand = (a, b) =>
-      cover(a[2]) - cover(b[2]) || a[2] - b[2] || (a[0] < b[0] ? -1 : 1);
+    const byBand = (a, b) => cover(a[2]) - cover(b[2]) || a[2] - b[2] || (a[0] < b[0] ? -1 : 1);
     // The old path: sort by foot line, then sort that by band.
     const two = [...room].sort((a, b) => a[2] - b[2] || (a[0] < b[0] ? -1 : 1)).sort(byBand);
     // The path this file argues for: one sort, by the band.
@@ -473,12 +485,15 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
   check('the crowded guests are all in one band', new Set(tied.map((r) => cover(r[2]))).size === 1);
   // yyy is a pixel above the four on foot line 320, so it leads; the four on
   // 320 keep the id order the foot sort gave them.
-  check('guests on one foot line keep their id order', ids(newWay) === 'yyy,aaa,bbb,ccc,zzz', ids(newWay));
   check(
-    'and the one sort paints what the two sorts painted',
-    ids(newWay) === ids(oldWay),
-    { old: ids(oldWay), next: ids(newWay) },
+    'guests on one foot line keep their id order',
+    ids(newWay) === 'yyy,aaa,bbb,ccc,zzz',
+    ids(newWay),
   );
+  check('and the one sort paints what the two sorts painted', ids(newWay) === ids(oldWay), {
+    old: ids(oldWay),
+    next: ids(newWay),
+  });
 }
 
 // ---- (e) #173 part 1: one sort, and no Map, on the overhead path
@@ -502,7 +517,11 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
     return seed / 2147483648;
   };
   for (let i = 0; i < 40; i++) {
-    people.push(['g' + String(i).padStart(2, '0'), 300 + Math.floor(next() * 400), Math.floor(next() * (MAP_H + 32))]);
+    people.push([
+      'g' + String(i).padStart(2, '0'),
+      300 + Math.floor(next() * 400),
+      Math.floor(next() * (MAP_H + 32)),
+    ]);
   }
   const { view, calls: made } = oneFrame({ width: 1280, height: 2160, people, above });
   const bands = made.filter((one) => one.tag === 'bands');
@@ -510,7 +529,8 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
 
   check(
     'the overhead path copies every band once and draws every guest once',
-    bands.length === ROWS && sprites.length === people.filter(([, , y]) => y >= 0 && y - CHAR_H <= MAP_H).length,
+    bands.length === ROWS &&
+      sprites.length === people.filter(([, , y]) => y >= 0 && y - CHAR_H <= MAP_H).length,
     { bands: bands.length, sprites: sprites.length, rows: ROWS },
   );
   // A sort of n items asks a comparator O(n log n) times, so 40 guests is at
@@ -539,17 +559,20 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
     want.push(id);
   }
   for (; band < ROWS; band++) want.push('band:' + band);
-  check('and the one sort paints what the two-sort path painted', paint.join(',') === want.join(','), {
-    painted: paint.length,
-    want: want.length,
-  });
+  check(
+    'and the one sort paints what the two-sort path painted',
+    paint.join(',') === want.join(','),
+    {
+      painted: paint.length,
+      want: want.length,
+    },
+  );
 
   // The comparator itself, driven directly: the key it orders by is the key the
   // two-pass path ordered by, over the whole map and past its bottom.
   const list = people.map(([id, x, y]) => ({ id, x, y }));
   const oneSort = [...list].sort(
-    (a, b) =>
-      coverOf(a.y) - coverOf(b.y) || a.y - b.y || (a.id < b.id ? -1 : 1),
+    (a, b) => coverOf(a.y) - coverOf(b.y) || a.y - b.y || (a.id < b.id ? -1 : 1),
   );
   const twoSort = [...list]
     .sort((a, b) => a.y - b.y || (a.id < b.id ? -1 : 1))
@@ -563,12 +586,18 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
   // the band key is not applied where there are no bands. The same tall window,
   // so nothing is culled and the two orders are over the same guests.
   const flat = oneFrame({ width: 1280, height: 2160, people, above: null });
-  const order = flat.calls.filter((one) => String(one.tag).startsWith('sprite:')).map((one) => one.tag.slice(7));
+  const order = flat.calls
+    .filter((one) => String(one.tag).startsWith('sprite:'))
+    .map((one) => one.tag.slice(7));
   const byFoot = [...kept].sort((a, b) => a[2] - b[2] || (a[0] < b[0] ? -1 : 1)).map((r) => r[0]);
-  check('a map with no overhead layer keeps the plain foot line sort', order.join(',') === byFoot.join(','), {
-    drawn: order.length,
-    foot: byFoot.length,
-  });
+  check(
+    'a map with no overhead layer keeps the plain foot line sort',
+    order.join(',') === byFoot.join(','),
+    {
+      drawn: order.length,
+      foot: byFoot.length,
+    },
+  );
   check('and the view still counts its frames', view.frames === 1, view.frames);
 }
 
@@ -578,13 +607,18 @@ const SELF = ['self', MAP_W / 2, MAP_H / 2];
 // would cost anything, but all five are counted because the fix is the same one.
 {
   const people = [SELF];
-  for (let i = 0; i < 40; i++) people.push(['g' + String(i).padStart(2, '0'), 400 + (i % 8) * 40, 100 + i * 12]);
+  for (let i = 0; i < 40; i++)
+    people.push(['g' + String(i).padStart(2, '0'), 400 + (i % 8) * 40, 100 + i * 12]);
   const first = oneFrame({ width: 1280, height: 2160, people });
   const n = people.length;
-  check('every guest on the map was drawn', first.measured.length === n || first.measured.length <= n, {
-    drawn: first.measured.length,
-    people: n,
-  });
+  check(
+    'every guest on the map was drawn',
+    first.measured.length === n || first.measured.length <= n,
+    {
+      drawn: first.measured.length,
+      people: n,
+    },
+  );
   // The first repaint fills the cache: at most one shaper call per distinct
   // label, and every label here is distinct.
   check(

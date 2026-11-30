@@ -74,7 +74,8 @@ globalThis.stanzePQ = Object.assign({}, globalThis.stanzePQ, {
     const { id, msg, sig } = JSON.parse(json);
     const priv = keys.get(id);
     try {
-      const ok = !!priv && nodeVerify(null, Buffer.from(msg, 'base64'), priv, Buffer.from(sig, 'base64'));
+      const ok =
+        !!priv && nodeVerify(null, Buffer.from(msg, 'base64'), priv, Buffer.from(sig, 'base64'));
       return JSON.stringify({ ok });
     } catch {
       return JSON.stringify({ ok: false });
@@ -134,7 +135,17 @@ function linkFor(n, admins, fps, byPub, byId) {
 
 function frameOf(top, links, extra = {}) {
   return Object.assign(
-    { k: 'claim', n: top.n, admins: top.admins, by: top.by, sig: top.sig, cn: top.n, ci: 0, ct: 1, c: links },
+    {
+      k: 'claim',
+      n: top.n,
+      admins: top.admins,
+      by: top.by,
+      sig: top.sig,
+      cn: top.n,
+      ci: 0,
+      ct: 1,
+      c: links,
+    },
     extra,
   );
 }
@@ -170,7 +181,9 @@ function roomChain() {
   adopt(proved(OTHER), frameOf(two, [seed, one, two]));
   check(
     'a cold page adopts the last step of a three-link chain',
-    state.auth.n === 2 && state.auth.by === ADMIN && state.auth.admins.join(',') === [ROOT, ADMIN, OTHER].join(','),
+    state.auth.n === 2 &&
+      state.auth.by === ADMIN &&
+      state.auth.admins.join(',') === [ROOT, ADMIN, OTHER].join(','),
     { n: state.auth.n, by: state.auth.by, admins: state.auth.admins },
   );
   check(
@@ -239,7 +252,11 @@ function roomChain() {
 
   coldPage();
   adopt(proved(OTHER), frameOf(s2, [s0, s1, s2]));
-  check('a chain whose first link is not the room anchor is refused', state.auth.n === -1, state.auth.n);
+  check(
+    'a chain whose first link is not the room anchor is refused',
+    state.auth.n === -1,
+    state.auth.n,
+  );
 
   // The chain that does not start at the seed at all: it can not be walked to
   // the anchor, so there is nothing to adopt.
@@ -283,14 +300,29 @@ function roomChain() {
     threw = String((err && err.message) || err);
   }
   check('the bigger frame does not throw an old claim/2 arm', threw === null, threw);
-  check('and the old arm refuses it, because the step is signed as claim/3', got === null, got && got.n);
+  check(
+    'and the old arm refuses it, because the step is signed as claim/3',
+    got === null,
+    got && got.n,
+  );
 
   // The old arm still takes what it could always take: one step signed as
   // claim/2 by the pair that sent it, even with the bigger frame's fields on it.
   const legacySig = signWith(ROOT_PUB, chain.legacyText(ROOM, ROOT_FP, 1, one.admins, ROOT));
-  const legacy = { k: 'claim', n: 1, admins: one.admins, by: ROOT, sig: legacySig, c: roomChain().links };
+  const legacy = {
+    k: 'claim',
+    n: 1,
+    admins: one.admins,
+    by: ROOT,
+    sig: legacySig,
+    c: roomChain().links,
+  };
   const taken = oldClaimOf(proved(ROOT, ROOT_PUB), legacy);
-  check('and still takes a claim/2 step with the bigger frame attached', !!taken && taken.n === 1, taken && taken.n);
+  check(
+    'and still takes a claim/2 step with the bigger frame attached',
+    !!taken && taken.n === 1,
+    taken && taken.n,
+  );
 }
 
 // ------------------- 6. a page with no seed announces the step, not a bad run
@@ -303,7 +335,10 @@ function roomChain() {
   coldPage();
   const { seed, one, two } = roomChain();
   adopt(proved(OTHER), frameOf(two, [seed, one, two]));
-  check('the page holds the run before it is cut back', state.auth.n === 2 && chain.claimHeld().length === 3);
+  check(
+    'the page holds the run before it is cut back',
+    state.auth.n === 2 && chain.claimHeld().length === 3,
+  );
 
   // Exactly what an adoption through the old frame leaves: the step in
   // state.auth, nothing in the held run.
@@ -354,7 +389,11 @@ function roomChain() {
   coldPage();
   adopt(proved(OTHER), frameOf(one, [seed, one]));
   adopt(proved(ADMIN, ADMIN_PUB), Object.assign({}, asStep, { cn: 2, ci: 0, ct: 1, c: [two] }));
-  check('a seedless run is refused by a page that holds the step below', state.auth.n === 1, state.auth.n);
+  check(
+    'a seedless run is refused by a page that holds the step below',
+    state.auth.n === 1,
+    state.auth.n,
+  );
 }
 
 // ------------------------- 7. a slice number that is not an index is refused
@@ -366,11 +405,17 @@ function roomChain() {
 {
   const fake = { top: { n: 2, admins: [], by: '', sig: 'x' }, ct: 2 };
   const buf = chain.partsFor(fake.top, 2);
-  const links = [linkFor(0, [ROOT], [ROOT_FP], ROOT_PUB, ROOT), linkFor(1, [ROOT, ADMIN], [ROOT_FP, ADMIN_FP], ROOT_PUB, ROOT)];
+  const links = [
+    linkFor(0, [ROOT], [ROOT_FP], ROOT_PUB, ROOT),
+    linkFor(1, [ROOT, ADMIN], [ROOT_FP, ADMIN_FP], ROOT_PUB, ROOT),
+  ];
   const answer = chain.partsPut(buf, Number('nope'), links);
   check(
     'a slice number that is not an index is refused and charges nothing',
-    answer === null && buf.links === 0 && buf.bytes === 0 && !Object.prototype.hasOwnProperty.call(buf.parts, 'NaN'),
+    answer === null &&
+      buf.links === 0 &&
+      buf.bytes === 0 &&
+      !Object.prototype.hasOwnProperty.call(buf.parts, 'NaN'),
     { answer, links: buf.links, bytes: buf.bytes, slots: buf.parts.length },
   );
 
@@ -379,7 +424,11 @@ function roomChain() {
   const good = chain.partsFor(fake.top, 2);
   chain.partsPut(good, 0, links);
   const whole = chain.partsPut(good, 1, links);
-  check('and the two real slices still assemble', !!whole && whole.chain.length === 4, whole && whole.chain.length);
+  check(
+    'and the two real slices still assemble',
+    !!whole && whole.chain.length === 4,
+    whole && whole.chain.length,
+  );
 }
 
 // -------------------------------------------------- 8. what the frame costs
@@ -402,7 +451,10 @@ function run(n, roster = 3) {
   const extra = [];
   for (let i = 0; i < 62; i++) {
     extra.push([
-      [(0x100000 + i).toString(16).padStart(12, '0'), (0x200000 + i).toString(16).padStart(12, '0')],
+      [
+        (0x100000 + i).toString(16).padStart(12, '0'),
+        (0x200000 + i).toString(16).padStart(12, '0'),
+      ],
       mkid(),
       mkid(),
     ]);
@@ -453,7 +505,9 @@ function measure(links) {
     plain: Math.max(...claims.map((f) => JSON.stringify(f.obj).length)),
     padded: Math.max(...claims.map((f) => f.padded)),
     widest: blobs.length ? Math.max(...blobs) : 0,
-    linkText: Math.max(...claims.map((f) => (f.obj.c || []).reduce((s, l) => s + JSON.stringify(l).length + 1, 0))),
+    linkText: Math.max(
+      ...claims.map((f) => (f.obj.c || []).reduce((s, l) => s + JSON.stringify(l).length + 1, 0)),
+    ),
   };
 }
 
@@ -464,8 +518,8 @@ function measure(links) {
     rows.push(['room', got]);
     check(
       'a ' + count + '-link run announces inside the relay bound',
-      !got.failed && got.widest > 0 && got.widest <= gate.ENC_MAX,
-      { links: got.links, widest: got.widest, bound: gate.ENC_MAX },
+      !got.failed && got.widest > 0 && got.widest <= sealed.ENC_MAX,
+      { links: got.links, widest: got.widest, bound: sealed.ENC_MAX },
     );
   }
   // The same count at the widest roster a link carries, which is what decides
@@ -475,12 +529,12 @@ function measure(links) {
     rows.push(['wide', got]);
     check(
       'a ' + count + '-link run at a wide roster announces inside the relay bound',
-      !got.failed && got.widest > 0 && got.widest <= gate.ENC_MAX,
-      { links: got.links, widest: got.widest, bound: gate.ENC_MAX },
+      !got.failed && got.widest > 0 && got.widest <= sealed.ENC_MAX,
+      { links: got.links, widest: got.widest, bound: sealed.ENC_MAX },
     );
   }
 
-  console.log('claim frame cost (relay bound ENC_MAX = ' + gate.ENC_MAX + ' B):');
+  console.log('claim frame cost (relay bound ENC_MAX = ' + sealed.ENC_MAX + ' B):');
   console.log('  roster  links  frames  link text  padded  sealed blob  % of bound');
   for (const [kind, got] of rows) {
     console.log(
@@ -491,7 +545,7 @@ function measure(links) {
         String(got.linkText + ' B').padStart(11) +
         String(got.padded + ' B').padStart(8) +
         String(got.widest.toLocaleString('en-US') + ' B').padStart(13) +
-        ((100 * got.widest) / gate.ENC_MAX).toFixed(1).padStart(12) +
+        ((100 * got.widest) / sealed.ENC_MAX).toFixed(1).padStart(12) +
         '%',
     );
   }
@@ -503,7 +557,7 @@ function measure(links) {
     one: one.widest,
     six: six.widest,
     wide6: wide6.widest,
-    bound: gate.ENC_MAX,
+    bound: sealed.ENC_MAX,
   });
 }
 
@@ -513,7 +567,11 @@ function measure(links) {
   state.room = 'typed-room';
   const { seed, one, two } = roomChain();
   adopt(proved(OTHER), frameOf(two, [seed, one, two]));
-  check('an unrooted room still has no anchor (shape 2, untouched)', state.auth.n === -1, state.auth.n);
+  check(
+    'an unrooted room still has no anchor (shape 2, untouched)',
+    state.auth.n === -1,
+    state.auth.n,
+  );
 }
 
 report();

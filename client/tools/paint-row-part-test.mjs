@@ -1,7 +1,7 @@
 /* The part word on a rail row is written when it changes, and not five times a
  * second: issue #194.
  *
- * `client/src/tiles.ts` `paintRowPart` wrote `hidden` and `title` on every call
+ * `client/src/video/tiles.ts` `paintRowPart` wrote `hidden` and `title` on every call
  * and compared only the text. `roomworld.ts` `paintStatusMarks` calls it for
  * every peer with a tile on every world tick, and the tick is 5 Hz for the whole
  * of a session, so a room where everybody stands on this page's map paid 80
@@ -101,7 +101,10 @@ function fakeNode(tag = 'div', cls = '') {
       add: noop,
       remove: noop,
       toggle: noop,
-      contains: (one) => String(node.className || '').split(/\s+/).includes(one),
+      contains: (one) =>
+        String(node.className || '')
+          .split(/\s+/)
+          .includes(one),
     },
     setAttribute(name, value) {
       count.writes++;
@@ -419,11 +422,11 @@ const bundle = path.join(dir, 'paint.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(src('roomworld.ts'))};`,
-    `export * as roommode from ${JSON.stringify(src('roommode.ts'))};`,
-    `export * as state from ${JSON.stringify(src('state.ts'))};`,
-    `export * as positions from ${JSON.stringify(src('positions.ts'))};`,
-    `export * as tiles from ${JSON.stringify(src('tiles.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as roommode from ${JSON.stringify(src('room/roommode.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as tiles from ${JSON.stringify(src('video/tiles.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -535,7 +538,12 @@ function tagOf(id) {
 // oneTick is one world tick by hand, answering the writes it caused: the whole
 // DOM, and apart from it the writes that landed on a `.row-part` tag.
 function oneTick() {
-  const before = { writes: count.writes, noops: count.noops, part: count.part, partNoops: count.partNoops };
+  const before = {
+    writes: count.writes,
+    noops: count.noops,
+    part: count.part,
+    partNoops: count.partNoops,
+  };
   hook.step();
   return {
     writes: count.writes - before.writes,
@@ -565,7 +573,10 @@ oneTick();
   check(
     'and the whole tick writes nothing at all',
     ticks.every((tick) => tick.writes === 0),
-    { writesPerTick: ticks.map((tick) => tick.writes), noopsPerTick: ticks.map((tick) => tick.noops) },
+    {
+      writesPerTick: ticks.map((tick) => tick.writes),
+      noopsPerTick: ticks.map((tick) => tick.noops),
+    },
   );
   const tags = PEERS.map(tagOf);
   check(
@@ -582,12 +593,16 @@ const WALKER = PEERS[7];
   check('the frame of a guest on another part opens', !!frame && frame.p === 'conference', frame);
   const tick = oneTick();
   const tag = tagOf(WALKER);
+  check('the row of the guest that walked writes its part word once', tick.part === 3, {
+    partWrites: tick.part,
+    before: 3,
+    noops: tick.partNoops,
+  });
   check(
-    'the row of the guest that walked writes its part word once',
-    tick.part === 3,
-    { partWrites: tick.part, before: 3, noops: tick.partNoops },
+    'and the row carries the word',
+    !!tag && tag.textContent === 'in conference',
+    tag && tag.textContent,
   );
-  check('and the row carries the word', !!tag && tag.textContent === 'in conference', tag && tag.textContent);
   check('and the word is shown', !!tag && tag.hidden === false, tag && tag.hidden);
   check(
     'and the title says what it is',
@@ -632,7 +647,10 @@ const WALKER = PEERS[7];
   check('the frame of a guest back on this map opens', !!frame && frame.p === undefined, frame);
   const one = oneTick();
   const tag = tagOf(WALKER);
-  check('walking back writes the row once', one.part === 3, { partWrites: one.part, noops: one.partNoops });
+  check('walking back writes the row once', one.part === 3, {
+    partWrites: one.part,
+    noops: one.partNoops,
+  });
   check('and the word is gone', !!tag && tag.textContent === '', tag && tag.textContent);
   check('and the tag is hidden again', !!tag && tag.hidden === true, tag && tag.hidden);
   check('and the title is empty', !!tag && tag.title === '', tag && tag.title);

@@ -83,9 +83,13 @@ function proven(id) {
   const admin = proven(ADMIN);
   deliver(ADMIN, 1, { k: 'wait', on: true, n: 1 });
 
-  check('the stale switch value still lands, with its counter', state.wait.on === true && state.wait.n === 1, {
-    wait: state.wait,
-  });
+  check(
+    'the stale switch value still lands, with its counter',
+    state.wait.on === true && state.wait.n === 1,
+    {
+      wait: state.wait,
+    },
+  );
   check('and it does not move the room switch the record owns', state.waitingRoom === false, {
     waitingRoom: state.waitingRoom,
     seats: [...gate.seats],

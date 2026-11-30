@@ -168,10 +168,14 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   guest.waiting = true;
   presence.setRouted(GUEST, true);
   for (const kind of ['audio', 'video']) devices.attach(guest, kind);
-  check('a held pair carries no track at all', sent(guest, 'audio') === 'none' && sent(guest, 'video') === 'none', {
-    audio: sent(guest, 'audio'),
-    video: sent(guest, 'video'),
-  });
+  check(
+    'a held pair carries no track at all',
+    sent(guest, 'audio') === 'none' && sent(guest, 'video') === 'none',
+    {
+      audio: sent(guest, 'audio'),
+      video: sent(guest, 'video'),
+    },
+  );
 
   gate.applySeat(GUEST, SELF, true);
   check('the seat clears the flag', guest.waiting === false);
@@ -228,7 +232,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   gate.applySeat(GUEST, SELF, true);
   await settle();
-  check('the seat with the guest named is what hands the voice over', sent(guest, 'audio') === 'audio');
+  check(
+    'the seat with the guest named is what hands the voice over',
+    sent(guest, 'audio') === 'audio',
+  );
 }
 
 report();

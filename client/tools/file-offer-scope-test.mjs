@@ -8,7 +8,7 @@
  *
  *   no arm       a guest out of earshot, or the podium's listening pair, was
  *                handed an offer, a row appeared on this page and a record sat in
- *                `state.filesIn`. A file is a picture or a document given back, so
+ *                `files.own.filesIn`. A file is a picture or a document given back, so
  *                it is the same rule as a camera frame, and the rule is the judge's
  *                answer for the pair — asked, not remembered.
  *   no ceiling   an offer may name any safe integer. `fileOnOffer` booked
@@ -26,7 +26,7 @@
  *                `file/offer`. The routed control is beside them, so a socket that
  *                records nothing can not pass this by being broken.
  *   the sender   a file over the ceiling is refused before the id, the row or the
- *                offer exists: no frame, no `state.files` entry, no log row.
+ *                offer exists: no frame, no `files.own.files` entry, no log row.
  *   the receiver an oversize offer that arrives anyway — a modified client sends
  *                it — leaves no record and no row, because the ceiling is asked
  *                beside the `Number.isSafeInteger(size)` test and not on accept.
@@ -35,8 +35,8 @@
  *
  * PARITY: on the tree before the change the receiver keeps the oversize record and
  * `fileOffer` writes every frame, so the ceiling and arm blocks fail: the sender
- * ceiling fails on the frame count and `state.files`, the receiver on
- * `state.filesIn`. Nothing else here moves.
+ * ceiling fails on the frame count and `files.own.files`, the receiver on
+ * `files.own.filesIn`. Nothing else here moves.
  *
  *   node client/tools/file-offer-scope-test.mjs
  */
@@ -97,8 +97,8 @@ function admitted(id) {
 
 function fresh() {
   frames.length = 0;
-  state.files.clear();
-  state.filesIn.clear();
+  files.own.files.clear();
+  files.own.filesIn.clear();
   element('chat-log').replaceChildren();
   for (const id of ALL) {
     admitted(id);
@@ -134,8 +134,10 @@ const rows = () => element('chat-log').children.length;
   // Nothing routed: a page in no conversation offers to nobody. This is the shape
   // the issue names — "while this page is not in a conversation with it".
   files.fileOffer(file(1024));
-  check('an offer from a page in no conversation reaches no pair', offers().size === 0, [...offers()]);
-  check('and it leaves no offer of its own', state.files.size === 0, state.files.size);
+  check('an offer from a page in no conversation reaches no pair', offers().size === 0, [
+    ...offers(),
+  ]);
+  check('and it leaves no offer of its own', files.own.files.size === 0, files.own.files.size);
 
   // The routed control: the same offer, one pair in earshot. A capture that
   // records nothing would pass the check above and fail this one.
@@ -147,7 +149,11 @@ const rows = () => element('chat-log').children.length;
     offers().get(ALPHA) === 1,
     [...offers()],
   );
-  check('and it is kept as an offer this page sent', state.files.size === 1, state.files.size);
+  check(
+    'and it is kept as an offer this page sent',
+    files.own.files.size === 1,
+    files.own.files.size,
+  );
 
   // The arm proper: a pair the judge puts out of earshot. It is admitted, proved
   // and reachable, and it is still not in the conversation.
@@ -192,7 +198,7 @@ const rows = () => element('chat-log').children.length;
   route(ALPHA, true);
   files.fileOffer(file(OVER));
   check('an offer over the ceiling writes no frame', offers().size === 0, [...offers()]);
-  check('and no offer of this page exists', state.files.size === 0, state.files.size);
+  check('and no offer of this page exists', files.own.files.size === 0, files.own.files.size);
   check('and no row is drawn for it', rows() === 0, rows());
 
   // The exact edge the issue names: FILE_MAX + 1 is refused before the transfer id
@@ -202,12 +208,12 @@ const rows = () => element('chat-log').children.length;
   check('an offer of one byte over the ceiling writes no frame either', offers().size === 0, [
     ...offers(),
   ]);
-  check('and it leaves no offer of this page', state.files.size === 0, state.files.size);
+  check('and it leaves no offer of this page', files.own.files.size === 0, files.own.files.size);
   files.fileOffer(file(CEILING));
   check(
     'an offer of exactly the ceiling is offered to the pair',
-    offers().get(ALPHA) === 1 && state.files.size === 1,
-    { frames: [...offers()], offers: state.files.size },
+    offers().get(ALPHA) === 1 && files.own.files.size === 1,
+    { frames: [...offers()], offers: files.own.files.size },
   );
 
   // A stream is a file of no known size on the wire: `Number.isSafeInteger` already
@@ -215,7 +221,11 @@ const rows = () => element('chat-log').children.length;
   fresh();
   route(ALPHA, true);
   files.fileOffer({ name: 'a.png', size: Infinity, type: 'image/png' });
-  check('an offer of no known size is still refused', state.files.size === 0, state.files.size);
+  check(
+    'an offer of no known size is still refused',
+    files.own.files.size === 0,
+    files.own.files.size,
+  );
 }
 
 // ---- the ceiling on the receiving side: refused before any bytes are booked
@@ -224,15 +234,15 @@ const rows = () => element('chat-log').children.length;
   route(ALPHA, true);
   const peer = state.peers.get(ALPHA);
   files.fileOnMessage(peer, { k: 'file', a: 'offer', x: 'ove0', n: 'a.png', z: OVER, m: 'a.png' });
-  check('an oversize offer leaves no record', state.filesIn.size === 0, state.filesIn.size);
+  check('an oversize offer leaves no record', files.own.filesIn.size === 0, files.own.filesIn.size);
   check('and no row on the page', rows() === 0, rows());
-  check('and no record for this peer', !state.filesIn.has(ALPHA + '|ove0'));
+  check('and no record for this peer', !files.own.filesIn.has(ALPHA + '|ove0'));
 
   // The honest control: an offer under the ceiling is held, so a page that refuses
   // everything can not pass the check above.
   files.fileOnMessage(peer, { k: 'file', a: 'offer', x: 'ok01', n: 'a.png', z: 1024, m: 'a.png' });
-  check('an offer under the ceiling is held', state.filesIn.has(ALPHA + '|ok01'), [
-    ...state.filesIn.keys(),
+  check('an offer under the ceiling is held', files.own.filesIn.has(ALPHA + '|ok01'), [
+    ...files.own.filesIn.keys(),
   ]);
 
   // The edge: the ceiling itself is a bound, so exactly FILE_MAX still crosses.
@@ -255,8 +265,8 @@ const rows = () => element('chat-log').children.length;
     z: cap,
     m: 'a.png',
   });
-  check('an offer of exactly the ceiling is held', state.filesIn.has(ALPHA + '|edge'), [
-    ...state.filesIn.keys(),
+  check('an offer of exactly the ceiling is held', files.own.filesIn.has(ALPHA + '|edge'), [
+    ...files.own.filesIn.keys(),
   ]);
   files.fileOnMessage(state.peers.get(ALPHA), {
     k: 'file',
@@ -266,8 +276,8 @@ const rows = () => element('chat-log').children.length;
     z: cap + 1,
     m: 'a.png',
   });
-  check('one byte over the ceiling is refused', !state.filesIn.has(ALPHA + '|over'), [
-    ...state.filesIn.keys(),
+  check('one byte over the ceiling is refused', !files.own.filesIn.has(ALPHA + '|over'), [
+    ...files.own.filesIn.keys(),
   ]);
 }
 

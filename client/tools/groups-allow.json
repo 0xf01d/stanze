@@ -1,0 +1,25 @@
+{
+  "upward": [
+    "room/files -> p2p/audit",
+    "room/host -> p2p/bans",
+    "room/host -> p2p/gate",
+    "room/room -> p2p/audit",
+    "room/room -> p2p/bans",
+    "room/room -> p2p/frame",
+    "room/room -> p2p/gate",
+    "room/room -> p2p/handshake",
+    "room/room -> p2p/wasm",
+    "state/identity -> video/tiles",
+    "state/positions -> worky/part",
+    "state/positions -> worky/proximity",
+    "state/prefs -> worky/path",
+    "state/sealed -> ui/menu",
+    "state/sfx -> audio/audio",
+    "state/volume -> video/tiles",
+    "ui/menu -> p2p/audit",
+    "ui/menu -> room/roommode",
+    "ui/stats -> audio/audio",
+    "ui/whisper -> p2p/audit",
+    "worky/playerapi -> audio/keys"
+  ]
+}

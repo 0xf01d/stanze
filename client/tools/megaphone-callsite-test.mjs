@@ -54,7 +54,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // PAIR_SRC points the bundle at another copy of the sources, which is how this
 // file is run against the tree before a change and shown to give the same table.
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'callsite-'));
@@ -64,8 +66,8 @@ const bundleOut = path.join(bundleDir, 'callsite.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -132,7 +134,13 @@ function guestOf(place) {
 // `step` asks it — `build` with the page as self, then `reason` and `voiceIds`.
 function page(selfPlace, otherPlace) {
   const rule = new proximity.Proximity();
-  const ids = rule.build('self', new Map([['self', guestOf(selfPlace)], ['other', guestOf(otherPlace)]]));
+  const ids = rule.build(
+    'self',
+    new Map([
+      ['self', guestOf(selfPlace)],
+      ['other', guestOf(otherPlace)],
+    ]),
+  );
   return {
     hears: ids.includes('other'),
     why: rule.reason('other'),
@@ -181,26 +189,39 @@ if (process.argv.includes('--grid')) {
   process.exit(0);
 }
 
-const fail = (what, row) => `${row.pair}: ${what} (why=${row.why}, routed=${row.routed}, voice=${row.stageVoice})`;
+const fail = (what, row) =>
+  `${row.pair}: ${what} (why=${row.why}, routed=${row.routed}, voice=${row.stageVoice})`;
 const problems = [];
 
 for (const row of rows) {
   // The listener's half: `judge` reports `speaker` exactly when the rule's
   // `hears` is true, and it routes the pair exactly then.
-  if (row.speaker !== row.hears) problems.push(fail(`judge says speaker=${row.speaker} but the rule says hears=${row.hears}`, row));
-  if (row.speaker !== row.routed) problems.push(fail(`speaker=${row.speaker} but routed=${row.routed}`, row));
+  if (row.speaker !== row.hears)
+    problems.push(
+      fail(`judge says speaker=${row.speaker} but the rule says hears=${row.hears}`, row),
+    );
+  if (row.speaker !== row.routed)
+    problems.push(fail(`speaker=${row.speaker} but routed=${row.routed}`, row));
 
   // The stage's half: the far end is opened exactly on an unrouted pair where the
   // rule's `heard` is true, and never anywhere else. `voice` is asked only for a
   // pair `judge` did not route, which is why both terms are here.
   const shouldSpeak = !row.stageRouted && row.backHeard;
-  if (row.stageVoice !== shouldSpeak) problems.push(fail(`stage voice=${row.stageVoice} but the rule says heard=${row.backHeard} on an unrouted pair`, row));
-  if (row.stageVoice && row.listenerVoice) problems.push(fail('both ends carry the far half of one pair', row));
+  if (row.stageVoice !== shouldSpeak)
+    problems.push(
+      fail(
+        `stage voice=${row.stageVoice} but the rule says heard=${row.backHeard} on an unrouted pair`,
+        row,
+      ),
+    );
+  if (row.stageVoice && row.listenerVoice)
+    problems.push(fail('both ends carry the far half of one pair', row));
 
   // The sentence #183 is about: a talk `judge` calls `speaker` has a track on the
   // sender gate of the page standing on the podium — the route on one page and
   // the voice on the other, never neither. A silent talk is the bug.
-  if (row.speaker && !(row.stageRouted || row.stageVoice)) problems.push(fail('a talk with no track on the sender gate', row));
+  if (row.speaker && !(row.stageRouted || row.stageVoice))
+    problems.push(fail('a talk with no track on the sender gate', row));
 
   // And the vice versa: the far half is only ever added for a talk, so it cannot
   // invent a reach the rule never answered.
@@ -229,8 +250,13 @@ check(
   check('the room hears the podium across the room', listener.hears && listener.why === 'speaker', {
     why: listener.why,
   });
-  check('the stage routes nothing back: it gains no listener', fromStage.hears === false, { why: fromStage.why });
-  check('and the stage still carries the voice, which is the half #183 is about', fromStage.voice === true);
+  check('the stage routes nothing back: it gains no listener', fromStage.hears === false, {
+    why: fromStage.why,
+  });
+  check(
+    'and the stage still carries the voice, which is the half #183 is about',
+    fromStage.voice === true,
+  );
   check('the room itself carries no voice: it is not the one speaking', listener.voice === false);
 }
 
@@ -245,14 +271,21 @@ check(
   const fromStage = page(stage, far);
   check('the far corner does not hear the podium', !listener.hears, { why: listener.why });
   check('and the stage does not reach the far corner', fromStage.voice === false);
-  check('so neither reader says `speaker` across the map', listener.why !== 'speaker' && fromStage.why !== 'speaker', {
-    listener: listener.why,
-    stage: fromStage.why,
-  });
+  check(
+    'so neither reader says `speaker` across the map',
+    listener.why !== 'speaker' && fromStage.why !== 'speaker',
+    {
+      listener: listener.why,
+      stage: fromStage.why,
+    },
+  );
   // The seats are the exemption and it is the author's: a guest in an audience
   // area at the far corner still hears the stage, which is what §7.3 draws a
   // rectangle for and why the bound does not need to be a bigger number.
-  const seats = page(PLACES.find((place) => place.name === 'audience'), stage);
+  const seats = page(
+    PLACES.find((place) => place.name === 'audience'),
+    stage,
+  );
   check('a guest in the seats hears the stage from anywhere, and that is a map word', seats.hears, {
     why: seats.why,
   });
@@ -266,14 +299,20 @@ check(
     'a listener in a silent zone hears no podium and carries no voice',
     !page(quiet, stage).hears && !page(quiet, stage).voice,
   );
-  check("a silent listener is not heard on the stage's page either", page(stage, quiet).voice === false);
+  check(
+    "a silent listener is not heard on the stage's page either",
+    page(stage, quiet).voice === false,
+  );
 }
 
 // A capped stage is no podium for the guest over the cap, from either end.
 {
   const overCap = PLACES.find((place) => place.name === 'podium-full');
   const room = PLACES.find((place) => place.name === 'plain-far');
-  check('a stage full for this guest calls the pair far, from both ends', !page(room, overCap).hears && !page(overCap, room).voice);
+  check(
+    'a stage full for this guest calls the pair far, from both ends',
+    !page(room, overCap).hears && !page(overCap, room).voice,
+  );
 }
 
 // The reach is one way, and that is what makes two questions necessary: a rule
@@ -286,7 +325,10 @@ check(
   const backward = reachOf(stage, room);
   check(
     'the two questions disagree on a podium pair, so one answer cannot serve both readers',
-    forward.hears === true && forward.heard === false && backward.hears === false && backward.heard === true,
+    forward.hears === true &&
+      forward.heard === false &&
+      backward.hears === false &&
+      backward.heard === true,
     { forward, backward },
   );
 }
@@ -295,8 +337,8 @@ check(
 // The text the issue names: the sentences a reader trusts must describe two
 // readers and two named halves, and no other module may ask the pair rule.
 {
-  const megaText = fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8');
-  const proxText = fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8');
+  const megaText = fs.readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8');
+  const proxText = fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8');
   const contract = fs.readFileSync(path.join(clientDir, '..', 'docs', 'WORLD_CONTRACT.md'), 'utf8');
 
   check(
@@ -311,36 +353,61 @@ check(
   );
   check(
     'the two halves are named and neither re-implements the rule',
-    /export function hearsSpeaker[\s\S]*?\.hears;/.test(megaText) && /export function speaksTo[\s\S]*?\.heard;/.test(megaText),
+    /export function hearsSpeaker[\s\S]*?\.hears;/.test(megaText) &&
+      /export function speaksTo[\s\S]*?\.heard;/.test(megaText),
   );
   const single = /exactly one place|single call site|one call site|and only here/i;
   check('megaphone.ts does not claim a single call site', !single.test(megaText));
   check('proximity.ts does not claim a single call site', !single.test(proxText));
   check(
     'proximity.ts names both readers, so a reader of `judge` finds the other call',
-    /hearsSpeaker\(mine, them\)/.test(proxText) && /speaksTo\(mine, them\)/.test(proxText) && /podiumReach/.test(proxText),
+    /hearsSpeaker\(mine, them\)/.test(proxText) &&
+      /speaksTo\(mine, them\)/.test(proxText) &&
+      /podiumReach/.test(proxText),
   );
   check(
     'the contract names two readers and the two halves',
-    /two readers/i.test(contract) && /podiumReach/.test(contract) && /speaksTo/.test(contract) && !/one call site/i.test(contract),
+    /two readers/i.test(contract) &&
+      /podiumReach/.test(contract) &&
+      /speaksTo/.test(contract) &&
+      !/one call site/i.test(contract),
   );
 
   // The pair rule is imported by `proximity.ts` alone. `roomworld.ts` reads
   // `onPodium` for the stage display, which is a fact about one guest and not a
   // second opinion about a pair, so the names that decide a pair are what is
   // counted here.
-  const askers = fs
-    .readdirSync(srcDir)
-    .filter((name) => name.endsWith('.ts'))
-    .filter((name) => /\b(podiumReach|hearsSpeaker|speaksTo)\b/.test(fs.readFileSync(path.join(srcDir, name), 'utf8')))
-    .filter((name) => !/^\s*\/\//.test(name));
+  // The tree is grouped into directories, so this walks it: a flat readdir would
+  // find no asker at all and the check would pass on an empty list.
+  const all = (() => {
+    const walk = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const at = path.join(dir, e.name);
+        if (e.isDirectory()) return walk(at);
+        return e.name.endsWith('.ts') ? [path.relative(srcDir, at).split(path.sep).join('/')] : [];
+      });
+    return walk(srcDir);
+  })();
+  const askers = all.filter((name) =>
+    /\b(podiumReach|hearsSpeaker|speaksTo)\b/.test(
+      fs.readFileSync(path.join(srcDir, name), 'utf8'),
+    ),
+  );
   const importsRule = askers.filter((name) => {
     const text = fs.readFileSync(path.join(srcDir, name), 'utf8');
-    return /import\s*\{[^}]*\b(podiumReach|hearsSpeaker|speaksTo)\b[^}]*\}\s*from\s*'\.\/megaphone\.js'/.test(text);
+    // The specifier is relative to the group now; that it is megaphone.ts is
+    // the assertion, not which relative path reaches it.
+    return /import\s*\{[^}]*\b(podiumReach|hearsSpeaker|speaksTo)\b[^}]*\}\s*from\s*'(?:\.\.?\/)*(?:worky\/)?megaphone\.js'/.test(
+      text,
+    );
   });
-  check('and the pair rule has two readers and no third: only proximity.ts imports it', importsRule.length === 1 && importsRule[0] === 'proximity.ts', {
-    importsRule,
-  });
+  check(
+    'and the pair rule has two readers and no third: only proximity.ts imports it',
+    importsRule.length === 1 && importsRule[0] === 'worky/proximity.ts',
+    {
+      importsRule,
+    },
+  );
 }
 
 report();

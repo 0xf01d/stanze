@@ -10,7 +10,7 @@
  *
  *   draw a row    one row in the room log, with the sender's chosen file name,
  *                 on the same surface as a chat line;
- *   hold a record one entry in `state.filesIn`, which is bounded only by the
+ *   hold a record one entry in `files.own.filesIn`, which is bounded only by the
  *                 allowance an honest guest's own pictures come out of;
  *   get bytes     for a picture under `PIC_MAX`, `seeAuto` takes the offer without
  *                 a click and `fileAcceptGo` asks the sender for the bytes: this
@@ -97,14 +97,13 @@ globalThis.WebSocket = { OPEN: 1 };
 state.ws = { readyState: 1, send: (raw) => frames.push(raw) };
 
 const sentTo = (id) =>
-  frames
-    .map((raw) => JSON.parse(raw))
-    .filter((frame) => frame.t === 'enc' && frame.to === id).length;
+  frames.map((raw) => JSON.parse(raw)).filter((frame) => frame.t === 'enc' && frame.to === id)
+    .length;
 
 function fresh() {
   frames.length = 0;
-  state.files.clear();
-  state.filesIn.clear();
+  files.own.files.clear();
+  files.own.filesIn.clear();
   element('chat-log').replaceChildren();
   for (const id of ALL) {
     admitted(id);
@@ -120,20 +119,31 @@ let n = 0;
 function offer(id, size = 1024, type = 'image/png') {
   n += 1;
   const x = 'p' + String(n).padStart(7, '0');
-  files.fileOnMessage(state.peers.get(id), { k: 'file', a: 'offer', x, n: 'a.png', z: size, m: type });
+  files.fileOnMessage(state.peers.get(id), {
+    k: 'file',
+    a: 'offer',
+    x,
+    n: 'a.png',
+    z: size,
+    m: type,
+  });
   return x;
 }
 
 const rows = () => element('chat-log').children.length;
-const heldFor = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId === id);
+const heldFor = (id) => [...files.own.filesIn.values()].filter((rec) => rec.peerId === id);
 
 // ---- the issue's own measurement: one proved pair, not routed, one small picture
 {
   fresh();
-  check('the pair is routed (in earshot)', presence.isRouted(ALPHA) === false, presence.isRouted(ALPHA));
+  check(
+    'the pair is routed (in earshot)',
+    presence.isRouted(ALPHA) === false,
+    presence.isRouted(ALPHA),
+  );
   offer(ALPHA, 1024);
   check('an offer from a pair out of earshot draws no row', rows() === 0, rows());
-  check('and holds no record', state.filesIn.size === 0, [...state.filesIn.keys()]);
+  check('and holds no record', files.own.filesIn.size === 0, [...files.own.filesIn.keys()]);
   check('and the page has nothing to ask that pair for', sentTo(ALPHA) === 0, sentTo(ALPHA));
 }
 
@@ -144,17 +154,23 @@ const heldFor = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId =
   presence.setRouted(BETA, false);
   const x = offer(BETA, 1024);
   check('a pair routed and then unrouted draws no row', rows() === 0, rows());
-  check('and holds no record for the offer', !state.filesIn.has(BETA + '|' + x), [...state.filesIn.keys()]);
+  check('and holds no record for the offer', !files.own.filesIn.has(BETA + '|' + x), [
+    ...files.own.filesIn.keys(),
+  ]);
 }
 
 // ---- the podium's listening pair: a file is a thing given back
 {
   fresh();
   presence.setRouted(HEAR, true, 'hear');
-  check('the pair is routed the listening way', presence.hearsOnly(HEAR) === true, presence.isRouted(HEAR));
+  check(
+    'the pair is routed the listening way',
+    presence.hearsOnly(HEAR) === true,
+    presence.isRouted(HEAR),
+  );
   const x = offer(HEAR, 1024);
   check('an offer from a hearing-only pair draws no row', rows() === 0, rows());
-  check('and is not held', !state.filesIn.has(HEAR + '|' + x), [...state.filesIn.keys()]);
+  check('and is not held', !files.own.filesIn.has(HEAR + '|' + x), [...files.own.filesIn.keys()]);
   check('and nothing is asked of it', sentTo(HEAR) === 0, sentTo(HEAR));
 }
 
@@ -163,11 +179,23 @@ const heldFor = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId =
   fresh();
   presence.setRouted(GOOD, true);
   const x = offer(GOOD, 1024);
-  const rec = state.filesIn.get(GOOD + '|' + x);
+  const rec = files.own.filesIn.get(GOOD + '|' + x);
   check('an offer from a pair in earshot draws exactly one row', rows() === 1, rows());
-  check('and holds exactly one record', state.filesIn.size === 1 && !!rec, state.filesIn.size);
-  check('and the record is this page waiting on a transfer', !!rec && rec.status === 'receiving', rec && rec.status);
-  check('and the picture is taken without a click, as it was', !!rec && rec.auto === true, rec && rec.auto);
+  check(
+    'and holds exactly one record',
+    files.own.filesIn.size === 1 && !!rec,
+    files.own.filesIn.size,
+  );
+  check(
+    'and the record is this page waiting on a transfer',
+    !!rec && rec.status === 'receiving',
+    rec && rec.status,
+  );
+  check(
+    'and the picture is taken without a click, as it was',
+    !!rec && rec.auto === true,
+    rec && rec.auto,
+  );
   check('and the page asks the sender for the bytes', sentTo(GOOD) === 1, sentTo(GOOD));
 }
 
@@ -176,8 +204,12 @@ const heldFor = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId =
   fresh();
   presence.setRouted(GOOD, true);
   const x = offer(GOOD, 2048, 'text/plain');
-  const rec = state.filesIn.get(GOOD + '|' + x);
-  check('a document from a pair in earshot is held', !!rec && rec.status === 'offered', rec && rec.status);
+  const rec = files.own.filesIn.get(GOOD + '|' + x);
+  check(
+    'a document from a pair in earshot is held',
+    !!rec && rec.status === 'offered',
+    rec && rec.status,
+  );
   check('and drawn once', rows() === 1, rows());
   check('and waits for a click', !!rec && rec.auto === false, rec && rec.auto);
 }
@@ -189,7 +221,11 @@ const heldFor = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId =
     presence.setRouted(id, false);
     offer(id, 4096, 'text/plain');
   }
-  check('four out-of-earshot offers hold nothing', state.filesIn.size === 0, state.filesIn.size);
+  check(
+    'four out-of-earshot offers hold nothing',
+    files.own.filesIn.size === 0,
+    files.own.filesIn.size,
+  );
   check('and draw no row at all', rows() === 0, rows());
   presence.setRouted(GOOD, true);
   for (let i = 0; i < PEER_CAP; i++) offer(GOOD, 4096, 'text/plain');
@@ -203,7 +239,8 @@ const heldFor = (id) => [...state.filesIn.values()].filter((rec) => rec.peerId =
 // ---- the quiet: no row, no frame, counted
 {
   fresh();
-  const before = typeof files.fileRuleRefusedCount === 'function' ? files.fileRuleRefusedCount() : 0;
+  const before =
+    typeof files.fileRuleRefusedCount === 'function' ? files.fileRuleRefusedCount() : 0;
   const known = typeof files.fileRuleRefusedCount === 'function';
   for (let i = 0; i < 5; i++) offer(ALPHA, 1024);
   check('a refused offer leaves no row', rows() === 0, rows());

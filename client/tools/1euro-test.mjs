@@ -47,7 +47,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = process.env.PAIR_SRC ? process.env.PAIR_SRC : join(here, '..', 'src');
-const src = join(srcDir, 'positions.ts');
+const src = join(srcDir, 'state/positions.ts');
 
 // The entry is a file of this test's own so the page's shared state is bundled
 // beside the module under test: the leave path builds its outbound key from the
@@ -57,7 +57,7 @@ const entryFile = join(entryDir, 'entry.ts');
 writeFileSync(
   entryFile,
   `export * as positions from ${JSON.stringify(src)};\n` +
-    `export { state } from ${JSON.stringify(join(srcDir, 'state.ts'))};\n`,
+    `export { state } from ${JSON.stringify(join(srcDir, 'state/state.ts'))};\n`,
 );
 
 // The sealed module answers plaintext instead of ciphertext, so a frame can be
@@ -114,7 +114,16 @@ writeFileSync(file, out.outputFiles[0].text);
 
 const bundle = await import(pathToFileURL(file).href);
 const positions = bundle.positions;
-const { posAt, posForget, posOnMessage, posReset, posSend, posSeqCounts, remoteMoving, remotePoints } = positions;
+const {
+  posAt,
+  posForget,
+  posOnMessage,
+  posReset,
+  posSend,
+  posSeqCounts,
+  remoteMoving,
+  remotePoints,
+} = positions;
 // The page's own id: the leave path builds its outbound key from it, and the
 // module is loaded the way the page loads it, so the state is the one it reads.
 bundle.state.self = '111111111111';
@@ -382,7 +391,10 @@ test('the frame series is refused, not drawn, when it is not a legal one', () =>
   // would rewind an avatar on its second copy.
   answer = { k: 'pos', x: 500, y: 500, d: 3, a: 1, f: 0, n: seq - 1 };
   assert.equal(posOnMessage(peer(), { s: 'c2VhbGVk' }), null);
-  assert.deepEqual({ x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y }, { x: 100, y: Y });
+  assert.deepEqual(
+    { x: remotePoints().get(PEER).x, y: remotePoints().get(PEER).y },
+    { x: 100, y: Y },
+  );
 });
 
 // ------------------------------------------- the leave path, and a rejoin

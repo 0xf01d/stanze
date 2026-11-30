@@ -7,7 +7,7 @@
  * in the same breath, because a durable record of attendance has no shape that
  * is not one.
  *
- * So the panel in `client/src/host.ts` is a *projection* and never a record:
+ * So the panel in `client/src/room/host.ts` is a *projection* and never a record:
  * `visitorsHere()` walks the pairs the page already holds, `peer.waiting` is the
  * guest's own admission from the server's record (`gate.ts` `applySeat`), and
  * `paintVisitors()` rewrites the list from that on every paint. This file drives
@@ -261,7 +261,12 @@ globalThis.RTCPeerConnection = function () {
       return tr;
     },
     getSenders: () => [],
-    createDataChannel: () => ({ readyState: 'open', label: 'file', addEventListener: noop, close: noop }),
+    createDataChannel: () => ({
+      readyState: 'open',
+      label: 'file',
+      addEventListener: noop,
+      close: noop,
+    }),
     setConfiguration: noop,
     setLocalDescription: () => Promise.resolve(),
     setRemoteDescription: () => Promise.resolve(),
@@ -303,18 +308,25 @@ const bundle = path.join(dir, 'visitors.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as gate from ${JSON.stringify(srcFile('gate.ts'))};`,
-    `export * as host from ${JSON.stringify(srcFile('host.ts'))};`,
-    `export * as peers from ${JSON.stringify(srcFile('peers.ts'))};`,
-    `export * as signaling from ${JSON.stringify(srcFile('signaling.ts'))};`,
-    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
+    `export * as gate from ${JSON.stringify(srcFile('p2p/gate.ts'))};`,
+    `export * as host from ${JSON.stringify(srcFile('room/host.ts'))};`,
+    `export * as peers from ${JSON.stringify(srcFile('p2p/peers.ts'))};`,
+    `export * as signaling from ${JSON.stringify(srcFile('p2p/signaling.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );
 
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--platform=neutral', '--log-level=error', '--outfile=' + bundle],
+  [
+    entry,
+    '--bundle',
+    '--format=esm',
+    '--platform=neutral',
+    '--log-level=error',
+    '--outfile=' + bundle,
+  ],
   { stdio: 'inherit' },
 );
 
@@ -325,7 +337,9 @@ const state = client.state.state;
 // The tree before this change has no panel at all, which is how the file is
 // shown to fail on it: a missing export is a failed check, not a crash.
 if (typeof host.paintVisitors !== 'function' || typeof host.visitorsHere !== 'function') {
-  console.log('FAIL  client/src/host.ts exports no visitors panel (paintVisitors, visitorsHere)');
+  console.log(
+    'FAIL  client/src/room/host.ts exports no visitors panel (paintVisitors, visitorsHere)',
+  );
   console.log('1 check(s) failed');
   process.exit(1);
 }
@@ -542,7 +556,11 @@ const texts = () => rows().map((row) => row.text);
   check('a row is an id and a name, and carries no time', stamps.length === 0, rows());
 
   // Everything is held or gone: the list is this page, still inside.
-  check('a room with nobody left inside lists only this page', JSON.stringify(ids()) === JSON.stringify([SELF]), ids());
+  check(
+    'a room with nobody left inside lists only this page',
+    JSON.stringify(ids()) === JSON.stringify([SELF]),
+    ids(),
+  );
 }
 
 // ------------------------------------------------------------- 5. not a host
@@ -568,7 +586,11 @@ const texts = () => rows().map((row) => row.text);
   state.admins = new Set([SELF]);
   host.paintVisitors();
   check('the role shows the same list', element('visitors').hidden === false);
-  check('and the names are the room as it stands', ids().includes(ALPHA) && ids().includes(BETA), ids());
+  check(
+    'and the names are the room as it stands',
+    ids().includes(ALPHA) && ids().includes(BETA),
+    ids(),
+  );
 }
 
 // ------------------------------------------------------------- 6. a held page
@@ -586,7 +608,11 @@ const texts = () => rows().map((row) => row.text);
 
   check('a held page names nobody, not even itself', rows().length === 0, rows());
   check('and the box is hidden rather than drawn empty', element('visitors').hidden === true);
-  check('and it does not claim the room it can not see', host.visitorsHere().length === 0, host.visitorsHere());
+  check(
+    'and it does not claim the room it can not see',
+    host.visitorsHere().length === 0,
+    host.visitorsHere(),
+  );
 }
 
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');

@@ -55,7 +55,7 @@ if (!fs.existsSync(wasmPath)) {
 // read touches, and the client bundled from its own sources. It installs a stub
 // module, which the real one below replaces.
 const { check, client, pair, report, state, useState } = await import('./pair-harness.mjs');
-const { gate, positions, sealed } = client;
+const { positions, sealed } = client;
 
 // ---------------------------------------------------------------- the module
 //
@@ -137,7 +137,9 @@ function openAs(peer, blob, n) {
     counted.open(
       JSON.stringify({
         key: sealed.b64e(peer.keys.recvChat),
-        aad: sealed.b64e(sealed.fileAAD(peer.id, state.self, 'pos', n, state.idKey.pub, peer.pub.id)),
+        aad: sealed.b64e(
+          sealed.fileAAD(peer.id, state.self, 'pos', n, state.idKey.pub, peer.pub.id),
+        ),
         b: blob,
       }),
     ),
@@ -199,10 +201,14 @@ positions.posSend(room(), frame);
       }
     }
   }
-  check('a cached head is byte for byte the AAD it replaces', heads && !differ && same === 4 * GUESTS, {
-    same,
-    differ,
-  });
+  check(
+    'a cached head is byte for byte the AAD it replaces',
+    heads && !differ && same === 4 * GUESTS,
+    {
+      same,
+      differ,
+    },
+  );
 
   // ---- 2. every frame of the burst opens for the pair it was sealed to
   //
@@ -266,7 +272,12 @@ positions.posSend(room(), frame);
     const oldKey = p.keys.sendChat;
     const oldHead = sealed.fileHead(p, state.self, 'pos');
     const key = crypto.getRandomValues(new Uint8Array(32));
-    p.keys = { sendMedia: key.slice(), recvMedia: key.slice(), sendChat: key, recvChat: key.slice() };
+    p.keys = {
+      sendMedia: key.slice(),
+      recvMedia: key.slice(),
+      sendChat: key,
+      recvChat: key.slice(),
+    };
     p.pub = { id: 'rekeyed', m: 'peer-m', sid: 'sid-new' };
     const newHead = sealed.fileHead(p, state.self, 'pos');
     check(
@@ -291,11 +302,11 @@ positions.posSend(room(), frame);
 // ---- 4. a broadcast seals forty pairs in one crossing too
 {
   room();
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
+  sealed.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
   wire.length = 0;
   calls.seal = 0;
   calls.sealMany = 0;
-  gate.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
+  sealed.toSealed({ k: 'chat', n: 'alpha', x: 'ciao', ts: 1 });
   const crossings = calls.seal + calls.sealMany;
   check('a 40-pair broadcast writes one frame per pair', wire.length === GUESTS, {
     frames: wire.length,

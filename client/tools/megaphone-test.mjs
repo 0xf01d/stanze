@@ -50,7 +50,9 @@ import { check, report } from './pair-harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'megaphone-'));
@@ -60,12 +62,13 @@ const bundleOut = path.join(bundleDir, 'megaphone.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as volume from ${JSON.stringify(srcFile('state/volume.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+    `export * as vote from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -77,6 +80,10 @@ execFileSync(
 );
 
 const api = await import(bundleOut);
+// The modules are bundled without boot, so the page's one wiring call is made
+// here: the slot `remoteGain` asks for the earshot rule is filled by the same
+// function the page fills it with.
+api.vote.wirePage();
 const { presence, volume, proximity, zones } = api;
 // The rule itself, exported by the entry as its own namespace so the bound and the
 // predicate can be asked directly and not inferred from a fixture.
@@ -120,24 +127,38 @@ const NEAR = { x: 40, y: 90 };
   check('the loader keeps a speaker zone', !!speaker && speaker.kind === 'speaker', {
     kind: speaker && speaker.kind,
   });
-  check('SPEAKER_KIND is in the table of kinds a map may name', zones.ZONE_KINDS.includes('speaker'), {
-    kinds: zones.ZONE_KINDS,
-  });
-  check('the predicate answers only for the speaker kind', [
-    zones.speakerZone({ kind: 'speaker' }) === true,
-    zones.speakerZone({ kind: 'meeting' }) === false,
-    zones.speakerZone({ kind: 'megaphone' }) === false,
-    zones.speakerZone({ kind: '' }) === false,
-  ].every(Boolean));
+  check(
+    'SPEAKER_KIND is in the table of kinds a map may name',
+    zones.ZONE_KINDS.includes('speaker'),
+    {
+      kinds: zones.ZONE_KINDS,
+    },
+  );
+  check(
+    'the predicate answers only for the speaker kind',
+    [
+      zones.speakerZone({ kind: 'speaker' }) === true,
+      zones.speakerZone({ kind: 'meeting' }) === false,
+      zones.speakerZone({ kind: 'megaphone' }) === false,
+      zones.speakerZone({ kind: '' }) === false,
+    ].every(Boolean),
+  );
 
   // A page cannot name the right: an unknown word, including WA's own
   // vocabulary and the word this file's own comments use, is dropped to a plain
   // area at load and never reaches the rule as a kind.
   for (const word of ['megaphone', 'podium', 'onAir', 'SPEAKER']) {
-    const zone = zones.zoneFromObject({ id: 'z-' + word.toLowerCase(), kind: word, x: 0, y: 0, w: 8, h: 8 }, 1);
-    check('a zone kind ' + JSON.stringify(word) + ' loads as a plain area', !!zone && zone.kind === '', {
-      kind: zone && zone.kind,
-    });
+    const zone = zones.zoneFromObject(
+      { id: 'z-' + word.toLowerCase(), kind: word, x: 0, y: 0, w: 8, h: 8 },
+      1,
+    );
+    check(
+      'a zone kind ' + JSON.stringify(word) + ' loads as a plain area',
+      !!zone && zone.kind === '',
+      {
+        kind: zone && zone.kind,
+      },
+    );
   }
 }
 
@@ -183,7 +204,13 @@ function peerFor(id, vol) {
     id,
     vol,
     gain: { gain: { value: -1 }, connect() {}, disconnect() {} },
-    audioEl: { volume: -1, autoplay: false, muted: false, play: () => Promise.resolve(), pause() {} },
+    audioEl: {
+      volume: -1,
+      autoplay: false,
+      muted: false,
+      play: () => Promise.resolve(),
+      pause() {},
+    },
   };
   state.peers.set(id, peer);
   return peer;
@@ -210,11 +237,18 @@ state.deaf = false;
     heard: heard.ids,
     why: heard.reason(SPEAKER),
   });
-  check('the word the line reports is the megaphone, not a distance', heard.reason(SPEAKER) === 'speaker', {
-    why: heard.reason(SPEAKER),
-  });
+  check(
+    'the word the line reports is the megaphone, not a distance',
+    heard.reason(SPEAKER) === 'speaker',
+    {
+      why: heard.reason(SPEAKER),
+    },
+  );
   applyRoute(peers, heard.ids);
-  check('the pair is routed by the presence module, so every site follows it', presence.isRouted(SPEAKER));
+  check(
+    'the pair is routed by the presence module, so every site follows it',
+    presence.isRouted(SPEAKER),
+  );
 
   // The same place, the same distance, no podium: not routed. This is the
   // control that proves the reach above is the zone and not a broken fixture.
@@ -258,10 +292,14 @@ state.deaf = false;
   // The other end of the same pair: the page that claims the stage does not reach
   // the far corner either, so the claim buys no voice across the room.
   const fromStage = judgeAll(SPEAKER, farPair);
-  check('a stage does not reach the far corner in either direction', !fromStage.ids.includes(MINE), {
-    heard: fromStage.ids,
-    why: fromStage.reason(MINE),
-  });
+  check(
+    'a stage does not reach the far corner in either direction',
+    !fromStage.ids.includes(MINE),
+    {
+      heard: fromStage.ids,
+      why: fromStage.reason(MINE),
+    },
+  );
   // The bound itself, asked of the two places, so the number is pinned and not
   // inferred from a fixture: one pixel past it is out, one pixel inside it is in.
   const at = (x) => ({ at: { x, y: 0 }, zones: [], full: '' });
@@ -271,7 +309,10 @@ state.deaf = false;
     Number.isSafeInteger(edge) && edge > proximity.BUBBLE,
     { reach: edge, bubble: proximity.BUBBLE },
   );
-  check('a pair at the bound is on the stage pair', megaphone.inStageEarshot(at(0), at(edge)) === true);
+  check(
+    'a pair at the bound is on the stage pair',
+    megaphone.inStageEarshot(at(0), at(edge)) === true,
+  );
   check('a pair one pixel past it is not', megaphone.inStageEarshot(at(0), at(edge + 1)) === false);
 }
 
@@ -297,9 +338,13 @@ state.deaf = false;
     [NEIGHBOUR, guestAt(FAR, [plain])],
   ]);
   const room = judgeAll(MINE, twoOff);
-  check('the podium is routed and the far guest beside it is not', room.ids.includes(SPEAKER) && !room.ids.includes(NEIGHBOUR), {
-    heard: room.ids,
-  });
+  check(
+    'the podium is routed and the far guest beside it is not',
+    room.ids.includes(SPEAKER) && !room.ids.includes(NEIGHBOUR),
+    {
+      heard: room.ids,
+    },
+  );
 
   // Two guests beside each other with a talk going on across the room: still the
   // bubble, so a talk does not turn every pair into a subscription.
@@ -308,10 +353,14 @@ state.deaf = false;
     [NEIGHBOUR, guestAt({ x: NEAR.x + 20, y: NEAR.y }, [plain])],
   ]);
   const close = judgeAll(MINE, nearPair);
-  check('two guests off the podium are still judged by their own distance', close.ids.includes(NEIGHBOUR), {
-    heard: close.ids,
-    why: close.reason(NEIGHBOUR),
-  });
+  check(
+    'two guests off the podium are still judged by their own distance',
+    close.ids.includes(NEIGHBOUR),
+    {
+      heard: close.ids,
+      why: close.reason(NEIGHBOUR),
+    },
+  );
 }
 
 // --------------------------------------------------------- walking off it
@@ -337,10 +386,14 @@ state.deaf = false;
   ]);
   const off = judgeAll(MINE, after);
   applyRoute([them], off.ids);
-  check('a speaker that leaves the zone is out on the next judgement', presence.isRouted(SPEAKER) === false, {
-    heard: off.ids,
-    why: off.reason(SPEAKER),
-  });
+  check(
+    'a speaker that leaves the zone is out on the next judgement',
+    presence.isRouted(SPEAKER) === false,
+    {
+      heard: off.ids,
+      why: off.reason(SPEAKER),
+    },
+  );
   check('and the presence module holds no stream for it', presence.isRouted(SPEAKER) === false);
 }
 
@@ -362,17 +415,24 @@ state.deaf = false;
     why: quiet.reason(SPEAKER),
   });
   applyRoute([them], quiet.ids);
-  check('and the pair is not routed, so no stream is subscribed', presence.isRouted(SPEAKER) === false);
+  check(
+    'and the pair is not routed, so no stream is subscribed',
+    presence.isRouted(SPEAKER) === false,
+  );
 
   const speakerQuiet = new Map([
     [MINE, guestAt(FAR, [plain])],
     [SPEAKER, guestAt(PODIUM, [podium, silent])],
   ]);
   const shouted = judgeAll(MINE, speakerQuiet);
-  check('a guest in a silent zone is no megaphone, speaker rectangle or not', !shouted.ids.includes(SPEAKER), {
-    heard: shouted.ids,
-    why: shouted.reason(SPEAKER),
-  });
+  check(
+    'a guest in a silent zone is no megaphone, speaker rectangle or not',
+    !shouted.ids.includes(SPEAKER),
+    {
+      heard: shouted.ids,
+      why: shouted.reason(SPEAKER),
+    },
+  );
 
   // Both guests in silence, one of them on a podium: still nothing, and the
   // reason is silence rather than a distance.
@@ -395,10 +455,14 @@ state.deaf = false;
     [SPEAKER, guestAt(PODIUM, [podium], 'podium')],
   ]);
   const capped = judgeAll(MINE, full);
-  check('a speaker over the capacity of its stage is not a megaphone', !capped.ids.includes(SPEAKER), {
-    heard: capped.ids,
-    why: capped.reason(SPEAKER),
-  });
+  check(
+    'a speaker over the capacity of its stage is not a megaphone',
+    !capped.ids.includes(SPEAKER),
+    {
+      heard: capped.ids,
+      why: capped.reason(SPEAKER),
+    },
+  );
 }
 
 // ------------------------------- no speaker zone on the map is today's routing
@@ -408,9 +472,19 @@ state.deaf = false;
 // for, and that the old answers are unchanged.
 {
   const cases = [
-    ['two guests in one meeting room, far apart', [FAR, { x: 1400, y: 900 }], [meeting, meeting], true],
+    [
+      'two guests in one meeting room, far apart',
+      [FAR, { x: 1400, y: 900 }],
+      [meeting, meeting],
+      true,
+    ],
     ['two guests in a silent zone', [NEAR, { x: NEAR.x + 10, y: NEAR.y }], [silent, silent], false],
-    ['two guests inside a shared bubble', [NEAR, { x: NEAR.x + 20, y: NEAR.y }], [plain, plain], true],
+    [
+      'two guests inside a shared bubble',
+      [NEAR, { x: NEAR.x + 20, y: NEAR.y }],
+      [plain, plain],
+      true,
+    ],
     ['two guests across the map on open ground', [FAR, PODIUM], [plain, plain], false],
   ];
   for (const [what, places, kindsOf, want] of cases) {
@@ -442,13 +516,21 @@ state.deaf = false;
   check('a megaphone pair is routed', presence.isRouted(SPEAKER));
 
   const want = volume.volGain(40);
-  check('the routed megaphone carries the listener slider', Math.abs(volume.remoteGain(them) - want) < 1e-9, {
-    gain: volume.remoteGain(them),
-    want,
-  });
-  check('and not a number of its own such as unity', Math.abs(want - 1) > 1e-6 && Math.abs(volume.remoteGain(them) - 1) > 1e-6, {
-    gain: volume.remoteGain(them),
-  });
+  check(
+    'the routed megaphone carries the listener slider',
+    Math.abs(volume.remoteGain(them) - want) < 1e-9,
+    {
+      gain: volume.remoteGain(them),
+      want,
+    },
+  );
+  check(
+    'and not a number of its own such as unity',
+    Math.abs(want - 1) > 1e-6 && Math.abs(volume.remoteGain(them) - 1) > 1e-6,
+    {
+      gain: volume.remoteGain(them),
+    },
+  );
   check('the outputs were written by the same rule', Math.abs(them.gain.gain.value - want) < 1e-9, {
     node: them.gain.gain.value,
     want,
@@ -468,9 +550,13 @@ state.deaf = false;
     gain: volume.remoteGain(them),
   });
   state.deaf = false;
-  check('and the same pair is back at its slider without being re-routed', Math.abs(volume.remoteGain(them) - volume.volGain(100)) < 1e-9, {
-    gain: volume.remoteGain(them),
-  });
+  check(
+    'and the same pair is back at its slider without being re-routed',
+    Math.abs(volume.remoteGain(them) - volume.volGain(100)) < 1e-9,
+    {
+      gain: volume.remoteGain(them),
+    },
+  );
 }
 
 // --------------------------------------------------- nothing here reads a frame
@@ -478,37 +564,67 @@ state.deaf = false;
 // carries state, and the whole of the rule is one function called from one site.
 // A copy of the rule in a second file is what this check exists for.
 {
-  const ruleText = fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8');
+  const ruleText = fs.readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8');
   const imports = [...ruleText.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-  check('the rule imports the zone kind and nothing that carries a frame', imports.length === 1 && imports[0] === './zones.js', {
-    imports,
-  });
+  check(
+    'the rule imports the zone kind and nothing that carries a frame',
+    imports.length === 1 && imports[0] === './zones.js',
+    {
+      imports,
+    },
+  );
 
   // The rule is imported by one file and called there once: a second file that
   // imports it is a second opinion about who hears whom, which is what every
   // earshot bug in this tree has looked like.
+  // The tree is grouped into directories, so this walks it and asks about the
+  // specifier by its tail: that the rule is imported from megaphone.ts is the
+  // assertion, not which relative path reaches it.
+  const all = (() => {
+    const walk = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const at = path.join(dir, e.name);
+        if (e.isDirectory()) return walk(at);
+        return e.name.endsWith('.ts') ? [at] : [];
+      });
+    return walk(srcDir);
+  })();
   const importers = [];
-  for (const file of fs.readdirSync(srcDir).filter((name) => name.endsWith('.ts'))) {
-    const text = fs.readFileSync(path.join(srcDir, file), 'utf8');
-    if (/import\s*\{[^}]*\bhearsSpeaker\b[^}]*\}\s*from\s*'\.\/megaphone\.js'/.test(text)) importers.push(file);
+  for (const file of all) {
+    const text = fs.readFileSync(file, 'utf8');
+    if (
+      /import\s*\{[^}]*\bhearsSpeaker\b[^}]*\}\s*from\s*'(?:\.\.?\/)*(?:worky\/)?megaphone\.js'/.test(
+        text,
+      )
+    )
+      importers.push(path.relative(srcDir, file).split(path.sep).join('/'));
   }
-  check('the megaphone rule is imported by `judge` and by nobody else', importers.length === 1 && importers[0] === 'proximity.ts', {
-    importers,
-  });
-  const judgeText = fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8');
+  check(
+    'the megaphone rule is imported by `judge` and by nobody else',
+    importers.length === 1 && importers[0] === 'worky/proximity.ts',
+    {
+      importers,
+    },
+  );
+  const judgeText = fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8');
   check(
     'and it is asked once there, at the top of `judge`',
     (judgeText.match(/\bif \(hearsSpeaker\(mine, them\)\)/g) || []).length === 1,
   );
   check(
     'the rule itself is defined once, in megaphone.ts',
-    (fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8').match(/export function hearsSpeaker\s*\(/g) || []).length === 1,
+    (
+      fs
+        .readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8')
+        .match(/export function hearsSpeaker\s*\(/g) || []
+    ).length === 1,
   );
 
-  const presenceText = fs.readFileSync(path.join(srcDir, 'presence.ts'), 'utf8');
+  const presenceText = fs.readFileSync(path.join(srcDir, 'room/presence.ts'), 'utf8');
   check(
     'the routing answer is still the one `isRouted`, which the gain rule reads',
-    /export function isRouted/.test(presenceText) && /isRouted\(peer\.id\)/.test(fs.readFileSync(path.join(srcDir, 'volume.ts'), 'utf8')),
+    /export function isRouted/.test(presenceText) &&
+      /isRouted\(peer\.id\)/.test(fs.readFileSync(path.join(srcDir, 'state/volume.ts'), 'utf8')),
   );
 }
 

@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(here, '..', 'src', 'banlist.ts'), 'utf8');
+const src = readFileSync(join(here, '..', 'src', 'p2p/banlist.ts'), 'utf8');
 const { transform } = await import('esbuild');
 const js = await transform(src, { loader: 'ts', format: 'esm', target: 'es2022' });
 // A data URL keeps the module out of the tree and out of the bundle.

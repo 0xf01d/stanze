@@ -5,7 +5,7 @@
  *
  *   - `javascript:` and `data:` are refused, twice: once inside the frame
  *     (static/script-host.js, its own copy of the rule) and once in the page
- *     (client/src/navapi.ts, the end that opens a window);
+ *     (client/src/worky/navapi.ts, the end that opens a window);
  *   - an `https:` URL passes and reaches `window.open` as exactly
  *     `(url, '_blank', 'noopener,noreferrer')`, and only on the click the guest
  *     makes — an arm with no click opens nothing at all;
@@ -14,10 +14,10 @@
  *   - a hold on the walk keys restores itself at its cap on the page's own
  *     clock, refused to extend a live one, and refuses past its total.
  *
- * The page's two ends are `client/src/scripthost.ts` and `client/src/navapi.ts`
+ * The page's two ends are `client/src/worky/scripthost.ts` and `client/src/worky/navapi.ts`
  * bundled by esbuild, the frame is the shipped `static/script-host.js` loaded as
  * a module with a loopback for `postMessage`, and the keys are the real
- * `WorldView` of `client/src/world.ts` with a fake canvas. That is the same four
+ * `WorldView` of `client/src/room/world.ts` with a fake canvas. That is the same four
  * files a browser runs.
  *
  *   node client/tools/nav-api-test.mjs
@@ -47,9 +47,13 @@ function check(name, ok, detail) {
 const bundleIn = (entry, name) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'navapi-'));
   const out = path.join(dir, name);
-  execFileSync(ESBUILD, [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out], {
-    stdio: 'inherit',
-  });
+  execFileSync(
+    ESBUILD,
+    [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + out],
+    {
+      stdio: 'inherit',
+    },
+  );
   return { dir, out };
 };
 
@@ -133,13 +137,13 @@ globalThis.document = {
   },
 };
 
-const hostBundle = bundleIn(path.join(clientDir, 'src/scripthost.ts'), 'host.mjs');
+const hostBundle = bundleIn(path.join(clientDir, 'src/worky/scripthost.ts'), 'host.mjs');
 const { startScript } = await import(pathToFileURL(hostBundle.out).href);
 
 // --------------------------------------------------------------- the page's end
-const navBundle = bundleIn(path.join(clientDir, 'src/navapi.ts'), 'navapi.mjs');
+const navBundle = bundleIn(path.join(clientDir, 'src/worky/navapi.ts'), 'navapi.mjs');
 const nav = await import(pathToFileURL(navBundle.out).href);
-const boundsBundle = bundleIn(path.join(clientDir, 'src/bounds.ts'), 'bounds.mjs');
+const boundsBundle = bundleIn(path.join(clientDir, 'src/state/bounds.ts'), 'bounds.mjs');
 const bounds = await import(pathToFileURL(boundsBundle.out).href);
 
 // ------------------------------------------------------------------ the keys
@@ -199,7 +203,7 @@ const fakeCanvas = () => ({
   removeEventListener: noop,
 });
 
-const worldBundle = bundleIn(path.join(clientDir, 'src/world.ts'), 'world.mjs');
+const worldBundle = bundleIn(path.join(clientDir, 'src/room/world.ts'), 'world.mjs');
 const { WorldView, Walker } = await import(pathToFileURL(worldBundle.out).href);
 
 // A map big enough to walk on, with no collision: the walk is not what this test
@@ -302,7 +306,11 @@ const refused = [
 for (const url of refused) {
   const before = host.offers().length;
   WA.nav.openTab(url);
-  check('openTab refuses ' + JSON.stringify(url.slice(0, 40)), host.offers().length === before, host.offers());
+  check(
+    'openTab refuses ' + JSON.stringify(url.slice(0, 40)),
+    host.offers().length === before,
+    host.offers(),
+  );
 }
 check('nothing was armed by any refusal', nav.armedNow() === null, nav.armedNow());
 check('and nothing was opened', pageWindow.opened.length === 0, pageWindow.opened);
@@ -317,8 +325,16 @@ const sentAt = frameSaid.length;
 WA.nav.openTab('https://www.example.org/a/page?q=1');
 const said = frameSaid.slice(sentAt).filter((one) => one.k === 'tab');
 check('an https link reaches the page as one `tab`', said.length === 1, said);
-check('and its url is the canonical form', said.length === 1 && said[0].url === 'https://www.example.org/a/page?q=1', said);
-check('the page has it armed', nav.armedNow() !== null && nav.armedNow().host === 'www.example.org', nav.armedNow());
+check(
+  'and its url is the canonical form',
+  said.length === 1 && said[0].url === 'https://www.example.org/a/page?q=1',
+  said,
+);
+check(
+  'the page has it armed',
+  nav.armedNow() !== null && nav.armedNow().host === 'www.example.org',
+  nav.armedNow(),
+);
 check('arming a link opens no window', pageWindow.opened.length === 0, pageWindow.opened);
 
 // -------------------------------------------------- the click the guest makes
@@ -332,8 +348,17 @@ check(
   pageWindow.opened.length === 1 && pageWindow.opened[0].features === 'noopener,noreferrer',
   pageWindow.opened,
 );
-check('and the exact target', pageWindow.opened.length === 1 && pageWindow.opened[0].target === '_blank', pageWindow.opened);
-check('to the url the page checked', pageWindow.opened.length === 1 && pageWindow.opened[0].url === 'https://www.example.org/a/page?q=1', pageWindow.opened);
+check(
+  'and the exact target',
+  pageWindow.opened.length === 1 && pageWindow.opened[0].target === '_blank',
+  pageWindow.opened,
+);
+check(
+  'to the url the page checked',
+  pageWindow.opened.length === 1 &&
+    pageWindow.opened[0].url === 'https://www.example.org/a/page?q=1',
+  pageWindow.opened,
+);
 check('the offer is spent', nav.armedNow() === null);
 check('a second click opens nothing', nav.openArmed() === false);
 
@@ -356,7 +381,11 @@ const offersBefore = host.offers().length;
 for (const kind of ['javascript:alert(1)', 'data:text/html,x', 'blob:http://x/y']) {
   speakTo(pageListeners, frameWindow, { k: 'tab', url: kind });
 }
-check('a bad scheme is dropped by the host as well', host.offers().length === offersBefore, host.offers());
+check(
+  'a bad scheme is dropped by the host as well',
+  host.offers().length === offersBefore,
+  host.offers(),
+);
 
 // ------------------------------------------------------------- goToRoom
 // A room id is an id, and nothing is repaired into one: a path, a link, a WA
@@ -385,14 +414,22 @@ clock += 5000;
 nav.navReset();
 WA.nav.goToRoom('conference');
 check('a good room id reaches the door', doors.length === 1 && doors[0] === 'conference', doors);
-check('and it is recorded as the id it was', host.rooms().length === 1 && host.rooms()[0].id === 'conference', host.rooms());
+check(
+  'and it is recorded as the id it was',
+  host.rooms().length === 1 && host.rooms()[0].id === 'conference',
+  host.rooms(),
+);
 
 // The rate is one a second: the move leaves the map and closes the frame that
 // asked, so a second id in the same second is a bug and not a guest's choice.
 const afterOne = doors.length;
 nav.goToRoom((id) => doors.push(id), 'second-room', clock + 100);
 check('a second room move in the same second is refused', doors.length === afterOne, doors);
-check('and it is granted after the window turns', nav.goToRoom((id) => doors.push(id), 'third-room', clock + 2100) === true, doors);
+check(
+  'and it is granted after the window turns',
+  nav.goToRoom((id) => doors.push(id), 'third-room', clock + 2100) === true,
+  doors,
+);
 
 // A `room` message with an id the host should have refused never reaches the page.
 const roomsBefore = host.rooms().length;
@@ -423,7 +460,11 @@ check('a key during the hold does not walk', !view.keys.has('ArrowLeft'), [...vi
 // A second hold inside a live one is refused, not extended: this is what makes
 // `restore` mean restore and a loop unable to own the guest.
 check('a hold inside a live hold is refused', nav.holdControls(view, 30_000, clock + 1000) === 0);
-check('and the live deadline is untouched', view.holdLeft(clock + 1000) <= 5000, view.holdLeft(clock + 1000));
+check(
+  'and the live deadline is untouched',
+  view.holdLeft(clock + 1000) <= 5000,
+  view.holdLeft(clock + 1000),
+);
 
 // The deadline: the view's own frame ends it. There is no script call here — the
 // hold expires because the page drew a frame, which is the self-restoring half.
@@ -443,7 +484,11 @@ view.keys.clear();
 clock += 100_000;
 const huge = nav.holdControls(view, 1e9, clock);
 check('a huge hold is clamped to the ceiling', huge === bounds.CONTROLS_HOLD_MS_MAX, huge);
-check('the clock agrees', view.holdLeft(clock) === bounds.CONTROLS_HOLD_MS_MAX, view.holdLeft(clock));
+check(
+  'the clock agrees',
+  view.holdLeft(clock) === bounds.CONTROLS_HOLD_MS_MAX,
+  view.holdLeft(clock),
+);
 nav.releaseControls(view, clock + 1);
 clock += 100_000;
 const plain = nav.holdControls(view, undefined, clock);
@@ -520,7 +565,15 @@ speakTo(pageListeners, frameWindow, { k: 'tab', url: 'https://example.org/' });
 check('a tab from a closed frame is dropped', host.offers().length === 0);
 
 // A page with no view at all answers 0 and holds nothing: there are no keys.
-check('a hold with no view grants nothing', nav.navSink((id) => doors.push(id), () => null).hold(5000) === 0);
+check(
+  'a hold with no view grants nothing',
+  nav
+    .navSink(
+      (id) => doors.push(id),
+      () => null,
+    )
+    .hold(5000) === 0,
+);
 
 for (const one of [hostBundle, navBundle, boundsBundle, worldBundle]) {
   fs.rmSync(one.dir, { recursive: true, force: true });

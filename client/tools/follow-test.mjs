@@ -74,7 +74,7 @@ const build = (entry, name) => {
   execFileSync(
     path.join(clientDir, 'node_modules/.bin/esbuild'),
     [
-      path.join(clientDir, entry),
+      path.join(clientDir, 'src', entry),
       '--bundle',
       '--format=esm',
       '--log-level=error',
@@ -85,8 +85,8 @@ const build = (entry, name) => {
   return import('file://' + out);
 };
 
-const followMod = await build('src/follow.ts', 'follow.mjs');
-const worldMod = await build('src/world.ts', 'world.mjs');
+const followMod = await build('room/follow.ts', 'follow.mjs');
+const worldMod = await build('room/world.ts', 'world.mjs');
 const { Follow, FOLLOW_GAP_PX, FOLLOW_MAX_PX, FOLLOW_REPLAN_MS, FOLLOW_SLACK_PX, stopShort } =
   followMod;
 const { Walker, buildNav } = worldMod;

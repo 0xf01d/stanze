@@ -1,0 +1,144 @@
+{
+  "dead": [
+    {
+      "id": "backdrop.segClose",
+      "line": 366,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "banlist.banHeld",
+      "line": 66,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "bounds.PLAYER_HANDLERS",
+      "line": 114,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "claimchain.claimHeld",
+      "line": 323,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "devices.micPlaceBlocked",
+      "line": 918,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "files.fileInRefusedCount",
+      "line": 478,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "files.fileRuleRefusedCount",
+      "line": 492,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "floor.createFloor",
+      "line": 206,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "hooks.wired",
+      "line": 114,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "look.meshNoteForTest",
+      "line": 193,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "look.meshOpenForTest",
+      "line": 189,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "map.partStemOf",
+      "line": 787,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "mapstate.pvKeys",
+      "line": 289,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "mapstate.pvRead",
+      "line": 110,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "mapstate.stKeys",
+      "line": 284,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "mapstate.stRead",
+      "line": 103,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "metrics.Counter",
+      "line": 15,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "path.TILE_COLLIDER",
+      "line": 22,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "path.TILE_START",
+      "line": 24,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "positions.posSeqCounts",
+      "line": 269,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "presence.isPodium",
+      "line": 164,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "roommode.ROOM_MODES",
+      "line": 25,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "sealed.sealedCacheBuilds",
+      "line": 320,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "sidepanel.pageUrlOf",
+      "line": 165,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "uiapi.uiBoxes",
+      "line": 125,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "uiapi.uiCloseAll",
+      "line": 268,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "uiapi.uiRows",
+      "line": 135,
+      "reason": "nothing calls it"
+    },
+    {
+      "id": "zones.speakerZone",
+      "line": 44,
+      "reason": "nothing calls it"
+    }
+  ]
+}

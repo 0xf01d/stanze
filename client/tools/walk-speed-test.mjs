@@ -30,7 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const entry = path.join(clientDir, 'src/world.ts');
+const entry = path.join(clientDir, 'src/room/world.ts');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walkspeed-'));
 const bundle = path.join(dir, 'world.mjs');
 

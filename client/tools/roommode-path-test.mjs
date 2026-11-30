@@ -359,9 +359,9 @@ const bundle = path.join(out, 'roommode-path.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as menu from ${JSON.stringify(srcFile('menu.ts'))};`,
-    `export * as roommode from ${JSON.stringify(srcFile('roommode.ts'))};`,
-    `export * as roomworld from ${JSON.stringify(srcFile('roomworld.ts'))};`,
+    `export * as menu from ${JSON.stringify(srcFile('ui/menu.ts'))};`,
+    `export * as roommode from ${JSON.stringify(srcFile('room/roommode.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -399,9 +399,13 @@ const { menu, roommode } = first;
 let lobby = null;
 async function lobbyPaint(href) {
   if (!lobby) {
-    const lobbyEntry = path.join(out, 'lobby.ts');
+    const lobbyEntry = path.join(out, 'lobby-entry.ts');
     const lobbyBundle = path.join(out, 'lobby.mjs');
-    fs.writeFileSync(lobbyEntry, `export * as boot from ${JSON.stringify(srcFile('boot.ts'))};`, 'utf8');
+    fs.writeFileSync(
+      lobbyEntry,
+      `export * as boot from ${JSON.stringify(srcFile('base/boot.ts'))};`,
+      'utf8',
+    );
     buildSync({
       entryPoints: [lobbyEntry],
       bundle: true,
@@ -426,21 +430,36 @@ async function lobbyPaint(href) {
 
 const pick = nodeFor('room-mode');
 const hint = nodeFor('room-mode-hint');
-hint.textContent = 'a new room\'s kind, fixed for as long as it lives';
+hint.textContent = "a new room's kind, fixed for as long as it lives";
 
-assert.equal(await lobbyPaint('http://stanze.test/#call/abc'), 'call', 'a call link reports its kind');
+assert.equal(
+  await lobbyPaint('http://stanze.test/#call/abc'),
+  'call',
+  'a call link reports its kind',
+);
 assert.equal(pick.disabled, true, 'the pick is inert under a link that fixes the kind');
-assert.equal(pick.value, 'call', 'the pick shows the link\'s word');
-assert.ok(/call room/.test(hint.textContent), `the hint says the link decided, read ${hint.textContent}`);
+assert.equal(pick.value, 'call', "the pick shows the link's word");
+assert.ok(
+  /call room/.test(hint.textContent),
+  `the hint says the link decided, read ${hint.textContent}`,
+);
 
-assert.equal(await lobbyPaint('http://stanze.test/#world/abc'), 'world', 'a world link reports its kind');
+assert.equal(
+  await lobbyPaint('http://stanze.test/#world/abc'),
+  'world',
+  'a world link reports its kind',
+);
 assert.equal(pick.disabled, true, 'a world link is as fixed as a call link');
 assert.equal(pick.value, 'world');
 
 // No segment: today's behaviour, an offered pick and the markup's own words.
 assert.equal(await lobbyPaint('http://stanze.test/'), '', 'a bare page fixes no kind');
 assert.equal(pick.disabled, false, 'the pick is offered again');
-assert.equal(hint.textContent, 'a new room\'s kind, fixed for as long as it lives', 'the hint is the markup\'s');
+assert.equal(
+  hint.textContent,
+  "a new room's kind, fixed for as long as it lives",
+  "the hint is the markup's",
+);
 
 // And the lock does not outlive the link: a leave clears the fragment, and the
 // next paint reads a page that names no kind.
@@ -489,10 +508,7 @@ process.on('exit', () => {
   // A map path is not a room, and the segment must run to the end of the path:
   // `/world/maps/office.tmj` is the map the loader fetches, and a link that named
   // it a room would fill the field with garbage.
-  for (const url of [
-    'http://stanze.test/world/maps/office.tmj',
-    'http://stanze.test/call/a/b',
-  ]) {
+  for (const url of ['http://stanze.test/world/maps/office.tmj', 'http://stanze.test/call/a/b']) {
     const at = link(url);
     assert.equal(at.room, '', `${url} names no room`);
   }
@@ -502,7 +518,10 @@ process.on('exit', () => {
   // A room id is the alphabet the server accepts and nothing else.
   assert.equal(menu.roomFromLink('http://stanze.test/#call/UP%20PER').room, '');
   assert.equal(menu.roomFromLink('http://stanze.test/#call/' + 'a'.repeat(65)).room, '');
-  assert.equal(menu.roomFromLink('http://stanze.test/#call/' + 'a'.repeat(64)).room, 'a'.repeat(64));
+  assert.equal(
+    menu.roomFromLink('http://stanze.test/#call/' + 'a'.repeat(64)).room,
+    'a'.repeat(64),
+  );
 }
 
 // ---------------------------------------------------------------- the link
@@ -624,8 +643,16 @@ async function mount(mode) {
   // view in front is the grid, which is the loader's fallback and option 2 of the
   // decision kept as a safety net.
   assert.equal(page.roomworld.worldHook().mode(), 'world', 'the room is still a world');
-  assert.equal(page.roomworld.isWorld(), true, 'the kind is the room\'s and a miss does not rewrite it');
-  assert.equal(nodeFor('world-view').hidden, true, 'the map view is put away, so the grid has the frame');
+  assert.equal(
+    page.roomworld.isWorld(),
+    true,
+    "the kind is the room's and a miss does not rewrite it",
+  );
+  assert.equal(
+    nodeFor('world-view').hidden,
+    true,
+    'the map view is put away, so the grid has the frame',
+  );
   const note = nodeFor('world-note');
   assert.ok(
     /no world for this room/.test(String(note.textContent)),
@@ -643,10 +670,17 @@ async function mount(mode) {
   // `roomLink` is what it writes; a call target therefore writes `call/<room>`.
   roommode.adoptRoomMode('world');
   assert.equal(menu.roomLink('target'), '#r=target');
-  assert.equal(menu.roomLink('target').replace(/^#/, ''), 'r=target', 'a world door keeps the old fragment');
-  const src = fs.readFileSync(srcFile('roomworld.ts'), 'utf8');
+  assert.equal(
+    menu.roomLink('target').replace(/^#/, ''),
+    'r=target',
+    'a world door keeps the old fragment',
+  );
+  const src = fs.readFileSync(srcFile('room/roomworld.ts'), 'utf8');
   assert.ok(/location\.hash = roomLink\(/.test(src), 'the door builds its link with roomLink');
-  assert.ok(!/location\.hash = 'r=' \+ encodeURIComponent/.test(src), 'the door no longer hand-builds a world link');
+  assert.ok(
+    !/location\.hash = 'r=' \+ encodeURIComponent/.test(src),
+    'the door no longer hand-builds a world link',
+  );
 }
 
 // ---------------------------------------------------------------- the sources
@@ -654,7 +688,7 @@ async function mount(mode) {
 // The rules the code has to keep, read off the files, because a comment is not a
 // check and this is the tree where a stale comment survived a fix once already.
 {
-  const boot = fs.readFileSync(srcFile('boot.ts'), 'utf8');
+  const boot = fs.readFileSync(srcFile('base/boot.ts'), 'utf8');
   // The kind is taken from the link and pinned in the lobby, and the pick is not
   // a fallback for it: a link that names a kind wins over whatever was showing.
   assert.ok(/roomFromLink\(\)/.test(boot), 'boot.ts reads the kind off the link');
@@ -665,7 +699,7 @@ async function mount(mode) {
 
   // The segment is read in one place and built in one place: a second parser is a
   // second spelling of the truth, and the two would drift.
-  for (const name of ['boot.ts', 'roomworld.ts', 'room.ts', 'signaling.ts']) {
+  for (const name of ['base/boot.ts', 'room/roomworld.ts', 'room/room.ts', 'p2p/signaling.ts']) {
     const src = fs.readFileSync(srcFile(name), 'utf8');
     assert.ok(
       !/\(world\|call\)\\\//.test(src),
@@ -675,7 +709,7 @@ async function mount(mode) {
 
   // Nothing here stores a kind. The mode is the room's and the link's: a stored
   // one is the per-visitor switch #52 removed.
-  for (const name of ['menu.ts', 'boot.ts', 'roomworld.ts', 'roommode.ts']) {
+  for (const name of ['ui/menu.ts', 'base/boot.ts', 'room/roomworld.ts', 'room/roommode.ts']) {
     const src = fs.readFileSync(srcFile(name), 'utf8');
     assert.ok(!/load\('world'\)/.test(src), `${name} reads no stored world pref`);
     assert.ok(!/store\('world'/.test(src), `${name} writes no stored world pref`);

@@ -140,9 +140,13 @@ const sent = (peer, kind) => {
   // setRouted is what the presence tick calls when the pair leaves the bubble.
   routed(OTHER, false);
   client.presence.setRouted(OTHER, false);
-  check('leaving earshot takes the processed picture off the sender', sent(peer, 'video') === null, {
-    sent: sent(peer, 'video') && sent(peer, 'video').kind,
-  });
+  check(
+    'leaving earshot takes the processed picture off the sender',
+    sent(peer, 'video') === null,
+    {
+      sent: sent(peer, 'video') && sent(peer, 'video').kind,
+    },
+  );
 }
 
 // ---- a parked tab sends the raw camera, and the rule still applies
@@ -167,9 +171,13 @@ const sent = (peer, kind) => {
   state.lookParked = false;
   routed(OTHER, false);
   await client.look.lookPark(true);
-  check('a parked tab sends the raw camera to a pair out of earshot: nothing', sent(peer, 'video') === null, {
-    sent: sent(peer, 'video') && sent(peer, 'video').kind,
-  });
+  check(
+    'a parked tab sends the raw camera to a pair out of earshot: nothing',
+    sent(peer, 'video') === null,
+    {
+      sent: sent(peer, 'video') && sent(peer, 'video').kind,
+    },
+  );
   routed(OTHER, true);
   await client.look.lookPublish(raw);
   check('a parked tab hands the raw camera back to a pair in earshot', sent(peer, 'video') === raw);
@@ -179,7 +187,13 @@ const sent = (peer, kind) => {
 
 // ---- one publication path in the source, and no second one for a background
 {
-  const files = ['backdrop.ts', 'look.ts', 'devices.ts', 'presence.ts', 'screen.ts'];
+  const files = [
+    'video/backdrop.ts',
+    'video/look.ts',
+    'audio/devices.ts',
+    'room/presence.ts',
+    'audio/screen.ts',
+  ];
   const sources = new Map(
     files.map((name) => {
       try {
@@ -202,7 +216,7 @@ const sent = (peer, kind) => {
   }
   check(
     'the only sender track swap is in attach',
-    calls.length === 1 && calls[0].startsWith('devices.ts'),
+    calls.length === 1 && calls[0].startsWith('audio/devices.ts'),
     { calls },
   );
   // A comment that names a sender is prose; the scan reads code only, so a
@@ -218,13 +232,13 @@ const sent = (peer, kind) => {
       .replace(/\/\*[\s\S]*?\*\//g, '');
   check(
     'the compositor never touches a sender or a peer connection',
-    !/replaceTrack|peer\.pc|sender\s*\./.test(code(sources.get('backdrop.ts'))) &&
-      !/\bsend\s*\(/.test(code(sources.get('backdrop.ts'))),
+    !/replaceTrack|peer\.pc|sender\s*\./.test(code(sources.get('video/backdrop.ts'))) &&
+      !/\bsend\s*\(/.test(code(sources.get('video/backdrop.ts'))),
     null,
   );
   check(
     'the compositor builds no track of its own',
-    !/captureStream|\.getVideoTracks\(\)\[0\]/.test(code(sources.get('backdrop.ts'))),
+    !/captureStream|\.getVideoTracks\(\)\[0\]/.test(code(sources.get('video/backdrop.ts'))),
     null,
   );
 }
@@ -233,7 +247,7 @@ const sent = (peer, kind) => {
 {
   // stateFrame is what sendState seals to every pair. A backdrop key in it would
   // be a guest setting on the wire, which the issue says it must not be.
-  const audio = fs.readFileSync(srcOf('audio.ts'), 'utf8');
+  const audio = fs.readFileSync(srcOf('ui/flags.ts'), 'utf8');
   const start = audio.indexOf('function stateFrame(peer)');
   const end = audio.indexOf('\n}', start);
   const frame = start >= 0 ? audio.slice(start, end) : '';
@@ -247,10 +261,11 @@ const sent = (peer, kind) => {
     const text = fs.readFileSync(srcOf(name), 'utf8');
     for (const line of text.split('\n')) {
       if (!/backdrop/i.test(line)) continue;
-      if (name === 'backdrop.ts') continue;
+      if (name === 'video/backdrop.ts') continue;
       // state.ts, look.ts, boot.ts, dom.ts and index.html own the setting. A
       // frame builder that names it is the one thing not allowed.
-      if (/sealedSend|padPayload|encOpaque|frame\s*[:=(]/.test(line)) leaks.push(name + ': ' + line.trim());
+      if (/sealedSend|padPayload|encOpaque|frame\s*[:=(]/.test(line))
+        leaks.push(name + ': ' + line.trim());
     }
   }
   check('no sealed frame names the background', leaks.length === 0, { leaks });
@@ -272,20 +287,26 @@ void devices;
 // page logged "This document requires 'TrustedScriptURL' assignment. The action
 // has been blocked." and a blur choice stayed "no model".
 {
-  const text = fs.readFileSync(srcOf('backdrop.ts'), 'utf8');
+  const text = fs.readFileSync(srcOf('video/backdrop.ts'), 'utf8');
   // The one load of the segmenter task. It is the block that names the model and
   // the browser bundle, so it is the block that has to be wrapped.
   const open = text.slice(text.indexOf('function segOpen()'), text.indexOf('function segModel()'));
-  check('the segmenter imports the sink wrapper', /import\s*\{[^}]*withScriptSink[^}]*\}\s*from\s*'\.\/trust\.js'/.test(text), {
-    imported: /withScriptSink/.test(text),
-  });
+  check(
+    'the segmenter imports the sink wrapper',
+    // The specifier is relative to the module's group now, so the path is not
+    // the assertion: that it comes from trust.ts and nowhere else is.
+    /import\s*\{[^}]*withScriptSink[^}]*\}\s*from\s*'(?:\.\.\/)*state\/trust\.js'/.test(text),
+    {
+      imported: /withScriptSink/.test(text),
+    },
+  );
   check(
     'and runs its load inside it, the way the landmarker does',
     /segTask\s*=\s*withScriptSink\(/.test(open),
     { wrapped: /withScriptSink\(/.test(open) },
   );
   // The same wrapper in the other file, so a reader can see the two agree.
-  const lookText = fs.readFileSync(srcOf('look.ts'), 'utf8');
+  const lookText = fs.readFileSync(srcOf('video/look.ts'), 'utf8');
   check(
     'the landmarker is still wrapped, which is what this copies',
     /meshOpenTask\s*=\s*withScriptSink\(/.test(lookText),

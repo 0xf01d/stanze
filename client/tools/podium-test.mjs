@@ -39,7 +39,9 @@ import { check, element, report } from './pair-harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-'));
@@ -49,13 +51,14 @@ const bundleOut = path.join(bundleDir, 'podium.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as volume from ${JSON.stringify(srcFile('volume.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as volume from ${JSON.stringify(srcFile('state/volume.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as devices from ${JSON.stringify(srcFile('audio/devices.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+  `export * as wire from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -69,6 +72,11 @@ execFileSync(
 const api = await import(bundleOut);
 const { presence, volume, proximity, megaphone, devices } = api;
 const state = api.clientState.state;
+
+// The slots a lower module calls upwards through are filled exactly as the page
+// fills them, by the same function. Without this the senders ask a no-op and
+// every direction check reads as "nothing was held off".
+api.wire.wirePage();
 
 process.on('exit', () => {
   try {
@@ -123,7 +131,10 @@ function applyRoute(peers, nearIds, reason) {
   for (const peer of peers) {
     const wanted = on.has(peer.id);
     const dir = wanted && reason(peer.id) === 'speaker' ? 'hear' : 'both';
-    if (presence.isRouted(peer.id) !== wanted || (wanted && presence.hearsOnly(peer.id) !== (dir === 'hear')))
+    if (
+      presence.isRouted(peer.id) !== wanted ||
+      (wanted && presence.hearsOnly(peer.id) !== (dir === 'hear'))
+    )
       presence.setRouted(peer.id, wanted, dir);
   }
 }
@@ -139,7 +150,13 @@ function wired(id, vol = 100) {
     waiting: false,
     sealed: true,
     gain: { gain: { value: -1 }, connect() {}, disconnect() {} },
-    audioEl: { volume: -1, autoplay: false, muted: false, play: () => Promise.resolve(), pause() {} },
+    audioEl: {
+      volume: -1,
+      autoplay: false,
+      muted: false,
+      play: () => Promise.resolve(),
+      pause() {},
+    },
   };
   peer.tx = {};
   for (const kind of ['audio', 'video', 'screen']) {
@@ -197,9 +214,13 @@ state.deaf = false;
 
   // The neighbour beside the speaker, far from this page, is not: the stage did
   // not turn the room into an open bridge.
-  check('a guest beside the speaker but off the podium is not routed', presence.isRouted(NEIGHBOUR) === false, {
-    why: heard.reason(NEIGHBOUR),
-  });
+  check(
+    'a guest beside the speaker but off the podium is not routed',
+    presence.isRouted(NEIGHBOUR) === false,
+    {
+      why: heard.reason(NEIGHBOUR),
+    },
+  );
 
   // Two neighbours with no stage at all are an ordinary pair, both ways.
   const near = new Map([
@@ -208,7 +229,7 @@ state.deaf = false;
   ]);
   const close = judgeAll(MINE, near);
   applyRoute(peers, close.ids, close.reason);
-  check('a neighbour at arm\'s length is still routed', presence.isRouted(SPEAKER));
+  check("a neighbour at arm's length is still routed", presence.isRouted(SPEAKER));
   check('and that pair is two-way', presence.hearsOnly(SPEAKER) === false, {
     why: close.reason(SPEAKER),
   });
@@ -247,16 +268,24 @@ state.deaf = false;
     sent: sent(them, 'video'),
   });
   devices.attach(them, 'video', cam);
-  check('a camera that comes on later is held off the listening pair', sent(them, 'video') === 'none', {
-    sent: sent(them, 'video'),
-  });
+  check(
+    'a camera that comes on later is held off the listening pair',
+    sent(them, 'video') === 'none',
+    {
+      sent: sent(them, 'video'),
+    },
+  );
   devices.attach(them, 'screen', cam);
   check('and so is a screen', sent(them, 'screen') === 'none', { sent: sent(them, 'screen') });
 
-  // Audio is the one thing a listening pair does carry: its gain is what makes it
-  // audible, and the transceiver has to stay live so undeafen is one gain change.
+  // The voice is held off the same way. It used to be the one kind a listening pair
+  // carried, on the argument that a receiver side gain is what silences it — but a
+  // gain is a mute the far side can set back to 1, so #167 put the microphone on the
+  // same sender-side gate as the pictures: a pair that gives nothing back gives
+  // nothing back. The audience still hears the speaker; it is the audience's own
+  // half that never leaves this page.
   devices.attach(them, 'audio', { kind: 'audio', readyState: 'live', muted: false, stop() {} });
-  check('the voice is carried, which is the whole point', sent(them, 'audio') === 'audio', {
+  check('and the voice is held off it too, not silenced later', sent(them, 'audio') === 'none', {
     sent: sent(them, 'audio'),
   });
 
@@ -282,10 +311,14 @@ state.deaf = false;
   const them = wired(SPEAKER, 40);
   presence.setRouted(SPEAKER, true, 'hear');
   const want = volume.volGain(40);
-  check('a listening pair carries the listener slider', Math.abs(volume.remoteGain(them) - want) < 1e-9, {
-    gain: volume.remoteGain(them),
-    want,
-  });
+  check(
+    'a listening pair carries the listener slider',
+    Math.abs(volume.remoteGain(them) - want) < 1e-9,
+    {
+      gain: volume.remoteGain(them),
+      want,
+    },
+  );
   check('and not a number of its own such as unity', Math.abs(volume.remoteGain(them) - 1) > 1e-6, {
     gain: volume.remoteGain(them),
   });
@@ -351,10 +384,14 @@ state.deaf = false;
     [SPEAKER, guestAt(PODIUM, [podium, silent])],
   ]);
   const shouted = judgeAll(MINE, speakerQuiet);
-  check('a guest in a silent zone is no podium, speaker rectangle or not', !shouted.ids.includes(SPEAKER), {
-    heard: shouted.ids,
-    why: shouted.reason(SPEAKER),
-  });
+  check(
+    'a guest in a silent zone is no podium, speaker rectangle or not',
+    !shouted.ids.includes(SPEAKER),
+    {
+      heard: shouted.ids,
+      why: shouted.reason(SPEAKER),
+    },
+  );
 
   const both = new Map([
     [MINE, guestAt(FAR, [silent])],
@@ -397,7 +434,10 @@ state.deaf = false;
     heard: capped.ids,
     why: capped.reason(SPEAKER),
   });
-  check('and `onPodium` is false for it, so it is not marked', megaphone.onPodium(full.get(SPEAKER)) === false);
+  check(
+    'and `onPodium` is false for it, so it is not marked',
+    megaphone.onPodium(full.get(SPEAKER)) === false,
+  );
 
   const room = new Map([
     [MINE, guestAt(FAR, [plain])],
@@ -422,9 +462,13 @@ state.deaf = false;
     line(['ana', 'bia', 'cida', 'dee']) === 'podium: ana, bia +2',
     { line: line(['ana', 'bia', 'cida', 'dee']) },
   );
-  check('a nameless entry is not a name', line(['']) === '' && line(['', 'ana']) === 'podium: ana', {
-    line: line(['', 'ana']),
-  });
+  check(
+    'a nameless entry is not a name',
+    line(['']) === '' && line(['', 'ana']) === 'podium: ana',
+    {
+      line: line(['', 'ana']),
+    },
+  );
   check('the maximum is a number the sentence reads', presence.PODIUM_MAX_NAMES >= 1);
 
   // setPodium takes the ids the judge produced and paints the marks. The DOM here
@@ -441,11 +485,16 @@ state.deaf = false;
   check('and the stage names it', presence.podiumIds().join(',') === SPEAKER);
   check('the panel is shown while a stage is named', element('hand-queue').hidden === false);
   presence.setPodium([]);
-  check('a guest that leaves the stage is unmarked on the same call', presence.isPodium(SPEAKER) === false);
+  check(
+    'a guest that leaves the stage is unmarked on the same call',
+    presence.isPodium(SPEAKER) === false,
+  );
 
   // The line names a guest by the word the line already has for it, never by its
   // id: the same name the tile and the row carry.
-  check('the line names the guest', line([them.name]) === 'podium: ana', { line: line([them.name]) });
+  check('the line names the guest', line([them.name]) === 'podium: ana', {
+    line: line([them.name]),
+  });
 }
 
 // --------------------------------------------- the pair rule still holds without
@@ -455,9 +504,19 @@ state.deaf = false;
 {
   const them = wired(SPEAKER, 100);
   const cases = [
-    ['two guests in one meeting room, far apart', [FAR, { x: 1400, y: 900 }], [meeting, meeting], true],
+    [
+      'two guests in one meeting room, far apart',
+      [FAR, { x: 1400, y: 900 }],
+      [meeting, meeting],
+      true,
+    ],
     ['two guests in a silent zone', [NEAR, { x: NEAR.x + 10, y: NEAR.y }], [silent, silent], false],
-    ['two guests inside a shared bubble', [NEAR, { x: NEAR.x + 20, y: NEAR.y }], [plain, plain], true],
+    [
+      'two guests inside a shared bubble',
+      [NEAR, { x: NEAR.x + 20, y: NEAR.y }],
+      [plain, plain],
+      true,
+    ],
     ['two guests across the map on open ground', [FAR, PODIUM], [plain, plain], false],
   ];
   for (const [what, places, kindsOf, want] of cases) {
@@ -472,7 +531,8 @@ state.deaf = false;
       heard: answer.ids,
       why: answer.reason(SPEAKER),
     });
-    if (want) check('and it is a two-way pair, as it always was', presence.hearsOnly(SPEAKER) === false);
+    if (want)
+      check('and it is a two-way pair, as it always was', presence.hearsOnly(SPEAKER) === false);
   }
 }
 
@@ -480,8 +540,11 @@ state.deaf = false;
 // The direction is read in one place and the panel is drawn from one set, and a
 // second copy of either is the drift this file exists to catch.
 {
-  const presenceText = fs.readFileSync(path.join(srcDir, 'presence.ts'), 'utf8');
-  check('the direction is spelled once, as a type', (presenceText.match(/export type RouteDir/g) || []).length === 1);
+  const presenceText = fs.readFileSync(path.join(srcDir, 'room/presence.ts'), 'utf8');
+  check(
+    'the direction is spelled once, as a type',
+    (presenceText.match(/export type RouteDir/g) || []).length === 1,
+  );
   check(
     'the one answer the senders ask is `hearsOnly`',
     (presenceText.match(/export function hearsOnly/g) || []).length === 1,
@@ -494,23 +557,32 @@ state.deaf = false;
     ),
   );
 
-  const volumeText = fs.readFileSync(path.join(srcDir, 'volume.ts'), 'utf8');
-  check('the gain rule does not read the direction', !/hearsOnly|RouteDir|routeDir/.test(volumeText));
-
-  const devicesText = fs.readFileSync(path.join(srcDir, 'devices.ts'), 'utf8');
+  const volumeText = fs.readFileSync(path.join(srcDir, 'state/volume.ts'), 'utf8');
   check(
-    '`attach` holds a picture off a listening pair',
-    /kind !== 'audio' && \(!isRouted\(peer\.id\) \|\| hearsOnly\(peer\.id\)\)/.test(devicesText),
+    'the gain rule does not read the direction',
+    !/hearsOnly|RouteDir|routeDir/.test(volumeText),
   );
 
-  const worldText = fs.readFileSync(path.join(srcDir, 'roomworld.ts'), 'utf8');
+  // One earshot rule for every kind, the voice included (#167): no `kind` exception
+  // in the condition, or the microphone is back to being silenceable only by gain.
+  const devicesText = fs.readFileSync(path.join(srcDir, 'audio/devices.ts'), 'utf8');
   check(
-    'the route reads the judge\'s `speaker` word for the direction',
+    '`attach` holds every kind off a listening pair',
+    /if \(track && \(up\.devices\.hearsOnly\(peer\.id\) \|\| \(!up\.devices\.isRouted\(peer\.id\) && !out\)\)\) return;/.test(
+      devicesText,
+    ),
+  );
+
+  const worldText = fs.readFileSync(path.join(srcDir, 'room/roomworld.ts'), 'utf8');
+  check(
+    "the route reads the judge's `speaker` word for the direction",
     /reason\(peer\.id\) === 'speaker' \? 'hear' : 'both'/.test(worldText),
   );
   check(
     'and the stage is the same `onPodium` the rule reads',
-    /for \(const \[id, guest\] of guests\) if \(onPodium\(guest\)\) stage\.push\(id\);/.test(worldText),
+    /for \(const \[id, guest\] of guests\) if \(onPodium\(guest\)\) stage\.push\(id\);/.test(
+      worldText,
+    ),
   );
   check(
     'the megaphone module is still the one decider of who hears whom',

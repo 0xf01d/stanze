@@ -56,9 +56,13 @@ const screen = {
   screenCeiling: (...args) =>
     typeof client.screen.screenCeiling === 'function' ? client.screen.screenCeiling(...args) : 0,
   capScreenSenders: (...args) =>
-    typeof client.screen.capScreenSenders === 'function' ? client.screen.capScreenSenders(...args) : undefined,
+    typeof client.screen.capScreenSenders === 'function'
+      ? client.screen.capScreenSenders(...args)
+      : undefined,
   capScreenSoon: (...args) =>
-    typeof client.screen.capScreenSoon === 'function' ? client.screen.capScreenSoon(...args) : undefined,
+    typeof client.screen.capScreenSoon === 'function'
+      ? client.screen.capScreenSoon(...args)
+      : undefined,
 };
 
 useState();
@@ -162,29 +166,45 @@ function reset() {
   share(false);
   state.shareQuality = '1920x1080@30';
   state.quality = '1920x1080@30';
-  state.perf = 0;
+  media.own.perf = 0;
   for (const id of [OTHER, THIRD]) state.peers.delete(id);
 }
 
 // ---- the count, and the ceiling that follows from it
 {
   reset();
-  check('no share on this page has no ceiling', screen.screenCeiling() === 0, screen.screenCeiling());
+  check(
+    'no share on this page has no ceiling',
+    screen.screenCeiling() === 0,
+    screen.screenCeiling(),
+  );
 
   share(true);
-  check('one share gets the chosen step', screen.screenCeiling() === CHOSEN, screen.screenCeiling());
+  check(
+    'one share gets the chosen step',
+    screen.screenCeiling() === CHOSEN,
+    screen.screenCeiling(),
+  );
 
   // A second guest's share arrives as a received screen track, which is what the
   // media path delivers. The sealed bit alone, below, is not a share.
   const peer = wired(OTHER);
   sharing(peer);
-  check('two shares step down one quality level', screen.screenCeiling() === STEPPED, screen.screenCeiling());
+  check(
+    'two shares step down one quality level',
+    screen.screenCeiling() === STEPPED,
+    screen.screenCeiling(),
+  );
 
   // A third sharer does not step down again: the ceiling is a floor for the
   // whole room, not a ladder that reaches zero as a talk grows.
   const third = wired(THIRD);
   sharing(third);
-  check('three shares sit at the same crowded ceiling', screen.screenCeiling() === STEPPED, screen.screenCeiling());
+  check(
+    'three shares sit at the same crowded ceiling',
+    screen.screenCeiling() === STEPPED,
+    screen.screenCeiling(),
+  );
 
   // The count is a set of tracks, so the same two shares in the other order give
   // the same number. Two sharers have nothing to agree on and no order.
@@ -194,17 +214,28 @@ function reset() {
   third.screenTrack = null;
   const other = screen.screenCeiling();
   sharing(third);
-  check('the ceiling does not depend on the order the tracks arrived in', one === other, { one, other });
+  check('the ceiling does not depend on the order the tracks arrived in', one === other, {
+    one,
+    other,
+  });
   state.peers.delete(THIRD);
 
   // A chosen step under the crowded ceiling is never raised: the step down is a
   // cap, not a promotion.
   state.shareQuality = '640x360@30';
-  check('a step already below the ceiling is kept, not raised', screen.screenCeiling() === 400000, screen.screenCeiling());
+  check(
+    'a step already below the ceiling is kept, not raised',
+    screen.screenCeiling() === 400000,
+    screen.screenCeiling(),
+  );
 
   // A chosen step far above it is held to the 1280x720 ceiling and no higher.
   state.shareQuality = '2560x1440@30';
-  check('two shares never sit above 1280x720', screen.screenCeiling() === STEPPED, screen.screenCeiling());
+  check(
+    'two shares never sit above 1280x720',
+    screen.screenCeiling() === STEPPED,
+    screen.screenCeiling(),
+  );
   state.shareQuality = '1920x1080@30';
 
   // One guest stops sharing: its track mutes and the share that is left is the
@@ -219,9 +250,17 @@ function reset() {
 
   // A track that ends is ended, not muted: the other ending a real share has.
   peer.screenTrack.muted = false;
-  check('an unmuted track is a share again', screen.screenCeiling() === STEPPED, screen.screenCeiling());
+  check(
+    'an unmuted track is a share again',
+    screen.screenCeiling() === STEPPED,
+    screen.screenCeiling(),
+  );
   peer.screenTrack.readyState = 'ended';
-  check('a track that has ended is not a share', screen.screenCeiling() === CHOSEN, screen.screenCeiling());
+  check(
+    'a track that has ended is not a share',
+    screen.screenCeiling() === CHOSEN,
+    screen.screenCeiling(),
+  );
 }
 
 // ---- the ceiling reaches the sender, and the capture is not touched
@@ -232,12 +271,20 @@ function reset() {
 
   screen.capScreenSenders();
   await settled();
-  check('with no share this page caps nothing', bitrate(peer, 'screen') === 0, bitrate(peer, 'screen'));
+  check(
+    'with no share this page caps nothing',
+    bitrate(peer, 'screen') === 0,
+    bitrate(peer, 'screen'),
+  );
 
   share(true);
   screen.capScreenSenders();
   await settled();
-  check('one share caps the sender at the chosen step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
+  check(
+    'one share caps the sender at the chosen step',
+    bitrate(peer, 'screen') === CHOSEN,
+    bitrate(peer, 'screen'),
+  );
   check('the capture is the same track it was', peer.tx.screen.sender.track === captured);
   check(
     'the capture still asks for the chosen step, so a 1080p display stays 1080p',
@@ -250,7 +297,11 @@ function reset() {
   sharing(peer);
   screen.capScreenSenders();
   await settled();
-  check('a second share steps this sender down to 1.5 Mbit/s', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
+  check(
+    'a second share steps this sender down to 1.5 Mbit/s',
+    bitrate(peer, 'screen') === STEPPED,
+    bitrate(peer, 'screen'),
+  );
   check('the camera sender is left alone', bitrate(peer, 'video') === 0, bitrate(peer, 'video'));
 
   // A repaint that changes nothing costs no setParameters call: this runs on
@@ -267,7 +318,11 @@ function reset() {
   peer.screenTrack.muted = true;
   screen.capScreenSenders();
   await settled();
-  check('the share that is left goes back to its full step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
+  check(
+    'the share that is left goes back to its full step',
+    bitrate(peer, 'screen') === CHOSEN,
+    bitrate(peer, 'screen'),
+  );
 }
 
 // ---- a pair that had not negotiated is capped when it does
@@ -279,13 +334,21 @@ function reset() {
   peer.tx.screen.sender.encodings = [];
   screen.capScreenSenders();
   await settled();
-  check('a sender with no encodings is skipped', peer.tx.screen.sender.calls === 0, peer.tx.screen.sender.calls);
+  check(
+    'a sender with no encodings is skipped',
+    peer.tx.screen.sender.calls === 0,
+    peer.tx.screen.sender.calls,
+  );
 
   // The description lands; the connect asks again and the ceiling applies.
   peer.tx.screen.sender.encodings = [{ maxBitrate: 0 }];
   screen.capScreenSenders();
   await settled();
-  check('a sender that has just negotiated takes the ceiling', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
+  check(
+    'a sender that has just negotiated takes the ceiling',
+    bitrate(peer, 'screen') === CHOSEN,
+    bitrate(peer, 'screen'),
+  );
 }
 
 // ---- the sealed flag is news and not a bound (issue 221)
@@ -295,7 +358,11 @@ function reset() {
   share(true);
   screen.capScreenSenders();
   await settled();
-  check('this page starts on its full step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
+  check(
+    'this page starts on its full step',
+    bitrate(peer, 'screen') === CHOSEN,
+    bitrate(peer, 'screen'),
+  );
 
   // The sealed bit arrives through the real dispatcher with no track behind it.
   // It is a number a peer wrote, so it must not move this page's own encoder.
@@ -313,20 +380,32 @@ function reset() {
   const track = sharing(peer);
   screen.capScreenSoon();
   await settled();
-  check('a received screen track steps this one down', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
+  check(
+    'a received screen track steps this one down',
+    bitrate(peer, 'screen') === STEPPED,
+    bitrate(peer, 'screen'),
+  );
 
   // The share stops and the same track mutes, which is what a browser does. The
   // track stays on the pair, so the count has to read it, not the object.
   track.muted = true;
   screen.capScreenSoon();
   await settled();
-  check('a muted track puts this page back on its full step', bitrate(peer, 'screen') === CHOSEN, bitrate(peer, 'screen'));
+  check(
+    'a muted track puts this page back on its full step',
+    bitrate(peer, 'screen') === CHOSEN,
+    bitrate(peer, 'screen'),
+  );
 
   // And unmuting the same track is a share again.
   track.muted = false;
   screen.capScreenSoon();
   await settled();
-  check('an unmuted track steps this one down again', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
+  check(
+    'an unmuted track steps this one down again',
+    bitrate(peer, 'screen') === STEPPED,
+    bitrate(peer, 'screen'),
+  );
 }
 
 // ---- a flip loop costs one reconfiguration per frame, not one per flip
@@ -377,7 +456,11 @@ function reset() {
   share(true);
   screen.capScreenSenders();
   await settled();
-  check('a neighbour share holds this one down', bitrate(peer, 'screen') === STEPPED, bitrate(peer, 'screen'));
+  check(
+    'a neighbour share holds this one down',
+    bitrate(peer, 'screen') === STEPPED,
+    bitrate(peer, 'screen'),
+  );
 
   // A guest that closes its tab sends no stop flag: the pair is dropped instead,
   // and the drop is where this page learns the share is over.
@@ -406,7 +489,7 @@ function reset() {
     return real(json);
   };
   state.ws = { readyState: 1, send() {} };
-  client.audio.sendState();
+  client.flags.sendState();
   globalThis.stanzePQ.seal = real;
   state.ws = null;
 
@@ -428,9 +511,13 @@ function reset() {
 {
   const one = sender();
   state.quality = '1280x720@30';
-  state.perf = 2; // light: 0.35 of the step and 20 frames
+  media.own.perf = 2; // light: 0.35 of the step and 20 frames
   await media.capVideoSender(one);
-  check('the camera takes the quality and performance steps', one.encodings[0].maxBitrate === 525000, one.encodings[0]);
+  check(
+    'the camera takes the quality and performance steps',
+    one.encodings[0].maxBitrate === 525000,
+    one.encodings[0],
+  );
   check('the camera keeps its frame cap', one.encodings[0].maxFramerate === 20, one.encodings[0]);
 
   // The same performance step still in force: a named ceiling is the whole
@@ -439,7 +526,7 @@ function reset() {
   const named = one.encodings[0];
   check('a named ceiling is the whole answer', named.maxBitrate === STEPPED, named);
   check('a named ceiling carries no frame cap', named.maxFramerate === undefined, named);
-  state.perf = 0;
+  media.own.perf = 0;
 }
 
 report();

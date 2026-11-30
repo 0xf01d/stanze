@@ -51,7 +51,9 @@ globalThis.RTCRtpReceiver.prototype.transform = null;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const srcDir = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(clientDir, 'src');
+const srcDir = process.env.PAIR_SRC
+  ? path.resolve(process.env.PAIR_SRC)
+  : path.join(clientDir, 'src');
 const srcFile = (name) => path.join(srcDir, name);
 
 const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'audience-'));
@@ -61,12 +63,13 @@ const bundleOut = path.join(bundleDir, 'audience.mjs');
 fs.writeFileSync(
   bundleEntry,
   [
-    `export * as clientState from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as presence from ${JSON.stringify(srcFile('presence.ts'))};`,
-    `export * as proximity from ${JSON.stringify(srcFile('proximity.ts'))};`,
-    `export * as megaphone from ${JSON.stringify(srcFile('megaphone.ts'))};`,
-    `export * as devices from ${JSON.stringify(srcFile('devices.ts'))};`,
-    `export * as zones from ${JSON.stringify(srcFile('zones.ts'))};`,
+    `export * as clientState from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as presence from ${JSON.stringify(srcFile('room/presence.ts'))};`,
+    `export * as proximity from ${JSON.stringify(srcFile('worky/proximity.ts'))};`,
+    `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
+    `export * as devices from ${JSON.stringify(srcFile('audio/devices.ts'))};`,
+    `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+    `export * as site from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -78,6 +81,10 @@ execFileSync(
 );
 
 const api = await import(bundleOut);
+// The modules are bundled without boot, so the page's one wiring call is made
+// here: the earshot slot the device layer asks is filled by the same function
+// the page fills it with.
+api.site.wirePage();
 const { presence, proximity, megaphone, devices, zones } = api;
 const state = api.clientState.state;
 
@@ -121,18 +128,24 @@ const NEAR = { x: 40, y: 90 };
   );
   const audienceKind = (zone) =>
     typeof zones.audienceZone === 'function' && zones.audienceZone(zone);
-  check('the predicate answers only for the audience kind', [
-    audienceKind({ kind: 'audience' }) === true,
-    audienceKind({ kind: 'speaker' }) === false,
-    audienceKind({ kind: 'meeting' }) === false,
-    audienceKind({ kind: 'noMic' }) === false,
-    audienceKind({ kind: '' }) === false,
-  ].every(Boolean));
+  check(
+    'the predicate answers only for the audience kind',
+    [
+      audienceKind({ kind: 'audience' }) === true,
+      audienceKind({ kind: 'speaker' }) === false,
+      audienceKind({ kind: 'meeting' }) === false,
+      audienceKind({ kind: 'noMic' }) === false,
+      audienceKind({ kind: '' }) === false,
+    ].every(Boolean),
+  );
 
-  check('and the speaker kind still answers only for its own word', [
-    zones.speakerZone({ kind: 'speaker' }) === true,
-    zones.speakerZone({ kind: 'audience' }) === false,
-  ].every(Boolean));
+  check(
+    'and the speaker kind still answers only for its own word',
+    [
+      zones.speakerZone({ kind: 'speaker' }) === true,
+      zones.speakerZone({ kind: 'audience' }) === false,
+    ].every(Boolean),
+  );
 
   // The audience half of the table did not open the other one: a word neither
   // rule knows is still a plain area, so no spelling of "no mic here" reaches
@@ -146,7 +159,10 @@ const NEAR = { x: 40, y: 90 };
 
   // A large area is a large area: the kind survives on a rectangle no bubble
   // reaches across, which is the "must fill" half of the issue.
-  const big = zones.zoneFromObject({ id: 'hall', kind: 'audience', x: 0, y: 0, w: 2400, h: 1800 }, 2);
+  const big = zones.zoneFromObject(
+    { id: 'hall', kind: 'audience', x: 0, y: 0, w: 2400, h: 1800 },
+    2,
+  );
   check('a 2400x1800 audience rectangle loads whole', !!big && big.rects[0].w === 2400, {
     rects: big && big.rects,
   });
@@ -283,21 +299,31 @@ state.deaf = false;
   });
   applyRoute(peers, heard.ids, heard.reason);
   check('the presence module routes it', presence.isRouted(SPEAKER));
-  check('as a listening pair, so the floor offers nothing back', presence.hearsOnly(SPEAKER) === true);
+  check(
+    'as a listening pair, so the floor offers nothing back',
+    presence.hearsOnly(SPEAKER) === true,
+  );
 
   // The guest beside the speaker, across the room from the floor, is not heard:
   // an audience area is not a megaphone of its own and the room is not a bridge.
-  check('the guest beside the podium is not routed to the back of the room', !heard.ids.includes(NEIGHBOUR), {
-    heard: heard.ids,
-  });
+  check(
+    'the guest beside the podium is not routed to the back of the room',
+    !heard.ids.includes(NEIGHBOUR),
+    {
+      heard: heard.ids,
+    },
+  );
 
   // The control: the same two places, the same distance, no audience area and no
   // stage — the room's ordinary answer, which is silence.
   presence.setRouted(SPEAKER, false);
-  const nothing = judgeAll(MINE, new Map([
-    [MINE, guestAt(FAR, [plain])],
-    [SPEAKER, guestAt(PODIUM, [plain])],
-  ]));
+  const nothing = judgeAll(
+    MINE,
+    new Map([
+      [MINE, guestAt(FAR, [plain])],
+      [SPEAKER, guestAt(PODIUM, [plain])],
+    ]),
+  );
   check('outside the audience area the same distance is silence', !nothing.ids.includes(SPEAKER), {
     heard: nothing.ids,
     why: nothing.reason(SPEAKER),
@@ -305,14 +331,21 @@ state.deaf = false;
 
   // And the audience floor hears nobody else far away: the area reaches the
   // stage, never the room.
-  const onlyStage = judgeAll(MINE, new Map([
-    [MINE, guestAt(FAR, [seats])],
-    [NEIGHBOUR, guestAt(PODIUM, [plain])],
-  ]));
-  check('a far guest off the podium is not heard from the audience either', !onlyStage.ids.includes(NEIGHBOUR), {
-    heard: onlyStage.ids,
-    why: onlyStage.reason(NEIGHBOUR),
-  });
+  const onlyStage = judgeAll(
+    MINE,
+    new Map([
+      [MINE, guestAt(FAR, [seats])],
+      [NEIGHBOUR, guestAt(PODIUM, [plain])],
+    ]),
+  );
+  check(
+    'a far guest off the podium is not heard from the audience either',
+    !onlyStage.ids.includes(NEIGHBOUR),
+    {
+      heard: onlyStage.ids,
+      why: onlyStage.reason(NEIGHBOUR),
+    },
+  );
 }
 
 // ------------------------------------------------- listening place, not stage
@@ -326,9 +359,13 @@ state.deaf = false;
   );
   check(
     'and it is read as an audience place',
-    typeof megaphone.inAudience === 'function' && megaphone.inAudience(guestAt(FAR, [podium, seats])) === true,
+    typeof megaphone.inAudience === 'function' &&
+      megaphone.inAudience(guestAt(FAR, [podium, seats])) === true,
   );
-  check('a guest on the stage alone still is a podium', megaphone.onPodium(guestAt(PODIUM, [podium])) === true);
+  check(
+    'a guest on the stage alone still is a podium',
+    megaphone.onPodium(guestAt(PODIUM, [podium])) === true,
+  );
 
   const them = wired(SPEAKER, 100);
   const mixed = new Map([
@@ -336,10 +373,14 @@ state.deaf = false;
     [SPEAKER, guestAt(PODIUM, [podium, seats])],
   ]);
   const answer = judgeAll(MINE, mixed);
-  check('so the room does not hear a guest standing in the seats on a stage', !answer.ids.includes(SPEAKER), {
-    heard: answer.ids,
-    why: answer.reason(SPEAKER),
-  });
+  check(
+    'so the room does not hear a guest standing in the seats on a stage',
+    !answer.ids.includes(SPEAKER),
+    {
+      heard: answer.ids,
+      why: answer.reason(SPEAKER),
+    },
+  );
   applyRoute([them], answer.ids, answer.reason);
   check('and the pair is not routed at all', presence.isRouted(SPEAKER) === false);
 }
@@ -351,10 +392,13 @@ state.deaf = false;
 {
   const them = wired(SPEAKER, 100);
 
-  const floorQuiet = judgeAll(MINE, new Map([
-    [MINE, guestAt(FAR, [seats, silent])],
-    [SPEAKER, guestAt(PODIUM, [podium])],
-  ]));
+  const floorQuiet = judgeAll(
+    MINE,
+    new Map([
+      [MINE, guestAt(FAR, [seats, silent])],
+      [SPEAKER, guestAt(PODIUM, [podium])],
+    ]),
+  );
   check('a silent zone in the audience still hears no podium', !floorQuiet.ids.includes(SPEAKER), {
     heard: floorQuiet.ids,
     why: floorQuiet.reason(SPEAKER),
@@ -363,19 +407,25 @@ state.deaf = false;
     why: floorQuiet.reason(SPEAKER),
   });
 
-  const stageQuiet = judgeAll(MINE, new Map([
-    [MINE, guestAt(FAR, [seats])],
-    [SPEAKER, guestAt(PODIUM, [podium, silent])],
-  ]));
+  const stageQuiet = judgeAll(
+    MINE,
+    new Map([
+      [MINE, guestAt(FAR, [seats])],
+      [SPEAKER, guestAt(PODIUM, [podium, silent])],
+    ]),
+  );
   check('a silent podium is no podium, audience or not', !stageQuiet.ids.includes(SPEAKER), {
     heard: stageQuiet.ids,
     why: stageQuiet.reason(SPEAKER),
   });
 
-  const both = judgeAll(MINE, new Map([
-    [MINE, guestAt(FAR, [seats, silent])],
-    [SPEAKER, guestAt(PODIUM, [podium, seats, silent])],
-  ]));
+  const both = judgeAll(
+    MINE,
+    new Map([
+      [MINE, guestAt(FAR, [seats, silent])],
+      [SPEAKER, guestAt(PODIUM, [podium, seats, silent])],
+    ]),
+  );
   check('silence is read before both halves of the rule', !both.ids.includes(SPEAKER), {
     why: both.reason(SPEAKER),
   });
@@ -426,9 +476,13 @@ state.deaf = false;
   // — is refused by the same one path, so nothing is encoded or sealed for the
   // audience while it stands there.
   devices.attach(guest, 'audio', mic);
-  check('a microphone that arrives later is never attached in the audience', sent(guest, 'audio') === 'none', {
-    sent: sent(guest, 'audio'),
-  });
+  check(
+    'a microphone that arrives later is never attached in the audience',
+    sent(guest, 'audio') === 'none',
+    {
+      sent: sent(guest, 'audio'),
+    },
+  );
 
   // The pictures are untouched: this is a talk, not a blindfold.
   const cam = track('video');
@@ -479,7 +533,7 @@ state.deaf = false;
 // storage. A stored microphone choice is read back here, and it must be the same
 // before and after a walk through the audience.
 {
-  const text = fs.readFileSync(path.join(srcDir, 'devices.ts'), 'utf8');
+  const text = fs.readFileSync(path.join(srcDir, 'audio/devices.ts'), 'utf8');
   const start = text.indexOf('export function setMicPlace');
   const body = start < 0 ? '' : text.slice(start, text.indexOf('\n}\n', start) + 3);
   check('the audience gate exists in devices.ts', body.length > 0);
@@ -487,7 +541,7 @@ state.deaf = false;
     body: body.slice(0, 120),
   });
   check(
-    'it holds the microphone off with its own flag, not with the guest\'s choice',
+    "it holds the microphone off with its own flag, not with the guest's choice",
     /micPlaceHeld/.test(body) && /!state\.mic/.test(body),
   );
   check(
@@ -506,11 +560,26 @@ state.deaf = false;
 // place that named none.
 {
   const cases = [
-    ['two guests in one meeting room, far apart', [FAR, { x: 1400, y: 900 }], [meeting, meeting], true],
+    [
+      'two guests in one meeting room, far apart',
+      [FAR, { x: 1400, y: 900 }],
+      [meeting, meeting],
+      true,
+    ],
     ['two guests in a silent zone', [NEAR, { x: NEAR.x + 10, y: NEAR.y }], [silent, silent], false],
-    ['two guests inside a shared bubble', [NEAR, { x: NEAR.x + 20, y: NEAR.y }], [plain, plain], true],
+    [
+      'two guests inside a shared bubble',
+      [NEAR, { x: NEAR.x + 20, y: NEAR.y }],
+      [plain, plain],
+      true,
+    ],
     ['two guests across the map on open ground', [FAR, PODIUM], [plain, plain], false],
-    ['a guest beside a podium, no map at all', [PODIUM, { x: PODIUM.x + 20, y: PODIUM.y }], [plain, podium], true],
+    [
+      'a guest beside a podium, no map at all',
+      [PODIUM, { x: PODIUM.x + 20, y: PODIUM.y }],
+      [plain, podium],
+      true,
+    ],
   ];
   for (const [what, places, kindsOf, want] of cases) {
     const guests = new Map([
@@ -545,7 +614,7 @@ state.deaf = false;
 // read from the tick that already knows where the guest stands — a second copy
 // of any of the three is the drift this file exists to catch.
 {
-  const zonesText = fs.readFileSync(path.join(srcDir, 'zones.ts'), 'utf8');
+  const zonesText = fs.readFileSync(path.join(srcDir, 'worky/zones.ts'), 'utf8');
   check(
     'the audience kind is spelled once, in the table of kinds',
     (zonesText.match(/export const AUDIENCE_KIND = 'audience';/g) || []).length === 1,
@@ -555,7 +624,7 @@ state.deaf = false;
     /ZONE_KINDS = \[[^\]]*AUDIENCE_KIND\]/.test(zonesText),
   );
 
-  const megaText = fs.readFileSync(path.join(srcDir, 'megaphone.ts'), 'utf8');
+  const megaText = fs.readFileSync(path.join(srcDir, 'worky/megaphone.ts'), 'utf8');
   check(
     'the listening side of the rule is one predicate',
     (megaText.match(/export function inAudience/g) || []).length === 1,
@@ -566,11 +635,13 @@ state.deaf = false;
   );
   check(
     'the megaphone rule is still imported by `judge` and by nobody else',
-    [fs.readFileSync(path.join(srcDir, 'proximity.ts'), 'utf8')].length === 1 &&
-      !/from '\.\/megaphone\.js'/.test(fs.readFileSync(path.join(srcDir, 'presence.ts'), 'utf8')),
+    [fs.readFileSync(path.join(srcDir, 'worky/proximity.ts'), 'utf8')].length === 1 &&
+      !/from '\.\/megaphone\.js'/.test(
+        fs.readFileSync(path.join(srcDir, 'room/presence.ts'), 'utf8'),
+      ),
   );
 
-  const worldText = fs.readFileSync(path.join(srcDir, 'roomworld.ts'), 'utf8');
+  const worldText = fs.readFileSync(path.join(srcDir, 'room/roomworld.ts'), 'utf8');
   // The place is read inside the one function that already hit-tests the walker
   // this tick (`tickZones`), by the same `zones.at` call the walk made, and the
   // predicate is named once. A second reading of it anywhere in the module is the
@@ -596,7 +667,7 @@ state.deaf = false;
   // this change touches no parser, which the contract states. The two parsers are
   // `zoneKindOf` (the object layer) and `wamZones` (the `.wam` areas), and the
   // word is copied by each of them without a table of its own.
-  const mapText = fs.readFileSync(path.join(srcDir, 'map.ts'), 'utf8');
+  const mapText = fs.readFileSync(path.join(srcDir, 'room/map.ts'), 'utf8');
   check(
     'the two zone parsers carry the kind word without naming it',
     (mapText.match(/String\(bag\['kind'\] \|\| ''\)/g) || []).length === 2 &&

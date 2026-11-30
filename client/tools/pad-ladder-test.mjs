@@ -52,7 +52,7 @@ const treeDir = path.resolve(here, '..', '..');
 const wasmPath = path.join(treeDir, 'static', 'pq.wasm');
 const execPath = path.join(treeDir, 'static', 'wasm_exec.js');
 
-const gate = client.gate;
+const sealed = client.sealed;
 useState();
 
 // The socket is a string in this test: `send` puts the frame it is handed here,
@@ -98,7 +98,7 @@ globalThis.stanzePQ = { ...globalThis.stanzePQ, seal: stubSeal };
 // sealOne sends one frame and reads the chain back out of the socket frame.
 function sealOne(obj) {
   socketFrame = '';
-  gate.sealedSend(peer, obj);
+  sealed.sealedSend(peer, obj);
   if (!socketFrame) throw new Error('no frame reached the socket');
   const outer = JSON.parse(socketFrame);
   const appText = Buffer.from(outer.b, 'base64').toString('utf8');
@@ -139,7 +139,14 @@ const KINDS = {
   gate: { k: 'gate', v: 'v'.repeat(8), n: 3 },
   name: { k: 'name', n: 'alpha' },
   'asr s:on': { k: 'asr', s: 'on' },
-  'file offer': { k: 'file', a: 'offer', x: '0123456789abcdef', n: 'p.png', z: 4096, m: 'image/png' },
+  'file offer': {
+    k: 'file',
+    a: 'offer',
+    x: '0123456789abcdef',
+    n: 'p.png',
+    z: 4096,
+    m: 'image/png',
+  },
   'file accept': { k: 'file', a: 'accept', x: '0123456789abcdef' },
   'file cancel': { k: 'file', a: 'cancel', x: '0123456789abcdef' },
   st: { k: 'st', n: 'door', v: 1, c: 1 },
@@ -275,11 +282,11 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
 
 // ---- 4. the round trip: nothing on a rung is lost or reshaped
 {
-  check('padRoundTripOk still passes', gate.padRoundTripOk() === true);
+  check('padRoundTripOk still passes', sealed.padRoundTripOk() === true);
   let all = true;
   for (const [name, obj] of Object.entries(KINDS)) {
     const back = JSON.parse(measured[name].text);
-    delete back[gate.PAD_KEY];
+    delete back[sealed.PAD_KEY];
     if (JSON.stringify(back) !== JSON.stringify(obj)) all = false;
   }
   check('every padded frame reads back as the object it was', all);
@@ -289,7 +296,7 @@ if (fs.existsSync(wasmPath) && fs.existsSync(execPath)) {
 {
   let threw = false;
   try {
-    gate.sealedSend(peer, { k: 'chat', p: 'A'.repeat(10) });
+    sealed.sealedSend(peer, { k: 'chat', p: 'A'.repeat(10) });
   } catch {
     threw = true;
   }

@@ -147,9 +147,9 @@ const bundle = path.join(dir, 'dirty.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(src('roomworld.ts'))};`,
-    `export * as positions from ${JSON.stringify(src('positions.ts'))};`,
-    `export * as state from ${JSON.stringify(src('state.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -325,7 +325,16 @@ state.status = 0;
   check('the sweep marks once', tick() === false);
   // The own avatar is never swept: a room where the walker is the only one in
   // the list is a room that must still draw it.
-  avatars.set('self', { id: 'self', name: 'you', x: 1, y: 2, dir: 0, moving: false, sheet: SHEETS[0], local: true });
+  avatars.set('self', {
+    id: 'self',
+    name: 'you',
+    x: 1,
+    y: 2,
+    dir: 0,
+    moving: false,
+    sheet: SHEETS[0],
+    local: true,
+  });
   check('the own avatar alone marks nothing', tick() === false);
   check('the own avatar is kept', avatars.has('self') === true);
 }
@@ -362,7 +371,10 @@ state.status = 0;
   seed(PEER, { x: 100, y: 120 });
   tick();
   const idleAt = performance.now() + positions.IDLE_AFTER + 1;
-  check('a guest reads idle once the still clock passes', positions.remoteIdle(PEER, idleAt) === true);
+  check(
+    'a guest reads idle once the still clock passes',
+    positions.remoteIdle(PEER, idleAt) === true,
+  );
   check('the idle mark alone asks for no repaint', tick() === false);
 }
 
@@ -438,7 +450,10 @@ state.status = 0;
   const third = positions.remotePoints();
   check('the same map is refilled after a frame', third === first);
   check('the point is updated in place', third.get(PEER) === at && at.x === 11, at);
-  check('a peer that left its frames leaves the map', (positions.posForget(OTHER), positions.remotePoints().has(OTHER) === false));
+  check(
+    'a peer that left its frames leaves the map',
+    (positions.posForget(OTHER), positions.remotePoints().has(OTHER) === false),
+  );
 }
 
 // ---- the map carries what the tick and the hook read, after a sweep
@@ -446,7 +461,10 @@ state.status = 0;
   reset();
   seed(PEER, { x: 10, y: 20 });
   const points = positions.remotePoints();
-  check('the points map is the interface the tick iterates', typeof points.values === 'function' && points.size === 1);
+  check(
+    'the points map is the interface the tick iterates',
+    typeof points.values === 'function' && points.size === 1,
+  );
   check('a place is two numbers', points.get(PEER).x === 10 && points.get(PEER).y === 20);
 }
 

@@ -2,8 +2,8 @@
  The in-page proof of the cipher, driven by the browser test.
 */
 
-import { b64e } from './sealed.js';
-import { scriptURL } from './trust.js';
+import { b64e } from './state/sealed.js';
+import { scriptURL } from './state/trust.js';
 
 // ---------------------------------------------------------------- lab proof
 // The real path with a wrong receive key: RTP must arrive and decode nothing, then

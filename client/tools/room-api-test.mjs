@@ -1,7 +1,7 @@
 /* WA.room.load and WA.room.setTiles, driven through the page's own wiring.
  *
  * Issue #207. The two members were correct on their own and dead in the shipped
- * page: `client/src/roomapi.ts` was imported by nothing, so esbuild dropped it,
+ * page: `client/src/worky/roomapi.ts` was imported by nothing, so esbuild dropped it,
  * and `scripthost.ts` called `sink.load`/`sink.tiles` only when a page provided
  * them. The test this file used to be built the sink itself, which proved the
  * policy and never the wiring — it passed on the tree where neither member
@@ -402,13 +402,13 @@ const bundlePath = path.join(dir, 'room.mjs');
 fs.writeFileSync(
   entry,
   [
-    `export * as roomworld from ${JSON.stringify(srcFile('roomworld.ts'))};`,
-    `export * as roommode from ${JSON.stringify(srcFile('roommode.ts'))};`,
-    `export * as mapstate from ${JSON.stringify(srcFile('mapstate.ts'))};`,
-    `export * as state from ${JSON.stringify(srcFile('state.ts'))};`,
-    `export * as roomapi from ${JSON.stringify(srcFile('roomapi.ts'))};`,
-    `export * as bounds from ${JSON.stringify(srcFile('bounds.ts'))};`,
-    `export * as chat from ${JSON.stringify(srcFile('chat.ts'))};`,
+    `export * as roomworld from ${JSON.stringify(srcFile('room/roomworld.ts'))};`,
+    `export * as roommode from ${JSON.stringify(srcFile('room/roommode.ts'))};`,
+    `export * as mapstate from ${JSON.stringify(srcFile('worky/mapstate.ts'))};`,
+    `export * as state from ${JSON.stringify(srcFile('state/state.ts'))};`,
+    `export * as roomapi from ${JSON.stringify(srcFile('worky/roomapi.ts'))};`,
+    `export * as bounds from ${JSON.stringify(srcFile('state/bounds.ts'))};`,
+    `export * as chat from ${JSON.stringify(srcFile('ui/chat.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -585,7 +585,11 @@ check(
   painted.length === 2 && painted.every((one) => one.dw === 32 && one.dh === 32),
   painted,
 );
-check('and the page counted the cells it painted', roomapi.roomStats.cells === 2, roomapi.roomStats);
+check(
+  'and the page counted the cells it painted',
+  roomapi.roomStats.cells === 2,
+  roomapi.roomStats,
+);
 
 // A list with one cell past the map's own width refuses the whole request: the
 // cell that was inside it is not painted either, because a request is all or
@@ -594,13 +598,20 @@ const beforeBad = draws.length;
 tick(10_000);
 roomapi.roomReset();
 heard('ask tiles bad');
-check('a cell past the map paints nothing at all', draws.length === beforeBad, draws.slice(beforeBad));
+check(
+  'a cell past the map paints nothing at all',
+  draws.length === beforeBad,
+  draws.slice(beforeBad),
+);
 check('and the page counted the refusal', roomapi.roomStats.refused === 1, roomapi.roomStats);
 
 // A layer the map does not name is a repaint the map answers 0 for, so a script
 // that guessed at a layer learns that nothing was drawn.
 const beforeUnknown = draws.length;
-check('a layer the map does not have answers 0', repaint('nowhere', [{ x: 0, y: 0, gid: 2 }]) === 0);
+check(
+  'a layer the map does not have answers 0',
+  repaint('nowhere', [{ x: 0, y: 0, gid: 2 }]) === 0,
+);
 check('and draws nothing', draws.length === beforeUnknown, draws.length - beforeUnknown);
 // The map's floor is the empty layer name, and it is a real paint.
 check(
@@ -629,12 +640,16 @@ check(
 const enter = (text) => roomworld.roomOfExit(text);
 check(
   'a text that is not a room never reaches the room flow',
-  roomapi.loadRoom((text) => {
-    const to = enter(text);
-    if (!to) return false;
-    doors.push({ room: to, pass: '' });
-    return true;
-  }, 'javascript:alert(1)', clock + 10_000) === false,
+  roomapi.loadRoom(
+    (text) => {
+      const to = enter(text);
+      if (!to) return false;
+      doors.push({ room: to, pass: '' });
+      return true;
+    },
+    'javascript:alert(1)',
+    clock + 10_000,
+  ) === false,
 );
 check(
   'a control character is not a room',
@@ -673,7 +688,7 @@ check('and a load from the map just left walks nowhere', doors.length === roomsA
 const appOut = path.join(dir, 'app.js');
 buildSync({
   absWorkingDir: clientDir,
-  entryPoints: [srcFile('boot.ts')],
+  entryPoints: [srcFile('base/boot.ts')],
   bundle: true,
   format: 'iife',
   target: ['es2022'],
@@ -704,7 +719,14 @@ for (let i = 0; i < bounds.ROOM_TILES_MAX + 1; i++) oversized.push([i, 0, 1]);
 check('an oversized setTiles is refused whole', roomapi.setTiles(canvas, oversized, 'floor') === 0);
 check(
   'a cell off the map refuses the list',
-  roomapi.setTiles(canvas, [[0, 0, 1], [8, 0, 1]], 'floor') === 0,
+  roomapi.setTiles(
+    canvas,
+    [
+      [0, 0, 1],
+      [8, 0, 1],
+    ],
+    'floor',
+  ) === 0,
 );
 check('a cell off the height refuses it too', roomapi.setTiles(canvas, [[0, 6, 1]], 'floor') === 0);
 check('a negative cell is not a cell', roomapi.setTiles(canvas, [[-1, 0, 1]], 'floor') === 0);
@@ -730,7 +752,12 @@ check(
 
 // The sink offers the two members and nothing else: the wiring adds a spread of
 // two properties, not a sixth member a page could grow into.
-const offered = Object.keys(roomapi.roomSink(() => false, () => null))
+const offered = Object.keys(
+  roomapi.roomSink(
+    () => false,
+    () => null,
+  ),
+)
   .sort()
   .join(',');
 check('the room sink offers nothing but the two members', offered === 'load,tiles', offered);

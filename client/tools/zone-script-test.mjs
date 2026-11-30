@@ -3,7 +3,7 @@
  *
  * The boundary itself is already `ZoneWatch.update` in `zones.ts`, and the tick
  * that runs it is `roomworld.ts` `step`. What this pins is the two ends either
- * side of that: the page-side host (`client/src/scripthost.ts`) re-bounds a
+ * side of that: the page-side host (`client/src/worky/scripthost.ts`) re-bounds a
  * boundary the tick hands it and posts one message into the frame, and the
  * frame's own bridge (`static/script-host.js`) keeps the handlers a map
  * registered and calls only the ones that asked for that zone.
@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 const repoDir = path.resolve(clientDir, '..');
-const HOST = path.join(clientDir, 'src/scripthost.ts');
+const HOST = path.join(clientDir, 'src/worky/scripthost.ts');
 const FRAME = path.join(repoDir, 'static/script-host.js');
 
 let fails = 0;
@@ -182,7 +182,10 @@ const posted = frameWindow.sent.filter((one) => one && one.k === 'zone');
 check('the held boundary went out when the frame said ready', posted.length === 1, posted);
 check(
   'the boundary carries the side, the id and the name',
-  posted.length === 1 && posted[0].side === 'enter' && posted[0].id === 'lobby' && posted[0].name === 'Lobby',
+  posted.length === 1 &&
+    posted[0].side === 'enter' &&
+    posted[0].id === 'lobby' &&
+    posted[0].name === 'Lobby',
   posted,
 );
 check(
@@ -215,25 +218,47 @@ check(
 
 globalThis.__zoneCalls.length = 0;
 host.zone('enter', 'somewhere-else', 'Somewhere Else');
-check('a zone nobody registered for calls nobody', globalThis.__zoneCalls.length === 0, globalThis.__zoneCalls);
+check(
+  'a zone nobody registered for calls nobody',
+  globalThis.__zoneCalls.length === 0,
+  globalThis.__zoneCalls,
+);
 
 // ---- every field crossing the boundary is bounded
 globalThis.__zoneCalls.length = 0;
 const before = frameWindow.sent.length;
-check('an id outside the loader alphabet is refused', host.zone('enter', 'Not An Id', 'x') === false);
+check(
+  'an id outside the loader alphabet is refused',
+  host.zone('enter', 'Not An Id', 'x') === false,
+);
 check('an id with a slash is refused', host.zone('enter', '../lobby', 'x') === false);
 check('an empty id is refused', host.zone('enter', '', 'x') === false);
-check('a side this tree does not name is refused', host.zone('sideways', 'lobby', 'Lobby') === false);
-check('a refused boundary is never posted', frameWindow.sent.length === before, frameWindow.sent.length);
+check(
+  'a side this tree does not name is refused',
+  host.zone('sideways', 'lobby', 'Lobby') === false,
+);
+check(
+  'a refused boundary is never posted',
+  frameWindow.sent.length === before,
+  frameWindow.sent.length,
+);
 
 host.zone('enter', 'long-' + 'x'.repeat(80), 'A'.repeat(200));
 const long = frameWindow.sent.filter((one) => one && one.k === 'zone').pop();
-check('an id is cut to 32', long && long.id.length <= 32 && /^[a-z0-9-]+$/.test(long.id), long && long.id);
+check(
+  'an id is cut to 32',
+  long && long.id.length <= 32 && /^[a-z0-9-]+$/.test(long.id),
+  long && long.id,
+);
 check('a name is cut to 64', long && long.name.length <= 64, long && long.name);
 
 host.zone('enter', 'odd', 'play\u0000bells\u0007');
 const odd = frameWindow.sent.filter((one) => one && one.k === 'zone').pop();
-check('a control character never reaches the frame', odd && odd.name === 'playbells', odd && odd.name);
+check(
+  'a control character never reaches the frame',
+  odd && odd.name === 'playbells',
+  odd && odd.name,
+);
 
 // The frame re-checks the id even though the page just did, because the page is
 // not the only writer on this channel in a page that has a bug.
@@ -262,7 +287,11 @@ check(
   frameWindow.sent.filter((one) => one && one.k === 'zone').length === beforeClose,
   frameWindow.sent.length,
 );
-check('no handler ran after the map went', globalThis.__zoneCalls.length === 0, globalThis.__zoneCalls);
+check(
+  'no handler ran after the map went',
+  globalThis.__zoneCalls.length === 0,
+  globalThis.__zoneCalls,
+);
 
 console.log(fails ? '\nRESULT: FAIL (' + fails + ')' : '\nRESULT: PASS');
 process.exit(fails ? 1 : 0);

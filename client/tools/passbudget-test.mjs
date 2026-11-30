@@ -44,7 +44,13 @@ class ShimIDB {
   }
 
   open() {
-    const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    const req = {
+      result: null,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
     req.result = {
       objectStoreNames: { contains: (store) => this.stores.has(store) },
       onversionchange: null,
@@ -113,8 +119,8 @@ function page(room) {
   useState();
   state.room = room;
   state.w = 'room-scalar';
-  state.passTries = 0;
-  state.passRecorded = 0;
+  handshake.own.passTries = 0;
+  handshake.own.passRecorded = 0;
   state.passRefusals = 0;
   state.passLast = 0;
   state.peers.clear();
@@ -163,13 +169,25 @@ function prove(id) {
   const room = 'fresh-room';
   page(room);
   await handshake.passBudgetLoad(room);
-  check('a room this browser never tried starts at zero', state.passTries === 0, state.passTries);
+  check(
+    'a room this browser never tried starts at zero',
+    handshake.own.passTries === 0,
+    handshake.own.passTries,
+  );
 
   prove('444444444444');
   await settle();
-  check('the proof was accepted', state.passTries === 0, state.passTries);
-  check('a room whose proof passed stores no counter', db.row(room) === undefined, db.rows('budget'));
-  check('the stored counter of a fresh room is zero', state.passRecorded === 0, state.passRecorded);
+  check('the proof was accepted', handshake.own.passTries === 0, handshake.own.passTries);
+  check(
+    'a room whose proof passed stores no counter',
+    db.row(room) === undefined,
+    db.rows('budget'),
+  );
+  check(
+    'the stored counter of a fresh room is zero',
+    handshake.own.passRecorded === 0,
+    handshake.own.passRecorded,
+  );
 }
 
 // ---- the budget is spent, stored, and resumed by the next load
@@ -192,11 +210,15 @@ function prove(id) {
 
   // The reload: a fresh page over the same database.
   page(room);
-  check('a fresh page starts at zero before the read', state.passTries === 0, state.passTries);
+  check(
+    'a fresh page starts at zero before the read',
+    handshake.own.passTries === 0,
+    handshake.own.passTries,
+  );
   const back = await handshake.passBudgetLoad(room);
-  check('the reload reads the budget back', back === 24 && state.passTries === 24, {
+  check('the reload reads the budget back', back === 24 && handshake.own.passTries === 24, {
     back,
-    passTries: state.passTries,
+    passTries: handshake.own.passTries,
   });
 
   // The reload is refused without a further attempt.
@@ -204,9 +226,17 @@ function prove(id) {
   check('a reloaded page with no budget left refuses the try', after.allowed === false, {
     refusals: state.passRefusals,
   });
-  check('the refused try is a refusal and not a pass', state.passRefusals === 1, state.passRefusals);
+  check(
+    'the refused try is a refusal and not a pass',
+    state.passRefusals === 1,
+    state.passRefusals,
+  );
   await settle();
-  check('the stored count did not grow past the cap', !!db.row(room) && db.row(room).tries === 24, db.row(room));
+  check(
+    'the stored count did not grow past the cap',
+    !!db.row(room) && db.row(room).tries === 24,
+    db.row(room),
+  );
 }
 
 // ---- a proof clears the stored budget, so the next join starts fresh
@@ -220,7 +250,11 @@ function prove(id) {
 
   prove('555555555555');
   await settle();
-  check('the proof cleared the page counter', state.passTries === 0, state.passTries);
+  check(
+    'the proof cleared the page counter',
+    handshake.own.passTries === 0,
+    handshake.own.passTries,
+  );
   check('the proof cleared the stored record', db.row(room) === undefined, db.rows('budget'));
 
   page(room);
@@ -235,11 +269,19 @@ function prove(id) {
   db.stores.get('budget').set(room, { tries: 1e9, at: 'yesterday' });
   const back = await handshake.passBudgetLoad(room);
   await settle();
-  check('a record above the cap is not read as a budget', back === 0 && state.passTries === 0, {
-    back,
-    passTries: state.passTries,
-  });
-  check('a record that does not parse is dropped', !db.stores.get('budget').has(room), db.rows('budget'));
+  check(
+    'a record above the cap is not read as a budget',
+    back === 0 && handshake.own.passTries === 0,
+    {
+      back,
+      passTries: handshake.own.passTries,
+    },
+  );
+  check(
+    'a record that does not parse is dropped',
+    !db.stores.get('budget').has(room),
+    db.rows('budget'),
+  );
 }
 
 report();

@@ -1,0 +1,112 @@
+/*
+ The figures a map's script asks for, placed on the map.
+
+ `WA.room.addNpc(id, name, x, y)` is a request, not an authority: the script is a
+ file a map names and can be wrong, and the coordinates it writes are its own
+ opinion. This module is the second half of that request — the point where a
+ recorded request becomes a place on the map — and it is pure number and string
+ work so the bounds can be checked without a canvas.
+
+ The bounds, in the order they are applied:
+
+ - a place that is not a finite number drops the figure: a script that writes
+   `NaN` asked for no place at all, and a guess would put a figure somewhere the
+   author never named;
+ - a place is rounded and clamped to the map, so no script can draw a figure off
+   the edge of the room or in the void past it;
+ - at most `NPC_MAX` figures, and one figure per id and per square: two on one
+   square draw as one, so the second is dropped rather than hidden;
+ - a square a guest is standing on is never claimed. The caller passes the cells
+   the guests occupy and a figure that lands on one is dropped, so a script can
+   not stand a figure inside a person;
+ - the id is slugged to `[a-z0-9-]` exactly as the host slugs it, so one figure
+   is one record on both sides of the channel;
+ - the name is script-supplied text and is cleaned the way a chat line is:
+   control characters out, trimmed, cut to the host's own size, and the id when
+   nothing is left.
+
+ The key a figure is drawn under carries NPC_KEY. Guest ids are twelve lowercase
+ hex characters and the own avatar is `self`, so no figure can take a guest's
+ key, no guest's frame can overwrite a figure, and a figure is never mistaken
+ for a person by the proximity rule. The rule itself is `PEER_ID` in `config.ts`,
+ not prose: `legalPeerId` is what the four predicates that decide membership call.
+*/
+
+// NPC_MAX is the ceiling on the figures one script may draw, and NPC_ID_MAX and
+// NPC_NAME_MAX are the two strings each one carries. All three are the bounds of
+// the scripting channel, declared once in `bounds.ts`: the host records a request
+// and this module draws it, and a figure the host kept must not be one the draw
+// refuses without either side saying so. The two rules themselves — `npcSlug`
+// and `npcCleanName` — are imported from the same file for the same reason: this
+// module used to keep a second copy and a comment saying the copies matched.
+import { NPC_MAX, npcCleanName, npcSlug } from '../state/bounds.js';
+import { clamp } from '../state/util.js';
+export { NPC_MAX, npcCleanName, npcSlug };
+
+// NPC_KEY is the prefix of every figure's avatar key. It holds a character no
+// guest id can carry, so the two namespaces can not meet.
+export const NPC_KEY = 'npc:';
+
+// One figure, as the view draws it: a fixed place on the map, the name a script
+// gave it, and the avatar key it is drawn under.
+export type NpcSpot = {
+  key: string;
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+};
+
+// npcCell is the square a place is on, rounded the way the draw rounds it. It is
+// the key a guest's own square is held under, so the two tests agree.
+export function npcCell(x: number, y: number): string {
+  return Math.round(Number(x) || 0) + ',' + Math.round(Number(y) || 0);
+}
+
+// npcSpots turns what the host recorded into the list the view draws.
+//
+// `asked` is `host.npcs()`: untrusted in shape as well as in content, because a
+// host that is replaced or a record that is edited is not this module's
+// business to trust. `map` is the map's size in pixels; `held` is the set of
+// cells (npcCell) a guest stands on.
+export function npcSpots(
+  asked: unknown,
+  map: { width: number; height: number },
+  held: Set<string>,
+): NpcSpot[] {
+  const out: NpcSpot[] = [];
+  if (!Array.isArray(asked)) return out;
+  const width = Number(map && map.width);
+  const height = Number(map && map.height);
+  // A map with no size is a map that is not loaded: nothing is drawn, rather
+  // than everything piled on the origin.
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return out;
+  const ids = new Set<string>();
+  const cells = new Set<string>();
+  for (const one of asked) {
+    if (out.length >= NPC_MAX) break;
+    if (!one || typeof one !== 'object') continue;
+    const record = one as Record<string, unknown>;
+    const id = npcSlug(record['id']);
+    // An id that slugs to nothing is a figure with no name to draw under and no
+    // key to keep it apart from the next one.
+    if (!id || ids.has(id)) continue;
+    // The host records a number or refuses the message, so a record whose place
+    // is anything else did not come from the host: `[]` and `''` both coerce to
+    // a number, and neither is a place a script named.
+    if (typeof record['x'] !== 'number' || typeof record['y'] !== 'number') continue;
+    const x = record['x'];
+    const y = record['y'];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const px = Math.round(clamp(x, 0, width));
+    const py = Math.round(clamp(y, 0, height));
+    const cell = npcCell(px, py);
+    // Two figures on one square draw as one, and a square a guest holds is the
+    // guest's: a script can not stand a figure on either.
+    if (cells.has(cell) || (held && held.has(cell))) continue;
+    ids.add(id);
+    cells.add(cell);
+    out.push({ key: NPC_KEY + id, id, name: npcCleanName(record['name'], id), x: px, y: py });
+  }
+  return out;
+}

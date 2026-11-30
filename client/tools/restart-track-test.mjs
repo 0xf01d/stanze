@@ -69,11 +69,9 @@ const built = (peer) => {
   check('a restart closes and drops the peer connection', !peer.pc, { pc: !!peer.pc });
   // The bug: tx survives, so preparePeer refuses to build on the new pc and the
   // pair negotiates a data channel only.
-  check(
-    'a restart drops the transceivers with the connection they were made on',
-    !peer.tx,
-    { tx: peer.tx ? Object.keys(peer.tx) : null },
-  );
+  check('a restart drops the transceivers with the connection they were made on', !peer.tx, {
+    tx: peer.tx ? Object.keys(peer.tx) : null,
+  });
 
   // And the consequence, stated as the thing a guest feels: the pair the proof
   // rebuilds must build transceivers on the connection it rebuilds, not inherit
@@ -83,11 +81,10 @@ const built = (peer) => {
   const pc = new globalThis.RTCPeerConnection();
   peer.pc = pc;
   devices.preparePeer(peer);
-  check(
-    'the rebuilt pair negotiates its transceivers on the new connection',
-    pc.added === 3,
-    { added: pc.added, tx: peer.tx ? Object.keys(peer.tx) : null },
-  );
+  check('the rebuilt pair negotiates its transceivers on the new connection', pc.added === 3, {
+    added: pc.added,
+    tx: peer.tx ? Object.keys(peer.tx) : null,
+  });
 }
 
 // ---- and the restart is not a widener: it still drops the keys

@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const entry = path.join(clientDir, 'src/gate.ts');
+const entry = path.join(clientDir, 'src/p2p/gate.ts');
 const bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rootfp-')), 'gate.mjs');
 
 let fails = 0;
@@ -75,7 +75,8 @@ check('the answer is the whole fingerprint', got === FP, got);
 check('the answer is 24 characters, not 23', got.length === 24, got.length);
 check(
   'the answer has the five groups of four shape the module produces',
-  got.split('-').length === 5 && got.split('-').every((p) => p.length === 4 && /^[a-z2-7]+$/.test(p)),
+  got.split('-').length === 5 &&
+    got.split('-').every((p) => p.length === 4 && /^[a-z2-7]+$/.test(p)),
   got,
 );
 // The old behaviour, kept as the thing that must stay fixed.
@@ -83,7 +84,11 @@ check('the answer is not the old truncated slice', got !== (FP + '-myname').slic
 
 // A guest is not the root of a room it only joined, and a room named by hand has
 // no fingerprint in its id at all.
-check('a plain room name answers no fingerprint', rootFingerprint('myname') === '', rootFingerprint('myname'));
+check(
+  'a plain room name answers no fingerprint',
+  rootFingerprint('myname') === '',
+  rootFingerprint('myname'),
+);
 check('an empty room answers no fingerprint', rootFingerprint('') === '', rootFingerprint(''));
 // 0 and 1 are not in the base32 alphabet the module writes, so a group holding
 // one is not a fingerprint and the room is not rooted.

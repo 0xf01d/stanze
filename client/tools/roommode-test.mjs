@@ -45,7 +45,7 @@ const { build } = await import('esbuild');
 const out = mkdtempSync(join(tmpdir(), 'roommode-'));
 const bundle = join(out, 'roommode.mjs');
 await build({
-  entryPoints: [join(srcDir, 'roommode.ts')],
+  entryPoints: [join(srcDir, 'room/roommode.ts')],
   bundle: true,
   format: 'esm',
   platform: 'neutral',
@@ -70,7 +70,23 @@ const fresh = async () => import(pathToFileURL(bundle).href + '?n=' + ++generati
   // The spellings a "helpful" sanitiser would accept are refused here, and the
   // same list is what the server refuses a join for: `World`, a padded word, a
   // synonym and the strings a `<select>` might carry instead of a value.
-  for (const bad of ['World', 'CALL', ' world', 'world ', 'grid', 'map', '', '0', '1', null, undefined, 0, 1, {}, ['world']]) {
+  for (const bad of [
+    'World',
+    'CALL',
+    ' world',
+    'world ',
+    'grid',
+    'map',
+    '',
+    '0',
+    '1',
+    null,
+    undefined,
+    0,
+    1,
+    {},
+    ['world'],
+  ]) {
     assert.equal(m.legalRoomMode(bad), false, `${JSON.stringify(bad)} is not a mode`);
   }
 }
@@ -185,7 +201,7 @@ const fresh = async () => import(pathToFileURL(bundle).href + '?n=' + ++generati
 
 // ---- no storage, which is the bug the issue names
 {
-  const src = readFileSync(join(srcDir, 'roommode.ts'), 'utf8');
+  const src = readFileSync(join(srcDir, 'room/roommode.ts'), 'utf8');
   // The mode is the room's. A module that reads `prefs` can disagree with the
   // room, which is exactly the state two guests in one room were in before.
   assert.ok(!/from '\.\/prefs\.js'/.test(src), 'roommode.ts does not import prefs');
@@ -202,7 +218,13 @@ const fresh = async () => import(pathToFileURL(bundle).href + '?n=' + ++generati
 {
   // The stored switch is gone. This is the check that fails if it comes back:
   // a `world` pref anywhere in `src` is a per-visitor mode again.
-  const files = ['boot.ts', 'room.ts', 'roomworld.ts', 'signaling.ts', 'roommode.ts'];
+  const files = [
+    'base/boot.ts',
+    'room/room.ts',
+    'room/roomworld.ts',
+    'p2p/signaling.ts',
+    'room/roommode.ts',
+  ];
   for (const name of files) {
     const src = readFileSync(join(srcDir, name), 'utf8');
     assert.ok(!/load\('world'\)/.test(src), `${name} still reads the stored world pref`);

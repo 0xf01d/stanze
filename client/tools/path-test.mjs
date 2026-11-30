@@ -5,7 +5,7 @@
  * here, one character a cell: a wall that has to be walked round, a join that
  * two touching walls leave closed to an eight direction search, a door a route
  * pays to avoid, and a target cell no body fits in. The walker half is the real
- * `Walker` out of `client/src/world.ts`, bundled with esbuild the way the page
+ * `Walker` out of `client/src/room/world.ts`, bundled with esbuild the way the page
  * bundles it, driven by `step` at 60 Hz over the same grid: a route that is
  * planned but not walked is the failure this suite exists to catch.
  *
@@ -43,7 +43,7 @@ const pathBundle = path.join(dir, 'path.mjs');
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
   [
-    path.join(clientDir, 'src/path.ts'),
+    path.join(clientDir, 'src/worky/path.ts'),
     '--bundle',
     '--format=esm',
     '--log-level=error',
@@ -61,7 +61,7 @@ const worldBundle = path.join(dir, 'world.mjs');
 execFileSync(
   path.join(clientDir, 'node_modules/.bin/esbuild'),
   [
-    path.join(clientDir, 'src/world.ts'),
+    path.join(clientDir, 'src/room/world.ts'),
     '--bundle',
     '--format=esm',
     '--log-level=error',
