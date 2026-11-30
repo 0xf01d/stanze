@@ -18,6 +18,7 @@ import { dropPeer, ensurePeer, rtcConfig } from './peers.js';
 import { leave, roomBeenNote, roomJoinMode, roomMakingDone } from '../room/room.js';
 import { playSfx, startLost, stopLost } from '../state/sfx.js';
 import { sealedHandleOpaque, sealedSendPub } from './handshake.js';
+import { curtainReady } from './curtain.js';
 import { asrProbe, omniProbe } from '../audio/asr.js';
 import { auditWire } from './audit.js';
 import { applySeat, resetAdmission, resealOnLeave, startAuthSeed } from './gate.js';
@@ -216,7 +217,21 @@ export function handle(msg) {
       // answered by `sealedOnPub` for the members that were already here, and it
       // answers for itself in the same place, so a join needs no second frame
       // and no ordering.
-      sealedSendPub(null).catch(() => {});
+      //
+      // A page that cannot derive the curtain does not join. The no-X25519
+      // fallback published the long-term key in the clear to keep such a page in
+      // the room, and it could not pair with a page that can derive — so it was
+      // a room split in two, silently. WebCrypto X25519 shipped in Chrome 133,
+      // Firefox 132 and Safari 17.4; a browser older than that is told so
+      // instead of being handed a weaker call.
+      curtainReady().then((can) => {
+        if (state.leaving) return;
+        if (can) sealedSendPub(null).catch(() => {});
+        else {
+          state.fatal = 'this browser cannot seal a call (it has no X25519); update it to join';
+          leave(state.fatal);
+        }
+      });
       startAuthSeed();
       markAdmins();
       paintWaiting();

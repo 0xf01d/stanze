@@ -56,7 +56,7 @@ import { stAnswer, stAsk, stIn } from '../worky/mapstate.js';
 // bounds.ts COUNT_MAX, which mapstate.ts and gate.ts read too.
 import { COUNT_MAX } from '../state/bounds.js';
 import { legalPeerId } from '../state/config.js';
-import { curtainAAD, curtainKey, curtainReady } from './curtain.js';
+import { curtainAAD, curtainKey } from './curtain.js';
 import {
   maybeAdmitHeld,
   sealedAnnounceName,
@@ -107,23 +107,12 @@ import { sealedSend, toSealed } from '../state/sealed.js';
 // identity failure counted. Measured in client/tools/curtain-fallback-test.mjs.
 export async function sealedSendPub(peer) {
   if (!state.identity) return;
-  // The fallback shape is decided before the bundle is built, not after: a page
-  // that cannot derive the curtain sends its identity the old way, and a page
-  // that can does not. Awaiting the probe here is what keeps the two honest.
-  const curtain = await curtainReady();
   const bundle: any = {
     k: 'pub',
     x: state.identity.xpub,
     m: state.identity.ek,
     sid: state.sid,
   };
-  // The fallback shape: a browser with no X25519 in WebCrypto cannot seal the
-  // identity to the one peer, so it sends it where it always did — in the clear,
-  // to the whole room. Only that page is in the clear, and only because it has
-  // nowhere else to put it.
-  if (!curtain && state.idKey) bundle.id = state.idKey.pub;
-  // The page may have joined, or left, while the probe resolved.
-  if (!state.identity) return;
   if (peer) {
     // One bundle per peer per rendezvous: a page that answers a bundle with its
     // own must not be answered again, or two pages would trade bundles forever.
@@ -354,15 +343,11 @@ function sealedHoldPass(peer) {
 // to start a handshake with yet. The identity frame does that, in
 // `sealedOnIdentity`.
 //
-// A bundle that DOES carry an identity is a page from before this change, or one
-// with no WebCrypto X25519. It is taken as it always was - the handshake runs on
-// it directly - and nothing is sent back to seal ours: the peer is left to check
-// the hello against the id it published. A pair across the change therefore does
-// NOT start: that page has no curtain to open our `idv` (we send none, since
-// `carried` is set) and no identity of ours to check the hello against, so it
-// holds the hello in `ctlPending` and says nothing. Two pages of the same build
-// pair either way; a mixed pair is the deadlock measured in
-// client/tools/curtain-fallback-test.mjs.
+// A bundle never carries an identity. The one shape that did was the no-X25519
+// fallback, and it is gone: the page refuses to join at all without WebCrypto
+// X25519 (`curtainReady`), so there is no page left to send one. `carried` stays
+// as a refusal, not a path: an identity in a bundle is a page from a build that
+// published it in the clear, and half-pairing with it would authenticate nothing.
 function sealedOnPub(peer, msg) {
   if (peer.pub && peer.pub.sid && msg.sid && peer.pub.sid !== msg.sid) sealedRestart(peer, false);
   // A bundle with no session id cannot be placed: this page could not tell a
@@ -379,9 +364,9 @@ function sealedOnPub(peer, msg) {
   // first. The session id makes it once per rendezvous, not once per frame.
   if (peer.sentBundle !== state.sid) sealedSendPub(peer).catch(() => {});
   if (carried) {
-    // The old shape: the identity came with the bundle, so the handshake starts
-    // here as it always did.
-    sealedMaybeInitiate(peer);
+    // No page of this build puts an identity in a bundle. One that does is a page
+    // whose identity travelled in the clear; it is refused rather than trusted.
+    sealedRefuse(peer, 'published its identity in the clear');
   } else if (!kept) {
     // The new shape: hand ours over sealed under the curtain, and the peer's
     // arrives the same way. Both sides send one, so whoever initiates has it.

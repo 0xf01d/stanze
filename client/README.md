@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/base/boot.ts](src/base/boot.ts) | 1209 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/base/boot.ts](src/base/boot.ts) | 1214 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/room/follow.ts](src/room/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/worky/megaphone.ts](src/worky/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/worky/part.ts](src/worky/part.ts) | 314 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
@@ -44,7 +44,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/room/room.ts](src/room/room.ts) | 520 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/room/roommode.ts](src/room/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/p2p/signaling.ts](src/p2p/signaling.ts) | 268 | The websocket frames, both directions. |
+| [src/p2p/signaling.ts](src/p2p/signaling.ts) | 283 | The websocket frames, both directions. |
 | [src/p2p/peers.ts](src/p2p/peers.ts) | 402 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/p2p/gate.ts](src/p2p/gate.ts) | 1281 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/p2p/claimchain.ts](src/p2p/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
@@ -73,7 +73,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/p2p/handshake.ts](src/p2p/handshake.ts) | 1377 | The post-quantum handshake of a pair. |
+| [src/p2p/handshake.ts](src/p2p/handshake.ts) | 1362 | The post-quantum handshake of a pair. |
 | [src/p2p/curtain.ts](src/p2p/curtain.ts) | 190 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/p2p/curtain.ts](src/p2p/curtain.ts) | 190 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/state/sealed.ts](src/state/sealed.ts) | 668 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |

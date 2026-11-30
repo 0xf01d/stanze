@@ -152,6 +152,16 @@ function watch(page, tag, errors, missed) {
       await g.page.waitForTimeout(300);
       console.log('INFO  ' + g.tag + ' after enter lobby=' + (await g.page.evaluate(() => (document.getElementById('lobby') || {}).hidden)));
     }
+    // Every page must be able to run the curtain, or this test is measuring the
+    // no-X25519 fallback instead of the shipped path. CI's browsers are pinned in
+    // build.yml; a pin that ships one without WebCrypto X25519 fails here by name
+    // rather than as three pages that never pair.
+    for (const g of guests) {
+      const can = await g.page.evaluate(() =>
+        window.e2eApp && window.e2eApp.curtainReady ? window.e2eApp.curtainReady() : null,
+      );
+      check(g.tag + ' can derive the curtain', can === true, String(can));
+    }
     // Each guest has to see the two others connected.
     await sleep(8000);
     for (const g of guests) {
