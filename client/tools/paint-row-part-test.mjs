@@ -40,11 +40,11 @@
 
 'use strict';
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
@@ -431,11 +431,34 @@ fs.writeFileSync(
   'utf8',
 );
 
-execFileSync(
-  path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + bundle],
-  { stdio: 'inherit' },
-);
+// syncPeers is the frame's own half of the draw and the tick only slices what
+// it built, so a test that asks "is this guest drawn" has to run the frame.
+// `worldHook()` does not carry it, and `room-frame-test.mjs` makes it visible
+// the same way: the function this test drives is the shipped one.
+const exportSync = {
+  name: 'export-sync-peers',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]room[/\\]roomworld\.ts$/ }, (args) => {
+      const text = fs.readFileSync(args.path, 'utf8');
+      // A build of the sources before the change may spell it another way, and
+      // then this test has nothing to run it through: the bundle keeps the plain
+      // file and `syncPeers` is not on the namespace.
+      const out = /^function syncPeers\(/m.test(text)
+        ? text.replace(/^function syncPeers\(/m, 'export function syncPeers(')
+        : text;
+      return { contents: out, loader: 'ts', resolveDir: path.dirname(args.path) };
+    });
+  },
+};
+
+await esbuild.build({
+  entryPoints: [entry],
+  bundle: true,
+  format: 'esm',
+  logLevel: 'error',
+  outfile: bundle,
+  plugins: [exportSync],
+});
 
 const app = await import(bundle);
 const roomworld = app.roomworld;
@@ -553,6 +576,14 @@ function oneTick() {
   };
 }
 
+// drawn answers whether the page has an avatar for a guest, read after the
+// frame that would draw it: the list `syncAvatars` fills, which is the one
+// `WorldView.draw` paints.
+function drawn(id) {
+  roomworld.syncPeers();
+  return hook.drawn(id) !== null;
+}
+
 // A tick to settle: the first one routes a conversation nobody had routed yet.
 oneTick();
 
@@ -584,6 +615,15 @@ oneTick();
     tags.every((tag) => !!tag && tag.textContent === '' && tag.hidden === true),
     tags.filter((tag) => !tag || tag.textContent !== '' || tag.hidden !== true).length,
   );
+  // Each seated guest is an avatar: the frame that carried it drew it, and the
+  // tick above only slices what the frame built. A still room whose guests are
+  // silently filtered out of the drawing writes no less, so this is the check
+  // the write counts can not make.
+  const undrawn = PEERS.filter((id) => !drawn(id));
+  check('every guest on this page map is drawn', undrawn.length === 0, {
+    undrawn: undrawn.slice(0, 4),
+    of: PEERS.length,
+  });
 }
 
 // ---- (b) a guest walks through a door: its row says which part it is on
@@ -615,6 +655,9 @@ const WALKER = PEERS[7];
     away.length === 1 && away[0].id === WALKER && away[0].word === 'in conference',
     away,
   );
+  // The same frame put the guest out of the avatar list: its place is a pixel of
+  // another map, so there is nothing to draw it on.
+  check('and the guest on the other part is not drawn', !drawn(WALKER));
   // The other 39 rows were not touched: the word of every one of them is the
   // empty string it already carried.
   const others = PEERS.filter((id) => id !== WALKER).map(tagOf);
@@ -655,6 +698,7 @@ const WALKER = PEERS[7];
   check('and the tag is hidden again', !!tag && tag.hidden === true, tag && tag.hidden);
   check('and the title is empty', !!tag && tag.title === '', tag && tag.title);
   check('and the page lists no guest away any more', hook.away().length === 0, hook.away());
+  check('and the guest is drawn on this map again', drawn(WALKER));
   const still = [oneTick(), oneTick()];
   check(
     'and the ticks after it are still',
@@ -663,7 +707,30 @@ const WALKER = PEERS[7];
   );
 }
 
-// The measured still tick, for the record.
+// ---- (e) a room with no map: the row still says which part a guest is on
+//
+// Report O1: `paintRowPart` had one call site, `paintStatusMarks`, and that ran
+// only from `step()`, which returns at once without a view. A call room, a map
+// that failed to load, and the first seconds of a join write no part word at
+// all. A world not being entered is the case here: the peers below were seated
+// through the real frames, the room says it is a call, and `route()` is what the
+// page does with no map to draw. The row is the only place a guest reads which
+// part somebody is on.
+{
+  app.roommode.adoptRoomMode('call');
+  roomworld.worldLeave(true);
+  // Seated after the teardown, so this page has never ticked a map with this
+  // frame: the row's word has to come from the no-map path and nowhere else.
+  seat(WALKER, 12, 8, 'conference');
+  roomworld.route([...state.peers.values()]);
+  const tag = tagOf(WALKER);
+  check(
+    'a call room writes the part word on the row of a guest on another part',
+    !!tag && tag.textContent === 'in conference',
+    tag && tag.textContent,
+  );
+}
+
 {
   const tick = oneTick();
   console.log(
