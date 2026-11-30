@@ -149,5 +149,5 @@ check: artifacts-check typecheck lint readme-check smoke
 # bin/ and the five artifacts. The artifacts are generated, so this is a real
 # clean: what is left is what git holds, and the next build remakes everything.
 clean:
-	rm -rf $(BIN) static/app.js static/pq.wasm static/fe.wasm static/fe.q8 \
-		static/fe.tier packed/static.tgz
+	rm -rf $(BIN) static/app.js static/pq.wasm static/pq.wasm.sha256 \
+		static/fe.wasm static/fe.q8 static/fe.tier packed/static.tgz

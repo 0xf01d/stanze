@@ -174,8 +174,9 @@ That is the whole build, and it needs Node with an install, a wasi-sdk clang
 for the filter and Go. From there the binaries are in `bin/`.
 
 The client is generated, not committed: `static/app.js`, `static/pq.wasm`,
-`static/fe.wasm`, `static/fe.q8`, `static/fe.tier`, and `packed/static.tgz`,
-which is packed from `static/`. All six are in `.gitignore`. The reason is that
+`static/pq.wasm.sha256`, `static/fe.wasm`, `static/fe.q8`, `static/fe.tier`,
+and `packed/static.tgz`, which is packed from `static/`. All seven are in
+`.gitignore`. The reason is that
 git cannot merge a binary — a committed artifact takes one side of a merge
 whole, and a branch that changes `static/` without regenerating it leaves the
 committed copy stale the moment it lands. Out of git, neither can happen.
@@ -187,7 +188,7 @@ compiles on a fresh clone, and the binary it makes says one line:
 stanze: no client artifacts: run ./build.sh artifacts, then build again
 ```
 
-`./build.sh artifacts` is the one command that makes all six, in dependency
+`./build.sh artifacts` is the one command that makes all seven, in dependency
 order (esbuild, then the Go wasm, then the filter, then the pack). It needs
 Node (and `npm --prefix client install` once) and a wasi-sdk clang, which
 `tools/fewasm/wasi-sdk.sh` fetches from the pin in `tools/fewasm/wasi-sdk.env`.
@@ -360,12 +361,20 @@ Changing the post-quantum module requires rebuilding the Wasm file with
 
 ```sh
 GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
+go run -trimpath -buildvcs=false ./cmd/record static/pq.wasm
 ```
 
 `static/pq.wasm` is a generated build artifact, like `static/app.js`, and it is
 gitignored: a change to `cmd/pqwasm` reaches a binary the next time
 `./build.sh artifacts` runs, and it is never committed. There is nothing to
 forget, because there is no copy in the tree to leave behind.
+
+The record `static/pq.wasm.sha256` is written by that same step, and `pack` and
+the `-static-dir` loader refuse a module the record does not name, so a module
+left by an older build or edited in place is a failed build and not a page.
+Rebuild the module with `./build.sh wasm`, which rewrites both, and run
+`./build.sh artifacts` before packing: the check catches a module and its record
+out of step, it is not a running process proving its own in-memory state.
 
 ## Signaling protocol
 
@@ -485,6 +494,8 @@ signaling.go                message handling and per-IP limits
 ice.go                      embedded TURN/STUN and credential issuing
 config.go                   flags and their environment variables
 internal/pq                 post-quantum handshake, built to static/pq.wasm
+internal/artifact           the pq.wasm digest record: read by pack and -static-dir
+cmd/record                  writes that record; ./build.sh wasm runs it
 cmd/selftest                end-to-end suite against a live server
 cmd/pack                    client packer (embedded archive)
 static/                     browser client: app.js, workers, styles
