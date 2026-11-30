@@ -93,10 +93,19 @@
  * per mutation on a fresh engine, the shipped module plus that one fault. A
  * control that passes means the check can no longer go red, and the run fails.
  *
+ * CORRECTIONS TO THE ISSUE MEASUREMENT (fastenhancer-84.md; the numbers there,
+ * not the measurements, were off): its "~140 ms latency" is 64 ms of prebuffer
+ * + 10.7 ms of engine frame = 74.7 ms measured, the rest transport and
+ * unmeasured; its "1.4 ms tail" is 769 samples (512 + 2*128 + 1) = 3 frames,
+ * 1.4 ms being the per-frame cost; its "~64 ms round trip" is 64 ms one way,
+ * 128 ms of buffer round it, and the steady-state frame ratio is 1.0 (one
+ * frame in, one out, no drift).
+ *
  * env: FE_MODULE (default static/fe.wasm), FE_WEIGHTS (default static/fe.q8),
  *      FE_WORKLET (default static/fastenhancer-worklet.js).
  * Exits non-zero on any failing check, on any surviving control, or when the
- * run takes over BUDGET_MS.
+ * run takes over BUDGET_MS. tools/fe-fake.mjs proves it goes red on a module
+ * that is not a filter.
  */
 'use strict';
 
