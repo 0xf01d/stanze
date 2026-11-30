@@ -296,6 +296,10 @@ export function sealedRestart(peer, resend) {
   peer.proven = false;
   peer.ready = '';
   peer.keyPromise = null;
+  // A restart is a new rendezvous: left set, these marks make a restarted pair
+  // refuse the handshake it needs (measured on the gate change).
+  peer.initiating = peer.sentPub = peer.sentId = false;
+  peer.answerId = '';
   peer.seqOut = 0;
   peer.seqIn = 0;
   peer.announcedName = '';
