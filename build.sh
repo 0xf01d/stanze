@@ -108,6 +108,12 @@ stage_client() {
 # Go code that checks them, so the writer and the reader cannot disagree about
 # a record format.
 stage_wasm() {
+	# The output is rewritten in place, and `go build -o` does not truncate a file
+	# it replaces: a build that lands on a larger previous module leaves its tail
+	# bytes behind, and the page then refuses to instantiate a module whose bytes
+	# are a valid wasm plus a stray tail. Remove first, so the file is exactly
+	# what this build emitted.
+	rm -f static/pq.wasm
 	GOOS=js GOARCH=wasm "$GO" build -trimpath -buildvcs=false -ldflags "-s -w" -o static/pq.wasm ./cmd/pqwasm
 	"$GO" run -trimpath -buildvcs=false ./cmd/record static/pq.wasm
 }
