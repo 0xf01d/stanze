@@ -19,7 +19,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/base/boot.ts](src/base/boot.ts) | 1209 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/base/boot.ts](src/base/boot.ts) | 1210 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/room/follow.ts](src/room/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/worky/megaphone.ts](src/worky/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/worky/part.ts](src/worky/part.ts) | 314 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
@@ -73,13 +73,15 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/p2p/handshake.ts](src/p2p/handshake.ts) | 1377 | The post-quantum handshake of a pair. |
+| [src/p2p/handshake.ts](src/p2p/handshake.ts) | 1379 | The post-quantum handshake of a pair. |
 | [src/p2p/curtain.ts](src/p2p/curtain.ts) | 190 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/p2p/curtain.ts](src/p2p/curtain.ts) | 190 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/state/sealed.ts](src/state/sealed.ts) | 668 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/p2p/roomkey.ts](src/p2p/roomkey.ts) | 175 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/p2p/frame.ts](src/p2p/frame.ts) | 52 | The frame transform worker and its key install. |
-| [src/state/identity.ts](src/state/identity.ts) | 809 | The pinned identity of a peer and its fingerprint rows. |
+| [src/state/identity.ts](src/state/identity.ts) | 899 | The pinned identity of a peer and its fingerprint rows. |
+| [src/state/pinlist.ts](src/state/pinlist.ts) | 88 | The rules of a pin: one key in one room, and when a key is the alarm. |
+| [src/state/scoped.ts](src/state/scoped.ts) | 17 | The one store key of a record in one room, shared by a ban and a pin. |
 | [src/p2p/banlist.ts](src/p2p/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
 | [src/p2p/bans.ts](src/p2p/bans.ts) | 122 | The bans this browser holds, keyed by the fingerprint a peer proved, read before a pair is given keys. |
 | [src/p2p/wasm.ts](src/p2p/wasm.ts) | 251 | Loading the post-quantum module, and its self test. |
@@ -134,6 +136,7 @@ module in `src` has no row yet.
 | [tools/walk-speed-test.mjs](tools/walk-speed-test.mjs) | Pins the walk: a diagonal is the same px/s as a straight line, and says so when it stops being true. |
 | [tools/reach-test.mjs](tools/reach-test.mjs) | Pins the two pair rules, `reachable` and `announceable`: a broadcast never reaches a held guest, the sink still does, and no module spells either rule by hand. |
 | [tools/derive-room-test.mjs](tools/derive-room-test.mjs) | Pins the room key derivation: the call returns to the page at once while a worker derives, the worker answer equals the synchronous `roomW`, and a superseded derivation never installs its scalar. |
+| [tools/pin-scope-test.mjs](tools/pin-scope-test.mjs) | Pins a pin to one room: a key pinned in one room is `new` in the next, one label with another key is `changed`, a reload keeps the pin, and the label-keyed store of the build before it is migrated, not trusted. |
 
 ## Checks
 
