@@ -87,17 +87,19 @@ import { peerName, reachable } from '../state/sealed.js';
 // `util.ts` rather than a second spelling of the arithmetic here.
 import { clamp } from '../state/util.js';
 
-// The nodes of the world, kept across a call: a view torn down and rebuilt on
-// every join would leave listeners behind.
+// The nodes of the world, built on demand and kept across a call: a view that
+// is torn down and rebuilt on every join would leave listeners behind.
 let view: WorldView | null = null;
 let walker: Walker | null = null;
 let proximity: Proximity | null = null;
 let zones: ZoneGrid | null = null;
 let watch: ZoneWatch | null = null;
 let sheets: CharSheet[] = [];
-// follow is this page's follow of one guest (#18): whom, and the budget its plans
-// are held to. It steers the walker from the world tick and reaches no media; the
-// guest a page follows is this page's own choice, carried on no frame.
+// follow is this page's follow of one guest (#18): whom, and the budget its
+// plans are held to. It is the one place a follow exists, and it steers the
+// walker from the world tick. Following is movement only: nothing here reaches
+// the media, and the guest a page follows is this page's own choice, carried on
+// no frame.
 const follow = new Follow();
 // followNote is the line last painted under the map about the follow, so the
 // tick writes the word once on a change and not five times a second.
@@ -161,9 +163,9 @@ let lastOwnY = Number.NaN;
 // Every landing seeds it, which is also how a leave forgets what it held.
 const placeOf = placeKeeper();
 let generation = 0;
-// The conversation set as the last tick judged it, for the test hook and for
-// the change detection that keeps a still room from repainting.
+// The conversation set of the last tick: the list and its ids as a Set.
 let near: string[] = [];
+let nearSet: ReadonlySet<string> = new Set();
 // worldStats counts the maps that loaded and the frames that went and came, so
 // a browser test can prove the world drew before it walks.
 const worldStats = {
@@ -211,8 +213,9 @@ function worldPainted() {
 // hold that has ended hides the line, so the map of a room that uses neither of
 // these members looks exactly as it did before.
 //
-// The button is wired once, here, to `openArmed`: the tab of a map's link opens on
-// the guest's click and nothing else, the promise `navapi.ts` `armTab` makes.
+// The button is wired once, here, to `openArmed`: the tab of a map's link opens
+// on the guest's click and on nothing else, which is the promise
+// `navapi.ts` `armTab` makes and can not keep by itself.
 let navWired = false;
 function paintNav(link: { url: string; host: string } | null) {
   const button = $('world-link') as HTMLButtonElement | null;
@@ -451,9 +454,10 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     worldStats.frames = 0;
     worldStats.npcs = 0;
     // The script of the map, if it names one. It runs in its own frame with an
-    // opaque origin and reaches this page only through the host's one channel, so
-    // a map that ships a script cannot read this page, this room, or its sealed
-    // pair. A line it asks the room to say is drawn here, as the map's script.
+    // opaque origin and reaches this page only through the host's one channel,
+    // so a map that ships a script cannot read this page, this room, or its
+    // sealed pair. A line it asks the room to say is drawn here, as the map's
+    // script, never as a guest.
     if (host) host.close();
     host = startScript('');
     playerReset();
@@ -654,6 +658,7 @@ export function worldLeave(keep = false) {
   zones = null;
   watch = null;
   near = [];
+  nearSet = new Set();
   // The script of the old room goes with the map: a second room's script is a
   // different file and must not inherit the first one's frame. The event
   // binding and the chat feed go with it, so an event or a line that arrives
@@ -749,12 +754,13 @@ export function worldSet(on: boolean) {
 
 // worldToggle is gone. A room is one kind or the other, decided when it was made
 // and carried by its record, so there is no second view to toggle into: the map
-// of a world and the grid of a call are the room's, not a visitor's preference.
+// of a world and the grid of a call are the room's, not a preference of the
+// visitor. boot.ts paints the switch disabled, with the room's kind on it.
 
 // JUDGE_DELAY is the world tick: five a second, the rate the zone test, the
-// conversation judgement and the drawing of remotes run at. The position send is
-// gated separately, at the walker's own cadence, so a still room still routes the
-// media the moment somebody walks into earshot.
+// conversation judgement and the drawing of remotes run at. The position send
+// is gated separately, at the walker's own cadence, so a still room still
+// routes the media the moment somebody walks into earshot.
 const JUDGE_DELAY = 200;
 
 // ---------------------------------------------------------------- the loop
@@ -1212,6 +1218,7 @@ function judgePairs(
   const next = prox.build(selfId, guests);
   const changed = next.length !== near.length || next.some((id, i) => id !== near[i]);
   near = next;
+  nearSet = new Set(next);
   worldStats.near = next.length;
   setVoiceReach(prox.voiceIds());
   route(peers, next, (id: string) => prox.reason(id));
@@ -1286,7 +1293,7 @@ function paintTick(v: WorldView, peers: any[]) {
 // hold, the follow, the zones, the judgement, the stage, the log line, the sealed
 // word per pair, the figures, and the two marks. Each step is one named function
 // and nothing below writes a field an earlier step owns.
-function step() {
+export function step() {
   if (!view || !walker || !proximity) return;
   const v = view;
   const w = walker;
@@ -1304,7 +1311,7 @@ function step() {
   stageOf(guests);
   proxNote(proxLine(w, peers, points, next));
   tellTalks(peers, next);
-  if (changed) v.paintNear(near);
+  if (changed) v.paintNear(nearSet);
   // The figures the map's script asked for are placed on the same tick and
   // against the same exact guest places the pair rule just judged, so a figure
   // can never appear on a square somebody is standing on. A figure that was
@@ -1319,8 +1326,7 @@ function step() {
 // page's own status from its own byte, and a call grid row is not part of the
 // world so the stage is `stageTiles` and not the view's avatars. The marks are
 // painted on the world tick (five a second) and only where they changed, so a
-// still room pays one comparison per guest. The part a guest stands on rides
-// the same clock and test: a word, not a pixel of the map.
+// still room pays one comparison per guest.
 //
 // The two words are the guest's own: the word it picked, carried on its position
 // byte and its sealed state frame, and `idle` is measured here, on this page's
@@ -1422,10 +1428,10 @@ function herePoints(): ReadonlyMap<string, Point> {
 // syncPeers adds, moves and removes the remote avatars from the peer map and the
 // frames that arrived. It runs on every frame, because a slide is measured in
 // frames, and repaints only when something it draws changed.
-function syncPeers() {
+export function syncPeers() {
   if (!view) return;
   const points = herePoints();
-  if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points, awayPart))
+  if (syncAvatars(view.avatars, state.peers, nearSet, sheets, performance.now(), points, awayPart))
     view.mark();
 }
 
@@ -1550,8 +1556,8 @@ export function syncAvatars(
 }
 
 // syncNpcs draws the figures the map's script asked for. The script only asks:
-// where a figure stands, whether it is drawn, and the name over its head are
-// decided here, from the map's own size and the squares the guests hold.
+// where a figure stands, whether it is drawn at all, and the name over its head
+// are decided here, from the map's own size and the squares the guests hold.
 // A figure is an avatar with a fixed place — no walker, no frames, never in the
 // conversation — so the view draws it with the code it already has and a map
 // with no figures costs one empty list per tick. It answers whether it touched
@@ -1604,9 +1610,10 @@ function syncNpcs(points: ReadonlyMap<string, Point>): boolean {
   return dirty;
 }
 
-// worldDrop is the peer removal the mesh already does, seen by the world: the
-// avatar is taken out here, before `syncPeers` could sweep it, and the frame it
-// leaves behind is asked for here, because a sweep that finds nothing is invisible.
+// worldDrop is the peer removal the mesh already does, seen by the world. The
+// avatar is taken out here, before `syncPeers` could sweep it, so the frame it
+// leaves behind is asked for here: a sweep that finds nothing to sweep is a
+// removal this tick cannot see.
 export function worldDrop(peerId: string) {
   if (view) {
     if (view.avatars.delete(peerId)) view.mark();
@@ -1614,9 +1621,9 @@ export function worldDrop(peerId: string) {
   posForget(peerId);
 }
 
-// aboveFilled counts the map rows that the overhead paint puts pixels in: a map
-// with the above layers of an office has some, and the browser test uses the
-// count to prove the depth bands were cut.
+// aboveFilled counts the map rows that the overhead paint puts pixels in: a
+// map with the above layers of an office has some, and the browser test uses
+// the count to prove the depth bands were cut.
 function aboveFilled(above: Above): number {
   const ctx = above.rows.getContext('2d');
   if (!ctx) return 0;

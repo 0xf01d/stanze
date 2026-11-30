@@ -589,7 +589,7 @@ export class WorldView {
   frames = 0;
   // near is the bubble set of the proximity layer, drawn beside the name of a
   // guest that hears this page.
-  near = new Set<string>();
+  near: ReadonlySet<string> = new Set<string>();
   // ctx, scale and the camera are read by the browser test, which judges a
   // pixel of this canvas against the map under it; nothing else reads them.
   ctx: CanvasRenderingContext2D;
@@ -1432,10 +1432,10 @@ export class WorldView {
   }
 
   // paintNear takes the conversation set of this tick and repaints only on a
-  // change.
-  paintNear(ids: string[]) {
-    const next = new Set(ids);
-    if (next.size !== this.near.size || ids.some((id) => !this.near.has(id))) {
+  // change. The page hands in the Set it already built for this tick, so a tick
+  // that changed nothing copies nothing.
+  paintNear(next: ReadonlySet<string>) {
+    if (next.size !== this.near.size || [...next].some((id) => !this.near.has(id))) {
       this.near = next;
       this.dirty = true;
     }
