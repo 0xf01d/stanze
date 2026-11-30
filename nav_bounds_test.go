@@ -29,8 +29,8 @@ func TestNavBoundsAreThePageBounds(t *testing.T) {
 	}
 
 	frame := read("static/script-host.js")
-	page := read("client/src/bounds.ts")
-	config := read("client/src/config.ts")
+	page := clientSrc(t, "bounds.ts")
+	config := clientSrc(t, "config.ts")
 
 	// Each case is one bound as both ends write it. The frame's declaration has no
 	// `export`, the page's does, so the two patterns differ only in that word.
@@ -56,7 +56,7 @@ func TestNavBoundsAreThePageBounds(t *testing.T) {
 		cases = append(cases, bound{
 			name,
 			`const ` + name + ` = ([0-9e._+]+);`,
-			`export const ` + name + ` = ([0-9e._+]+);`,
+			`(?:export )?const ` + name + ` = ([0-9e._+]+);`,
 		})
 	}
 	// The two regexps: a link's schemes and the room id's alphabet. Both are
@@ -66,12 +66,12 @@ func TestNavBoundsAreThePageBounds(t *testing.T) {
 		bound{
 			"link schemes",
 			`const NAV_SCHEMES = (/[^\n]+/i);`,
-			`export const NAV_SCHEMES = (/[^\n]+/i);`,
+			`(?:export )?const NAV_SCHEMES = (/[^\n]+/i);`,
 		},
 		bound{
 			"room id alphabet",
 			`const NAV_ROOM = (/[^\n]+/);`,
-			`export const ROOM_RE = (/[^\n]+/);`,
+			`(?:export )?const ROOM_RE = (/[^\n]+/);`,
 		},
 	)
 
@@ -126,11 +126,7 @@ func TestBridgePublishesNavAndControls(t *testing.T) {
 		}
 	}
 
-	host, err := os.ReadFile("client/src/scripthost.ts")
-	if err != nil {
-		t.Fatalf("read the host: %v", err)
-	}
-	page := string(host)
+	page := clientSrc(t, "scripthost.ts")
 	// `pri` is the one arm that takes no field: the message is the whole of a
 	// restore, so it is pinned as the bare name it is.
 	for _, arm := range []string{"tab(data) {", "room(data) {", "hold(data) {", "pri() {"} {
@@ -146,11 +142,7 @@ func TestBridgePublishesNavAndControls(t *testing.T) {
 // `openArmed`. A second call site would be a path from a script to a popup that
 // no guest chose.
 func TestOnlyAClickOpensATab(t *testing.T) {
-	raw, err := os.ReadFile("client/src/navapi.ts")
-	if err != nil {
-		t.Fatalf("read navapi.ts: %v", err)
-	}
-	src := string(raw)
+	src := clientSrc(t, "navapi.ts")
 
 	opens := regexp.MustCompile(`\.call\(window, url, '_blank', features\)`).FindAllString(src, -1)
 	if len(opens) != 1 {
@@ -167,11 +159,7 @@ func TestOnlyAClickOpensATab(t *testing.T) {
 		t.Fatalf("client/src/navapi.ts calls openUrl %d times: it must be declared once and called once", len(calls))
 	}
 	// And the one click handler is in the page that paints the button.
-	world, err := os.ReadFile("client/src/roomworld.ts")
-	if err != nil {
-		t.Fatalf("read roomworld.ts: %v", err)
-	}
-	if !strings.Contains(string(world), "openArmed();") {
+	if !strings.Contains(clientSrc(t, "roomworld.ts"), "openArmed();") {
 		t.Fatal("client/src/roomworld.ts no longer calls openArmed from the link's click handler")
 	}
 }

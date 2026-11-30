@@ -29,7 +29,7 @@ func TestRoomBoundsAreThePageBounds(t *testing.T) {
 	}
 
 	frame := read("static/script-host.js")
-	page := read("client/src/bounds.ts")
+	page := clientSrc(t, "bounds.ts")
 
 	// Each case is one bound as both ends write it. The frame's declaration has
 	// no `export`, the page's does, so the two patterns differ only in that word.
@@ -48,14 +48,14 @@ func TestRoomBoundsAreThePageBounds(t *testing.T) {
 		cases = append(cases, bound{
 			name,
 			`const ` + name + ` = ([0-9a-fx_]+);`,
-			`export const ` + name + ` = ([0-9a-fx_]+);`,
+			`(?:export )?const ` + name + ` = ([0-9a-fx_]+);`,
 		})
 	}
 	// The layer alphabet, spelled `const NAME = /.../;` on each end.
 	cases = append(cases, bound{
 		"layer alphabet",
 		`const ROOM_LAYER = (/[^\n]+/);`,
-		`export const ROOM_LAYER = (/[^\n]+/);`,
+		`(?:export )?const ROOM_LAYER = (/[^\n]+/);`,
 	})
 
 	for _, c := range cases {
@@ -117,11 +117,7 @@ func TestBridgePublishesRoomLoadAndSetTiles(t *testing.T) {
 		}
 	}
 
-	host, err := os.ReadFile("client/src/scripthost.ts")
-	if err != nil {
-		t.Fatalf("read the host: %v", err)
-	}
-	page := string(host)
+	page := clientSrc(t, "scripthost.ts")
 	for _, arm := range []string{"rdl(data) {", "rtl(data) {"} {
 		if !strings.Contains(page, arm) {
 			t.Fatalf("client/src/scripthost.ts no longer reads %q: the message would go nowhere", arm)
@@ -138,11 +134,7 @@ func TestBridgePublishesRoomLoadAndSetTiles(t *testing.T) {
 // value: `loadRoom` may not call `URL`, may not read `location`, and may not
 // write `location.hash`. A second router is exactly a fourth call that does.
 func TestLoadHasNoRouterOfItsOwn(t *testing.T) {
-	raw, err := os.ReadFile("client/src/roomapi.ts")
-	if err != nil {
-		t.Fatalf("read roomapi.ts: %v", err)
-	}
-	src := string(raw)
+	src := clientSrc(t, "roomapi.ts")
 	for _, forbidden := range []string{"new URL(", "location.href", "location.hash", "decodeURIComponent"} {
 		if strings.Contains(src, forbidden) {
 			t.Fatalf("client/src/roomapi.ts contains %q: WA.room.load must use the door's rule and no second router", forbidden)

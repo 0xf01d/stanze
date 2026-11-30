@@ -26,7 +26,7 @@ func TestUiBoundsAreThePageBounds(t *testing.T) {
 	}
 
 	frame := read("static/script-host.js")
-	page := read("client/src/bounds.ts")
+	page := clientSrc(t, "bounds.ts")
 
 	// Each case is one bound as both ends write it. The frame's declaration has no
 	// `export`, the page's does, so the two patterns differ only in that word. The
@@ -59,7 +59,7 @@ func TestUiBoundsAreThePageBounds(t *testing.T) {
 		if f == nil {
 			t.Fatal("static/script-host.js no longer states the UI id alphabet")
 		}
-		p := regexp.MustCompile(`export const UI_ID = (/[^\n]+/);`).FindStringSubmatch(page)
+		p := regexp.MustCompile(`(?:export )?const UI_ID = (/[^\n]+/);`).FindStringSubmatch(page)
 		if p == nil {
 			t.Fatal("client/src/bounds.ts no longer states the UI id alphabet")
 		}
@@ -110,11 +110,7 @@ func TestBridgePublishesUiMembers(t *testing.T) {
 // nowhere: the same check zone_script_test.go makes for a boundary. The four arms
 // are pinned by name because they are the wire, not internals.
 func TestHostReadsTheUiKinds(t *testing.T) {
-	raw, err := os.ReadFile("client/src/scripthost.ts")
-	if err != nil {
-		t.Fatalf("read the host: %v", err)
-	}
-	src := string(raw)
+	src := clientSrc(t, "scripthost.ts")
 	for _, arm := range []string{"pop(data) {", "unpop(data) {", "menu(data) {", "unmenu(data) {"} {
 		if !strings.Contains(src, arm) {
 			t.Fatalf("client/src/scripthost.ts no longer reads %q: the message would go nowhere", arm)
@@ -132,11 +128,7 @@ func TestHostReadsTheUiKinds(t *testing.T) {
 // regexp in uiapi.ts would be a rule that could drift looser than the one that
 // opens windows.
 func TestUiBoxUsesTheOneUrlAllowlist(t *testing.T) {
-	raw, err := os.ReadFile("client/src/uiapi.ts")
-	if err != nil {
-		t.Fatalf("read the UI module: %v", err)
-	}
-	src := string(raw)
+	src := clientSrc(t, "uiapi.ts")
 	if !strings.Contains(src, "navUrl(link)") {
 		t.Fatal("client/src/uiapi.ts no longer checks a box's link with navUrl")
 	}

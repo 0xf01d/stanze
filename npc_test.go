@@ -58,7 +58,7 @@ func TestBundleCarriesNpcFigures(t *testing.T) {
 	// request and the draw that places it import it rather than keeping a copy
 	// that could drift. The frame's own `NPC_MAX` is not this one: a frame is
 	// capped by its host, and static/script-host.js does not name a figure cap.
-	bounds := mustRead(t, "client/src/bounds.ts")
+	bounds := clientSrc(t, "bounds.ts")
 	if !regexp.MustCompile(`NPC_MAX\s*=\s*8\b`).MatchString(bounds) {
 		t.Error("client/src/bounds.ts no longer caps a script's figures at 8")
 	}
@@ -70,15 +70,15 @@ func TestBundleCarriesNpcFigures(t *testing.T) {
 			t.Errorf("client/src/bounds.ts no longer declares %s", name)
 		}
 	}
-	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
-		if !strings.Contains(mustRead(t, module), "NPC_MAX") {
+	for _, module := range []string{"scripthost.ts", "npcs.ts"} {
+		if !strings.Contains(clientSrc(t, module), "NPC_MAX") {
 			t.Errorf("%s does not name NPC_MAX: the cap is read from bounds.ts", module)
 		}
 	}
 	// And a module that names it has to import it, never declare it: a second
 	// `const NPC_MAX = 8` is the copy this test used to have to prove agreed.
-	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
-		if regexp.MustCompile(`(?m)^(export )?const NPC_MAX\s*=`).MatchString(mustRead(t, module)) {
+	for _, module := range []string{"scripthost.ts", "npcs.ts"} {
+		if regexp.MustCompile(`(?m)^(export )?const NPC_MAX\s*=`).MatchString(clientSrc(t, module)) {
 			t.Errorf("%s declares its own NPC_MAX instead of importing the one in bounds.ts", module)
 		}
 	}
@@ -93,8 +93,8 @@ func TestBundleCarriesNpcFigures(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^export function npcCleanName\(`).MatchString(bounds) {
 		t.Error("client/src/bounds.ts no longer declares npcCleanName: the one name rule has no home")
 	}
-	for _, module := range []string{"client/src/scripthost.ts", "client/src/npcs.ts"} {
-		src := mustRead(t, module)
+	for _, module := range []string{"scripthost.ts", "npcs.ts"} {
+		src := clientSrc(t, module)
 		for _, rule := range []string{"npcSlug", "npcCleanName"} {
 			if !strings.Contains(src, rule) {
 				t.Errorf("%s does not use %s: the rule is imported from bounds.ts", module, rule)

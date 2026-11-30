@@ -17,21 +17,25 @@ import (
 
 var zoneIDIn = regexp.MustCompile(`(?m)ZONE_ID\s*=\s*(/\^.*?\$/)`)
 
-func zoneAlphabet(t *testing.T, path string) string {
+// zoneAlphabet reads ZONE_ID out of one end: a page module named by its bare
+// file name, or the frame, which stays at its one path.
+func zoneAlphabet(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
+	raw := ""
+	if strings.HasSuffix(name, ".js") {
+		raw = mustRead(t, name)
+	} else {
+		raw = clientSrc(t, name)
 	}
-	m := zoneIDIn.FindSubmatch(raw)
+	m := zoneIDIn.FindStringSubmatch(raw)
 	if m == nil {
-		t.Fatalf("%s no longer declares ZONE_ID", path)
+		t.Fatalf("%s no longer declares ZONE_ID", name)
 	}
-	return string(m[1])
+	return m[1]
 }
 
 func TestZoneAlphabetIsOneValue(t *testing.T) {
-	loader := zoneAlphabet(t, "client/src/zones.ts")
+	loader := zoneAlphabet(t, "zones.ts")
 	frame := zoneAlphabet(t, "static/script-host.js")
 	if loader != frame {
 		t.Fatalf("the zone alphabet drifted:\n  zones.ts        %s\n  script-host.js  %s", loader, frame)
@@ -69,11 +73,7 @@ func TestBridgePublishesTheZoneMembers(t *testing.T) {
 // disappears. The host's two words are pinned here because they are a wire
 // value, not an internal one.
 func TestZoneSidesAreTheWireWords(t *testing.T) {
-	raw, err := os.ReadFile("client/src/scripthost.ts")
-	if err != nil {
-		t.Fatalf("read the host: %v", err)
-	}
-	src := string(raw)
+	src := clientSrc(t, "scripthost.ts")
 	if !strings.Contains(src, "side === 'leave' ? 'leave' : side === 'enter' ? 'enter' : ''") {
 		t.Fatal("client/src/scripthost.ts no longer accepts exactly the sides 'enter' and 'leave'")
 	}
