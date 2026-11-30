@@ -178,13 +178,23 @@ jobs:
           # -v because a skip is invisible without it: a plain run prints "ok"
           # for a package whose tests all skipped, which is the shape of a green
           # job that checked nothing.
+          #
+          # The status is read before the log is used and returned at the end:
+          # `go test | tee` is a pipeline, and a shell reports the status of its
+          # LAST command. `tee` answers 0, so a red test run went green here for
+          # as long as this line existed (#276: thirteen tests were failing on
+          # every commit and this job still passed).
+          set +e
           go test -v ./... 2>&1 | tee /tmp/test.log
+          status=${PIPESTATUS[0]}
+          set -e
           # A skip prints its reason on the line under the --- SKIP line, so the
           # reason is what is counted. Three today; a test added to that set
           # raises the number, and one that stops skipping lowers it, which is a
           # change someone should make on purpose rather than by accident.
           n=$(grep -cE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log || true)
           [ "$n" = 3 ] || { echo "$n tests skipped on the missing artifacts, want 3" >&2; exit 1; }
+          [ "$status" = 0 ] || { echo "go test failed (status $status); the log above says where" >&2; exit 1; }
 
       # 4. The other half: the artifacts from source, then a build that works.
       - uses: actions/setup-node@v4
@@ -279,12 +289,16 @@ jobs:
       - name: vet and test
         run: |
           go vet ./...
+          set +e
           go test -v ./... 2>&1 | tee /tmp/test.log
+          status=${PIPESTATUS[0]}
+          set -e
           if grep -qE '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log; then
             echo "a test skipped on the artifacts-present path; it should have run" >&2
             grep -E '^ +[a-z_]+_test\.go:[0-9]+: .*run \./build\.sh artifacts' /tmp/test.log >&2
             exit 1
           fi
+          [ "$status" = 0 ] || { echo "go test failed (status $status); the log above says where" >&2; exit 1; }
       # govulncheck answers a question vet and test cannot: does a dependency we
       # actually call have a published advisory against it? It is its own step
       # so a finding is a named failure rather than a line inside a green

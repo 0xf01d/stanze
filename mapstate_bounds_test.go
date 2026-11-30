@@ -32,7 +32,9 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 		return string(raw)
 	}
 
-	// Each case is one bound as both ends write it. The frame's expression is the
+	// Each case is one bound as both ends write it. The page's side accepts a
+	// declaration with or without `export`: the export convention trims a name
+	// nothing imports, and the rule the case pins is the value, not the visibility. The frame's expression is the
 	// one that must not drift; the page's is the single declaration in bounds.ts
 	// (or zones.ts for the zone fields, which the loader owns).
 	cases := []struct {
@@ -41,8 +43,8 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 		page  string
 	}{
 		{"state key alphabet", `const STATE_KEY = (?:\()?(/[^;\n]+)(?:\))?;`, `export const STATE_KEY = (/[^;\n]+);`},
-		{"state string cap", `const STATE_TEXT_MAX = ([0-9e.+]+);`, `export const STATE_TEXT_MAX = ([0-9e.+]+);`},
-		{"state number cap", `const STATE_NUM_MAX = ([0-9e.+]+);`, `export const STATE_NUM_MAX = ([0-9e.+]+);`},
+		{"state string cap", `const STATE_TEXT_MAX = ([0-9e.+]+);`, `(?:export )?const STATE_TEXT_MAX = ([0-9e.+]+);`},
+		{"state number cap", `const STATE_NUM_MAX = ([0-9e.+]+);`, `(?:export )?const STATE_NUM_MAX = ([0-9e.+]+);`},
 		{"state key count", `const STATE_MAX = ([0-9e.+]+);`, `export const KEYS_MAX = ([0-9e.+]+);`},
 		{"event name alphabet", `const EVENT_NAME = (/[^;\n]+);`, `export const EVENT_NAME = (/[^;\n]+);`},
 		{"event payload cap", `const EVENT_MAX = ([0-9e.+]+);`, `export const EVENT_DATA_MAX = ([0-9e.+]+);`},
@@ -55,13 +57,13 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 		{"player place ceiling", `const PLAYER_POS_MAX = ([0-9e.+]+);`, `export const PLAYER_POS_MAX = ([0-9e.+]+);`},
 		{"player speed floor", `const PLAYER_SPEED_MIN = ([0-9e.+]+);`, `export const PLAYER_SPEED_MIN = ([0-9e.+]+);`},
 		{"player speed ceiling", `const PLAYER_SPEED_MAX = ([0-9e.+]+);`, `export const PLAYER_SPEED_MAX = ([0-9e.+]+);`},
-		{"player listener count", `const PLAYER_HANDLERS = ([0-9e.+]+);`, `export const PLAYER_HANDLERS = ([0-9e.+]+);`},
+		{"player listener count", `const PLAYER_HANDLERS = ([0-9e.+]+);`, `(?:export )?const PLAYER_HANDLERS = ([0-9e.+]+);`},
 		{"player tag count", `const PLAYER_TAGS_MAX = ([0-9e.+]+);`, `export const PLAYER_TAGS_MAX = ([0-9e.+]+);`},
 		{"player tag length", `const PLAYER_TAG_MAX = ([0-9e.+]+);`, `export const PLAYER_TAG_MAX = ([0-9e.+]+);`},
 	}
 	frame := read("static/script-host.js")
-	page := read("client/src/bounds.ts")
-	zones := read("client/src/zones.ts")
+	page := clientSrc(t, "bounds.ts")
+	zones := clientSrc(t, "zones.ts")
 
 	for _, c := range cases {
 		c := c
@@ -137,7 +139,7 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 			t.Fatalf("static/script-host.js does not dispatch %s", kind)
 		}
 	}
-	host := read("client/src/scripthost.ts")
+	host := clientSrc(t, "scripthost.ts")
 	if !regexp.MustCompile(`(?m)^\s+mv\(data\)`).MatchString(host) {
 		t.Fatal("client/src/scripthost.ts no longer reads the 'mv' message: a move would go nowhere")
 	}
@@ -145,7 +147,7 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 	// is the only place a place from a script may reach the walker, and it goes
 	// through `Walker.moveTo`. An assignment there would be the teleport the wall
 	// test in client/tools/player-api-test.mjs exists to refuse.
-	api := read("client/src/playerapi.ts")
+	api := clientSrc(t, "playerapi.ts")
 	if !strings.Contains(api, "walker.moveTo(") {
 		t.Fatal("client/src/playerapi.ts no longer routes a move through Walker.moveTo: it is not a walk any more")
 	}
@@ -154,7 +156,7 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 	}
 	// And the walker itself must walk the goal through the collision grid rather
 	// than write it, which is the other half of the same promise.
-	world := read("client/src/world.ts")
+	world := clientSrc(t, "world.ts")
 	if !regexp.MustCompile(`(?s)moveTo\(x: number, y: number, speed: number\).*?this\.goal = \{ x, y \}`).MatchString(world) {
 		t.Fatal("client/src/world.ts Walker.moveTo no longer sets a goal: it has become a position write")
 	}
@@ -169,7 +171,7 @@ func TestFrameBoundsAreThePageBounds(t *testing.T) {
 	// A per-player write must never be sealed: pvSet is the one place it lands,
 	// and it takes no peer. The guard is the absence of sealedSend in that arm,
 	// which a future edit could add by accident.
-	src := read("client/src/mapstate.ts")
+	src := clientSrc(t, "mapstate.ts")
 	pv := regexp.MustCompile(`(?s)export function pvSet\(.*?\n}`).FindString(src)
 	if pv == "" {
 		t.Fatal("client/src/mapstate.ts no longer has pvSet")
