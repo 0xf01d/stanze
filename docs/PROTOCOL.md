@@ -1,0 +1,206 @@
+# The signaling wire: one vocabulary per language, pinned across them
+
+Status: **design + pins only**. This document describes P2 item 11 of the
+consolidated plan; it is the write-up that the change is built from. The two
+pinning tests below land with it and pass today. The `const` migration they
+describe does **not** land here — it is a separate, mechanical change that
+should follow this document and turn the pins into something stricter.
+
+## The problem
+
+The frame vocabulary between the Go server and the TypeScript client is bare
+string literals on both sides. A frame is `{"t": "...", ...}`; an error also
+carries `"code": "..."`. Nothing in either language names the set, so a rename
+on one side compiles cleanly in both and fails at runtime as a dropped frame or
+a silent error — in a browser suite that may not cover the path at all.
+
+Examples today:
+
+- Go writes `serverMsg{T: "joined"}` (`signaling.go`), `{"t":"error","code":
+  "sealed-only"}`, and switches on `case "offer", "answer", "ice":` (refused),
+  `case "enc":`, `case "admit":`, `case "hold":`, `case "ping":`.
+- TS sends `send({ t: 'join', … })`, `send({ t: 'enc', … })`,
+  `send({ t: 'ice', to })`, and dispatches `switch (msg.t)` over `ice`,
+  `joined`, `peer-joined`, `peer-left`, `admit`, `enc`, with `msg.t === 'error'`
+  handled before the switch.
+
+Room mode is already pinned across the boundary (`hub.go` ↔
+`client/src/room/roommode.ts`, proved by `roommode_test.go` and the client's
+`roommode-test.mjs`). The frame vocabulary is the one mirror that is not.
+
+## The two vocabularies (measured at this commit)
+
+The Go source was read for every `serverMsg{T: …}`, every `Code: …`, and every
+`case` arm of `routeRoomFrame`/`joinFirst`/`handleIce`. The TS source was read
+for every `send({ t: … })`, every `case` of `handle`'s dispatch, and
+`ERROR_LINES`.
+
+| Direction | Word | Go site | TS site |
+|---|---|---|---|
+| client→server | `join` | `joinFirst` (`m.T != "join"`) | `send({ t: 'join' })` |
+| client→server | `enc` | `routeRoomFrame` → `handleEnc` | `send({ t: 'enc' })` |
+| client→server | `ice` | `handleIce` (`m.T != "ice"`) → `routeRoomFrame` | `send({ t: 'ice', to })` |
+| client→server | `admit` | `routeRoomFrame` → `handleAdmit` | `send({ t: 'admit', to })` |
+| client→server | `hold` | `routeRoomFrame` → `handleHold` | `send({ t: 'hold', on })` |
+| client→server | `ping` | `routeRoomFrame` → answers `pong` | — (none today) |
+| client→server | `leave` | `routeRoomFrame` → close | — (close is the leave) |
+| client→server | `offer`, `answer`, `state`, `mod` | named no-ops / refusals | — (must not be sent) |
+| server→client | `joined` | `handleJoin` | `case 'joined'` |
+| server→client | `peer-joined` | `handleJoin` knock | `case 'peer-joined'` |
+| server→client | `peer-left` | `forget`/leave broadcast | `case 'peer-left'` |
+| server→client | `admit` | `handleAdmit`, held seat | `case 'admit'` |
+| server→client | `enc` | `handleEnc` → `encFrame` | `case 'enc'` |
+| server→client | `ice` | `mintFor` | `case 'ice'` |
+| server→client | `pong` | `routeRoomFrame` | — (none today) |
+| server→client | `error` | everywhere | `msg.t === 'error'` |
+
+`enc` is the one kind the server does not write with `serverMsg{T: …}`: the relay
+forwards it by hand-building `{"t":"enc","from":…,"b":…}` in `encFrame`, because
+the payload is opaque. A reader that only scans `T:` misses it, so the written
+set has to read both shapes.
+
+Error codes the server can emit: `bad-message`, `bad-frame`, `sealed-only`,
+`unavailable`, `relay-off`, `relay-exhausted`. Two are easy to miss: `too-big`
+and `bad-frame` are handed to `tooBig(p, "…")`, which writes the code it is
+given, so they are literals at a call site and not in a `Code: "…"` field. The
+client has an `ERROR_LINES` line for `too-big`, `sealed-only`, `relay-off`,
+`relay-exhausted` and `bad-message`, and special cases for `unavailable` and
+`sealed-only`. **`bad-frame` is handled by neither**, so a frame that is not a
+JSON string fails on the client as silence. That is exactly the drift the pin
+exists to surface: it is recorded as a named `UNHANDLED` entry in the client
+pin with the fix in its reason, and it becomes a normal failure the moment it is
+resolved without deleting the entry.
+
+## The change this design targets
+
+The suggestion in the refactor report is the right size — no codegen, no shared
+module, no JSON schema. Two small `const` blocks and a test that reads both:
+
+### Go (`protocol.go`, new file, package `main`)
+
+```go
+// Client → server frame kinds the server reads.
+const (
+    frameJoin  = "join"
+    frameEnc   = "enc"
+    frameIce   = "ice"
+    frameAdmit = "admit"
+    frameHold  = "hold"
+    framePing  = "ping"
+    frameLeave = "leave"
+)
+
+// Refused (named no-op) kinds a page from before the sealed handshake still
+// sends. They are kept so the refusal is explicit and tested.
+const (
+    frameOffer  = "offer"
+    frameAnswer = "answer"
+    frameState  = "state"
+    frameMod    = "mod"
+)
+
+// Server → client frame kinds the server writes. `enc` reuses frameEnc: it is
+// forwarded, not decoded, and written by encFrame as {"t":"enc",…}.
+const (
+    frameJoined     = "joined"
+    framePeerJoined = "peer-joined"
+    framePeerLeft   = "peer-left"
+    framePong       = "pong"
+    frameError      = "error"
+)
+
+// Error codes: the value after a `"code"` on an error frame. bad-frame and
+// too-big are the tooBig(p, …) call sites; the rest are Code: "…" fields.
+const (
+    codeBadMessage     = "bad-message"
+    codeBadFrame       = "bad-frame"
+    codeSealedOnly     = "sealed-only"
+    codeUnavailable    = "unavailable"
+    codeRelayOff       = "relay-off"
+    codeRelayExhausted = "relay-exhausted"
+)
+```
+
+The switch in `routeRoomFrame` and the `m.T != "…"` in `joinFirst`/`handleIce`
+use these names; every `T: "…"`/`Code: "…"` is replaced by one. This is a pure
+rename: no behaviour changes, and the complexity gate is unaffected because no
+branch is added or removed.
+
+### TypeScript (`client/src/base/protocol.ts`, new module)
+
+```ts
+// The frame vocabulary of the signaling socket. Every word here is proved
+// against the Go server's own const block by `protocol_wire_test.go`, which
+// reads both sources; a rename on one side fails that test and not a room.
+export const SEND = { join: 'join', enc: 'enc', ice: 'ice', admit: 'admit',
+                      hold: 'hold' } as const;
+export const RECV = { joined: 'joined', 'peer-joined': 'peer-joined',
+                      'peer-left': 'peer-left', admit: 'admit', enc: 'enc',
+                      ice: 'ice', error: 'error' } as const;
+export const CODE = { 'bad-message': …, 'bad-frame': …, 'too-big': …,
+                      'sealed-only': …, unavailable: …, 'relay-off': …,
+                      'relay-exhausted': … } as const;
+```
+
+Then the `send({ t: … })` sites in `signaling.ts`, `gate.ts`, `handshake.ts`,
+`sealed.ts` and the `switch (msg.t)` in `signaling.ts` use `SEND.*`/`RECV.*`,
+and `ERROR_LINES` is keyed by `CODE.*`. The module group already has `base/`
+for cross-cutting tables (`config.ts`, `constants`), so this is a new module in
+an existing group, subject to the layering, exports and dead-code gates like any
+other.
+
+`client/src/state/positions.ts` has a per-peer `t: 'pos'` that travels **inside**
+an `enc` payload over the data channel, not on the signaling socket. It is a
+different channel and is deliberately out of scope for this vocabulary; the
+design names it so a future reader does not fold it in by mistake.
+
+### Cross-language pin (the test that makes it true)
+
+One Go test, `protocol_wire_test.go`, reads `protocol.go` (the constants) and
+the TS source (`config.ts` has no vocabulary; the pure table is
+`base/protocol.ts` after the migration). Before the migration the TS side is
+read from its live sites (`send({ t: 'x' })` and the `case 'x':` arms), which
+is what the two pins this document lands already do:
+
+1. **`TestWireVocabularyMatches`** — the Go `frame*` consts equal the TS
+   `SEND`/`RECV` sets (after the migration), and today equal the set extracted
+   from the live TS sites.
+2. **`TestErrorCodesAreHandled`** — every Go `code*` const has a key in the
+   client's `ERROR_LINES` (or a named special case), and every `ERROR_LINES`
+   key is an emitted code. `bad-frame` is the entry this already finds; the fix
+   (one line in `ERROR_LINES` and the `CODE` table) is the item-11 follow-up,
+   and the pin's recorded-drift entry is deleted in that same change.
+
+Peer-id shape (duplication report #3) is the sibling pin and is independent of
+this one; it is small enough to land on its own (`newPeerID()` mints twelve
+lowercase hex; `client/src/state/config.ts` `PEER_ID` is
+`/^[0-9a-f]{12}$/`), and the plan keeps it separate.
+
+## What lands now, and what is a follow-up
+
+This change lands only the two **pinning tests** in
+`client/tools/protocol-wire-test.mjs` (the client half) and
+`protocol_wire_test.go` (the Go half), which read the *current* sources — no
+consts, no `protocol.ts` — and assert the measured sets above. They are pure
+readers: they change no production code, so they cannot regress the wire, and
+they turn every future rename on either side into a named failure. They are
+wired into `npm test` (client) and `go test ./...` (Go), so CI runs both.
+
+The `const` migration, the `protocol.ts` table and the switch to reading the
+tables instead of the live sites are the follow-up. When that lands the pins
+tighten from "the live sites agree" to "the declared tables agree", which is the
+end state the plan wants; until then the pins already catch the runtime-only
+failure mode the report names.
+
+## Over-abstraction guardrails
+
+- **No codegen and no shared file.** A JSON-schema-to-both-languages step would
+  couple the build of two toolchains for ~16 words and is rejected; the plan's
+  "Not doing" list says the same.
+- **Pin, do not import.** Two languages cannot import one another's constants;
+  the only shared artefact is the test that reads both, which is what
+  `room_bounds_test.go` and the other `*_bounds_test.go` files already do.
+- **The refused kinds stay named.** `offer`, `answer`, `state`, `mod` are
+  values the server must refuse for a page that predates the sealed handshake;
+  they belong in the vocabulary (as a "refused" set) so a reader sees them, not
+  as constants nobody enforced.
