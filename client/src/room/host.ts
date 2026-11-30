@@ -25,6 +25,7 @@ import {
   sealedCodePanel,
   sealedKick,
   sealedMute,
+  seatSelf,
 } from '../p2p/gate.js';
 import { forEachReachable, sealedSend, toSealed } from '../state/sealed.js';
 
@@ -219,7 +220,7 @@ export function paintWaiting() {
 export function admitPeer(id) {
   if (id === state.self) {
     const wasWaiting = state.waiting;
-    state.waiting = false;
+    seatSelf(false);
     // Every existing pair learns that this page is inside, so no member keeps
     // its media back from a page it let in.
     if (wasWaiting) toSealed({ k: 'in' });
