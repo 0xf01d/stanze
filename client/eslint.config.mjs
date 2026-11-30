@@ -112,13 +112,13 @@ const PINS = {
   // fall, so it keeps the old number. There is no function pin: nothing in the
   // module is over 120 lines (the worst is 96).
   'src/room/world.ts': { lines: 880, complexity: 30 },
-  // 838: two rendezvous marks (one `idv` per peer, one handshake per pair, each
-  // set before its own await), the clear answer a fallback peer needs, and the
-  // restart that clears both marks — a pair that restarts must handshake again. The
+  // 839: two rendezvous marks (one `idv` per peer, one handshake per pair, each
+  // set before its own await), the `nc` mark that says a bundle's identity has to
+  // be answered in kind, and the restart that clears both marks. The
   // rule changed, not the convenience: without the marks two frames of one socket
   // burst start two handshakes on one peer, and without the answer a page that
   // publishes its identity in the clear never learns ours and the pair holds.
-  'src/p2p/handshake.ts': { lines: 838 },
+  'src/p2p/handshake.ts': { lines: 839 },
   'src/p2p/gate.ts': { lines: 835 },
   'src/audio/devices.ts': { lines: 770, complexity: 30 },
   'src/worky/scripthost.ts': { fn: 60 },

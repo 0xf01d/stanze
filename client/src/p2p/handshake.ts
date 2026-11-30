@@ -121,7 +121,12 @@ export async function sealedSendPub(peer, clear = false) {
   // identity to the one peer, so it sends it where it always did — in the clear,
   // to the whole room. Only that page is in the clear, and only because it has
   // nowhere else to put it.
-  if ((!curtain || clear) && state.idKey) bundle.id = state.idKey.pub;
+  // `nc` is "no curtain": this page cannot derive, so it cannot open a sealed
+  // `idv` and its identity has to travel in the bundle. A page that CAN derive
+  // answers such a peer in kind; without the mark it cannot tell that bundle
+  // from one of its own, and two deriving pages answered each other forever.
+  if (!curtain && state.idKey) Object.assign(bundle, { id: state.idKey.pub, nc: 1 });
+  if (clear && state.idKey) bundle.id = state.idKey.pub;
   // The page may have joined, or left, while the probe resolved.
   if (!state.identity) return;
   if (peer) {
@@ -359,8 +364,7 @@ function sealedHoldPass(peer) {
 // `sealedOnIdentity`.
 //
 // A bundle that DOES carry an identity is a page with no WebCrypto X25519. The
-// handshake runs on it directly, and our identity goes back the same way: in a
-// bundle, in the clear. Without that answer the pair held forever, silently.
+// handshake runs on it, and our identity goes back in a bundle too.
 function sealedOnPub(peer, msg) {
   if (peer.pub && peer.pub.sid && msg.sid && peer.pub.sid !== msg.sid) sealedRestart(peer, false);
   // A bundle with no session id cannot be placed: this page could not tell a
@@ -371,7 +375,7 @@ function sealedOnPub(peer, msg) {
   // A proved pair that re-sends its bundle keeps the identity that proof
   // established; the per-call halves are refreshed either way.
   const kept = peer.pub && peer.pub.id && peer.proven ? peer.pub.id : '';
-  peer.pub = { x: msg.x, m: msg.m, id: carried || kept, sid: msg.sid };
+  peer.pub = { x: msg.x, m: msg.m, id: carried || kept, sid: msg.sid, nc: msg.nc === 1 };
   // The bundle is a two-way knock: a page that has not yet sent one for this
   // session answers with its own, so neither side has to be told who joined
   // first. The session id makes it once per rendezvous, not once per frame.
@@ -379,7 +383,12 @@ function sealedOnPub(peer, msg) {
   if (carried) {
     // It reads a bundle and nothing else, so answer there — but only from a page
     // that can derive, or two fallback pages would answer each other forever.
-    if (peer.answerId !== state.sid) {
+    // A peer that CAN derive sent `id` only because the bundle serves both
+    // shapes: it reads a sealed `idv` fine, and answering it in kind made two
+    // such pages trade bundles forever (measured: the quartet held no links).
+    // So answer only a peer that says it has no curtain, which this build can
+    // tell from a bundle whose `id` it would not otherwise need to send.
+    if (peer.pub.nc && peer.answerId !== state.sid) {
       peer.answerId = state.sid;
       curtainReady().then((has) => has && sealedSendPub(peer, true).catch(() => {}));
     }
