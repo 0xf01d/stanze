@@ -256,16 +256,50 @@ function asideFrom(nav: Nav, at: Point, taken: Point[]): Point {
 }
 
 // spawnFor is the one call a world makes for a landing: the stored place when the
-// map allows it, the spawn or a door's start area otherwise (#254), stepped aside
-// when a guest already stands there. The page states none of it.
+// map allows it, the spawn or a door's start area otherwise (#254), then a step
+// aside for the guests already there.
+//
+// The step is asked of two things, and it needs both. `taken` is every place this
+// page has a frame from, which separates a guest from the guests already drawn.
+// `nudge` is the spread a page applies for its OWN peer id, which separates two
+// tabs that join at the same instant and therefore have no frames to read: they
+// are given different ids by the room, and the id is the only thing about them
+// that differs before the first frame arrives. Without it they both land on the
+// spawn pixel, and one figure is drawn underneath the other.
 export function spawnFor(
   world: { nav: Nav; startPoint(zoneId?: string | null): Point },
   start: string | null | undefined,
   saved: Point | null,
-  taken: Point[],
+  taken: Iterable<Point>,
+  self: unknown,
 ): Point {
   const nav = world.nav;
-  return asideFrom(nav, landingAt(nav, world.startPoint(start), saved), taken);
+  const at = landingAt(nav, world.startPoint(start), saved);
+  // A peer id is six random bytes the room minted, and the slot is its first two:
+  // two tabs that join at the same instant have no frames to read yet, so the id
+  // is the only thing that tells them apart.
+  const slot = /^[0-9a-f]{4}/i.test(String(self || ''))
+    ? parseInt(String(self).slice(0, 4), 16) % 5
+    : 0;
+  return asideFrom(nav, at, [...taken, ...nudgeRing(nav, at, slot)]);
+}
+
+// nudgeRing is the places a guest's own id reserves around a landing: the first
+// `nudge` free cells of the walker's ring, in the same order every page walks it,
+// so two pages that are handed different numbers pick different cells without
+// having to agree on anything but the ring.
+function nudgeRing(nav: Nav, at: Point, nudge: number): Point[] {
+  const base = cellAt(nav, at.x, at.y);
+  const out: Point[] = [];
+  for (let ring = 1; out.length < nudge && ring <= 6; ring++) {
+    for (const [dx, dy] of STEPS) {
+      if (out.length >= nudge) break;
+      const cx = base.cx + dx * ring;
+      const cy = base.cy + dy * ring;
+      if (free(nav, cx, cy)) out.push({ x: cx * nav.tileW, y: cy * nav.tileH });
+    }
+  }
+  return out;
 }
 
 export function landingAt(
