@@ -197,16 +197,39 @@ const bounds = await import(pathToFileURL(boundsBundle.out).href);
 
 // The frame: the shipped static/script-host.js, loaded as a module with a
 // loopback for postMessage and the two globals a frame has.
-const mapScript = path.join(hostBundle.dir, 'map.mjs');
+// The frame runs one of its own origin's files, under /world/ as a map script
+// is: this file lives at the path the page hands the frame.
+const frameWorld = path.join(hostBundle.dir, 'world/maps');
+fs.mkdirSync(frameWorld, { recursive: true });
+const mapScript = path.join(frameWorld, 'ui-fixture.js');
 fs.writeFileSync(mapScript, 'globalThis.__frameReady = true;\n');
-const frameFile = path.join(hostBundle.dir, 'frame.mjs');
+// The bridge with the import handed to a stub: the file it imports is a
+// /world/ file of an origin Node's loader cannot fetch, so this records the
+// path it asked to run and runs the fixture that lives at it.
+const frameFile = path.join(frameWorld, 'frame.mjs');
+const frameRun = path.join(frameWorld, 'frame-run.mjs');
 fs.copyFileSync(path.join(repoDir, 'static/script-host.js'), frameFile);
+fs.writeFileSync(
+  frameRun,
+  fs
+    .readFileSync(frameFile, 'utf8')
+    .replace('await import(src)', 'await globalThis.__frameImport(src)'),
+);
+globalThis.__frameImport = (one) => {
+  if (new URL(one).pathname !== '/world/maps/ui-fixture.js') {
+    throw new Error('the frame asked for ' + one);
+  }
+  return import(pathToFileURL(mapScript).href);
+};
 globalThis.parent = parentWindow;
 globalThis.addEventListener = (type, fn) => {
   if (type === 'message') frameListeners.push(fn);
 };
+// The frame runs a file of its own origin under /world/: the test's file is
+// one, served at the path the page would hand the frame.
 globalThis.location = {
-  href: 'http://x/script-host.html?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  href: 'http://x/script-host.html?src=' + encodeURIComponent('/world/maps/ui-fixture.js'),
+  origin: 'http://x',
 };
 
 // ------------------------------------------------------------- the page's wiring
@@ -240,7 +263,7 @@ ui.uiBindHost({
 });
 
 const host = startScript('/world/maps/ui-fixture.js', { ...ui.uiSink() });
-await import(pathToFileURL(frameFile).href);
+await import(pathToFileURL(frameRun).href);
 check('the page made a frame and the script said ready', host.phase() === 'ready', host.phase());
 
 const WA = globalThis.WA;

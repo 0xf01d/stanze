@@ -142,7 +142,11 @@ const { startScript } = await import(pathToFileURL(hostBundle.out).href);
 
 // The map's script, in the one place a map script runs: it uses the API the way
 // an author would, and records what it saw so the test can read it back.
-const mapScript = path.join(hostBundle.dir, 'map.mjs');
+// The frame runs one of its own origin's files, under /world/ as a map script
+// is: this file lives at the path the page hands the frame.
+const frameWorld = path.join(hostBundle.dir, 'world/maps');
+fs.mkdirSync(frameWorld, { recursive: true });
+const mapScript = path.join(frameWorld, 'player-fixture.js');
 fs.writeFileSync(
   mapScript,
   [
@@ -154,14 +158,33 @@ fs.writeFileSync(
   ].join('\n'),
 );
 
-const frameFile = path.join(hostBundle.dir, 'frame.mjs');
+const frameFile = path.join(frameWorld, 'frame.mjs');
 fs.copyFileSync(path.join(repoDir, 'static/script-host.js'), frameFile);
+// The bridge with the import handed to a stub: the file it imports is a /world/
+// file of an origin Node's loader cannot fetch, so this pins the path it asked
+// to run and runs the fixture that lives at it.
+const frameRun = path.join(frameWorld, 'frame-run.mjs');
+fs.writeFileSync(
+  frameRun,
+  fs
+    .readFileSync(frameFile, 'utf8')
+    .replace('await import(src)', 'await globalThis.__frameImport(src)'),
+);
+globalThis.__frameImport = (one) => {
+  if (new URL(one).pathname !== '/world/maps/player-fixture.js') {
+    throw new Error('the frame asked for ' + one);
+  }
+  return import(pathToFileURL(mapScript).href);
+};
 globalThis.parent = parentWindow;
 globalThis.addEventListener = (type, fn) => {
   if (type === 'message') frameListeners.push(fn);
 };
+// The frame runs a file of its own origin under /world/: the test's file is
+// one, served at the path the page would hand the frame.
 globalThis.location = {
-  href: 'http://x/script-host.html?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  href: 'http://x/script-host.html?src=' + encodeURIComponent('/world/maps/player-fixture.js'),
+  origin: 'http://x',
 };
 
 // ---------------------------------------------------------- the page's wiring
@@ -186,7 +209,7 @@ const host = startScript('/world/maps/player-fixture.js', {
 });
 
 // The frame's own boot, the same file the server serves.
-await import(pathToFileURL(frameFile).href);
+await import(pathToFileURL(frameRun).href);
 check(
   'the page made a frame and the script said ready',
   frames === 1 && host.phase() === 'ready',
