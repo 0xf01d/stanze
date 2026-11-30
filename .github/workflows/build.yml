@@ -434,7 +434,7 @@ jobs:
         run: |
           npm ci --prefix client
           mkdir -p /tmp/pw
-          npm install --prefix /tmp/pw --no-save playwright-core@1.47.2
+          npm install --prefix /tmp/pw --no-save playwright-core@1.65.1
           node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium firefox
 
       # The bake fresh-clone made, not a second one of this job's own: the

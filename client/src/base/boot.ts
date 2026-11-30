@@ -85,6 +85,7 @@ import {
   verifiedPeers,
 } from '../state/identity.js';
 import { paintGate, passBudgetLoad, setGate } from '../p2p/handshake.js';
+import { curtainReady } from '../p2p/curtain.js';
 import { pqSelfTest, preloadSealed } from '../p2p/wasm.js';
 import { asrStats, initAsr } from '../audio/asr.js';
 import { initLobbyWindow } from '../ui/lobby.js';
@@ -256,6 +257,10 @@ win().e2eApp = {
     clearSignaling: counters.clearSignaling,
     samples: state.samples,
   }),
+  // curtainReady is the page's own answer to "can this browser derive the
+  // curtain", so a browser test asserts the engine it is driving instead of
+  // discovering it as three pages that never pair.
+  curtainReady: () => curtainReady(),
   selfTest: pqSelfTest,
   lab: runLab,
   // sealedSize sends one sealed frame of a chosen text size to the first pair
