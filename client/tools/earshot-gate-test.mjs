@@ -495,5 +495,76 @@ const AUDIENCE_FLOOR = { x: 520, y: 40 };
   );
 }
 
+// ---- the reach after the route: a microphone the route did not write
+// The two calls `roomworld.ts` makes per tick arrive in that order, and the
+// reach is written second. It is the page's own half of a talk: it opens the
+// microphone on a pair the route leaves closed, because the far end judges the
+// same pair from its own place (#188). On an ordinary pair the route holds open,
+// both calls write the same live track, and the order hides which one wrote it.
+//
+// The pair here is routed `both` and its sender is empty when the reach is
+// written. That is the state a device event leaves behind: the microphone comes
+// back through a publish, an admission or a camera, and the reach, the route and
+// the device path all answer for the same sender. The reach may only open a pair
+// the route leaves closed, so on a routed pair it must not write a live track.
+// The old code called `attach` with `undefined` for that case, and `undefined`
+// is the live microphone of `outStream`, so the reach wrote one.
+{
+  // The module memory holds the pair id from the blocks above, so it is dropped
+  // first: `forgetRoute` is the one call that does it.
+  client.presence.forgetRoute(OTHER);
+  client.presence.setVoiceReach([]);
+  const peer = wired(OTHER);
+  state.peers.set(OTHER, peer);
+  state.mic = true;
+  state.micTrack = track('audio');
+  state.outStream = { getTracks: () => [state.micTrack], getVideoTracks: () => [] };
+  // The route opened this pair, and the sender is empty. The device event is
+  // where the track comes back, so the block starts from the state that event
+  // leaves and not from the one the route leaves: the route's own write is put
+  // back below, and the check after it is the control.
+  client.presence.setRouted(OTHER, true);
+  await settle();
+  devices.attach(peer, 'audio', null);
+  await settle();
+  check(
+    'the route holds the pair open and its sender starts empty',
+    client.presence.isRouted(OTHER) === true && sent(peer, 'audio') === 'none',
+    { routed: client.presence.isRouted(OTHER), audio: sent(peer, 'audio') },
+  );
+  // The device event: the track comes back, and the reach is written on the
+  // same tick.
+  client.presence.setVoiceReach([OTHER]);
+  await settle();
+  check(
+    'the reach names the pair',
+    client.presence.reachesVoice(OTHER) === true,
+    { reaches: client.presence.reachesVoice(OTHER) },
+  );
+  check(
+    'and it writes no microphone on a pair the route holds open',
+    sent(peer, 'audio') === 'none',
+    { audio: sent(peer, 'audio') },
+  );
+  // The route is the one writer of that pair, and it still puts the voice on.
+  routed(OTHER, false);
+  routed(OTHER, true);
+  await settle();
+  check(
+    'the route still puts the voice on a pair it opens',
+    sent(peer, 'audio') === 'audio',
+    { audio: sent(peer, 'audio') },
+  );
+  // A page that steps off the stage: the reach is handed the empty list. The
+  // pair stays routed and its voice stays, because the route owns it.
+  client.presence.setVoiceReach([]);
+  await settle();
+  check(
+    'stepping off the stage leaves the voice on a pair the route holds open',
+    client.presence.isRouted(OTHER) === true && sent(peer, 'audio') === 'audio',
+    { routed: client.presence.isRouted(OTHER), audio: sent(peer, 'audio') },
+  );
+  client.presence.setRouted(OTHER, false);
+}
 void element;
 report();
