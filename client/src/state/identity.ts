@@ -769,6 +769,23 @@ function pinHeld(room, name, fp) {
   return null;
 }
 
+// pinReplaced is the pin this room held for the key a new device replaced, or
+// null. It answers only when the room holds exactly one pin and it is not this
+// key: that is a guest who renamed a device, or one whose label did not reach
+// the tile, and the single record is the device that proved before. A room with
+// two pins has no such answer: a reset would be guessing which guest was
+// replaced, and guessing here revokes a stranger.
+function pinReplaced(room, fp) {
+  if (!room) return null;
+  let found = null;
+  for (const rec of own.pins.values()) {
+    if (rec.room !== room || rec.fp === fp) continue;
+    if (found) return null;
+    found = rec;
+  }
+  return found;
+}
+
 // pinWrite keeps one pin record in this page's copy and in the database, and
 // bounds the list with it (sweepPins). The serial is this page's write order, so
 // two pins made in one millisecond still have one that came first.
@@ -877,7 +894,13 @@ export function resetDevice(peer, label) {
   // pinLabelOf would now answer for the new key alone: the click comes from a
   // tile that read "identity changed", and the peer carries that label.
   const name = String(label || peer.pinLabel || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
-  const held = pinHeld(room, name, peer.fp);
+  // The key this device replaced is not always under the name the tile shows: a
+  // guest pinned as "bob" whose device proves again as "alice" leaves the reset
+  // with no label to find, and the old key would keep reading `known` for ever.
+  // The name is asked first, because it is the one the user was shown; when it
+  // holds nothing, the one pin this room keeps for another key is the device it
+  // replaced.
+  const held = pinHeld(room, name, peer.fp) || pinReplaced(room, peer.fp);
   // A revocation already recorded for this key in this room is not replaced:
   // it is the older and the one that says when. The row is keyed by the room and
   // the fingerprint, so the record of another room is a different row and a

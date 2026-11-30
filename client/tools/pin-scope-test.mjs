@@ -591,6 +591,52 @@ const peer = (key) => ({ fp: key.fp, name: 'bob', pin: '', pinLabel: '', tile: n
   check('and room B still reads its own revocation', third.pinState(peer(KEY_A)) === 'rollback', third.pinState(peer(KEY_A)));
 }
 
+// ---- 5c. a reset finds the device it replaced under another name
+//
+// The pin is stored under the label the user typed, and the tile that offers
+// "this device was reset" names the guest by whatever name the room shows. When
+// the two differ — a device pinned as "bob" whose guest is "alice" — the reset
+// used to look for a pin under "alice", find none, and write no revocation at
+// all: the old key kept reading `known`, which is the one thing a reset is for.
+// The room's one pin for another key is the device that proved before it.
+{
+  await clearStores();
+  const first = await page();
+  first.state.room = ROOM_A;
+  const old = peer(KEY_A);
+  old.name = 'alice';
+  first.pinPeer(old, 'bob');
+  await settle();
+  const replacement = peer(KEY_B);
+  replacement.name = 'alice';
+  first.resetDevice(replacement, '');
+  await settle();
+  check(
+    'a reset under another name still revokes the key this room pinned',
+    first.pinState(peer(KEY_A)) === 'rollback',
+    [...first.own.revoked.values()].map((r) => [r.label, r.fp.slice(0, 9)]),
+  );
+  check('and the new device is known', first.pinState(peer(KEY_B)) === 'known');
+
+  // A room with two pins has no "the device it replaced": guessing there would
+  // revoke a stranger, so the name is the only answer and nothing is revoked.
+  await clearStores();
+  const second = await page();
+  second.state.room = ROOM_A;
+  second.pinPeer(peer(KEY_A), 'bob');
+  second.pinPeer(peer(KEY_B), 'carol');
+  await settle();
+  const stranger = peer(KEY_C);
+  stranger.name = 'dave';
+  second.resetDevice(stranger, '');
+  await settle();
+  check(
+    'a room with two pins revokes nothing it was not asked about',
+    second.pinState(peer(KEY_A)) === 'known' && second.pinState(peer(KEY_B)) === 'known',
+    second.own.revoked.size,
+  );
+}
+
 // ---- 6. the store the build before this one wrote is migrated, not trusted
 //
 // That build kept one pin per label, with no room in the record and the label as
