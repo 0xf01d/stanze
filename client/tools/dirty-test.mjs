@@ -40,15 +40,20 @@
  */
 'use strict';
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
-const src = (name) => path.join(clientDir, 'src', name);
+// DIRTY_SRC points the bundle at another copy of the sources, which is how this
+// file is run against the code before a change and shown to fail on it.
+const srcDir = process.env.DIRTY_SRC
+  ? path.resolve(process.env.DIRTY_SRC)
+  : path.join(clientDir, 'src');
+const src = (name) => path.join(srcDir, name);
 
 let fails = 0;
 function check(name, ok, detail) {
@@ -144,25 +149,65 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dirtyproof-'));
 const entry = path.join(dir, 'entry.ts');
 const bundle = path.join(dir, 'dirty.mjs');
 
+// The one counter this file keeps: how often the page asks the map module for
+// the remote table. It is a build plugin and not a patch of the source, so the
+// code bundled is the shipped code; `remotePoints` cannot be wrapped from
+// outside, so this module is compiled with a counted door in front of it.
+const counters = path.join(dir, 'counters.ts');
+fs.writeFileSync(
+  counters,
+  'export const door: { points: number } = { points: 0 };\n' +
+    'export function counted<T>(fn: () => T): T {\n  door.points++;\n  return fn();\n}\n',
+  'utf8',
+);
+
 fs.writeFileSync(
   entry,
   [
     `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
     `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
     `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
+    `export * as counters from ${JSON.stringify(counters)};`,
   ].join('\n'),
   'utf8',
 );
 
-execFileSync(
-  path.join(clientDir, 'node_modules/.bin/esbuild'),
-  [entry, '--bundle', '--format=esm', '--log-level=error', '--outfile=' + bundle],
-  { stdio: 'inherit' },
-);
+const HEAD = 'export function remotePoints(): ReadonlyMap<string, Point> {';
+const countPoints = {
+  name: 'count-remote-points',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]state[/\\]positions\.ts$/ }, (args) => {
+      let text = fs.readFileSync(args.path, 'utf8');
+      if (!text.includes(HEAD)) throw new Error('remotePoints is not where this test counts it');
+      text = text.replace(
+        HEAD,
+        HEAD +
+          '\n  return counted(remotePointsOnce);\n}\nfunction remotePointsOnce(): ReadonlyMap<string, Point> {',
+      );
+      return {
+        contents: `import { counted } from ${JSON.stringify(counters)};\n` + text,
+        loader: 'ts',
+        resolveDir: path.dirname(args.path),
+      };
+    });
+  },
+};
+
+await esbuild.build({
+  entryPoints: [entry],
+  bundle: true,
+  format: 'esm',
+  logLevel: 'error',
+  outfile: bundle,
+  plugins: [countPoints],
+});
 
 const client = await import(bundle);
 const { roomworld, positions, state: clientState } = client;
 const state = clientState.state;
+// pointCalls is the module's own count of how often a frame asked it for the
+// remote table.
+const pointCalls = () => client.counters.door.points;
 
 process.on('exit', () => {
   try {
@@ -228,11 +273,12 @@ function seed(id, over = {}) {
 let avatars = new Map();
 
 // tick is one animation frame of `syncPeers`: the same arguments the page
-// passes, and the answer is what the page would have marked on.
+// passes, and the answer is what the page would have marked on. `near` is the
+// Set `syncPeers` hands it: the page's conversation set, not a list.
 let clock = 1000;
-function tick() {
+function tick(near = new Set()) {
   clock += 16;
-  return roomworld.syncAvatars(avatars, state.peers, [], SHEETS, clock, positions.remotePoints());
+  return roomworld.syncAvatars(avatars, state.peers, near, SHEETS, clock, positions.remotePoints());
 }
 
 // reset empties the receiver table and the avatar list, so a block starts from
@@ -436,6 +482,12 @@ state.status = 0;
 // frame and built a fresh Map plus one object per remote, about 660 objects a
 // second at ten peers. It is one map now, and every caller only iterates it
 // before calling again.
+//
+// ... and a frame walks it once. The world tick used to copy the remotes a
+// second time for the pair rule; it now slices the table the frame just built
+// because the frame runs first in the same animation frame. The page's whole
+// per-frame path is `syncPeers` then the tick's copy, and it asks the module for
+// the table once.
 {
   reset();
   seed(PEER, { x: 10, y: 20 });
@@ -453,6 +505,65 @@ state.status = 0;
   check(
     'a peer that left its frames leaves the map',
     (positions.posForget(OTHER), positions.remotePoints().has(OTHER) === false),
+  );
+}
+
+// ---- the conversation set is a Set, and a list still reads the same
+//
+// `syncAvatars` tested membership with `Array.includes` once per peer per frame:
+// a scan of the conversation for every guest, every frame, so its cost grew with
+// the square of the room. It takes the Set the page holds now. A list is still
+// accepted by the same function, so the two shapes must draw one avatar list.
+{
+  reset();
+  seed(PEER, { x: 100, y: 120 });
+  const withSet = tick(new Set([PEER]));
+  const drawn = avatars.get(PEER);
+  reset();
+  seed(PEER, { x: 100, y: 120 });
+  const withList = tick([PEER]);
+  check('a first frame marks either way, Set or list', withSet === true && withList === true);
+  check(
+    'a Set and a list name the same drawn place',
+    drawn.x === avatars.get(PEER).x && drawn.y === avatars.get(PEER).y,
+    { set: drawn, list: avatars.get(PEER) },
+  );
+  check('a still frame marks nothing with a Set', tick(new Set([PEER])) === false);
+  // ... and a guest that leaves the conversation in a Set is where its last
+  // frame put it, the same as with a list.
+  seed(PEER, { x: 108, y: 120, n: 1 });
+  tick(new Set([PEER]));
+  const near = avatars.get(PEER).x;
+  seed(PEER, { x: 116, y: 120, n: 2 });
+  check('a walk marks', tick(new Set()) === true);
+  check(
+    'a guest out of the conversation is drawn where its frame put it',
+    avatars.get(PEER).x === 116,
+    {
+      before: near,
+      after: avatars.get(PEER).x,
+    },
+  );
+}
+
+// ---- one frame of the page walks the remote table once
+//
+// `syncPeers` builds `herePoints` (one `remotePoints`) and slices it into the
+// world tick's copy, so the page's frame asks the module for the remotes once,
+// where the tick used to walk them again. The count is against the real module,
+// counted by the build plugin above, for every frame of this file.
+{
+  reset();
+  seed(PEER, { x: 10, y: 20 });
+  seed(OTHER, { x: 30, y: 40 });
+  const before = pointCalls();
+  tick(new Set([PEER]));
+  check(
+    'a frame walks the remote table once (was ' + (pointCalls() - before) + ')',
+    pointCalls() - before === 1,
+    {
+      calls: pointCalls() - before,
+    },
   );
 }
 
