@@ -48,7 +48,7 @@ module in `src` has no row yet.
 | [src/p2p/peers.ts](src/p2p/peers.ts) | 402 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/p2p/gate.ts](src/p2p/gate.ts) | 1281 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/p2p/claimchain.ts](src/p2p/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
-| [src/room/host.ts](src/room/host.ts) | 402 | The host controls in the call panel: waiting room, let in, member menus. |
+| [src/room/host.ts](src/room/host.ts) | 415 | The host controls in the call panel: waiting room, let in, member menus. |
 | [src/ui/flags.ts](src/ui/flags.ts) | 171 | The flags of a call and the toolbar that shows them: microphone, camera, hand and screen state, the sealed frame that carries them to every pair, and the buttons drawn from them. |
 | [src/ui/floor.ts](src/ui/floor.ts) | 236 | The raised hands in raise order and the floor the host gives: a queue over ids and stamps that never samples a clock, one holder, and the panel line that names it. |
 | [src/ui/lobby.ts](src/ui/lobby.ts) | 122 | The lobby window on a desktop: dragged by its title bar, placed and remembered. |
@@ -107,8 +107,8 @@ module in `src` has no row yet.
 | [src/worky/navapi.ts](src/worky/navapi.ts) | 337 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/worky/uiapi.ts](src/worky/uiapi.ts) | 363 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/state/chatstore.ts](src/state/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/room/roomworld.ts](src/room/roomworld.ts) | 1991 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
-| [src/room/presence.ts](src/room/presence.ts) | 644 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
+| [src/room/roomworld.ts](src/room/roomworld.ts) | 1998 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/room/presence.ts](src/room/presence.ts) | 573 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/ui/sidepanel.ts](src/ui/sidepanel.ts) | 337 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/state/status.ts](src/state/status.ts) | 211 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
 | [src/ui/chat.ts](src/ui/chat.ts) | 359 | The room log and its links: the lines the page draws, the sanitiser they pass, and the local copy this browser keeps. |
