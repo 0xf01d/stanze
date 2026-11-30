@@ -2820,6 +2820,23 @@ body.self-waiting .admit { display: none; }
   border: 1px solid var(--edge);
 }
 
+/* The floor holder is the one guest the host has called on, and it was a class
+   with no rule. The row keeps its place in the queue and gains a mark: the
+   name in bold and a square in the queue's own blue. `paintFloor` sets the
+   class and clears it on the next pass, so a guest that loses the floor loses
+   the mark on the same tick. */
+.hq-row.hq-floor .hq-name { font-weight: bold; }
+.hq-row.hq-floor .hq-name::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  vertical-align: 0.05em;
+  background: #1084d0;
+  border: 1px solid var(--edge);
+}
+
 /* A guest on a speaker zone is heard by the room. The mark is a ring on the tile
    and the same word on the rail row, and it is derived from the map's zone: no
    page sets it, and a guest that steps off the stage loses it on the tick that

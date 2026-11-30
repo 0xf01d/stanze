@@ -325,4 +325,17 @@ const page = () => createFloor((id) => id === SELF);
   assert.ok(!/from '\.\/gate\.js'/.test(src), 'floor.ts does not reach into the sealed channel');
 }
 
+// ---- the stylesheet: the mark on the floor holder is painted
+//
+// `paintFloor` writes the `hq-floor` class on the holder's row. The stylesheet
+// must draw that class, or the mark paints nothing. A rule with any property
+// passes, because one property paints the mark.
+//
+// The check reads the file text. Run this test from a directory without the
+// worktree to prove the old stylesheet is red: `cd / && node
+// <tree>/client/tools/floor-test.mjs`.
+const cssFile = join(clientDir, '..', 'static', 'style.css');
+const cssText = readFileSync(cssFile, 'utf8');
+assert.ok(cssText.includes('.hq-row.hq-floor'), 'the stylesheet must draw .hq-row.hq-floor');
+
 console.log('all floor checks passed');
