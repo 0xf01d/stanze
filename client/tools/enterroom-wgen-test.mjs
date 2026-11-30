@@ -122,4 +122,4 @@ if (fails) {
   console.log('\nenterroom-wgen: ' + fails + ' FAIL');
   process.exit(1);
 }
-console.log('\nenterroom-wgen: all checks pass');
+console.log('\nenterroom-wgen: all checks passed');

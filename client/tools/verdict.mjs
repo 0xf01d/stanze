@@ -19,9 +19,10 @@
 // closings are read anywhere: `exports-test.mjs` and `groups-test.mjs` print
 // one and then `process.exit`.
 const TERMINAL_WORDS = [
-  /^RESULT:\s*PASS\s*$/,
-  /^all [a-z ]*checks? passed\s*$/,
-  /^\d+ checks? passed\s*$/,
+  // A token may carry a note after it: `RESULT: PASS (client/tools/x.mjs)`.
+  /^RESULT:\s*PASS\b/,
+  /^all [a-z ]*checks? passed\b/,
+  /^\d+ checks? passed\b/,
   /^(?:# pass \d+|ℹ pass \d+|1\.\.\d+)\s*$/,
 ];
 
