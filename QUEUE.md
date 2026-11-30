@@ -92,6 +92,11 @@ against, with the reason.
 | TODO | The four `*_bounds_test.go` pins compare two text copies for **equality**, so widening both ends passes; only `zone_script_test.go` anchors an absolute value. Keep them as drift pins, stop calling them bound guards | t5 (b), verified at `mapstate_bounds_test.go:36-45` |
 | TODO | Fixture faults: `sidepanel-test` fabricates `world-page-head` as an id (it is a class), `status-test` has `check(..., true)`, `podium-test`'s panel check passes on a default-`hidden:false` stub | t5 §D |
 | TODO | `run-tests.mjs` and `e2e/run-all.js` duplicate their run/tail/kill core | q8 #15 |
+| TODO | **`checkOrigin` has no test**: disabling its entire rejection logic leaves all 139 Go tests green; the one websocket test replaces `CheckOrigin` with `return true` itself. 20% coverage, lines 198–222 never run | t7 mutation 1 |
+| TODO | `requireServeOrigin` 10% — no test sets `AllowedOrigin` at all | t7 §1 |
+| TODO | 0% security/lifecycle: `runSweeper`, `waitSweeper`, `pruneLocked`, `broadcast`, `startTURN`, `ReadFrom` | t7 §1 |
+| TODO | The relay-budget guard is caught only as a **hang**, not an assertion | t7 mutation 4 |
+| TODO | `TestRelaySeesOnlyCiphertext` flakes 6/300 and only the `"bob"` needle ever hits (22× vs 0 for `alice`/`secret words`) — assert the decoded body, not base64 substrings | t7 §5 |
 | TODO | **`make check` is not the gate**: `Makefile:282` runs `artifacts-check typecheck lint readme-check smoke` — no `go test`, no client suite, no `e2e-all` | navigator §7 |
 
 ## Decisions only the user can make
@@ -99,7 +104,7 @@ against, with the reason.
 | Status | Question | Recommendation |
 |---|---|---|
 | BLOCKED | `emit`/`say`: should the frame accept what the page accepts, or the page what the frame accepts? | match the page (strict), and say so in the contract |
-| BLOCKED | Out of earshot: should audio be **detached** (as video is) or **gain-gated**? | detach — the user asked for none of it out of earshot |
+| DECIDED | Out of earshot: audio **detached** like video, per the user's rule ("no audio/video/screenshare when out of earshot"). The aggregate recommends gain-gating instead; overruled — and the `setVoiceReach` detach arm is the thing to delete, so the two agree on the fix |\n| BLOCKED | The pin-store migration: rewrite on load (recommended, `moveLegacy` models it) or dual-read for ever (today) |\n| BLOCKED | The room's maker: its admin (as `gate` grants for a rooted id) or admin only by claim chain |\n| BLOCKED | `budgetKey`: lock a getter under `h.mu`, or snapshot room/leaveRoom once in `routeFrame` |\n| BLOCKED | The eight red browser suites: fix all, or delete the two whose premise is wrong (`maps`, `mobile`) and fix six |
 | BLOCKED | Does `mapstate` survive a part move on purpose? | yes — the same room, the same map script |
 | BLOCKED | Is the `part:` door / map door split final? | yes, as merged in `ed99336` |
 | BLOCKED | `audit/perf2-sealed-frames`: fix the three review regressions, or drop the branch? | drop the state-frame half; keep the seal if it is re-measured |
