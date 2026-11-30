@@ -32,8 +32,17 @@
  *      who pins the same key under the same label in the same room keeps the
  *      first sighting; nothing else comes back.
  *
+ *   7. Revoking in one room is the alarm in that room and not in the next, and
+ *      the alarm is the revocation and not the label: it survives a rename of
+ *      the new device, the old key proving under a name of its own, and a
+ *      forget of the old key's pin.
+ *   8. A pin set aside by one load is read back by the next, so a returning
+ *      guest keeps the first sighting after a reload.
+ *   9. The pins are bounded as the bans are: a room and the browser have caps,
+ *      and the sighting seen longest ago goes first.
+ *
  * The build before the change is the one this file runs against with PAIR_SRC,
- * and the first cross-room check is where it fails.
+ * and the cross-room, legacy-reload and cap checks are where it fails.
  *
  *   node client/tools/pin-scope-test.mjs
  *   PAIR_SRC=/path/to/the/src/before node client/tools/pin-scope-test.mjs
@@ -237,6 +246,7 @@ fs.writeFileSync(
     `export * from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
     `export { state } from ${JSON.stringify(path.join(srcDir, 'state/state.ts'))};`,
     `export { own } from ${JSON.stringify(path.join(srcDir, 'state/identity.ts'))};`,
+    `export { PIN_ROOM_CAP, PIN_ALL_CAP } from ${JSON.stringify(path.join(srcDir, 'state/pinlist.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -600,6 +610,142 @@ const peer = (key) => ({ fp: key.fp, name: 'bob', pin: '', pinLabel: '', tile: n
     'a set-aside record of another key is not adopted',
     db.rows('pins')[0][1].first > 1000 && db.has('legacy', 'bob'),
     db.rows('pins')[0][1].first,
+  );
+}
+
+// ---- 7. the revocation does not depend on the label, so a rename can not lose it
+//
+// A reset keeps the pin of the key it revokes. The alarm is the revocation and
+// not the label path: rename the guest after the reset, or let the old key come
+// back under a name of its own, and it is still `rollback` in this room, and
+// still a stranger in the next. A reset that deleted the pin, with the label
+// asked first, read `new` the moment the label moved on.
+{
+  await clearStores();
+  const first = await page();
+  await first.ensureIdentity();
+  await settle();
+  first.state.room = ROOM_A;
+  first.pinPeer(peer(KEY_A), 'bob');
+  const replacement = peer(KEY_B);
+  first.resetDevice(replacement, 'bob');
+  await settle();
+  check('the reset keeps the pin of the key it revoked', first.own.pins.size === 2, first.own.pins.size);
+  // The user answers the alarm by pinning "bob" to the old key's own device; it
+  // is refused while the new device holds that label, and nothing is written.
+  const moved = peer(KEY_A);
+  first.pinPeer(moved, 'bob');
+  check(
+    'the alarm is not taken back by a click while the label holds the new key',
+    moved.pin === 'changed' && first.own.pins.size === 2,
+    [moved.pin, first.own.pins.size],
+  );
+  check('the new device is renamed', first.renamePin(replacement, 'bob 2') === 'known');
+  await settle();
+  const renamed = peer(KEY_A);
+  check(
+    'after the rename the revoked key is still rollback in its room',
+    first.pinState(renamed) === 'rollback',
+    first.pinState(renamed),
+  );
+  check(
+    'and the new device is known under its new label',
+    first.pinState(replacement) === 'known' && first.pinLabelOf(replacement) === 'bob 2',
+    [first.pinState(replacement), first.pinLabelOf(replacement)],
+  );
+  const under = peer(KEY_A);
+  check(
+    'the old key under a label of its own is the alarm too',
+    first.pinState(under) === 'rollback',
+    first.pinState(under),
+  );
+  // And the alarm is the revocation alone: forget the old key's pin from this
+  // room by hand, and the key that comes back is still rollback.
+  check('the old key is forgotten by hand', first.forgetPin(under.fp) === true);
+  await settle();
+  check(
+    'the old pin is gone from the page and the store',
+    ![...first.own.pins.values()].some((r) => r.fp === KEY_A.fp) &&
+      !db.rows('pins').some(([, r]) => r.fp === KEY_A.fp),
+    db.rows('pins').map(([, r]) => r.fp),
+  );
+  check(
+    'and with no pin left the old key is still rollback in its room',
+    first.pinState(peer(KEY_A)) === 'rollback',
+    first.pinState(peer(KEY_A)),
+  );
+
+  const second = await page();
+  await second.ensureIdentity();
+  await settle();
+  second.state.room = ROOM_B;
+  check(
+    'and in another room, after that rename and forget, it is a stranger',
+    second.pinState(peer(KEY_A)) === 'new',
+    second.pinState(peer(KEY_A)),
+  );
+}
+
+// ---- 8. a pin set aside in one load is still there in the next
+//
+// A row quarantined by load 1 is in the 'legacy' store, not in the page. Load 2
+// reads it back, so the returning guest who pins the same key under the same
+// label in the same room still keeps the first sighting; a page that only wrote
+// the store never read it, and load 2 adopted nothing.
+{
+  await clearStores();
+  db.seed('pins', 'bob', { label: 'bob', fp: KEY_A.fp, first: 1000, last: 2000 });
+  const first = await page();
+  await first.ensureIdentity();
+  await settle();
+  check('the first load sets the row aside', db.has('legacy', 'bob') && !db.has('pins', 'bob'));
+
+  const second = await page();
+  await second.ensureIdentity();
+  await settle();
+  check(
+    'the second load has the set-aside row too',
+    second.own.legacy.size === 1 && second.own.legacy.get('bob').fp === KEY_A.fp,
+    [...second.own.legacy.keys()],
+  );
+  second.state.room = ROOM_A;
+  const back = peer(KEY_A);
+  second.pinPeer(back, 'bob');
+  await settle();
+  check(
+    'and a pin of the same key under it after the reload keeps the first sighting',
+    db.rows('pins')[0][1].first === 1000,
+    db.rows('pins')[0][1].first,
+  );
+}
+
+// ---- 9. the pins are bounded, as the bans are
+//
+// Every pin is a click, so the cap is storage hygiene and not a defence, but a
+// browser that pins for years should not grow for ever: a room keeps as many as
+// a ban room, the browser as many as its bans, and the one seen longest ago is
+// the one to go.
+{
+  await clearStores();
+  const first = await page();
+  const roomCap = first.PIN_ROOM_CAP;
+  first.state.room = ROOM_A;
+  check('a room keeps the cap a ban room keeps', roomCap === 32, roomCap);
+  check('and the browser the cap its bans keep', first.PIN_ALL_CAP === 256, first.PIN_ALL_CAP);
+  const fps = [];
+  for (let i = 0; i < roomCap + 5; i++) {
+    const p = { ...peer(KEY_A), fp: 'fp-' + i };
+    fps.push(p.fp);
+    first.pinPeer(p, 'bob ' + i);
+  }
+  await settle();
+  check('one room over the cap keeps the cap', first.own.pins.size === roomCap, first.own.pins.size);
+  check('and the rows over it are gone from the store too', db.rows('pins').length === roomCap);
+  const dropped = fps.filter((fp) => ![...first.own.pins.values()].some((r) => r.fp === fp));
+  check(
+    'the oldest went and the newest stayed',
+    dropped.length === 5 && dropped[dropped.length - 1] === 'fp-4',
+    [...first.own.pins.values()].map((r) => r.fp),
   );
 }
 

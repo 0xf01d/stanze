@@ -9,16 +9,21 @@ import { state } from './state.js';
 // The page state only this module owns.
 export const own = {
   device: '', // kept, page (per-page WebCrypto key), fresh (a record would not reopen) or session (nothing kept)
-  // One pin per (room, fingerprint). The label is what the reader reads and is
-  // not part of the key: see pinlist.ts for why that mattered.
+  // One pin per (room, fingerprint). The room is the room name, which is the
+  // store's known residual: the name is public and not the room key (README).
+  // The label is what the reader reads and is not part of the key: see
+  // pinlist.ts for why that mattered.
   pins: new Map(), // pinKey(room, fp) -> {fp, room, label, first, last}
-  revoked: new Map(), // fingerprint -> {fp, room, label, at}, a pin that was replaced
-  // legacy: the pins the build before this one kept by label alone, read once
-  // and never trusted by a room. See loadPins and adoptLegacyPin.
+  // fingerprint -> {fp, room, label, at}, a key this browser replaced in a
+  // room. It outlives the pin it was made from (resetDevice keeps the pin too),
+  // so the old key reads rollback however the new one is labelled.
+  revoked: new Map(),
+  // legacy: the pins the build before this one kept by label alone, read at
+  // every load and never trusted by a room. See loadPins and adoptLegacyPin.
   legacy: new Map(), // label -> {label, fp, first, last}, as that build wrote it
 };
 import { rowOf } from '../video/tiles.js';
-import { pinFor, pinKey, pinOf, pinValid, revokedIn } from './pinlist.js';
+import { pinFor, pinKey, pinOf, pinValid, prunePins, revokedIn } from './pinlist.js';
 import {
   b64d,
   b64e,
@@ -549,9 +554,13 @@ function seedOf(secret) {
 }
 
 function loadPins() {
-  return Promise.all([idbAll('pins'), idbAll('revoked')])
-    .then(([pins, revoked]) => {
+  return Promise.all([idbAll('pins'), idbAll('revoked'), idbAll('legacy')])
+    .then(([pins, revoked, legacy]) => {
       const moved = [];
+      // What an earlier load already set aside comes back with the load, so a
+      // row quarantined in one page is still there to be adopted in the next.
+      for (const rec of legacy || [])
+        if (rec && rec.label && rec.fp) own.legacy.set(String(rec.label), rec);
       for (const rec of pins || []) {
         if (pinValid(rec)) {
           own.pins.set(pinKey(rec.room, rec.fp), rec);
@@ -580,24 +589,42 @@ function loadPins() {
 
 // theRoom is the room the pins of this call are scoped to: the room id the page
 // holds, and nothing else is ever used in its place, because the fingerprint of
-// a key in one room must never be read as a pin in the next.
+// a key in one room must never be read as a pin in the next. That the name is
+// the room's whole identity is the store's known residual: a relay, a link or a
+// door that re-uses a name with another passphrase is not told apart from the
+// room it names (README, "Pinned identities").
 function theRoom() {
   return String(state.room || '');
 }
 
 // moveLegacy takes the label-keyed rows out of the store they were read from, so
 // a later scan of 'pins' reads one shape. The copy in own.legacy is the one that
-// is adopted; a browser that refuses the delete leaves the row, and the next
-// load reads it again with the same result.
+// is adopted. The write comes first and the delete last: a quota error or a tab
+// closed between the two then leaves the row where it was, for the next load to
+// set aside again, instead of losing the one thing the row holds, its date. A
+// row in both stores is harmless: pinValid reads the real one and the label row
+// is set aside again.
 async function moveLegacy(moved) {
   for (const [label, rec] of moved) {
     try {
-      await idbDelete('pins', label);
       await idbPut('legacy', label, rec);
+      if (await idbGet('legacy', label)) await idbDelete('pins', label);
     } catch {
       /* no database, or one that refuses the write: own.legacy still has it */
     }
   }
+}
+
+// sweepPins bounds the pins this page and its database hold, the way sweepBans
+// bounds the bans: over a cap, the pins seen longest ago go, and their rows go
+// with them. It runs after every write, so a page open for a week holds the same
+// list a fresh load would.
+function sweepPins() {
+  const { kept, removed } = prunePins([...own.pins.values()]);
+  if (!removed.length) return;
+  const keep = new Set(kept.map((rec) => pinKey(rec.room, rec.fp)));
+  for (const rec of own.pins.values()) if (!keep.has(pinKey(rec.room, rec.fp))) own.pins.delete(pinKey(rec.room, rec.fp));
+  for (const rec of removed) idbDelete('pins', pinKey(rec.room, rec.fp)).catch(() => {});
 }
 
 // adoptLegacyPin is the migration's other half. The build before this one kept
@@ -700,8 +727,8 @@ export function deviceWord() {
 // pinState says what a proved fingerprint means here. A pin is one key in one
 // room: the fingerprint is what the peer proved, `state.room` is the room, and
 // the label is only what the reader reads. A key pinned in another room is a
-// stranger here, and a revoked key that comes back is the alarm. The rule
-// itself is pinlist.ts.
+// stranger here, and a revoked key that comes back is the alarm, first and
+// whatever label asks. The rule itself is pinlist.ts.
 export function pinState(peer) {
   return pinFor(own.pins, own.revoked, theRoom(), peer.fp, peer.pin);
 }
@@ -723,11 +750,17 @@ function pinHeld(room, name, fp) {
   return null;
 }
 
-// pinWrite keeps one pin record in this page's copy and in the database.
+// pinWrite keeps one pin record in this page's copy and in the database, and
+// bounds the list with it (sweepPins). The serial is this page's write order, so
+// two pins made in one millisecond still have one that came first.
+let pinSerial = 0;
+
 function pinWrite(rec) {
   const key = pinKey(rec.room, rec.fp);
-  own.pins.set(key, rec);
-  idbPut('pins', key, rec).catch(() => {});
+  const row = { ...rec, serial: ++pinSerial };
+  own.pins.set(key, row);
+  idbPut('pins', key, row).catch(() => {});
+  sweepPins();
 }
 
 // pinForget drops one pin from this page's copy and from the database.
@@ -743,6 +776,10 @@ function pinForget(room, fp) {
 export function pinPeer(peer, label) {
   if (!peer || !peer.fp) return 'new';
   const room = theRoom();
+  // No room is no pin: a page that has not joined yet can not say which room a
+  // key it has not met in the handshake was pinned in. The check is first,
+  // before pinHeld can hand a second label off to this same call.
+  if (!room) return 'new';
   const name = String(label || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
   const was = pinOf(own.pins, room, peer.fp);
   if (pinHeld(room, name, peer.fp)) {
@@ -753,9 +790,6 @@ export function pinPeer(peer, label) {
   }
   const now = Date.now();
   const back = was ? was.first : adoptLegacyPin(room, peer.fp, name);
-  // No room is no pin: a page that has not joined yet can not say which room a
-  // key it has not met in the handshake was pinned in.
-  if (!room) return 'new';
   pinWrite({ fp: peer.fp, room, label: name, first: back === null ? now : back, last: now });
   // A deliberate pin takes back the alarm of this room for this key, and only
   // this room's: the record of a revocation elsewhere still stands.
@@ -767,6 +801,23 @@ export function pinPeer(peer, label) {
   peer.pinLabel = name;
   paintPin(peer);
   return 'known';
+}
+
+// forgetPin takes one key out of this room by hand: the pin, and the label with
+// it. It is the room-wide "forget this key" a pin list needs, and the one way a
+// room says it is done with a key for good. A revocation is not forgotten by it:
+// a key this browser replaced in this room stays the alarm whether or not it is
+// pinned (pinlist.ts pinFor), so a forget can not re-arm a revoked key.
+export function forgetPin(fp) {
+  const room = theRoom();
+  if (!fp || !room) return false;
+  pinForget(room, fp);
+  for (const peer of state.peers.values()) {
+    if (peer.fp !== fp) continue;
+    peer.pin = '';
+    paintPin(peer);
+  }
+  return true;
 }
 
 // renamePin moves a pin to a new label and keeps its fingerprint, room and first
@@ -793,18 +844,42 @@ export function renamePin(peer, label) {
 
 // resetDevice is the calm path of a changed identity: the old fingerprint stays
 // revoked and the new one takes the label. A deliberate click, never automatic.
+//
+// The pin of the old key stays where it is. A revocation is the record that
+// answers for the old key, and it answers whatever label asks and whether or not
+// the pin is still there (pinlist.ts pinFor asks it first). Deleting the pin
+// here would be deleting the very record rollback is decided against: the moment
+// this room renamed, or the old key proved under another label, the alarm would
+// be gone and the key a stranger.
 export function resetDevice(peer, label) {
   const room = theRoom();
-  const name = String(label || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
+  // The label the reset is about is the one the closed pair said, not a label
+  // pinLabelOf would now answer for the new key alone: the click comes from a
+  // tile that read "identity changed", and the peer carries that label.
+  const name = String(label || peer.pinLabel || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
   const held = pinHeld(room, name, peer.fp);
-  if (held) {
+  // A revocation already recorded for this key in this room is not replaced:
+  // it is the older and the one that says when. The record of another room is
+  // left too, because the store holds one per fingerprint and a second reset
+  // elsewhere must not turn the first room's alarm into a stranger.
+  if (held && !revokedIn(own.revoked, room, held.fp)) {
     const gone = { fp: held.fp, room, label: name, at: Date.now() };
     own.revoked.set(gone.fp, gone);
     idbPut('revoked', gone.fp, gone).catch(() => {});
-    pinForget(room, held.fp);
   }
-  peer.pin = '';
-  const state_ = pinPeer(peer, name);
+  // pinPeer would answer 'changed' while the old key's pin is still there, so
+  // the deliberate reset writes the new pin itself: the click is the answer to
+  // that very state.
+  let state_ = 'new';
+  if (peer.fp && room) {
+    const now = Date.now();
+    const was = pinOf(own.pins, room, peer.fp);
+    pinWrite({ fp: peer.fp, room, label: name, first: was ? was.first : now, last: now });
+    peer.pin = '';
+    peer.pinLabel = name;
+    paintPin(peer);
+    state_ = 'known';
+  }
   // A pair closed for a changed identity gets one more handshake, once the guest
   // has said the other device was reset.
   if (!peer.proven) up.identity.sealedRestart(peer, true);
