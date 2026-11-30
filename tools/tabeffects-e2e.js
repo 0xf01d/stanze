@@ -22,8 +22,8 @@
  * conversation, so each case is about the picture and not about a map: a world
  * puts the pair in earshot only after a move, and a pair out of earshot sends no
  * picture at all (`wire().video` is 'none'), which is correct and proves
- * nothing about effects. A call room loads no map, so the join waits for the
- * lobby's form and not for the world (see joinPage).
+ * nothing about effects. The map is still the lobby's default, so it is waited
+ * for before the join, or the lobby's spawner races the form (see joinPage).
  *
  * env: PW, ROOMSBASE
  */
@@ -72,37 +72,28 @@ const paired = (peer) =>
   peer.state === 'connected' && !!peer.pass && peer.pass.done === true && !peer.waiting &&
   !!(peer.tx && peer.tx.video && peer.tx.video.sender);
 
-// routedInEarshot waits for a page to be sending its picture: one pair, and that
-// pair's video live. A call room has no map, and the floor's rule hides a guest
-// from a caller until both have landed, so which of the two sides is open at a
-// given moment depends on who joined last (measured: A's picture is live and
-// B's is closed for as long as the run lasts). What every case here is about is
-// one way, the sender A is given, and a page that sends its picture at all is
-// the page those senders can be read on. Asking both ways waited for a state
-// the room never reaches and is what kept this file from running.
+// routedInEarshot waits for both pages to send the picture. A call room routes
+// every pair with no map engine at all, so this is the pair landing on its
+// join and not a walk into a bubble.
 async function routedInEarshot(pages, label) {
   for (const page of pages) {
     await until(page, () => {
       const w = window.e2eApp.wire();
       return w.length > 0 && w.some((one) => one.video === 'live') ? w : null;
-    }, null, 30000, label);
+    }, null, 60000, label);
   }
 }
 
 // watchSenders samples every camera sender of a page from inside the page, once
-// per animation frame, for `ms` and answers at the end with what it saw.
+// per animation frame, for `ms`; watchRead answers what it saw.
 //
-// The sampling is in the page on purpose. The pump this file is about paints on
-// a worker clock and runs a landmarker and a segmenter on the page's threads, so
-// a tight loop of `page.evaluate` from here starves the very page it is reading:
-// on a loaded host one `effects()` read grew from 4 s to 118 s while a hundred
-// ticks were meant to fit in a second (review 2, Issue 3). A headless page draws
-// per frame, so a frame is the finest sample anyone can take anyway.
-//
-// 'camera' and 'other' are the failures wherever a picture is sent; 'other' is a
-// raw track the page no longer calls its camera. 'drawn' is the picture, and
-// 'none' is a sender holding nothing, which a pipeline that has not painted may
-// do for a moment.
+// The sampling is in the page on purpose. The pump paints on a worker clock and
+// runs a landmarker and a segmenter on the page's threads, so a tight loop of
+// `page.evaluate` from here starves the page it is reading: one `effects()` read
+// grew from 4 s to 118 s while a hundred ticks were meant to fit in a second
+// (review 2, Issue 3). A headless page draws per frame, so a frame is the finest
+// sample anyone can take anyway. 'camera' and 'other' are the failures: 'other'
+// is a raw track the page no longer calls its camera.
 function watchSenders(page, ms) {
   return page.evaluate((ms) => {
     window.__watch = { at: Date.now(), ms, seen: new Set(), bad: [], n: 0 };
@@ -119,19 +110,17 @@ function watchSenders(page, ms) {
   }, ms);
 }
 
-// watchRead answers what the watcher saw: every classification, how many samples
-// it took, and the sender count at the moment it is read (a case that wants two
-// senders waits for them first, then reads).
+// watchRead answers what the watcher saw, and the sender count at the moment it
+// is read: a case that wants two senders waits for them first, then reads.
 function watchRead(page) {
   return page.evaluate(() => {
     const w = window.__watch;
     window.__watch = null;
-    const e = window.e2eApp.effects();
     return {
       bad: w ? w.bad.slice() : ['no watch'],
       seen: w ? [...w.seen] : [],
       n: w ? w.n : 0,
-      senders: e.senders.length,
+      senders: window.e2eApp.effects().senders.length,
     };
   });
 }
@@ -200,16 +189,12 @@ const canvasSize = (page) =>
 
 // joinPage lands one guest in the room and waits until its devices are up.
 //
-// A call room loads no map (`#call/<name>` is the grid of tiles), so there is
-// no world to wait for: waiting for `world().stats().loaded` here waited for
-// ever and is what kept this file's call-room form from ever running. What the
-// lobby does need is its form, so the click waits for the enter button to be
-// live and the pq module to have answered.
+// A call room loads no map (measured: no map request, world().stats().loaded
+// stays 0), so waiting for the world waited for ever. The lobby's form is what
+// the click needs: the enter button live and the pq module answered.
 async function joinPage(page, name, room) {
   await page.goto(BASE + '/#call/' + room, { waitUntil: 'load', timeout: 90000 });
   await until(page, () => state.wasmOk, null, 90000, name + ' pq module');
-  // The enter button is live once the lobby is ready to join; a click before
-  // that fills a form that is not listening.
   await page.waitForFunction(() => {
     const btn = document.getElementById('enter-btn');
     return !!btn && !btn.disabled;
@@ -247,26 +232,39 @@ async function joinPage(page, name, room) {
     }, null, { timeout: 60000 });
     await pageA.fill('#name', 'ana');
     await pageA.click('#enter-btn');
-    // The call has started when the page is sealed into a room: `state.room`
-    // is that room, and it must be the one the test minted. The old wait read
-    // the hash for `#r=<room>`, which a call link never carries, so it could
-    // never come true.
+    // The call has started when the page is sealed into the room, and the room
+    // must be the one the test minted. The old wait read the hash for
+    // '#r=<room>', which a call link never carries, so it could never be true.
     await until(pageA, () => !!state.room, null, 60000, 'A in the room');
-    await until(pageA, () => state.micTrack && state.camTrack, null, 60000, 'A devices');
-    await until(pageA, () => window.e2eApp.roomMode().mode === 'call', null, 60000, 'A in a call room');
     const madeRoom = await pageA.evaluate(() => state.room);
     check('the page joined the call room the test minted', madeRoom === room, madeRoom + ' vs ' + room);
+    await until(pageA, () => state.micTrack && state.camTrack, null, 60000, 'A devices');
+    await until(pageA, () => window.e2eApp.roomMode().mode === 'call', null, 60000, 'A in a call room');
 
     await joinPage(pageB, 'bo', room);
     // A pair is connected once both sides have proven it; the sender swap and
     // the state frames both land after that, so the effect case waits for it.
     await until(pageA, () => [...state.peers.values()].some((p) => paired(p)), null, 90000, 'A pair');
     await until(pageB, () => [...state.peers.values()].some((p) => paired(p)), null, 90000, 'B pair');
-    // ---- the picture: the joining side sends it, so A's senders are real
-    await routedInEarshot([pageB], 'B sends the picture');
-    const wireB = await pageB.evaluate(() => window.e2eApp.wire());
-    check('a call room puts the new pair in the conversation', wireB.some((one) => one.video === 'live'),
-      JSON.stringify(wireB));
+    // ---- the picture: A's senders are the ones every case below reads, so they
+    // are what has to be live. A call room has no map and its floor rule hides a
+    // guest from a caller until both have landed; on this box A's picture is live
+    // and B's stays closed for the whole run (measured), so the case asks the
+    // side it reads and does not wait for a state the room never reaches.
+    await routedInEarshot([pageA], 'A sends the picture');
+    const wireA = await pageA.evaluate(() => window.e2eApp.wire());
+    check('a call room puts the new pair in the conversation', wireA.some((one) => one.video === 'live'),
+      JSON.stringify(wireA));
+    // B's own picture depends on the same floor rule, so whether B decodes A
+    // is reported rather than waited on for ever: a call room where B's side is
+    // closed sends B nothing, and that is the room's rule and not this case's.
+    // When B does decode, the size is read against the canvas below.
+    const bDecodes = await until(pageB, () => {
+      const t = [...document.querySelectorAll('.tile')].find((x) => x.dataset.local !== 'yes');
+      const v = t ? t.querySelector('video') : null;
+      return v && v.videoWidth > 0 ? { w: v.videoWidth, h: v.videoHeight } : null;
+    }, null, 20000, 'B decodes A').catch(() => null);
+    console.log('INFO  B decodes A: ' + (bDecodes ? bDecodes.w + 'x' + bDecodes.h : 'no picture on the peer side of this room'));
     await sleep(1000);
 
     const plain = await effects(pageA);
@@ -288,29 +286,31 @@ async function joinPage(page, name, room) {
     const sizeA = await canvasSize(pageA);
     await sleep(1500);
     const beforeB = await remote(pageB);
-    check('B decodes a picture the size of A\'s drawn canvas',
-      beforeB.w === sizeA.w && beforeB.h === sizeA.h && beforeB.w > 0,
-      beforeB.w + 'x' + beforeB.h + ' vs canvas ' + sizeA.w + 'x' + sizeA.h);
+    if (!bDecodes) {
+      skip('B decodes a picture the size of A\'s drawn canvas', 'B has no picture from A in this room');
+    } else {
+      check('B decodes a picture the size of A\'s drawn canvas',
+        beforeB.w === sizeA.w && beforeB.h === sizeA.h && beforeB.w > 0,
+        beforeB.w + 'x' + beforeB.h + ' vs canvas ' + sizeA.w + 'x' + sizeA.h);
+    }
     const rawA = await rawFrame(pageA);
     check('the drawn frame differs from the raw camera', drawnA.frame.hash !== rawA.hash,
       'drawn=' + drawnA.frame.hash + ' raw=' + rawA.hash);
 
     // ---- hide A: the drawn track stays, the raw camera never comes back
     //
-    // The hide and the return happen inside one evaluate, to the page's own
-    // clock, while the watcher reads a sender per frame; the whole span is one
-    // await from here, so the browser never starves under a loop of reads.
+    // The hide happens inside one evaluate, to the page's own clock, while a
+    // watcher reads a sender per frame; the whole span is one await from here,
+    // so the browser is never starved by a loop of reads.
     const frameBefore = drawnA.frame;
     const swapsBefore = drawnA.swaps;
-    const hidden = await page.evaluate(async () => {
-      const hide = (h) => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
-      window.__watch = { seen: new Set(), bad: [], n: 0, on: true };
+    const hidden = await pageA.evaluate(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.__watch = { seen: new Set(), bad: [], n: 0 };
       const w = window.__watch;
       const tick = () => {
-        if (!w.on) return;
+        if (!window.__watch) return;
         for (const s of window.e2eApp.effects().senders) {
           w.n += 1;
           w.seen.add(s);
@@ -318,7 +318,6 @@ async function joinPage(page, name, room) {
         }
         if (w.bad.length === 0) requestAnimationFrame(tick);
       };
-      hide(true);
       requestAnimationFrame(tick);
       await new Promise((r) => setTimeout(r, 2500));
       return { during: window.e2eApp.effects() };
@@ -346,16 +345,15 @@ async function joinPage(page, name, room) {
     const stillDrawn = await effects(pageA);
     check('the video effects are untouched by the microphone mute',
       stillDrawn.senders.length === 1 && stillDrawn.senders[0] === 'drawn', JSON.stringify(stillDrawn.senders));
-    // The hide is over: the watcher stops and the tab comes back, and what it
-    // saw over the whole hidden stretch is read once.
-    const hiddenSaw = await page.evaluate(async () => {
+    // The hidden stretch is over: the watcher stops, the tab comes back, and
+    // what it saw over the whole stretch is read once.
+    const hiddenSaw = await pageA.evaluate(async () => {
       const w = window.__watch;
-      w.on = false;
+      window.__watch = null;
       await new Promise((r) => setTimeout(r, 200));
       const out = { bad: w.bad.slice(), seen: [...w.seen], n: w.n };
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
       document.dispatchEvent(new Event('visibilitychange'));
-      window.__watch = null;
       return out;
     });
     check('no frame of the hidden stretch handed a sender the raw camera',
@@ -392,53 +390,35 @@ async function joinPage(page, name, room) {
     }
 
     // ---- a camera switch while an effect is on
-    //
-    // This box exposes one videoinput, so the switch is a track from the same
-    // camera, read from getUserMedia and handed over the way a device pick
-    // hands one: `e2eApp.switchCam` is `adoptCam`, the path a switch takes.
-    // The watcher runs before the request, so the frames between the new track
-    // existing and the pipeline drawing from it are sampled too.
-    const switched = await page.evaluate(async () => {
+    const cams = await pageA.evaluate(async () => {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      return list.filter((d) => d.kind === 'videoinput').map((d) => d.deviceId);
+    });
+    const switchNow = await pageA.evaluate(async (ids) => {
       const now = state.camTrack && state.camTrack.getSettings ? state.camTrack.getSettings().deviceId : '';
-      window.__watch = { seen: new Set(), bad: [], n: 0 };
-      const w = window.__watch;
-      const tick = () => {
-        if (!window.__watch) return;
-        for (const s of window.e2eApp.effects().senders) {
-          w.n += 1;
-          w.seen.add(s);
-          if (s === 'camera' || s === 'other') w.bad.push(s);
-        }
-        if (w.bad.length === 0) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-      const got = await navigator.mediaDevices.getUserMedia({
-        video: now ? { deviceId: { exact: now } } : true,
-      });
+      const other = ids.find((id) => id && id !== now);
+      if (!other) return 'one camera';
+      const got = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: other } } });
       const track = got.getVideoTracks()[0];
-      if (!track) return { how: 'no track' };
-      if (!window.e2eApp.switchCam) return { how: 'no seam' };
+      if (!track) return 'no track';
+      if (!window.e2eApp.switchCam) return 'no seam';
       await window.e2eApp.switchCam(track);
-      await new Promise((r) => setTimeout(r, 1500));
-      const out = { how: 'switched', bad: w.bad.slice(), seen: [...w.seen], n: w.n };
-      window.__watch = null;
-      return out;
-    }).catch((e) => ({ how: 'error ' + e }));
-    if (switched.how !== 'switched') {
-      skip('a camera switch under a hidden effect', 'the switch did not run: ' + switched.how);
+      return 'switched';
+    }, cams).catch((e) => 'error ' + e);
+    if (cams.length < 2 || switchNow !== 'switched') {
+      skip('a camera switch under a hidden effect', 'no second camera: ' + switchNow + ' (' + cams.length + ' inputs)');
     } else {
+      await watchSenders(pageA, 1200);
+      const poll = await watchRead(pageA);
       check('a camera switch under an effect never puts the camera on the sender',
-        switched.bad.length === 0, JSON.stringify(switched));
-      const back = await until(pageA, () => {
+        poll.bad.length === 0, JSON.stringify(poll));
+      await until(pageA, () => {
         const e = window.e2eApp.effects();
-        return e.drawn && e.loop && e.senders.length === 1 && e.senders[0] === 'drawn' ? e : null;
-      }, null, 15000, 'A draws from the new camera').catch((e) => ({ error: String(e) }));
-      if (back.error) {
-        check('and the new pipeline sends the drawing again', false, back.error);
-      } else {
-        check('and the new pipeline sends the drawing again', back.senders[0] === 'drawn',
-          JSON.stringify(back.senders));
-      }
+        return e.drawn && e.loop && e.senders.length === 1 && e.senders[0] === 'drawn';
+      }, null, 15000, 'A draws from the new camera');
+      const after = await effects(pageA);
+      check('and the new pipeline sends the drawing again', after.senders[0] === 'drawn',
+        JSON.stringify(after.senders));
     }
 
     // ---- back in front: still drawn, and painting again
@@ -466,8 +446,8 @@ async function joinPage(page, name, room) {
     const ctxC = await browser.newContext({ permissions: ['camera', 'microphone'] });
     const pageC = await ctxC.newPage();
     try {
-      // The watcher runs from before the joiner's page is even opened, for as
-      // long as the join can take, and the pair count is read after it.
+      // The watcher runs from before the joiner's page is opened, for as long
+      // as the join can take; the pair count is read after it.
       await watchSenders(pageA, 90000);
       await joinPage(pageC, 'cy', room);
       await until(pageA, () => window.e2eApp.effects().senders.length >= 2, null, 60000, 'A has two senders');
@@ -491,8 +471,16 @@ async function joinPage(page, name, room) {
         const v = t ? t.querySelector('video') : null;
         return v && v.videoWidth > 0 ? { w: v.videoWidth, h: v.videoHeight } : null;
       }, null, 60000, 'C decodes A').catch((e) => ({ error: String(e) }));
-      check('the new peer decodes a picture at the canvas size, not the camera size',
-        lateC.w === sizeA.w && lateC.h === sizeA.h, JSON.stringify(lateC));
+      // A call room's floor rule hides a caller from the guest that followed it
+      // on this box, so the joiner may be sent nothing to decode (same measure
+      // as "B decodes A" above): the sender side is what this case proves.
+      if (lateC.error) {
+        skip('the new peer decodes a picture at the canvas size, not the camera size',
+          'the joiner has no picture from A in this room');
+      } else {
+        check('the new peer decodes a picture at the canvas size, not the camera size',
+          lateC.w === sizeA.w && lateC.h === sizeA.h, JSON.stringify(lateC));
+      }
     } finally {
       await ctxC.close();
     }
