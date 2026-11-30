@@ -2303,6 +2303,11 @@ export async function lookPublish(track) {
   if (!state.outStream) return;
   // A frozen picture stays on the senders: only the freeze itself swaps it.
   if (state.freeze && track !== own.freezeTrack) return;
+  // One rule, checked at the one place a camera sender is handed a track: while
+  // an effect is on, the raw camera is not a picture anyone receives. A caller
+  // that reaches here with it (a restore, a path written before this rule) is
+  // answered the drawing, or nothing, never the camera.
+  if (track === state.camTrack && lookOn()) track = lookTrack();
   // Every camera sender is offered this one track, in the same act, so a sender
   // can never be left holding the camera while another has the drawing. A pair
   // that already holds it is skipped by attach itself.
@@ -2459,8 +2464,12 @@ export async function lookHold() {
   if (!p.painted) lookDraw(p);
 }
 
-// lookStop drops the pipeline. With restore it puts the camera track back on the
-// camera senders and the preview.
+// lookStop drops the pipeline. With restore it hands the senders the one camera
+// picture they may carry now (`lookCamera`), which is the drawing while an
+// effect is on and the raw camera only once no effect is. This was the leak: a
+// restore from a path that ran under an effect (a camera switch) put the new
+// raw camera on every sender. The picture is decided here, by the effect and
+// not by which caller arrived.
 export function lookStop(restore = true) {
   const p = state.lookPipe;
   state.lookPipe = null;
@@ -2480,7 +2489,7 @@ export function lookStop(restore = true) {
     stopTracks(p.stream);
   }
   if (!restore) return;
-  const track = state.camTrack;
+  const track = lookCamera();
   if (state.outStream) {
     for (const old of state.outStream.getVideoTracks()) state.outStream.removeTrack(old);
     if (track) state.outStream.addTrack(track);
@@ -2539,7 +2548,12 @@ export async function lookRestart() {
     armLookTearDown();
     return;
   }
+  // The start found nothing to draw with. Under an effect that is answered
+  // with the drawing or nothing (`lookStop` goes through `lookCamera`), and the
+  // senders are handed it here as well, so no caller of this function can be
+  // left holding whatever it had before the restart.
   lookStop();
+  await lookPublish(lookCamera());
 }
 
 // lookInit puts the stored choice on the menu rows and wires them. A change
