@@ -59,7 +59,7 @@
 // a SIGTERM/SIGINT to this runner signal the whole group and not just the node
 // process that happened to be first in the list.
 
-import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,13 @@ import { verdictOf, lastLine } from './verdict.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const clientDir = resolve(here, '..');
+const repoDir = resolve(clientDir, '..');
+// The run/tail/kill core is shared with tools/e2e/run-all.js: one copy, at the
+// repository root, loaded here through require because that file is CommonJS.
+const require = createRequire(import.meta.url);
+const { makeRunner, summaryLine } = require(resolve(repoDir, 'tools/e2e/runner.js'));
+// RUN_TESTS_PKG names the package.json to read, so a test can drive the runner
+// against a list of its own. It defaults to this client's.
 const pkgPath = process.env.RUN_TESTS_PKG
   ? resolve(process.env.RUN_TESTS_PKG)
   : resolve(clientDir, 'package.json');
@@ -126,64 +133,23 @@ function argvOf(part) {
   return { cmd: process.execPath, args: m[1].match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [] };
 }
 
-// live is the part running now, if any. The signal handlers below need it: a
-// SIGTERM to the runner should take the child's group down with it rather than
-// leave an orphaned script printing into a closed pipe.
-let live = null;
-
-// killGroup signals the child's whole process group (it is spawned detached, so
-// its pid is the group id). The direct kill is the fallback for a child that
-// never made it into a group.
-function killGroup(child, signal) {
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    try {
-      child.kill(signal);
-    } catch {
-      /* already gone */
-    }
-  }
-}
-
-function run(part) {
-  return new Promise((done) => {
+// The child core: its own process group, a timeout that kills the group, and
+// the tail of its output. `tools/e2e/run-all.js` runs its suites through the
+// same object, so the kill order and the tail length are one decision.
+const runner = makeRunner({
+  name: 'run-tests',
+  cwd: clientDir,
+  limit: 32 * 1024,
+  timeout: TIMEOUT_S * 1000,
+  create: (part) => {
     const { cmd, args } = argvOf(part);
-    // detached: the child leads its own process group, so a timeout or a
-    // signal to this runner can take down the whole tree it started.
-    const child = spawn(cmd, args, {
-      cwd: clientDir,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    });
-    live = child;
-    let out = '';
-    let timedOut = false;
-    let timer = null;
-    const keep = (b) => {
-      out += b.toString();
-      // Bound what a runaway script can make this process hold: keep only the
-      // last TAIL lines' worth of bytes plus some slack.
-      if (out.length > 64 * 1024) out = out.slice(out.length - 32 * 1024);
-    };
-    const finish = (result) => {
-      if (timer) clearTimeout(timer);
-      if (live === child) live = null;
-      done(result);
-    };
-    if (TIMEOUT_S > 0) {
-      timer = setTimeout(() => {
-        timedOut = true;
-        killGroup(child, 'SIGKILL');
-      }, TIMEOUT_S * 1000);
-    }
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
-    child.on('error', (err) => {
-      finish({ part, code: -1, signal: null, timedOut, out: out + '\n' + err.message });
-    });
-    child.on('close', (code, signal) => finish({ part, code, signal, timedOut, out }));
-  });
+    return { cmd, args, cwd: clientDir, env: process.env };
+  },
+});
+
+async function run(part) {
+  const result = await runner.run(part);
+  return { part, ...result };
 }
 
 // describe says how a part ended, once, so the live failure line and the
@@ -208,7 +174,7 @@ function tail(text) {
 // signal, and then this process exits the way the shell expects for 143/130.
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {
-    if (live) killGroup(live, sig);
+    runner.stop(sig);
     process.exit(128 + (sig === 'SIGINT' ? 2 : 15));
   });
 }
@@ -268,20 +234,21 @@ if (failed.length) {
   }
   console.log('');
   console.log('re-run one on its own:  node client/tools/run-tests.mjs <filter>');
+  console.log('');
 } else {
   console.log(green('all ' + picked.length + ' script(s) passed or skipped'));
+  console.log('');
 }
+// The summary is the same shape every runner prints (`tools/e2e/runner.js`).
+// The clock is a line of its own, so a script that reads the summary by field
+// does not read the time as one of them.
 console.log(
-  'summary: ' +
-    (picked.length - failed.length - skipped.length) +
-    ' ok · ' +
-    skipped.length +
-    ' skipped · ' +
-    failed.length +
-    ' failed · ' +
-    picked.length +
-    ' run · ' +
-    (total / 1000).toFixed(1) +
-    ' s',
+  summaryLine({
+    passed: picked.length - failed.length - skipped.length,
+    skipped: skipped.length,
+    failed: failed.length,
+    total: picked.length,
+  }),
 );
+console.log('total: ' + (total / 1000).toFixed(1) + ' s');
 process.exit(failed.length ? 1 : 0);
