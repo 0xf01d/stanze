@@ -21,10 +21,14 @@ import (
 //
 // It is the Go twin of client/tools/protocol-wire-test.mjs. The two read the same
 // sources and hold the same contract, and each side is run by its own gate
-// (`go test ./...` here, `npm test` there). Two pins and not one because each
-// runs where its language's tests run; the point is that neither can be green
-// while the other side moved, and a reader of either file sees the whole
-// vocabulary.
+// (`go test ./...` here, `npm --prefix client test` there, and both run in CI).
+// Two pins and not one because each runs where its language's tests run; the
+// point is that neither can be green while the other side moved, and a reader of
+// either file sees the whole vocabulary.
+//
+// The peer-id shape is the one check the client tool carries alone: it reads
+// this package's newPeerID and the client's PEER_ID regex, and there is no Go
+// half of it.
 
 // serverFrames reads the frame kinds the server writes. Most are
 // `serverMsg{T: "…"}`; `enc` is forwarded by hand in encFrame as
@@ -209,8 +213,9 @@ func TestWireVocabularyMatches(t *testing.T) {
 
 // TestErrorCodesAreHandled is the second pin: every code the server can emit has
 // a line or a named case on the client, and every line names a code the server
-// emits. bad-frame is a real gap today and is recorded, not hidden; see
-// client/tools/protocol-wire-test.mjs UNHANDLED and docs/PROTOCOL.md.
+// emits. It is the twin of the client tool's "every error code the server emits
+// is handled by the client" and "every client error line is a code the server
+// emits" checks; see docs/PROTOCOL.md.
 func TestErrorCodesAreHandled(t *testing.T) {
 	emitted := serverCodes(t)
 	client := readClientWire(t)
@@ -225,26 +230,46 @@ func TestErrorCodesAreHandled(t *testing.T) {
 	if len(emitted) < 4 {
 		t.Fatalf("the server codes were not read (%v): a moved or renamed file", keys(emitted))
 	}
+	if len(client.codes) == 0 {
+		t.Fatalf("the client ERROR_LINES was not read: a moved or renamed file")
+	}
 
-	// The explained drift. An entry fails the moment it stops being true, so the
-	// fix deletes it in the same change rather than leaving an excuse behind.
-	const unhandledBadFrame = "bad-frame" // see UNHANDLED in protocol-wire-test.mjs
+	// The explained drift, keyed by the code the client does not handle today.
+	// It is empty: bad-frame was the first entry, and the ERROR_LINES line in
+	// signaling.ts resolved it in the same change that deleted the entry. An
+	// entry stays worthwhile because a new gap should be named with its reason
+	// and then fail the moment it stops being true.
+	unhandled := map[string]string{}
+
 	for _, code := range keys(emitted) {
-		if handled[code] {
-			continue
-		}
-		if code == unhandledBadFrame {
-			t.Logf("%q is emitted and not handled by the client: recorded drift (docs/PROTOCOL.md)", code)
+		if handled[code] || unhandled[code] != "" {
 			continue
 		}
 		t.Errorf("the server emits code %q and the client handles neither it nor a special case (client has %v)", code, keys(handled))
-	}
-	if emitted[unhandledBadFrame] && handled[unhandledBadFrame] {
-		t.Errorf("the %q drift is recorded but the client now handles it: delete the record", unhandledBadFrame)
 	}
 	for _, code := range keys(client.codes) {
 		if !emitted[code] {
 			t.Errorf("the client's ERROR_LINES has %q and the server emits no such code (emits %v)", code, keys(emitted))
 		}
 	}
+
+	// The recorded drift must still be drift. A code recorded as unhandled that
+	// the client now handles, or that the server no longer emits, is stale: the
+	// fix deletes the record in the same change rather than leaving an excuse
+	// behind. This is the client tool's `staleUnhandled`, on this side.
+	for _, code := range keys(boolSet(unhandled)) {
+		if !emitted[code] || handled[code] {
+			t.Errorf("the %q drift is recorded but no longer holds (emitted %v, handled %v): delete it", code, emitted[code], handled[code])
+		}
+	}
+}
+
+// boolSet is the key set of a string-keyed map, so the drift check above can be
+// read in code order like every other set in this file.
+func boolSet(m map[string]string) map[string]bool {
+	out := make(map[string]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
 }

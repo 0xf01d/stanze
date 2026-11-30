@@ -46,30 +46,42 @@ for every `send({ t: … })`, every `case` of `handle`'s dispatch, and
 | client→server | `leave` | `routeRoomFrame` → close | — (close is the leave) |
 | client→server | `offer`, `answer`, `state`, `mod` | named no-ops / refusals | — (must not be sent) |
 | server→client | `joined` | `handleJoin` | `case 'joined'` |
-| server→client | `peer-joined` | `handleJoin` knock | `case 'peer-joined'` |
-| server→client | `peer-left` | `forget`/leave broadcast | `case 'peer-left'` |
+| server→client | `peer-joined` | `handleJoin` knock (`signaling.go`) | `case 'peer-joined'` |
+| server→client | `peer-left` | `forget`/leave broadcast (`signaling.go`) | `case 'peer-left'` |
 | server→client | `admit` | `handleAdmit`, held seat | `case 'admit'` |
 | server→client | `enc` | `handleEnc` → `encFrame` | `case 'enc'` |
 | server→client | `ice` | `mintFor` | `case 'ice'` |
-| server→client | `pong` | `routeRoomFrame` | — (none today) |
-| server→client | `error` | everywhere | `msg.t === 'error'` |
+| server→client | `pong` | `routeRoomFrame`, `case "ping"` | — (none today) |
+| server→client | `error` | everywhere (`bad-message`, `sealed-only`, `unavailable`, `relay-off`, `relay-exhausted`, and `too-big`/`bad-frame` via `tooBig`) | `msg.t === 'error'`; lines or cases for every code below |
 
 `enc` is the one kind the server does not write with `serverMsg{T: …}`: the relay
 forwards it by hand-building `{"t":"enc","from":…,"b":…}` in `encFrame`, because
 the payload is opaque. A reader that only scans `T:` misses it, so the written
 set has to read both shapes.
 
-Error codes the server can emit: `bad-message`, `bad-frame`, `sealed-only`,
-`unavailable`, `relay-off`, `relay-exhausted`. Two are easy to miss: `too-big`
-and `bad-frame` are handed to `tooBig(p, "…")`, which writes the code it is
-given, so they are literals at a call site and not in a `Code: "…"` field. The
-client has an `ERROR_LINES` line for `too-big`, `sealed-only`, `relay-off`,
-`relay-exhausted` and `bad-message`, and special cases for `unavailable` and
-`sealed-only`. **`bad-frame` is handled by neither**, so a frame that is not a
-JSON string fails on the client as silence. That is exactly the drift the pin
-exists to surface: it is recorded as a named `UNHANDLED` entry in the client
-pin with the fix in its reason, and it becomes a normal failure the moment it is
-resolved without deleting the entry.
+Error codes the server can emit — seven, the measured set:
+
+| Code | Go site that emits it |
+|---|---|
+| `bad-message` | `routeFrame` (a frame the server could not decode) |
+| `sealed-only` | `routeRoomFrame` (a pre-sealed `offer`/`answer`/`ice`), `handleIce` (a wildcard ask) |
+| `unavailable` | `handleIce` (a target that is not in the room), `handleJoin` (a join it refused), `admit` (an id it cannot seat) |
+| `relay-off` | `handleIce` (no relay on this server), `mintFor` (a mint that returned nothing) |
+| `relay-exhausted` | `handleIce` (one relay per connection) |
+| `too-big` | `handleEnc` → `tooBig(p, "too-big")` |
+| `bad-frame` | `handleEnc` → `tooBig(p, "bad-frame")` (an `enc` payload that is not a JSON string) |
+
+Two are easy to miss: `too-big` and `bad-frame` are handed to `tooBig(p, "…")`,
+which writes the code it is given, so they are literals at a call site and not in
+a `Code: "…"` field — a reader that scans only `Code:` finds five, not seven.
+
+The client has an `ERROR_LINES` line for every one that can arrive at a joined
+page — `too-big`, `relay-off`, `relay-exhausted`, `bad-message` and `bad-frame`
+— and special cases for `unavailable` and `sealed-only`, which are fatal (the
+page leaves and says why). So the set is complete on both sides, and the pins
+hold it: a code added on either side without the other is a named failure in
+both `TestErrorCodesAreHandled` and the client tool's "every error code the
+server emits is handled by the client" check.
 
 ## The change this design targets
 
@@ -114,6 +126,7 @@ const (
 const (
     codeBadMessage     = "bad-message"
     codeBadFrame       = "bad-frame"
+    codeTooBig         = "too-big"
     codeSealedOnly     = "sealed-only"
     codeUnavailable    = "unavailable"
     codeRelayOff       = "relay-off"
@@ -124,14 +137,17 @@ const (
 The switch in `routeRoomFrame` and the `m.T != "…"` in `joinFirst`/`handleIce`
 use these names; every `T: "…"`/`Code: "…"` is replaced by one. This is a pure
 rename: no behaviour changes, and the complexity gate is unaffected because no
-branch is added or removed.
+branch is added or removed. The block has seven codes, not six: `too-big` is
+part of the same `tooBig(p, …)` pair as `bad-frame`, and leaving it out is the
+mistake this document made before the pins measured it.
 
 ### TypeScript (`client/src/base/protocol.ts`, new module)
 
 ```ts
 // The frame vocabulary of the signaling socket. Every word here is proved
-// against the Go server's own const block by `protocol_wire_test.go`, which
-// reads both sources; a rename on one side fails that test and not a room.
+// against the Go server's own const block by `protocol_wire_test.go` and the
+// client tool `tools/protocol-wire-test.mjs`; a rename on one side fails those
+// tests and not a room.
 export const SEND = { join: 'join', enc: 'enc', ice: 'ice', admit: 'admit',
                       hold: 'hold' } as const;
 export const RECV = { joined: 'joined', 'peer-joined': 'peer-joined',
@@ -154,6 +170,14 @@ an `enc` payload over the data channel, not on the signaling socket. It is a
 different channel and is deliberately out of scope for this vocabulary; the
 design names it so a future reader does not fold it in by mistake.
 
+The error codes are a table, but a table is not a handler: `bad-frame` means
+the **sender's** opaque payload is not a JSON string (the receiver's counter
+never took the frame, so that pair is out of step for its channel), not a fault
+of the page that receives the line. The client's line for it is in
+`ERROR_LINES` and is delivered, like every other code, by the `msg.t ===
+'error'` branch of `handle`; like every line there it names the failure and
+does not close the socket.
+
 ### Cross-language pin (the test that makes it true)
 
 One Go test, `protocol_wire_test.go`, reads `protocol.go` (the constants) and
@@ -167,14 +191,20 @@ is what the two pins this document lands already do:
    from the live TS sites.
 2. **`TestErrorCodesAreHandled`** — every Go `code*` const has a key in the
    client's `ERROR_LINES` (or a named special case), and every `ERROR_LINES`
-   key is an emitted code. `bad-frame` is the entry this already finds; the fix
-   (one line in `ERROR_LINES` and the `CODE` table) is the item-11 follow-up,
-   and the pin's recorded-drift entry is deleted in that same change.
+   key is an emitted code. It is the half that catches a rename on either side;
+   a code the server emits with no client handling is a named failure, and a
+   client line with no emitter is too. `bad-frame` was the first of those — it
+   is handled now, by the `ERROR_LINES` line that same change added — so there
+   is no recorded-drift entry left to keep or delete.
 
 Peer-id shape (duplication report #3) is the sibling pin and is independent of
 this one; it is small enough to land on its own (`newPeerID()` mints twelve
 lowercase hex; `client/src/state/config.ts` `PEER_ID` is
-`/^[0-9a-f]{12}$/`), and the plan keeps it separate.
+`/^[0-9a-f]{12}$/`), and the plan keeps it separate. It is checked by the
+**client tool only** (`client/tools/protocol-wire-test.mjs`, "the client PEER_ID
+is the hex the server mints"): it reads both the Go `newPeerID` byte count and
+the client regex. `protocol_wire_test.go` does not check it, so a peer-id
+change is caught by the client suite and not by `go test`.
 
 ## What lands now, and what is a follow-up
 
@@ -183,8 +213,14 @@ This change lands only the two **pinning tests** in
 `protocol_wire_test.go` (the Go half), which read the *current* sources — no
 consts, no `protocol.ts` — and assert the measured sets above. They are pure
 readers: they change no production code, so they cannot regress the wire, and
-they turn every future rename on either side into a named failure. They are
-wired into `npm test` (client) and `go test ./...` (Go), so CI runs both.
+they turn every future rename on either side into a named failure.
+
+Where the two are run: the Go half is wired into `go test ./...` and runs in
+CI's `gochecks` job (the `vet and test` and `race` steps). The client half is a
+member of `scripts["test:list"]` and runs under `npm --prefix client test`
+(`client/tools/run-tests.mjs`), which the `quality` job runs as its `client
+tests` step. So both halves run in CI, and each runs where its language's tests
+run.
 
 The `const` migration, the `protocol.ts` table and the switch to reading the
 tables instead of the live sites are the follow-up. When that lands the pins

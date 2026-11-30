@@ -22,12 +22,12 @@
 //     ERROR_LINES key is a code the server can emit.
 //
 // That last one already found something real: the server emits `bad-frame` (an
-// `enc` payload that is not a JSON string) and the client handles neither that
-// code nor any other it does not know, so the failure is silence. Adding the
-// line is item 11's follow-up, so this pin records the gap as a UNHANDLED entry
-// with a reason, the way tools/dead-code.json records a dead export. A gap that
-// is not recorded fails; a recorded one fails the moment it stops being true, so
-// resolving it is forced rather than forgotten.
+// `enc` payload that is not a JSON string) and the client handled neither that
+// code nor any other it does not know, so the failure was silence. The line in
+// signaling.ts `ERROR_LINES` is the fix, and the recorded-drift entry went with
+// it. The UNHANDLED map stays empty: a gap that is not recorded fails, and a
+// recorded one fails the moment it stops being true, so recording is forced
+// rather than forgotten and the record cannot outlive the gap.
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -114,18 +114,16 @@ for (const m of signaling.matchAll(/msg\.code\s*===\s*'([a-z-]+)'/g)) SPECIAL.ad
 // The recorded, explained drift, keyed by the side that is short:
 //
 //   server → client   a code the server emits that the client handles neither
-//                     in ERROR_LINES nor as a special case. Today: `bad-frame`.
+//                     in ERROR_LINES nor as a special case. Today: none.
+//                     `bad-frame` was the first entry here; the line in
+//                     signaling.ts ERROR_LINES resolved it, and deleting the
+//                     entry was part of that change.
 //   client → server   an ERROR_LINES line with no Go emitter. Today: none.
 //
 // An entry fails the moment it stops being true (the server stops emitting it,
 // or the client starts handling it), so resolving the drift means deleting the
 // entry in the same change, not letting it rot into a permanent excuse.
-const UNHANDLED = {
-  'bad-frame':
-    'the server sends it when an enc payload is not a JSON string, and the ' +
-    'client has no line or case for it, so that failure is silence. Add a ' +
-    'line to ERROR_LINES (docs/PROTOCOL.md, item 11 follow-up).',
-};
+const UNHANDLED = {};
 const ORPHAN_LINE = {};
 
 const missing = (want, have) => [...want].filter((x) => !have.has(x)).sort();
@@ -149,7 +147,10 @@ check('every frame the client dispatches is a kind the server writes', recvUnkno
 });
 
 // A code the server can emit must have a line (ERROR_LINES) or a special case,
-// or be a recorded drift. This is where `bad-frame` is today.
+// or be a recorded drift. The drift map is empty today because `bad-frame` is
+// handled (signaling.ts ERROR_LINES); it stays here because a future gap should
+// be recorded with its reason and fail the moment it stops being true, not
+// pass as a silent unknown.
 const handled = new Set([...ERROR_KEYS, ...SPECIAL]);
 const unhandled = missing(SERVER_CODES, handled).filter((c) => !(c in UNHANDLED));
 check(
@@ -158,6 +159,8 @@ check(
   {
     unhandled,
     emitted: [...SERVER_CODES].sort(),
+    errorLines: [...ERROR_KEYS].sort(),
+    special: [...SPECIAL].sort(),
   },
 );
 
@@ -169,6 +172,8 @@ check(
   orphanLines.length === 0,
   {
     orphanLines,
+    emitted: [...SERVER_CODES].sort(),
+    errorLines: [...ERROR_KEYS].sort(),
   },
 );
 
