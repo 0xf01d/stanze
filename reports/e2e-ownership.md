@@ -171,12 +171,17 @@ feature with nothing green behind it here:
 
 | feature | suite(s) that would prove it | why it does not |
 |--|--|--|
-| an **incoming video tile decodes** (two real people see each other) | browser, join-race, deafen | remote video never reaches `w>0` on this box; the suites that pass either skip the picture (`quartet` counts pairs) or use screen capture (`screen`) |
-| **deafen** closes the incoming picture | deafen | never saw a picture to close (`A sees B` false) |
-| **freeze frame reaches a late joiner** | freeze-late | pins a browser path not on this box |
-| **two engines (firefox) interoperate** | mixed-browser | firefox not installed |
-| **transcription** (omni model, vosk model) | omni | 348 MB model absent |
-| **the sealed 3-way mesh** (alice↔bob↔carol app frames) | pq-mesh, pq-file | room-id/`joinPage` test bug blocks the setup; the file path's third guest does not receive, unproven whether that is the box (no decoded-frame dependence for a *file* — so this is the one ENV red that could be REAL; recorded as unproven) |
+| 1. an **incoming video tile decodes** (two real people see each other) | browser, join-race, deafen | ENV - the box must decode remote VP8/VP9 frames under load. Here the peer pair reads `connected/stable` and the remote `<video>` stays at `videoWidth 0`. The box peaked at 6-19 load on 12 cores. A loaded box does not give the decoder time. |
+| 2. **deafen** closes the incoming picture | deafen | ENV - the same remote decode as row 1. The suite waits for `A sees B`, that is `videoWidth > 0` at A, and it gets no picture to close. |
+| 3. **freeze frame reaches a late joiner** | freeze-late | ENV - the box must have the chromium at `CHROME` or at `/data/workspace/tools/pw/browsers/chromium-1134/chrome-linux/chrome` (`freeze-late-e2e.js:120`). Here `CHROME` is unset and that path is absent. The box has chromium-1255 under `/opt/pw`. Launch fails and no check runs. Fix: set `CHROME` to a local chromium. |
+| 4. **two engines (firefox) interoperate** | mixed-browser | ENV - the box must have firefox in the playwright directory at `PW`. Here firefox is not installed and chromium is the only engine. Launch fails in 0.3 s. Fix: add the firefox install to `PW`. |
+| 5. **transcription** (omni model, vosk model) | omni | ENV - the box must serve the 348 MB omnilingual model from a directory given to the server with `-omni-dir` (`static/omni` in the README is only the example). Here no such directory exists and `/omni/models` answers 404. Fix: put the model and the four bundle files in one directory and start the server with `-omni-dir`. |
+| 6. **the sealed 3-way mesh** (alice and bob and carol app frames) | pq-mesh, pq-file | ENV for the install and TEST-BUG for the setup. The box needs a `joinPage` that reads the room after the click, and a room-id regex that matches `<fp>-<base32>`. Here the test bug stops the setup, and carol's app frame does not arrive. It is unproven whether that part is the box, because a file path needs no decoded frame. This is the one ENV red that could be REAL. Do not call it verified. |
+
+Apply this rule to the six rows: a row is ENV only when the suite fails on an
+install, a model, a browser path or a decode that the box does not give. A row
+that also needs a test fix is TEST-BUG too. Fix the test bug first. Then run the
+suite again on a box that has the install. Only then mark the feature gated.
 
 What *is* verified (PASS): the join, the lobby, chat, mute, tab-hide mute, the
 water meter, the four-guest pair mesh and its relay variants, a machine with no
