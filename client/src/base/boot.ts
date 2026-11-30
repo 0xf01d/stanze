@@ -186,7 +186,8 @@ win().e2eApp = {
           sid: state.sid,
         }
       : null,
-  pins: () => [...identityOwn.pins.values()].map((r) => ({ label: r.label, fp: r.fp })),
+  pins: () =>
+    [...identityOwn.pins.values()].map((r) => ({ label: r.label, fp: r.fp, room: r.room })),
   revoked: () => [...identityOwn.revoked.values()].map((r) => ({ label: r.label, fp: r.fp })),
   pin: (peerId, label) => {
     const peer = state.peers.get(peerId);

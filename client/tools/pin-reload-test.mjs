@@ -162,7 +162,7 @@ globalThis.RTCPeerConnection = function () {
 // One map per object store, outside the page, so a "reload" is a second import
 // of the module over the same data. The shape is the one identity.ts opens, at
 // the version this build writes.
-const STORES = ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap'];
+const STORES = ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap', 'legacy'];
 class ShimIDB {
   constructor() {
     this.stores = new Map();
@@ -199,6 +199,12 @@ class ShimIDB {
     };
     req.result = {
       objectStoreNames: { contains: (name) => this.stores.has(name) },
+      // Version 6 adds 'legacy', the pins of the build before it; the shim keeps
+      // one map per store it is asked for.
+      createObjectStore: (name) => {
+        if (!this.stores.has(name)) this.stores.set(name, new Map());
+        return { name };
+      },
       onversionchange: null,
       onclose: null,
       close() {},
@@ -483,12 +489,18 @@ async function rawHandleOf(key) {
 // The pin list survived a reload before this change; the fingerprint beside it
 // did not, so a pinned peer came back `new` and its label `changed`. This is the
 // check that proves the sentence the README now makes.
+//
+// A pin is one key in one room (pin-scope-test.mjs), and a reload is a reload of
+// the same room: the page loads the store before it knows the room, so the room
+// is set on both pages here, the way the join sets it before the first proof.
+const ROOM = 'pinreload2qaaaaaaaaaaaaaaa';
 {
   db.reset();
   setSubtle(realSubtle);
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
+  first.state.room = ROOM;
   const peerA = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
   check(
     'a first sighting of a peer is new',
@@ -500,6 +512,7 @@ async function rawHandleOf(key) {
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
+  second.state.room = ROOM;
   check('the pin list survived the reload', second.own.pins.size === 1, [
     ...second.own.pins.keys(),
   ]);

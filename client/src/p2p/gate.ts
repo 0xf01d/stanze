@@ -43,6 +43,7 @@ import {
   verifyEmojis,
 } from '../state/sealed.js';
 import {
+  forgetPin,
   paintPin,
   pinLabelOf,
   pinPeer,
@@ -1256,6 +1257,9 @@ function sealedIdentityRow(peer) {
       pinButton(pinLabelOf(peer) || 'pinned', () =>
         renamePin(peer, prompt('new name for this device', pinLabelOf(peer)) || ''),
       ),
+      // The room's own "forget this key": the other room of the pair is not
+      // forgotten, because a pin is one key in one room.
+      pinButton('forget', () => forgetPin(peer.fp)),
     );
   } else row.append(state);
   row.append(which);

@@ -8,6 +8,8 @@
  pins.
 */
 
+import { roomFpKey } from '../state/scoped.js';
+
 // A ban is one fingerprint in one room. The fingerprint is what a page proves in
 // the handshake; a nick and a peer id are per call and are kept in the record as
 // a label for a menu only, never as a key. `by` is the fingerprint of the page
@@ -32,12 +34,10 @@ export const BAN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const BAN_ROOM_CAP = 32;
 export const BAN_ALL_CAP = 256;
 
-// banKey is the database key of one ban. The length prefix keeps the pair
-// unambiguous whatever a typed room id holds, so two rooms can never share a key
-// by concatenation ("ab"+"c" and "a"+"bc").
+// banKey is the database key of one ban: the room and the fingerprint, the one
+// store key pinlist.ts uses too (scoped.ts).
 export function banKey(room, fp) {
-  const r = String(room || '');
-  return r.length + ':' + r + String(fp || '');
+  return roomFpKey(room, fp);
 }
 
 // banValid is the shape a record has to have before it is read or written: a

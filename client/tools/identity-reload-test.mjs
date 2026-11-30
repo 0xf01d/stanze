@@ -198,7 +198,7 @@ globalThis.RTCPeerConnection = function () {
 class ShimIDB {
   constructor() {
     this.stores = new Map();
-    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap'])
+    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap', 'legacy'])
       this.stores.set(name, new Map());
   }
 
@@ -232,6 +232,12 @@ class ShimIDB {
     };
     req.result = {
       objectStoreNames: { contains: (name) => this.stores.has(name) },
+      // Version 6 adds 'legacy', the pins of the build before it; the shim keeps
+      // one map per store it is asked for.
+      createObjectStore: (name) => {
+        if (!this.stores.has(name)) this.stores.set(name, new Map());
+        return { name };
+      },
       onversionchange: null,
       onclose: null,
       close() {},
@@ -620,6 +626,9 @@ stubPQ();
   const first = await page();
   const keyA = await first.ensureIdentity();
   await settle();
+  // A pin is one key in one room, and the page loads the store before it knows
+  // the room, so the room is set on each page as the join sets it.
+  first.state.room = 'identityreload2qaaaaaaaaaa';
   // A peer is a plain object with the fingerprint this page saw; the pin path
   // stores a label against it.
   const peerA = { fp: keyA.fp, name: 'peer', pin: '', pinLabel: '' };
@@ -633,7 +642,7 @@ stubPQ();
   const second = await page();
   const keyB = await second.ensureIdentity();
   await settle();
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  second.state.room = 'identityreload2qaaaaaaaaaa';
   check('the pin list survived the reload', second.own.pins.size === 1, [
     ...second.own.pins.keys(),
   ]);
@@ -652,12 +661,14 @@ stubPQ();
   const webFirst = await page();
   const webA = await webFirst.ensureIdentity();
   await settle();
+  webFirst.state.room = 'identityreload2qaaaaaaaaaa';
   const webPeer = { fp: webA.fp, name: 'peer', pin: '', pinLabel: '' };
   webFirst.pinPeer(webPeer, 'peer');
 
   const webSecond = await page();
   const webB = await webSecond.ensureIdentity();
   await settle();
+  webSecond.state.room = 'identityreload2qaaaaaaaaaa';
   check('the WebCrypto key is the same key on the next load', webB.fp === webA.fp, {
     before: webA.fp,
     after: webB.fp,

@@ -43,6 +43,7 @@ import {
   budgetStorePut,
   fingerprint,
   paintPin,
+  pinLabelOf,
   pinState,
   updatePinCount,
 } from '../state/identity.js';
@@ -391,6 +392,11 @@ function startPassNow(peer) {
 function sealedProved(peer) {
   peer.proven = true;
   peer.fp = fingerprint(peer.pub.id);
+  // The key is pinned in this room only: the label the page kept from an earlier
+  // call of this room names this guest again, a pin of another room does not
+  // reach here, and a first sight stays 'new' until someone pins it by hand.
+  peer.pin = '';
+  peer.pinLabel = pinLabelOf(peer);
   paintPin(peer);
   // The key is proven now, so the kept volume of this guest can load, and a
   // later move of this guest under the same key finds it again.
@@ -604,27 +610,23 @@ async function sealedRespond(peer, msg) {
 // as established before it passes: the signature names the peer, the tag shows
 // that both ends hold the same keys, and the pin state judges the name.
 async function sealedOnProof(peer, msg) {
-  if (!peer.keys || !peer.pub || !peer.transcript) return;
-  if (peer.confirmed) return;
+  if (!peer.keys || !peer.pub || !peer.transcript || peer.confirmed) return;
   // The proof names no identity (issue #226): the peer's key arrived under the
-  // curtain and the gate checks the signature over *this* transcript against
-  // it, so a proof for another session is the only thing left to refuse here.
-  if (msg.sid !== peer.pub.sid) {
-    // A proof for another session is the old handshake arriving late, not an
-    // attack: the gate checks the signature over *this* transcript anyway, so a
-    // drop here would tear down a fresh pair that crossed its own tail.
-    return;
-  }
+  // curtain and the gate checks the signature over *this* transcript against it.
+  // A proof for another session is the old handshake arriving late, not an
+  // attack, so it is dropped here rather than tearing down a fresh pair that
+  // crossed its own tail.
+  if (msg.sid !== peer.pub.sid) return;
   const res = sealedProve(peer, msg);
   if (!res || !res.ok) {
     const why = res && res.error ? res.error : 'the proof did not check out';
-    if (/confirmation tag/.test(why)) {
-      counters.confirmFailures++;
-      sealedSetE2E(peer, 'failed');
-      say('key confirmation failed for ' + shortPeer(peer.id) + ': keys do not match');
+    if (!/confirmation tag/.test(why)) {
+      sealedRefuse(peer, 'did not prove its identity');
       return;
     }
-    sealedRefuse(peer, 'did not prove its identity');
+    counters.confirmFailures++;
+    sealedSetE2E(peer, 'failed');
+    say('key confirmation failed for ' + shortPeer(peer.id) + ': keys do not match');
     return;
   }
   peer.confirmed = true;

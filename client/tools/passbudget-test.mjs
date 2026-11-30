@@ -39,7 +39,7 @@ globalThis.stanzePQ = {
 class ShimIDB {
   constructor() {
     this.stores = new Map();
-    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap'])
+    for (const name of ['id', 'pins', 'revoked', 'roots', 'bans', 'budget', 'idwrap', 'legacy'])
       this.stores.set(name, new Map());
   }
 
@@ -53,6 +53,12 @@ class ShimIDB {
     };
     req.result = {
       objectStoreNames: { contains: (store) => this.stores.has(store) },
+      // Version 6 adds 'legacy', the pins of the build before it; a store the
+      // page asks for is made here, as the real upgrade makes it.
+      createObjectStore: (store) => {
+        if (!this.stores.has(store)) this.stores.set(store, new Map());
+        return { name: store };
+      },
       onversionchange: null,
       onclose: null,
       close: () => {},
