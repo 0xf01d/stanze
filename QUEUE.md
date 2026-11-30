@@ -99,20 +99,20 @@ against, with the reason.
 | TODO | `TestRelaySeesOnlyCiphertext` flakes 6/300 and only the `"bob"` needle ever hits (22× vs 0 for `alice`/`secret words`) — assert the decoded body, not base64 substrings | t7 §5 |
 | TODO | **`make check` is not the gate**: `Makefile:282` runs `artifacts-check typecheck lint readme-check smoke` — no `go test`, no client suite, no `e2e-all` | navigator §7 |
 
-## Decisions only the user can make
+## Decisions — all made by the user
 
-| Status | Question | Recommendation |
-|---|---|---|
-| DECIDED | Out of earshot: audio detached like video. The aggregate recommends gain-gating; overruled by the user's rule "no audio/video/screenshare when out of earshot". Both readings agree on the fix: `route()` must notice a `voiceReach` change | detach |
-| DECIDED | `mapstate` survives a part move — same room, same map script | keep |
-| DECIDED | The `part:` door / map door split stays as merged | keep |
-| BLOCKED | `emit`: should the frame require what the page requires (`JSON.parse`), or the page accept raw text? (`say` is fine — the frame stringifies) | frame strict: the page is the trust boundary |
-| BLOCKED | The pin-store migration: rewrite the re-keyed row on load, or dual-read the old shape for ever (today)? Dual-read is how a taken-back revocation reverts silently | rewrite on load |
-| BLOCKED | The room's maker: is it its admin (as `gate` grants for a rooted id), or admin only by claim chain? Today the two paths disagree, so `floor` and `hand` assert an admin the room may not have | maker is admin |
-| BLOCKED | `budgetKey`: a locked getter under `h.mu`, or snapshot room/leaveRoom once in `routeFrame`? | locked getter |
-| BLOCKED | The eight red browser suites: fix all, or delete the two whose premise the product contradicts (`maps`' control guest, `mobile`'s skip-link) and fix six? | delete two, fix six |
-| BLOCKED | The floor never crosses the wire (`handFloor` is per-page, the ladder has no floor kind), so `floor-e2e` cannot pass. Wire it, or drop the feature and its suite? | wire it, or drop both — do not leave a suite that cannot pass |
-| BLOCKED | `audit/perf2-sealed-frames`: fix the three review regressions, or drop the branch? | drop the state-frame half; keep the seal if re-measured |
+| Decision | Answer |
+|---|---|
+| Audio out of earshot | **detached** (overrides the aggregate's gain-gate) |
+| `mapstate` on a part move | **kept** — same room, same map script |
+| `part:` / map door split | **kept** as merged |
+| `emit` strictness | **strict** — the frame requires what the page requires |
+| Pin-store migration | **rewrite on load** — one shape, no dual read |
+| Room's maker | **is its admin** |
+| `budgetKey` | **locked getter** under `h.mu` |
+| Eight red browser suites | **delete two** (`maps`, `mobile`) **fix six** |
+| Floor over the wire | **wire it** |
+| `audit/perf2-sealed-frames` | **drop** the state-frame half |
 
 ## Debt, deliberately deferred
 
