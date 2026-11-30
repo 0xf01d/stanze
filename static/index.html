@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<!-- The policy the server sends in its header, repeated here so a proxy that
+     drops the header does not drop the policy with it. It is the stricter of
+     the two shapes (no transcription, no upgrade), because a browser enforces
+     the intersection of every policy it receives; csp_test.go pins this tag
+     against cspPolicy(false, false) in main.go. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; object-src 'none'; frame-src 'self'; child-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self'; style-src-attr 'none'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types stanze">
 <title>stanze</title>
 <script type="module" src="/brand.js"></script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">

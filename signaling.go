@@ -68,6 +68,19 @@ type server struct {
 
 	joins   *windowLimiter
 	sockets *liveSockets
+	// socketCap is the number of live sockets every address holds together.
+	// It is a field, not a constant, because it is the room map's size: a full
+	// room in every room is the most the rooms can hold, and a test that wants
+	// to reach it sets it low rather than opening two hundred.
+	socketCap int
+	// warnMu guards the two fields below: when the total's refusal last
+	// reached the log, and how often it may. A flood of refusals must not fill
+	// the log, so it is one count-and-cap line a minute, as the room headroom
+	// warning is (Hub.warnLocked). warnEvery is a field so a test can reach the
+	// second line without waiting a minute.
+	warnMu    sync.Mutex
+	lastWarn  time.Time
+	warnEvery time.Duration
 
 	// readTimeout and joinTimeout are the liveness budgets of this server. They
 	// are fields rather than package constants so a test can run the real read
@@ -113,12 +126,18 @@ type relayBudget struct {
 }
 
 func newServer(cfg *Config, hub *Hub, log *slog.Logger) *server {
+	// A full room in every room is the most the rooms can hold, so it is also
+	// the most every address may hold together.
+	socketCap := cfg.MaxRooms * cfg.MaxPeers
 	s := &server{
-		cfg:     cfg,
-		hub:     hub,
-		log:     log,
-		joins:   newWindowLimiter(time.Minute, 60),
-		sockets: newLiveSockets(liveSocketsPerAddr),
+		cfg:       cfg,
+		hub:       hub,
+		log:       log,
+		joins:     newWindowLimiter(time.Minute, 60),
+		socketCap: socketCap,
+		sockets:   newLiveSocketsTotal(liveSocketsPerAddr, socketCap),
+		warnEvery: time.Minute,
+		lastWarn:  time.Now().Add(-time.Minute),
 
 		readTimeout: wsReadTimeout,
 		joinTimeout: joinTimeout,
@@ -217,13 +236,24 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 // acceptSocket takes the socket slot and hands back the connection. Every
 // refusal on the way is the same 429: the caller learns it may not connect, not
-// which of the two limits it hit.
+// which of the three limits it hit. addr is the key handleWS read, and the only
+// one: the per address cap, the refusal and the release have to agree on it, so
+// it is passed in rather than worked out again here.
 func (s *server) acceptSocket(w http.ResponseWriter, r *http.Request, addr string) (*websocket.Conn, bool) {
 	if !s.joins.allow(addr) {
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return nil, false
 	}
-	if !s.sockets.acquire(addr) {
+	if why := s.sockets.acquire(addr); why != socketGranted {
+		// A refusal at the total is an operator's business: it is the whole
+		// deployment saying no, not one guest knocking too often. It is a count
+		// and a cap, never an address. A refusal of one address says nothing
+		// the operator can act on, and a spread of hosts refusing at its own
+		// cap would be one line a connection, so only the total is logged, and
+		// at most once a minute as the room headroom warning is.
+		if why == socketAtTotal {
+			s.warnSocketCap()
+		}
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return nil, false
 	}
@@ -234,6 +264,27 @@ func (s *server) acceptSocket(w http.ResponseWriter, r *http.Request, addr strin
 	}
 	conn.SetReadLimit(s.cfg.MaxMsgBytes)
 	return conn, true
+}
+
+// warnSocketCap logs a refusal at the total, at most once a warnEvery. The
+// count is read here, after the refusal, so the live count and the cap in the
+// line are the two numbers that made the decision (the total is a ceiling, so
+// live is at most cap). Nothing in it is an address: the line is the
+// deployment's, not a guest's.
+func (s *server) warnSocketCap() {
+	if s.log == nil {
+		return
+	}
+	now := time.Now()
+	s.warnMu.Lock()
+	if now.Sub(s.lastWarn) < s.warnEvery {
+		s.warnMu.Unlock()
+		return
+	}
+	s.lastWarn = now
+	s.warnMu.Unlock()
+	s.log.Warn("sockets at the global cap, refusing a connection",
+		"live", s.sockets.count(""), "cap", s.socketCap)
 }
 
 // newSocket makes the peer for the connection and wires its close, so the slot

@@ -141,19 +141,45 @@ fs.writeFileSync(
 
 // The bridge, run as the frame runs it. The one thing it reads is `location`,
 // whose `src` is the file above; everything else it touches is the channel.
+// The frame refuses a `src` of another origin, so the file above is one of this
+// origin's under /world/ as well: a frame comes from a map script the tree
+// lists, and that is the shape the page hands it.
+const frameDir = path.join(path.dirname(bundle), 'world', 'maps');
+fs.mkdirSync(frameDir, { recursive: true });
+const frameMap = path.join(frameDir, 'lobby.js');
+fs.copyFileSync(mapScript, frameMap);
 const frameFile = path.join(path.dirname(bundle), 'frame.mjs');
-fs.copyFileSync(FRAME, frameFile);
+// The bridge body with the import handed to a stub: Node's loader answers
+// http(s) with a refusal, and what is asserted here is the file it asks to run.
+const frameStub = frameFile.replace(/\.mjs$/, '-stub.mjs');
+fs.writeFileSync(
+  frameStub,
+  fs
+    .readFileSync(FRAME, 'utf8')
+    .replace('await import(src)', 'await globalThis.__frameImport(src)'),
+);
+// The boot below runs the map script the frame resolved: one path, checked by
+// the per-`src` runs further down.
+globalThis.__frameImport = () => import(pathToFileURL(frameMap).href);
 
 globalThis.parent = parentWindow;
 globalThis.addEventListener = (type, fn) => {
   if (type === 'message') frameListeners.push(fn);
 };
 globalThis.location = {
-  href: 'http://x/script-host.html?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  href: 'http://x/script-host.html?src=' + encodeURIComponent('http://x/world/maps/lobby.js'),
+  origin: 'http://x',
 };
 
 const host = startScript('/world/maps/lobby.js');
 check('the map named a script, so a frame was made', frames === 1, frames);
+check(
+  'the frame is handed the resolved /world/ path',
+  host.frame &&
+    host.frame.src ===
+      '/script-host.html?src=' + encodeURIComponent('http://x/world/maps/lobby.js'),
+  host.frame && host.frame.src,
+);
 check('a script that has not answered yet is loading', host.phase() === 'loading', host.phase());
 
 // The host is the page's end of the bridge. On the code before this feature
@@ -174,7 +200,7 @@ check('the observable names it', host.zones().length === 1, host.zones());
 
 // The frame's own boot: the bridge imports the map script, publishes WA, and
 // says it is ready. This is the same file the page serves.
-await import(pathToFileURL(frameFile).href);
+await import(pathToFileURL(frameStub).href);
 check('the map script ran in the frame', globalThis.__frameReady === true);
 check('the host saw the frame say ready', host.phase() === 'ready', host.phase());
 
@@ -270,6 +296,125 @@ check(
   globalThis.__zoneCalls.length === 0,
   globalThis.__zoneCalls,
 );
+
+// ---- the frame runs one file, of its own origin, under /world/
+//
+// The page already resolves a map's script to a /world/ path, but
+// /script-host.html?src=... is a link anyone can hand a guest, so the frame
+// checks the target itself before it imports. The frame's body is run again for
+// each `src`, with `import()` captured instead of executed: what is asserted is
+// the one path it was about to import, or that it refused.
+const frameSource = fs.readFileSync(FRAME, 'utf8');
+check(
+  'the frame still imports one src',
+  frameSource.includes('await import(src)'),
+  'the frame body moved: this check reads it',
+);
+
+async function frameRun(href) {
+  const out = { imported: [], said: [] };
+  const body = frameSource.replace('await import(src)', 'await __import(src)');
+  const fn = new Function(
+    'location',
+    'parent',
+    'addEventListener',
+    '__import',
+    '(async () => {\n' + body + '\n})();\n//# sourceURL=frame.mjs',
+  );
+  // The page's location is only a base here, and its `origin` a string: the
+  // body runs against `new URL(href)` and this origin, as the browser's would.
+  globalThis.location = { href: 'http://x/' + href, origin: 'http://x' };
+  globalThis.parent = { postMessage: (msg) => out.said.push(msg) };
+  globalThis.addEventListener = () => {};
+  await fn(globalThis.location, globalThis.parent, globalThis.addEventListener, async (one) =>
+    out.imported.push(one),
+  );
+  return out;
+}
+
+for (const [name, href, want] of [
+  [
+    'the frame runs its own /world/ script',
+    'http://x/script-host.html?src=' + encodeURIComponent('/world/maps/lobby.js'),
+    'http://x/world/maps/lobby.js',
+  ],
+  [
+    'an mjs under a folder is a map script too',
+    'http://x/script-host.html?src=%2Fworld%2Fmaps%2Fa%2Fb.mjs',
+    'http://x/world/maps/a/b.mjs',
+  ],
+  [
+    'a query on the target is dropped, not run',
+    'http://x/script-host.html?src=%2Fworld%2Fx.js%3Fv%3D1',
+    'http://x/world/x.js',
+  ],
+  [
+    'another origin is refused',
+    'http://x/script-host.html?src=' + encodeURIComponent('https://elsewhere/x.js'),
+    '',
+  ],
+  [
+    'a same-origin file outside /world/ is refused',
+    'http://x/script-host.html?src=' + encodeURIComponent('/app.js'),
+    '',
+  ],
+  [
+    'a climb out of /world/ is refused',
+    'http://x/script-host.html?src=%2Fworld%2F..%2F..%2Fapp.js',
+    '',
+  ],
+  [
+    'a protocol-relative target is refused',
+    'http://x/script-host.html?src=' + encodeURIComponent('//elsewhere/x.js'),
+    '',
+  ],
+  [
+    'a data target is refused',
+    'http://x/script-host.html?src=' + encodeURIComponent('data:text/javascript,1'),
+    '',
+  ],
+  [
+    'a non-js file is refused',
+    'http://x/script-host.html?src=' + encodeURIComponent('/world/README.md'),
+    '',
+  ],
+]) {
+  const got = await frameRun(href);
+  const ran = got.imported[0] || '';
+  check(
+    'frame: ' + name,
+    ran === want && got.said[0] && got.said[0].k === (want ? 'ready' : 'failed'),
+    {
+      imported: ran,
+      said: got.said,
+    },
+  );
+}
+
+// ---- the page refuses to make a frame for a target outside its own /world/
+//
+// The frame checks the same rule (below); this half keeps the frame from being
+// built at all, so a map loader bug is a map with no script rather than one
+// request for somebody else's address.
+for (const [name, target] of [
+  ['another origin is not framed', 'https://elsewhere/x.js'],
+  ['a protocol-relative target is not framed', '//elsewhere/x.js'],
+  ['a data target is not framed', 'data:text/javascript,1'],
+  ['a file outside /world/ is not framed', '/app.js'],
+  ['a climb out of /world/ is not framed', '/world/../../app.js'],
+  ['a non-js file is not framed', '/world/README.md'],
+]) {
+  const before = frames;
+  const refused = startScript(target);
+  check(
+    'page: ' + name,
+    frames === before && refused.frame === null && refused.phase() === 'outside',
+    {
+      frames: frames - before,
+      phase: refused.phase(),
+    },
+  );
+}
 
 // ---- a room with no script pays nothing and never throws
 const inert = startScript('');

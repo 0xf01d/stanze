@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
@@ -221,9 +221,28 @@ if (hasRules) {
 // A figure the host kept is a figure the draw draws, one for one.
 const repoDir = path.resolve(clientDir, '..');
 const frameDir = fs.mkdtempSync(path.join(os.tmpdir(), 'npcframe-'));
+const frameWorld = path.join(frameDir, 'world/maps');
+fs.mkdirSync(frameWorld, { recursive: true });
 const frameFile = path.join(frameDir, 'script-host.mjs');
+// The bridge with the import handed to a stub: the frame asks for a /world/
+// file of its own origin, which Node's loader cannot fetch, so the stub pins
+// the path it asked to run and runs the fixture that lives at it.
+const frameRun = path.join(frameWorld, 'frame-run.mjs');
 fs.copyFileSync(path.join(repoDir, 'static/script-host.js'), frameFile);
-fs.writeFileSync(path.join(frameDir, 'map.mjs'), 'globalThis.__npcFrameRan = true;\n');
+fs.writeFileSync(
+  frameRun,
+  fs
+    .readFileSync(frameFile, 'utf8')
+    .replace('await import(src)', 'await globalThis.__frameImport(src)'),
+);
+const frameMap = path.join(frameWorld, 'fixture-script.js');
+fs.writeFileSync(frameMap, 'globalThis.__npcFrameRan = true;\n');
+globalThis.__frameImport = (one) => {
+  if (new URL(one).pathname !== '/world/maps/fixture-script.js') {
+    throw new Error('the frame asked for ' + one);
+  }
+  return import(pathToFileURL(frameMap).href);
+};
 
 const pageListeners = [];
 const frameWindow = {
@@ -244,6 +263,12 @@ const pageWindow = {
 // `window` and `document` at call time, and the frame is an element with the
 // shape of an iframe and nothing else.
 globalThis.window = pageWindow;
+// The page is served at one origin, and the frame it builds is a file of that
+// origin: `startScript` resolves the map's script against it.
+globalThis.location = {
+  href: 'http://x/#r=roomfixture',
+  origin: 'http://x',
+};
 globalThis.document = {
   createElement(tag) {
     if (tag !== 'iframe') throw new Error('unexpected element ' + tag);
@@ -276,15 +301,18 @@ globalThis.parent = {
     for (const fn of pageListeners.slice()) fn({ source: frameWindow, data: msg });
   },
 };
+// The frame runs one of its own origin's files under /world/, as the page
+// hands it: the file above is served at that path.
 globalThis.location = {
-  href: 'file://' + frameDir + '/script-host.html?src=./map.mjs',
+  href: 'http://x/script-host.html?src=' + encodeURIComponent('/world/maps/fixture-script.js'),
+  origin: 'http://x',
 };
 const frameListeners = [];
 globalThis.addEventListener = (type, fn) => {
   if (type === 'message') frameListeners.push(fn);
 };
 
-await import(frameFile);
+await import(frameRun);
 check('the bridge publishes WA', !!globalThis.WA);
 check('the frame listens for the page', frameListeners.length === 1, frameListeners.length);
 check('the frame said ready', host.phase() === 'ready', host.phase());

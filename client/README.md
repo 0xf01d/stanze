@@ -98,7 +98,7 @@ module in `src` has no row yet.
 | [src/audio/keys.ts](src/audio/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/worky/proximity.ts](src/worky/proximity.ts) | 315 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
 | [src/state/positions.ts](src/state/positions.ts) | 606 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
-| [src/worky/scripthost.ts](src/worky/scripthost.ts) | 1209 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, and the one checked channel it speaks to the room through. |
+| [src/worky/scripthost.ts](src/worky/scripthost.ts) | 1234 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, one `/world/` script of this origin, and the one checked channel it speaks to the room through. |
 | [src/worky/playerapi.ts](src/worky/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
 | [src/worky/events.ts](src/worky/events.ts) | 120 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
 | [src/worky/npcs.ts](src/worky/npcs.ts) | 112 | The figures a map script asks for with `WA.room.addNpc`: clamped to the map, capped, named like a chat line, and never on a square a guest holds. |

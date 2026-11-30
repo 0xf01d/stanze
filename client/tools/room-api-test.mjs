@@ -455,22 +455,39 @@ await roomworld.worldEnter('roomfixture', '', '', true);
 // The shipped bridge document, loaded as a module with the map's own script in
 // it. `location` is the frame's while the bridge runs, because that is where it
 // reads the `src` it runs; the frame has its own document and its own `parent`.
+// The frame runs a file of its own origin under /world/, which is what the page
+// hands it. Node's loader cannot fetch that URL, so the map script is copied to
+// that path under the run's directory and the bridge's one import is handed to
+// it there; the path it asked to run is pinned against `frameSrc` below.
 const frameFile = path.join(dir, 'frame.mjs');
+const frameWorld = path.join(dir, 'world/maps');
+fs.mkdirSync(frameWorld, { recursive: true });
 fs.copyFileSync(path.join(staticDir, 'script-host.js'), frameFile);
+const frameRun = path.join(frameWorld, 'frame-run.mjs');
+fs.writeFileSync(
+  frameRun,
+  fs
+    .readFileSync(frameFile, 'utf8')
+    .replace('await import(src)', 'await globalThis.__frameImport(src)'),
+);
 const mapScript = path.join(staticDir, 'world/maps/room-fixture.js');
+const frameSrc = 'https://stanze.test/world/maps/room-fixture.js';
+globalThis.__frameImport = (one) => {
+  if (one !== frameSrc) throw new Error('the frame asked for ' + one);
+  return import(pathToFileURL(mapScript).href);
+};
 globalThis.parent = parentWindow;
 globalThis.addEventListener = (type, fn) => {
   if (type === 'message') frameListeners.push(fn);
 };
 globalThis.location = {
-  href:
-    'https://stanze.test/script-host.html?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  href: 'https://stanze.test/script-host.html?src=' + encodeURIComponent(frameSrc),
   origin: 'https://stanze.test',
   protocol: 'https:',
   host: 'stanze.test',
   hostname: 'stanze.test',
   pathname: '/script-host.html',
-  search: '?src=' + encodeURIComponent(pathToFileURL(mapScript).href),
+  search: '?src=' + encodeURIComponent(frameSrc),
   hash: '',
 };
 globalThis.document = {
@@ -484,7 +501,7 @@ globalThis.document = {
   body: fakeNode('body'),
 };
 
-await import(pathToFileURL(frameFile).href);
+await import(pathToFileURL(frameRun).href);
 
 // The page again, from here on: the two are one loopback for the whole run.
 globalThis.document = pageDocument();

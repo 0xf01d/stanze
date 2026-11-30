@@ -1053,11 +1053,38 @@ const WA = {
 };
 globalThis.WA = WA;
 
+// scriptUrl is the one file this frame will run: the `src` it was handed,
+// resolved against this origin and refused unless it is one of this origin's
+// own map scripts under /world/. The page already resolves it that way, but the
+// frame is reachable on its own (`/script-host.html?src=https://elsewhere/x.js`
+// is a link anyone can hand a guest), and a frame is the one place that would
+// run the other page's code with the viewer's own network. The test is a walk
+// of the segments, the same one the page applies: a path is under /world/ when
+// it starts there, no segment is empty or `..`, and the last is a js file.
+function scriptUrl(raw) {
+  if (!raw) return '';
+  let url;
+  try {
+    url = new URL(raw, location.origin);
+  } catch {
+    return '';
+  }
+  if (url.origin !== location.origin) return '';
+  const parts = url.pathname.split('/');
+  if (parts[1] !== 'world' || parts.length < 3) return '';
+  const file = parts[parts.length - 1];
+  for (const one of parts.slice(2)) {
+    if (!one || one === '.' || one === '..' || !/^[A-Za-z0-9_.-]+$/.test(one)) return '';
+  }
+  if (!file.endsWith('.js') && !file.endsWith('.mjs')) return '';
+  // The query and the fragment are the page's cache buster and never the file.
+  return url.origin + url.pathname;
+}
 
 // A script that 404s or throws is a map that draws and says nothing: the page
 // is told it failed and keeps walking, because a broken map script is not a
 // broken room.
-const src = new URL(location.href).searchParams.get('src') || '';
+const src = scriptUrl(new URL(location.href).searchParams.get('src') || '');
 if (!src) {
   send({ k: 'failed' });
 } else {

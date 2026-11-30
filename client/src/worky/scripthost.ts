@@ -1182,28 +1182,53 @@ function scriptPorts(box: Box, pump: Pump): ScriptHost {
   };
 }
 
+// scriptTarget is the one file the frame may run: the loader's `/world/` path,
+// resolved against this origin, and refused otherwise. The segments are walked
+// under /world/ (no empty or `..` segment, a js suffix) as the frame does it;
+// another host, a scheme or a climb out of the folder is not a script this
+// tree serves, and the map is inert rather than a frame made for somebody
+// else's address. The frame repeats the rule (`static/script-host.js`): it is
+// reachable on its own.
+function scriptTarget(url: string): string {
+  let target: URL;
+  try {
+    target = new URL(url, location.origin);
+  } catch {
+    return '';
+  }
+  if (target.origin !== location.origin) return '';
+  const parts = target.pathname.split('/');
+  if (parts[1] !== 'world' || parts.length < 3) return '';
+  const file = parts[parts.length - 1];
+  for (const one of parts.slice(2)) {
+    if (!one || one === '.' || one === '..' || !/^[A-Za-z0-9_.-]+$/.test(one)) return '';
+  }
+  if (!file.endsWith('.js') && !file.endsWith('.mjs')) return '';
+  return target.origin + target.pathname;
+}
+
 // start builds the frame of one map's script and wires the one channel it has.
 // The sink is what the page wants done with the messages the frame sends; a map
 // that names no script, or a page with no document, gets the inert host and
 // never builds a frame at all.
 //
-// The order is the security shape of this file and does not move: the two
-// guards first, then the frame and the sink (so the channel exists), then the
-// table (so every kind is settled before a message can arrive), then the
-// listener, then the clock, and only then the document the frame loads. A
-// message that arrives before the listener is not a message this page hears;
-// a handler that is not in the table is a message this page drops.
+// The order is the security shape of this file and does not move: the guards
+// first, then the frame and the sink (so the channel exists), then the table
+// (so every kind is settled before a message can arrive), then the listener,
+// then the clock, and only then the document the frame loads. A message that
+// arrives before the listener is not a message this page hears; a handler that
+// is not in the table is a message this page drops.
 export function startScript(url: string, sink: ScriptSink = {}): ScriptHost {
   if (!url) return inert('idle');
   if (typeof document === 'undefined') return inert('idle');
-
+  const target = scriptTarget(url);
+  if (!target) return inert('outside');
   const box = openBox(url, sink);
   const handlers = scriptHandlers(box);
   const pump = startPump(box, handlers);
-  // The frame loads the bridge document and is told which script to run. The
-  // path is already resolved and bounded by the loader, so the query carries one
-  // of this origin's own files and never a URL a map chose.
-  box.frame.src = HOST_PAGE + '?src=' + encodeURIComponent(url);
+  // The frame loads the bridge document and is told which script to run, one
+  // of this origin's own files under /world/ and never a URL a map chose.
+  box.frame.src = HOST_PAGE + '?src=' + encodeURIComponent(target);
 
   return scriptPorts(box, pump);
 }

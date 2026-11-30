@@ -276,35 +276,68 @@ func (l *windowLimiter) pruneLocked(now time.Time) {
 }
 
 // liveSockets caps the number of websockets one client address holds open at
-// once. The join window only counts the seconds around a join; a socket that is
-// never closed holds a slot, a goroutine and a place in a room for free. The
-// count goes back down when the connection closes, so the cap is a ceiling on
-// what one host ties up, not a lifetime quota.
+// once, and the number every address holds together. The join window only
+// counts the seconds around a join; a socket that is never closed holds a slot,
+// a goroutine and a place in a room for free. The count goes back down when the
+// connection closes, so the cap is a ceiling on what one host ties up, not a
+// lifetime quota.
+//
+// The total is the second line: the per address cap bounds one host, and many
+// hosts at once would still fill the rooms and the file descriptors. It is the
+// room map's own ceiling, a full room in every room, so a distributed fill is
+// refused at the door rather than after the sockets are held.
 type liveSockets struct {
 	mu    sync.Mutex
 	max   int
+	all   int
 	byKey map[string]int
 	total int
 }
 
 func newLiveSockets(max int) *liveSockets {
-	return &liveSockets{max: max, byKey: make(map[string]int)}
+	return newLiveSocketsTotal(max, 0)
 }
 
-// acquire reserves one socket for key. It reports false when the address is
-// already at its cap.
-func (l *liveSockets) acquire(key string) bool {
+// newLiveSocketsTotal is the cap of one address with a ceiling on every address
+// together. A ceiling of zero or less is no ceiling, which is what a caller with
+// no server (a test, a tool) gets.
+func newLiveSocketsTotal(max, all int) *liveSockets {
+	return &liveSockets{max: max, all: all, byKey: make(map[string]int)}
+}
+
+// socketRefusal is why acquire said no. It is a small enum, not an error
+// string, because the door is on the path of every connection and a refusal is
+// not exceptional.
+type socketRefusal int
+
+const (
+	socketGranted socketRefusal = iota
+	// socketAtAddress is one host past liveSocketsPerAddr: its own business.
+	socketAtAddress
+	// socketAtTotal is every host together past the room map's ceiling: the
+	// whole deployment saying no, which is the operator's business.
+	socketAtTotal
+)
+
+// acquire reserves one socket for key. It says why when it does not: the
+// address is at its own cap, or every address together is at the total.
+func (l *liveSockets) acquire(key string) socketRefusal {
 	if l == nil {
-		return true
+		return socketGranted
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// The total is tested first: when both bind, the ceiling is the larger
+	// fact and the one an operator has to act on.
+	if l.all > 0 && l.total >= l.all {
+		return socketAtTotal
+	}
 	if l.byKey[key] >= l.max {
-		return false
+		return socketAtAddress
 	}
 	l.byKey[key]++
 	l.total++
-	return true
+	return socketGranted
 }
 
 // release returns one slot. A release without a matching acquire is a bug and
@@ -325,7 +358,8 @@ func (l *liveSockets) release(key string) {
 }
 
 // count is the number of live sockets for one key, or for every key when key is
-// empty. It is for tests.
+// empty. The server reads it to tell a refusal at the total from a refusal of
+// one address; the tests read it to prove both go back down.
 func (l *liveSockets) count(key string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
