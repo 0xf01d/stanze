@@ -103,11 +103,16 @@ against, with the reason.
 
 | Status | Question | Recommendation |
 |---|---|---|
-| BLOCKED | `emit`/`say`: should the frame accept what the page accepts, or the page what the frame accepts? | match the page (strict), and say so in the contract |
-| DECIDED | Out of earshot: audio **detached** like video, per the user's rule ("no audio/video/screenshare when out of earshot"). The aggregate recommends gain-gating instead; overruled — and the `setVoiceReach` detach arm is the thing to delete, so the two agree on the fix |\n| BLOCKED | The pin-store migration: rewrite on load (recommended, `moveLegacy` models it) or dual-read for ever (today) |\n| BLOCKED | The room's maker: its admin (as `gate` grants for a rooted id) or admin only by claim chain |\n| BLOCKED | `budgetKey`: lock a getter under `h.mu`, or snapshot room/leaveRoom once in `routeFrame` |\n| BLOCKED | The eight red browser suites: fix all, or delete the two whose premise is wrong (`maps`, `mobile`) and fix six |
-| BLOCKED | Does `mapstate` survive a part move on purpose? | yes — the same room, the same map script |
-| BLOCKED | Is the `part:` door / map door split final? | yes, as merged in `ed99336` |
-| BLOCKED | `audit/perf2-sealed-frames`: fix the three review regressions, or drop the branch? | drop the state-frame half; keep the seal if it is re-measured |
+| DECIDED | Out of earshot: audio detached like video. The aggregate recommends gain-gating; overruled by the user's rule "no audio/video/screenshare when out of earshot". Both readings agree on the fix: `route()` must notice a `voiceReach` change | detach |
+| DECIDED | `mapstate` survives a part move — same room, same map script | keep |
+| DECIDED | The `part:` door / map door split stays as merged | keep |
+| BLOCKED | `emit`: should the frame require what the page requires (`JSON.parse`), or the page accept raw text? (`say` is fine — the frame stringifies) | frame strict: the page is the trust boundary |
+| BLOCKED | The pin-store migration: rewrite the re-keyed row on load, or dual-read the old shape for ever (today)? Dual-read is how a taken-back revocation reverts silently | rewrite on load |
+| BLOCKED | The room's maker: is it its admin (as `gate` grants for a rooted id), or admin only by claim chain? Today the two paths disagree, so `floor` and `hand` assert an admin the room may not have | maker is admin |
+| BLOCKED | `budgetKey`: a locked getter under `h.mu`, or snapshot room/leaveRoom once in `routeFrame`? | locked getter |
+| BLOCKED | The eight red browser suites: fix all, or delete the two whose premise the product contradicts (`maps`' control guest, `mobile`'s skip-link) and fix six? | delete two, fix six |
+| BLOCKED | The floor never crosses the wire (`handFloor` is per-page, the ladder has no floor kind), so `floor-e2e` cannot pass. Wire it, or drop the feature and its suite? | wire it, or drop both — do not leave a suite that cannot pass |
+| BLOCKED | `audit/perf2-sealed-frames`: fix the three review regressions, or drop the branch? | drop the state-frame half; keep the seal if re-measured |
 
 ## Debt, deliberately deferred
 
