@@ -140,7 +140,16 @@ export async function sealedSendPub(peer) {
 // `sealedOnIdentity` takes the peer's, and the hello and the ok carry none.
 async function sealedSendIdentity(peer) {
   if (!state.idKey || !state.identity || !peer.pub) return;
+  // One `idv` per peer per rendezvous: the bundle arrives twice and a second
+  // sealedInitiate overwrites the first one's keys. Set before the await, both
+  // calls being in flight together; cleared if this frame could not be built.
+  if (peer.sentId) return;
+  peer.sentId = true;
   const key = await curtainKey(peer);
+  if (!key || !state.peers.has(peer.id) || !peer.pub || state.leaving) {
+    peer.sentId = false;
+    return;
+  }
   if (!key || !state.peers.has(peer.id) || !peer.pub || state.leaving) return;
   const pt = b64e(sealUtf8.encode(JSON.stringify({ id: state.idKey.pub, sid: state.sid })));
   const out = pqCall((json) => pqModule().seal(json), {
@@ -148,8 +157,10 @@ async function sealedSendIdentity(peer) {
     aad: b64e(sealUtf8.encode(curtainAAD(peer))),
     pt,
   });
-  if (!out || !out.b) return;
-  peer.sentId = out.b;
+  if (!out || !out.b) {
+    peer.sentId = false;
+    return;
+  }
   sealedSendOpaque(peer.id, { k: 'idv', b: out.b });
 }
 
@@ -187,9 +198,11 @@ async function sealedOnIdentity(peer, msg) {
 // now known: only the lower peer id initiates, and the other answers the hello.
 function sealedMaybeInitiate(peer) {
   if (!peer.pub || !peer.pub.id || !peer.pub.sid) return;
-  if (peer.keys || peer.keyPromise) return;
+  // `initiating` is a handshake already on the wire for this pair: a second one
+  // overwrites the first one's keys and signature on the same `peer` object.
+  if (peer.keys || peer.keyPromise || peer.initiating) return;
   if (String(state.self) >= String(peer.id)) return;
-  peer.sentPub = true;
+  peer.initiating = peer.sentPub = true;
   sealedInitiate(peer).catch(() => sealedRefuse(peer, 'handshake failed'));
 }
 
