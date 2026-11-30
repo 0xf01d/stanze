@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -916,17 +920,17 @@ func TestKeepaliveBeforeJoinTouchesNothing(t *testing.T) {
 // The socket cap is per address and goes back down when a connection closes.
 func TestLiveSocketsCapPerAddress(t *testing.T) {
 	l := newLiveSockets(2)
-	if !l.acquire("1.2.3.4") || !l.acquire("1.2.3.4") {
+	if l.acquire("1.2.3.4") != socketGranted || l.acquire("1.2.3.4") != socketGranted {
 		t.Fatal("the first two sockets were refused")
 	}
-	if l.acquire("1.2.3.4") {
-		t.Fatal("a third socket was allowed past a cap of two")
+	if why := l.acquire("1.2.3.4"); why != socketAtAddress {
+		t.Fatalf("a third socket: %v, want a refusal of the address", why)
 	}
-	if !l.acquire("5.6.7.8") {
+	if l.acquire("5.6.7.8") != socketGranted {
 		t.Fatal("another address was refused its own budget")
 	}
 	l.release("1.2.3.4")
-	if !l.acquire("1.2.3.4") {
+	if l.acquire("1.2.3.4") != socketGranted {
 		t.Fatal("a released slot was not given back")
 	}
 	if got := l.count("1.2.3.4"); got != 2 {
@@ -943,17 +947,17 @@ func TestLiveSocketsCapPerAddress(t *testing.T) {
 // the total gives the slot back to nobody, and a release is the one way down.
 func TestLiveSocketsGlobalCap(t *testing.T) {
 	l := newLiveSocketsTotal(2, 3)
-	if !l.acquire("1.1.1.1") || !l.acquire("1.1.1.1") || !l.acquire("2.2.2.2") {
+	if l.acquire("1.1.1.1") != socketGranted || l.acquire("1.1.1.1") != socketGranted || l.acquire("2.2.2.2") != socketGranted {
 		t.Fatal("the first three sockets, two addresses, were refused")
 	}
-	if l.acquire("3.3.3.3") {
-		t.Fatal("a fourth socket was allowed past a total of three")
+	if why := l.acquire("3.3.3.3"); why != socketAtTotal {
+		t.Fatalf("a fourth socket: %v, want a refusal at the total", why)
 	}
 	if got := l.count("3.3.3.3"); got != 0 {
 		t.Fatalf("a refused address was charged %d sockets", got)
 	}
 	l.release("1.1.1.1")
-	if !l.acquire("3.3.3.3") {
+	if l.acquire("3.3.3.3") != socketGranted {
 		t.Fatal("the total did not go down with a release")
 	}
 	if got := l.count(""); got != 3 {
@@ -972,8 +976,12 @@ func TestGlobalSocketCapRefusesTheDoor(t *testing.T) {
 
 	conn := dialWS(t, url)
 	joinBare(t, conn, "cap-room")
+	addr := remoteAddr(t, url)
 	if got := srv.sockets.count(""); got != 1 {
 		t.Fatalf("total = %d after one join, want 1", got)
+	}
+	if got := srv.sockets.count(addr); got != 1 {
+		t.Fatalf("the address holds %d sockets after one join, want 1", got)
 	}
 
 	// The address's own budget is far from spent (24), so the second socket is
@@ -986,18 +994,154 @@ func TestGlobalSocketCapRefusesTheDoor(t *testing.T) {
 		t.Fatalf("a second socket under a total of one: response %v, error %v, want %d", resp, err, http.StatusTooManyRequests)
 	}
 
-	// The slot the refusal did not take is not charged: the one socket the
-	// server holds is the joined peer, and closing it frees the door again.
+	// The refusal charged neither counter: before anything is closed, the
+	// address holds its one socket and the total is its one socket. A leak of
+	// the address's slot would show here as 2, and a leak of the total as 2
+	// even though the address dropped back to 1 when the leak was released.
+	if got := srv.sockets.count(addr); got != 1 {
+		t.Fatalf("the address holds %d sockets after a refusal, want the 1 it had", got)
+	}
+	if got := srv.sockets.count(""); got != 1 {
+		t.Fatalf("total = %d after a refusal, want the 1 it had", got)
+	}
+
+	// And closing the one socket it holds frees the door again: the freed
+	// socket is the one the refusal did not take, so this dial has to be
+	// accepted, not only attempted.
 	conn.Close()
-	deadline := time.Now().Add(3 * time.Second)
-	for srv.sockets.count("") != 0 && time.Now().Before(deadline) {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		total, held := srv.sockets.count(""), srv.sockets.count(addr)
+		if total == 0 && held == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after its only socket closed the server holds %d sockets, %d of them the address", total, held)
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := srv.sockets.count(""); got != 0 {
-		t.Fatalf("%d sockets are still held after the only one closed", got)
+	again, resp, err := websocket.DefaultDialer.Dial(url, nil)
+	t.Cleanup(func() {
+		if again != nil {
+			again.Close()
+		}
+	})
+	if again == nil {
+		t.Fatalf("the dial after the slot was freed: response %v, error %v, want an accepted socket", resp, err)
 	}
-	again := dialWS(t, url)
 	joinBare(t, again, "cap-room")
+	// One join at a time holds one socket: the freed slot plus this dial is
+	// exactly the one the refusal did not take. A refusal that charged the
+	// total would show here as two, and the next join in an empty room would
+	// then be refused by a socket that is not there.
+	if got := srv.sockets.count(""); got != 1 {
+		t.Fatalf("total = %d with one socket joined, want 1", got)
+	}
+}
+
+// remoteAddr is the key the server uses for a dial on url: with no
+// -behind-proxy and no X-Forwarded-For, clientAddr answers the host of the
+// socket's own address, which is the test server's host (TestClientAddr* pins
+// the proxy half of clientAddr itself).
+func remoteAddr(t *testing.T, url string) string {
+	t.Helper()
+	u, err := neturl.Parse(url)
+	if err != nil {
+		t.Fatalf("parse %s: %v", url, err)
+	}
+	return u.Hostname()
+}
+
+// The refusal at the total reaches the log in the shape production runs it:
+// the default room map (200 rooms, 8 peers: a total of 1600) and the per
+// address cap of 24. The warning is the operator's only sign that the whole
+// deployment is full, so it is asserted as a line, not as the 429 alone. Behind
+// the proxy the address buckets are per client and cannot fill first, which is
+// exactly the shape a test that only filled one address would miss.
+func TestGlobalSocketCapWarnsInTheProductionShape(t *testing.T) {
+	var logMu sync.Mutex
+	var logged bytes.Buffer
+	cfg := &Config{MaxPeers: 8, MaxRooms: 200, MaxMsgBytes: 1 << 18}
+	// The address passed to acquire is the rightmost XFF entry behind the
+	// proxy; the refusal comes from the handler, so the count is read here.
+	srv := newServer(cfg, newHub(cfg), slog.New(slog.NewTextHandler(&logMuWriter{&logMu, &logged}, nil)))
+	// Production: the room map's ceiling, and the per address cap left at 24.
+	if srv.socketCap != 1600 {
+		t.Fatalf("socketCap = %d with the default room map, want 1600", srv.socketCap)
+	}
+	if srv.sockets.max != 24 {
+		t.Fatalf("per address cap = %d, want 24", srv.sockets.max)
+	}
+
+	// Fill the total the way a spread of hosts does: one socket each, so no
+	// address is near its 24 and only the ceiling can refuse. The keys are
+	// bare addresses, as clientAddr answers them.
+	for i := 0; i < 1600; i++ {
+		host := fmt.Sprintf("203.%d.%d.%d", i>>16&255, i>>8&255, i&255)
+		if why := srv.sockets.acquire(host); why != socketGranted {
+			t.Fatalf("socket %d of the total: %v", i, why)
+		}
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ws", nil)
+	req.RemoteAddr = "198.51.100.7:40000"
+	srv.acceptSocket(rec, req, "198.51.100.7")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("a socket past the total: %d, want %d", rec.Code, http.StatusTooManyRequests)
+	}
+	line := logged.String()
+	if !strings.Contains(line, "global cap") || !strings.Contains(line, "live=1600") || !strings.Contains(line, "cap=1600") {
+		t.Fatalf("no global cap warning in the production shape; log was %q", line)
+	}
+	// The address it refused is not in the line.
+	if strings.Contains(line, "198.51.100.7") {
+		t.Fatalf("the warning names an address: %q", line)
+	}
+
+	// One line a minute, not one a connection: a flood of refusals adds none.
+	logged.Reset()
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/ws", nil)
+	req.RemoteAddr = "198.51.100.7:40001"
+	srv.acceptSocket(rec, req, "198.51.100.7")
+	if logged.Len() != 0 {
+		t.Fatalf("a second refusal inside the minute logged %q", logged.String())
+	}
+
+	// A refusal at one address's own cap is not the operator's line, even
+	// after the minute: the deployment is not full, one host is knocking.
+	srv.sockets = newLiveSocketsTotal(24, 1600)
+	for i := 0; i < 24; i++ {
+		if why := srv.sockets.acquire("198.51.100.7"); why != socketGranted {
+			t.Fatalf("socket %d of one address: %v", i, why)
+		}
+	}
+	srv.warnMu.Lock()
+	srv.lastWarn = time.Now().Add(-time.Minute)
+	srv.warnMu.Unlock()
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/ws", nil)
+	req.RemoteAddr = "198.51.100.7:40002"
+	srv.acceptSocket(rec, req, "198.51.100.7")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("a 25th socket from one address: %d, want %d", rec.Code, http.StatusTooManyRequests)
+	}
+	if logged.Len() != 0 {
+		t.Fatalf("a refusal at one address's cap logged %q", logged.String())
+	}
+}
+
+// logMuWriter is a slog sink a test can read, guarded because the handler may
+// log from more than one goroutine.
+type logMuWriter struct {
+	mu *sync.Mutex
+	b  *bytes.Buffer
+}
+
+func (w *logMuWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
 }
 
 // ---------------------------------------------------------------- A8

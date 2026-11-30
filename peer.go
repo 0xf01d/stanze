@@ -305,20 +305,39 @@ func newLiveSocketsTotal(max, all int) *liveSockets {
 	return &liveSockets{max: max, all: all, byKey: make(map[string]int)}
 }
 
-// acquire reserves one socket for key. It reports false when the address is
-// already at its cap, or when every address together is.
-func (l *liveSockets) acquire(key string) bool {
+// socketRefusal is why acquire said no. It is a small enum, not an error
+// string, because the door is on the path of every connection and a refusal is
+// not exceptional.
+type socketRefusal int
+
+const (
+	socketGranted socketRefusal = iota
+	// socketAtAddress is one host past liveSocketsPerAddr: its own business.
+	socketAtAddress
+	// socketAtTotal is every host together past the room map's ceiling: the
+	// whole deployment saying no, which is the operator's business.
+	socketAtTotal
+)
+
+// acquire reserves one socket for key. It says why when it does not: the
+// address is at its own cap, or every address together is at the total.
+func (l *liveSockets) acquire(key string) socketRefusal {
 	if l == nil {
-		return true
+		return socketGranted
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.byKey[key] >= l.max || (l.all > 0 && l.total >= l.all) {
-		return false
+	// The total is tested first: when both bind, the ceiling is the larger
+	// fact and the one an operator has to act on.
+	if l.all > 0 && l.total >= l.all {
+		return socketAtTotal
+	}
+	if l.byKey[key] >= l.max {
+		return socketAtAddress
 	}
 	l.byKey[key]++
 	l.total++
-	return true
+	return socketGranted
 }
 
 // release returns one slot. A release without a matching acquire is a bug and
