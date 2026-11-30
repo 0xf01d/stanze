@@ -79,7 +79,7 @@ module in `src` has no row yet.
 | [src/state/sealed.ts](src/state/sealed.ts) | 668 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/p2p/roomkey.ts](src/p2p/roomkey.ts) | 175 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/p2p/frame.ts](src/p2p/frame.ts) | 52 | The frame transform worker and its key install. |
-| [src/state/identity.ts](src/state/identity.ts) | 995 | The pinned identity of a peer and its fingerprint rows. |
+| [src/state/identity.ts](src/state/identity.ts) | 1018 | The pinned identity of a peer and its fingerprint rows. |
 | [src/state/pinlist.ts](src/state/pinlist.ts) | 163 | The rules of a pin: one key in one room, when a key is the alarm, and which pins a full list lets go. |
 | [src/state/scoped.ts](src/state/scoped.ts) | 17 | The one store key of a record in one room, shared by a ban and a pin. |
 | [src/p2p/banlist.ts](src/p2p/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
@@ -99,7 +99,7 @@ module in `src` has no row yet.
 | [src/worky/path.ts](src/worky/path.ts) | 408 | Routes across a map's cells: an eight direction A* that never cuts a corner, the prices of a door and a crowded room, and the follower that hands a walker one waypoint at a time. |
 | [src/audio/keys.ts](src/audio/keys.ts) | 243 | The keys of the walk: the stored binding and the four directions it names, the arrows that are never rebound, the walk and run speeds, the typing rule and the touch pad. |
 | [src/worky/proximity.ts](src/worky/proximity.ts) | 315 | The talk rule of a pair: a meeting area, a shared area inside its bubble, a silent area, or the conversation bubble. |
-| [src/state/positions.ts](src/state/positions.ts) | 662 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
+| [src/state/positions.ts](src/state/positions.ts) | 673 | Position frames that follow the walker (30 Hz moving, 1 Hz still) over the sealed files channel, and the 1 euro filter that draws them. |
 | [src/worky/scripthost.ts](src/worky/scripthost.ts) | 1236 | The frame a map's script runs in: sandboxed to scripts alone on an opaque origin, one `/world/` script of this origin, and the one checked channel it speaks to the room through. |
 | [src/worky/playerapi.ts](src/worky/playerapi.ts) | 186 | The `WA.player` half of the script bridge: where a guest stands, a goal a script may set that the walker still has to earn, and the per-player table the script reads. |
 | [src/worky/events.ts](src/worky/events.ts) | 120 | A map script's `WA.event` broadcast: a name and a bounded JSON payload on every proved pair, never a position and never a route. |
@@ -109,7 +109,7 @@ module in `src` has no row yet.
 | [src/worky/navapi.ts](src/worky/navapi.ts) | 351 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/worky/uiapi.ts](src/worky/uiapi.ts) | 363 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/state/chatstore.ts](src/state/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/room/roomworld.ts](src/room/roomworld.ts) | 2030 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/room/roomworld.ts](src/room/roomworld.ts) | 2043 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/room/presence.ts](src/room/presence.ts) | 620 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/ui/sidepanel.ts](src/ui/sidepanel.ts) | 337 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/state/status.ts](src/state/status.ts) | 211 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |
