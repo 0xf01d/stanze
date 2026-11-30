@@ -16,7 +16,7 @@ PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
 .PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check vuln check clean \
-	e2e smoke budget identity join tabmute water browser mixed-browser quartet relay-quartet relay-nodev join-race \
+	e2e smoke budget identity join tabmute tabeffects water browser mixed-browser quartet relay-quartet relay-nodev join-race \
 	presence-box pos-rate screen hand deafen freeze-late mobile whisper sealed pq-mesh pq-file gate wam world maps door follow megaphone floor callroom omni e2e-all
 
 # CHROME overrides the browser an e2e launches; PW is the playwright-core directory.
@@ -146,6 +146,13 @@ join: e2e
 # The microphone on a hidden tab: the gain, the button, the peer's view, the return.
 tabmute: E2E_SUITES = tabmute
 tabmute: e2e
+
+# Two browsers, a mask and a blur on: a hidden tab keeps sending the drawn
+# (masked) track and never hands the raw camera to peers, while the microphone
+# on a hidden tab still mutes. Not in `check`: it is a media-timing suite, and
+# the node gate below carries its logic half.
+tabeffects: E2E_SUITES = tabeffects
+tabeffects: e2e
 
 # The meter over the map counts from the join, the drink resets it, it fits 360 px.
 water: E2E_SUITES = water

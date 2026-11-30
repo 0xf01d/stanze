@@ -308,7 +308,7 @@ async function stats(page) {
 
     // ---- a drawn camera look, and what a hidden tab sends instead
     // The pipeline paints the camera on a canvas and sends that canvas. A
-    // hidden tab paints none, so the senders must fall back to the camera.
+    // hidden tab keeps painting it: the raw camera must never come back.
     const lookOff = await pageA.evaluate(() => window.e2eApp.effects());
     check('no look is drawn until one is chosen', lookOff.on === false && lookOff.drawn === false &&
       lookOff.senders.length === 1 && lookOff.senders[0] === 'camera', JSON.stringify(lookOff));
@@ -324,18 +324,25 @@ async function stats(page) {
     const lookB = (lookSnapB.remotes[0] || {}).t || 0;
     check('B decodes the drawn picture', lookB > (b2.t || 0), (b2.t || 0).toFixed(2) + ' -> ' + lookB.toFixed(2));
 
-    // A hidden tab paints no frame, so the camera itself goes back on the
-    // senders and the peer keeps a moving picture.
+    // A hidden tab keeps painting: the frame clock is a worker timer, so the
+    // drawn (masked) track stays on the senders and the raw camera is never put
+    // back while the guest is on another tab.
+    const frameBefore = drawnA.frame || { n: 0 };
     await pageA.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await until(pageA, () => {
-      const e = window.e2eApp.effects();
-      return e.parked && !e.drawn && e.loop === false && e.senders.length === 1 && e.senders[0] === 'camera';
-    }, null, 10000, 'A sends the camera while hidden');
-    const parkedA = await pageA.evaluate(() => window.e2eApp.effects());
-    check('a hidden tab sends the raw camera and keeps it live', parkedA.cam === 'live', JSON.stringify(parkedA));
+    await sleep(1500);
+    const hiddenA = await pageA.evaluate(() => window.e2eApp.effects());
+    check('a hidden tab keeps the drawn track on the senders',
+      hiddenA.senders.length === 1 && hiddenA.senders[0] === 'drawn' && hiddenA.drawn === true && hiddenA.loop === true,
+      JSON.stringify(hiddenA));
+    check('a hidden tab never hands the raw camera back',
+      hiddenA.senders.length === 1 && hiddenA.senders[0] === 'drawn' && hiddenA.senders[0] !== 'camera' && hiddenA.swaps === drawnA.swaps,
+      'senders=' + JSON.stringify(hiddenA.senders) + ' swaps=' + drawnA.swaps + ' -> ' + hiddenA.swaps);
+    check('a hidden tab keeps painting, or holds its last masked frame',
+      (hiddenA.frame.n > (frameBefore.n || 0) && hiddenA.frame.hash !== null) || hiddenA.frame.hash === frameBefore.hash,
+      JSON.stringify({ before: frameBefore, hidden: hiddenA.frame }));
 
     // A hidden tab is not a listener: the microphone goes quiet with it, and the
     // button says so rather than claiming a live microphone over silence.
@@ -363,23 +370,25 @@ async function stats(page) {
     check('the peer still holds the pair and hears silence', quietB.state === 'connected' && quietB.mic === false && quietB.level < 0.02,
       JSON.stringify(quietB));
     await sleep(2500);
-    const parkedSnapB = await pageB.evaluate(snapshot);
-    const parkedB = await stats(pageB);
-    const parkedT = (parkedSnapB.remotes[0] || {}).t || 0;
-    check('B keeps a moving picture from the hidden tab', parkedT > lookB + 0.3 && !(parkedSnapB.remotes[0] || {}).paused,
-      lookB.toFixed(2) + ' -> ' + parkedT.toFixed(2) + ' paused=' + (parkedSnapB.remotes[0] || {}).paused);
-    check('B video packets keep arriving from the hidden tab', parkedB.videoIn > stB.videoIn, stB.videoIn + ' -> ' + parkedB.videoIn);
+    const hiddenSnapB = await pageB.evaluate(snapshot);
+    const hiddenB = await stats(pageB);
+    const hiddenT = (hiddenSnapB.remotes[0] || {}).t || 0;
+    check('B keeps a moving picture from the hidden tab', hiddenT > lookB + 0.3 && !(hiddenSnapB.remotes[0] || {}).paused,
+      lookB.toFixed(2) + ' -> ' + hiddenT.toFixed(2) + ' paused=' + (hiddenSnapB.remotes[0] || {}).paused);
+    check('B video packets keep arriving from the hidden tab', hiddenB.videoIn > stB.videoIn, stB.videoIn + ' -> ' + hiddenB.videoIn);
 
-    // Back in front, the drawn track returns.
+    // Back in front, the drawn track is still there and painting.
     await pageA.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await until(pageA, () => {
       const e = window.e2eApp.effects();
-      return !e.parked && e.drawn && e.loop === true && e.senders.length === 1 && e.senders[0] === 'drawn';
+      return e.drawn && e.loop === true && e.senders.length === 1 && e.senders[0] === 'drawn';
     }, null, 10000, 'A draws again');
-    check('the drawn track comes back with the tab', true);
+    const backFrame = await pageA.evaluate(() => window.e2eApp.effects());
+    check('the drawn track stays with the tab, and keeps painting',
+      backFrame.senders[0] === 'drawn' && backFrame.frame.n > hiddenA.frame.n, JSON.stringify(backFrame.frame));
 
     // Back in front, the microphone comes back with the tab, exactly as it was.
     await until(pageA, () => state.mic, null, 5000, 'A unmutes on the return');

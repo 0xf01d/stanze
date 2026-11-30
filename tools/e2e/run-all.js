@@ -47,6 +47,7 @@ const SUITES = [
   ['identity', 'identity-e2e.js', 'the identity survives a reload'],
   ['join', 'join-e2e.js', 'the homepage, one join, from every window size'],
   ['tabmute', 'tabmute-e2e.js', 'the microphone while the tab is hidden, and the return'],
+  ['tabeffects', 'tabeffects-e2e.js', 'a hidden tab keeps the drawn track and never hands over the camera'],
   ['water', 'water-e2e.js', 'the meter over the map counts from the join'],
   ['browser', 'browser-e2e.js', 'two users, one room: tiles, media frames, mute, stats'],
   ['mixed-browser', 'mixed-browser-e2e.js', 'one room joined from two engines'],

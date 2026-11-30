@@ -167,6 +167,21 @@ manifest is `deploy/deployment.json`.
   installed live starts decoding.
 - `tools/e2e/run-all.js` — every browser suite in `tools/e2e/` in one run, none
   hidden behind a red: `make e2e-all`.
+
+### `tabeffects` — one honest red, recorded
+
+`make tabeffects` (two headless browsers, a mask and a blur on, one tab hidden)
+is proven **red on the old tree / green on the new** at the node level:
+`client/tools/look-hold-test.mjs` fails three checks against `ac4d236`'s
+`client/src` (the camera switch under an effect hands the raw camera to a
+sender) and passes on this tree. The browser suite itself has **one unproven
+case on a loaded box**: `the new peer decodes a picture at the canvas size, not
+the camera size`, which reports `C decoded no frame from A within 60 s` — the
+joiner's decoded remote frame, the same media-timing red every decode-waiting
+suite hits under load here. It is not weakened or skipped. `tabeffects` is not
+part of `make check` (that target is `artifacts-check typecheck lint
+readme-check smoke`), so this red does not affect the baseline gate.
+
 - `tools/e2e/gate-e2e.js` — two browsers in one room, the passphrase changed through
   the real menu and prompt: the admin holds the new value with the next counter,
   the peer learns it sealed, the menu names the state without the value, and the

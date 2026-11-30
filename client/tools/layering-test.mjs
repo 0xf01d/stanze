@@ -40,14 +40,14 @@ const srcDir = resolve(here, '..', 'src');
 // change that lowers one lowers the pin here too.
 const PIN = {
   rings: 0, // modules in an import cycle
-  // 74, not 69: four fields the browser tests read off the page global came
-  // back. `wasmOk`, `statsTimer`, `micAway`, `muteOnHidden` and `lostSource`
-  // were swept into module-local objects, and a test outside the bundle cannot
-  // see those - it reads globalThis.state. A field with a reader that is not a
-  // module belongs on the page state; the sweep's rule needed that clause and
-  // did not have it. These are the page's, and they may fall again only when
-  // the test reads them some other way.
-  state: 74, // fields of the page state object
+  // 73, not 74: the hidden-tab park is gone, so the page state no longer
+  // carries `lookParked`. The five that came back from the sweep are
+  // `wasmOk`, `statsTimer`, `micAway`, `muteOnHidden` and `lostSource`: a test
+  // outside the bundle reads globalThis.state and can not see a module-local
+  // object, so a field with such a reader belongs on the page state. These are
+  // the page's, and they may fall again only when the test reads them another
+  // way.
+  state: 73, // fields of the page state object
   restated: 0, // a function body repeated in another module
 };
 

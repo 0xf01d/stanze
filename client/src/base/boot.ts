@@ -43,6 +43,8 @@ import { purgeNamedVolume } from '../state/volume.js';
 import { closeMenus } from '../room/host.js';
 import { paintPerf, setPerf } from '../audio/media.js';
 import {
+  adoptCam,
+  camSource,
   devicePickers,
   disableCam,
   disableMic,
@@ -58,9 +60,10 @@ import {
 import { ensurePlayback, paintFilterNote, setNoise } from '../audio/audio.js';
 import { applyMirror, sendState, setHand, updateButtons } from '../ui/flags.js';
 import {
+  lookFrame,
+  lookHold,
   lookInit,
   lookOn,
-  lookPark,
   lookRestart,
   lookTrack,
   maskBoxes,
@@ -130,8 +133,25 @@ import {
   setMoveKeys,
 } from '../room/world.js';
 
+// senderName names a camera sender's track: a raw camera reads 'camera' even
+// after a switch, and 'other' fails a test. The drawing is every canvas track
+// this page has drawn with and not stopped, not only the live one: a switch
+// builds a new pipeline and `lookOut` points at its track, while the sender can
+// still hold the drawing of the pipe that went away until the new one paints.
+// An ended track is nothing: the browser drops a stopped one from a sender on
+// its own, and a check must not read it as a picture.
+function senderName(peer) {
+  const tr = peer.tx && peer.tx.video;
+  const track = tr && tr.sender ? tr.sender.track : null;
+  if (!track) return 'none';
+  if ([state.camTrack, devicesOwn.prevCam].includes(track)) return 'camera';
+  if (track.readyState !== 'live') return 'none';
+  const drawn =
+    [state.lookOut, lookOwn.lastDrawn].includes(track) || lookOwn.drawnTracks.has(track);
+  return drawn ? 'drawn' : 'other';
+}
+
 // window.e2eApp is the hook the browser test drives; a person never needs it.
-// It exposes the counters of a sealed call from the one client.
 win().e2eApp = {
   // The proximity lines in the room log are off for a person; the browser test
   // turns them on here to read why a neighbour is heard or not.
@@ -347,8 +367,9 @@ win().e2eApp = {
   // left it: true when the room has let this page in. A test that fills the chat
   // box reads it first, because a guest the waiting room holds has no chat.
   e2eInside: () => insideOf(state.self),
-  // The drawn camera is reported by the track each camera sender carries, so a
-  // test can see the swap a hidden tab makes without reading a picture.
+  // The drawn camera is reported by the track each camera sender carries, plus
+  // the frame probe, so a test can see what a hidden tab paints and sends
+  // without reading a picture.
   effects: () => ({
     look: lookOwn.look,
     masks: lookOwn.masks.slice(),
@@ -360,23 +381,18 @@ win().e2eApp = {
     maskNote: (document.getElementById('mask-note') || {}).textContent || '',
     on: lookOn(),
     drawn: !!lookTrack(),
-    parked: !!state.lookParked,
+    frame: lookFrame(), // frames painted and the last one's fingerprint
     loop: !!(state.lookPipe && state.lookPipe.clock),
     swaps: lookOwn.lookSwaps,
     cam: state.camTrack ? state.camTrack.readyState : 'none',
-    senders: [...state.peers.values()].map((peer) => {
-      const tr = peer.tx && peer.tx.video;
-      const track = tr && tr.sender ? tr.sender.track : null;
-      if (!track) return 'none';
-      if (track === state.camTrack) return 'camera';
-      if (track === state.lookOut) return 'drawn';
-      return 'other';
-    }),
+    // The track the device code holds for the picture, and the one replaced.
+    live: camSource(),
+    // "camera" or "other" is what a test fails on (senderName).
+    senders: [...state.peers.values()].map((peer) => senderName(peer)),
   }),
-  // wire is what this page is actually sending each pair, per kind: the track
-  // on the sender, or 'none' when the sender holds no track. A guest out of
-  // earshot must read 'none' for the picture, because that is the difference
-  // between drawing no frame and sending none.
+  // wire is what this page sends each pair, per kind: the sender's track, or
+  // 'none'. A guest out of earshot reads 'none' for the picture: that is the
+  // difference between drawing no frame and sending none.
   wire: () =>
     [...state.peers.values()].map((peer) => {
       const tx = peer.tx || {};
@@ -386,6 +402,9 @@ win().e2eApp = {
       };
       return { id: peer.id, video: track('video'), screen: track('screen'), audio: track('audio') };
     }),
+  leave: () => leave(''), // the leave button's path, without the armed clicks
+  switchCam: (track) => adoptCam(track), // a second camera, the device path
+  setFreeze,
   setLook: (name) => {
     lookOwn.look = Object.prototype.hasOwnProperty.call(LOOKS, name) ? name : 'none';
     store('look', lookOwn.look);
@@ -1081,20 +1100,17 @@ function wireStage() {
   });
 
   // A hidden tab has no one to read the numbers, so the polling sleeps until
-  // it comes back. A drawn camera has the same trouble: no frame is painted
-  // there, so the senders take the raw camera meanwhile. The microphone goes
-  // quiet first: a tab nobody looks at is not a listener, and the gain has to
-  // be down before the camera swaps, because a drawn track reads from it.
+  // it comes back. The drawn camera does not: its worker frame clock keeps
+  // painting while hidden, lookHold only re-plays the camera element and
+  // paints a frame if none was painted yet, and the senders keep the drawn
+  // track. The microphone is the one thing that goes quiet: a tab nobody looks
+  // at is not a listener, so the gain is dropped while hidden.
   document.addEventListener('visibilitychange', () => {
     const hidden = document.hidden;
     setAway(hidden);
-    if (hidden) {
-      stopStats();
-      lookPark(true);
-    } else {
-      if (statsOpen()) startStats();
-      lookPark(false);
-    }
+    if (hidden) stopStats();
+    else if (statsOpen()) startStats();
+    lookHold();
   });
 }
 

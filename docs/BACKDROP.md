@@ -33,7 +33,7 @@ The heavy half of this feature — segmenting a face — is partly there already
 | A per-frame canvas pipeline with a worker clock | `look.ts` `lookStart`, `lookClock`, `lookDraw` | done; the background is one more draw step |
 | `canvas.captureStream(fps)` published as `state.lookOut` | `look.ts:151`, `lookPublish` | done; the processed track already has a home |
 | The drawn track through the one attach path | `lookPublish` → `devices.attach` | done; **this is why the earshot gate needs no change** |
-| A parked tab handing the raw camera back | `lookPark` | done; a background pauses with the tab, and says so |
+| A hidden tab drawing its background too | `lookHold` | done; the frame clock is a worker timer, so the drawn track never goes back to the camera |
 | The MediaPipe browser bundle, with `ImageSegmenter` in its exports | `static/facemesh/vision_bundle.mjs` | vendored, `ImageSegmenter` is exported as `Wc` |
 | The segmenter **model** | `static/facemesh/selfie_segmenter.tflite` | **missing — this is the blocker** |
 
@@ -73,10 +73,10 @@ Alternatives, for the record, and why they are worse:
    cut out by a category mask, reused surfaces, a stride that follows the cost
    the way the mesh's does, and a model load that fails soft.
 2. **The wiring** — `lookOn` counts a background, `lookDraw` calls the compositor
-   before the look and the masks, `lookStop` drops the surfaces, `lookPark`
-   refreshes the note, and the effects menu carries the picker
+   before the look and the masks, `lookStop` drops the surfaces, and the effects
+   menu carries the picker
    (`#backdrop-pick`) and one line of state (`#backdrop-note`).
-3. **The gate proof** — `client/tools/backdrop-gate-test.mjs`, 15 checks, in
+3. **The gate proof** — `client/tools/backdrop-gate-test.mjs`, 27 checks, in
    `npm --prefix client test`.
 4. **This document.**
 
@@ -117,11 +117,14 @@ then, in the same commit:
 
 ## Two behaviours settled here, so they are not surprises
 
-- **A hidden tab sends the raw camera**, so the background goes with the tab and
-  comes back with it (`lookPark`). `#backdrop-note` says so while it is parked.
-  This is the existing park rule and the background inherits it rather than
-  fighting it: a blurred still of one frame would be a frozen picture, which is
-  the one thing worse than an unblurred room.
+- **A hidden tab keeps drawing its background.** The drawn pipeline runs on a
+  worker frame clock, which a hidden tab still gets, so the segmentation step
+  and the paint keep running there and the senders keep the drawn track. A
+  move of the tab calls `lookHold`, which only re-plays the camera element and
+  paints a frame if none was painted yet; the raw camera is never put back
+  while an effect is on. If a browser stalls the camera element, the canvas
+  holds its last drawn (masked, blurred) frame. `#backdrop-note` always says the
+  background is drawn in this tab.
 - **A look and a background stack.** The sharp frame takes the colour step and
   the base is a blurred copy of that same filtered frame, so `soft` plus `blur`
   is not one of them winning.

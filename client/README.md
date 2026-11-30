@@ -19,22 +19,22 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/base/boot.ts](src/base/boot.ts) | 1215 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
+| [src/base/boot.ts](src/base/boot.ts) | 1231 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/room/follow.ts](src/room/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/worky/megaphone.ts](src/worky/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
 | [src/worky/part.ts](src/worky/part.ts) | 413 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
 | [src/worky/roomapi.ts](src/worky/roomapi.ts) | 218 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
 | [src/worky/zones.ts](src/worky/zones.ts) | 273 | Zones and areas: a named rectangle, which of them holds a point, whether one is full, and the exit or start a map may put on it. |
-| [src/state/state.ts](src/state/state.ts) | 155 | The client state, one object per page. |
+| [src/state/state.ts](src/state/state.ts) | 154 | The client state, one object per page. |
 | [src/state/config.ts](src/state/config.ts) | 98 | Constant tables: quality and performance steps, camera looks, mask names, the face mesh rate, the room id alphabet. |
 | [src/state/bounds.ts](src/state/bounds.ts) | 530 | Every bound of the scripting channel on the page side, declared once: the chat line, the event, the state key, the figure and the zone name, and the rates. |
 | [src/state/prefs.ts](src/state/prefs.ts) | 198 | What the browser keeps between loads, under a `rooms.` prefix. |
 | [src/state/trust.ts](src/state/trust.ts) | 122 | Script addresses under Trusted Types: the worker and worklet URLs, and the sink a library's own script load borrows. |
 | [src/state/util.ts](src/state/util.ts) | 127 | Small helpers that touch nothing but their arguments and storage. |
 | [src/state/buildtag.ts](src/state/buildtag.ts) | 19 | The build label in the corner, read from `/version.txt`. |
-| [src/base/wire.ts](src/base/wire.ts) | 100 | The one place the modules are joined: it fills every slot in hooks.ts from the module that owns the real function, and boot calls it once. |
+| [src/base/wire.ts](src/base/wire.ts) | 101 | The one place the modules are joined: it fills every slot in hooks.ts from the module that owns the real function, and boot calls it once. |
 | [src/state/metrics.ts](src/state/metrics.ts) | 51 | The numbers of a call: one Counter class and one flat `counters` object for what was sent, refused or failed, so twenty counters are one import and not twenty couplings in the page state. |
-| [src/state/hooks.ts](src/state/hooks.ts) | 117 | The seams between modules: one slot object per module that needs to call upwards, filled once by wire.ts, so no module imports one above it. |
+| [src/state/hooks.ts](src/state/hooks.ts) | 118 | The seams between modules: one slot object per module that needs to call upwards, filled once by wire.ts, so no module imports one above it. |
 | [src/state/dom.ts](src/state/dom.ts) | 142 | The typed element lookup; `Elements` mirrors the markup ids, so an unlisted id is a typo. |
 | [src/globals.d.ts](src/globals.d.ts) | 20 | Optional globals the loader sets at run time: the wasm glue, the transcriber, the test hook. |
 
@@ -60,7 +60,7 @@ module in `src` has no row yet.
 | File | Lines | What it does |
 | --- | ---: | --- |
 | [src/audio/media.ts](src/audio/media.ts) | 193 | Camera and screen requests, the performance step, the sender bitrate and frame ceilings. |
-| [src/video/backdrop.ts](src/video/backdrop.ts) | 399 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
+| [src/video/backdrop.ts](src/video/backdrop.ts) | 405 | The background of the outgoing picture: the person kept, the room behind them blurred or painted out. One more draw step in the drawn camera, not a second pipeline. |
 | [src/audio/audio.ts](src/audio/audio.ts) | 581 | The talking light, the remote audio graph and the noise suppression worklet. |
 | [src/audio/screen.ts](src/audio/screen.ts) | 222 | Screen share: points the screen sender at the display track, never the camera sender. |
 | [src/state/volume.ts](src/state/volume.ts) | 180 | Per peer volume, remembered by identity when one is pinned. |
@@ -118,8 +118,8 @@ module in `src` has no row yet.
 | [src/ui/stats.ts](src/ui/stats.ts) | 1057 | The stats panel: media metrics per guest and the wire and crypto counters. |
 | [src/audio/asr.ts](src/audio/asr.ts) | 1367 | Local transcription, one language and many. |
 | [src/video/fawkes.ts](src/video/fawkes.ts) | 1164 | The Guy Fawkes mask: a shell fitted to the face, lit and painted. |
-| [src/video/look.ts](src/video/look.ts) | 2661 | The drawn camera: the face mesh, the masks and the custom effect. |
-| [src/audio/devices.ts](src/audio/devices.ts) | 996 | The device pickers of the join card and the toolbar. |
+| [src/video/look.ts](src/video/look.ts) | 2778 | The drawn camera: the face mesh, the masks and the custom effect. |
+| [src/audio/devices.ts](src/audio/devices.ts) | 1029 | The device pickers of the join card and the toolbar. |
 | [src/room/files.ts](src/room/files.ts) | 1263 | File offers and the data channel that carries the bytes. |
 
 ## The rest of the directory

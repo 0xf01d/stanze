@@ -14,9 +14,12 @@
  *     pair in it, through `attach`, with no other route in the source;
  *   - going out of earshot while a background is drawn takes the picture off the
  *     sender that already had it — the case a second path would get wrong;
- *   - a hidden tab parks the pipeline and sends the raw camera, and a background
- *     does not turn that into a frame that keeps going (the park is what makes
- *     the raw track reach the sender, and the earshot rule still applies);
+ *   - a hidden tab keeps the drawn track: `lookHold` re-plays the camera
+ *     element and never puts the raw camera back on a sender, and the earshot
+ *     rule still applies to the drawn track while the tab is away;
+ *   - structurally, every `lookPublish(` argument in the video path is a drawn
+ *     track, a held one, or an explicit null — not a list of spellings, so the
+ *     raw-camera arms the old code took read as a camera argument and fail;
  *   - nothing about the choice is on the wire: the state frame carries no
  *     backdrop key, so no server and no guest learns it.
  *
@@ -37,7 +40,10 @@ const OTHER = '222222222222';
 const MINE = '111111111111';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const srcOf = (name) => path.join(here, '..', 'src', name);
+// PAIR_SRC reads the same tree the harness bundled, so the scans go red on a
+// tree before the change and the file can be run against it.
+const srcRoot = process.env.PAIR_SRC ? path.resolve(process.env.PAIR_SRC) : path.join(here, '..', 'src');
+const srcOf = (name) => path.join(srcRoot, name);
 
 // A live fake track of one kind, the shape the device code passes around.
 function track(kind) {
@@ -149,15 +155,19 @@ const sent = (peer, kind) => {
   );
 }
 
-// ---- a parked tab sends the raw camera, and the rule still applies
-{
+// ---- a hidden tab keeps the drawn track, and the rule still applies
+//
+// The tree before this change had `lookPark` instead, and a `lookHold` it does
+// not have is a line to skip rather than a crash: what must go red on that tree
+// is the publication scan below, not this case.
+if (typeof client.look.lookHold === 'function') {
   const drawn = track('video');
   const raw = track('video');
   state.lookOut = drawn;
   state.camTrack = raw;
   state.outStream = {
-    getTracks: () => [raw],
-    getVideoTracks: () => [raw],
+    getTracks: () => [drawn],
+    getVideoTracks: () => [drawn],
     removeTrack: () => {},
     addTrack: () => {},
   };
@@ -165,24 +175,156 @@ const sent = (peer, kind) => {
   routed(OTHER, true);
   await client.look.lookPublish(drawn);
 
-  // lookPark(true) needs a pipeline to park; the park is what makes a hidden tab
-  // send the camera instead of the drawing.
-  state.lookPipe = { clock: { terminate() {} }, video: { play: () => Promise.resolve() } };
-  state.lookParked = false;
+  // lookHold is what `visibilitychange` calls, in both directions. It needs a
+  // pipeline, and a pipeline it has painted already is left alone.
+  let plays = 0;
+  state.lookPipe = {
+    video: {
+      play: () => {
+        plays += 1;
+        return Promise.resolve();
+      },
+    },
+    painted: 3,
+  };
   routed(OTHER, false);
-  await client.look.lookPark(true);
+  await client.look.lookHold();
+  check('the hold re-plays the camera element', plays === 1, 'plays=' + plays);
   check(
-    'a parked tab sends the raw camera to a pair out of earshot: nothing',
+    'a pair out of earshot gets no picture from a hidden tab, raw or drawn',
     sent(peer, 'video') === null,
     {
       sent: sent(peer, 'video') && sent(peer, 'video').kind,
     },
   );
+  check(
+    'the hold puts no track on a sender: the raw camera never comes back',
+    sent(peer, 'video') !== raw,
+    { sent: sent(peer, 'video') && sent(peer, 'video').kind },
+  );
+  check('lookTrack still answers the drawn track after a hold', client.look.lookTrack() === drawn, {
+    track: client.look.lookTrack() === raw ? 'camera' : 'drawn',
+  });
   routed(OTHER, true);
-  await client.look.lookPublish(raw);
-  check('a parked tab hands the raw camera back to a pair in earshot', sent(peer, 'video') === raw);
+  await client.look.lookHold();
+  await client.look.lookPublish(client.look.lookTrack());
+  check('the drawn track is what reaches a pair in earshot', sent(peer, 'video') === drawn);
   state.lookPipe = null;
-  state.lookParked = false;
+}
+
+// ---- no source in the drawn or the background path reads the tab state
+//
+// The raw camera reached a peer whenever the tab was hidden because three
+// helpers asked `document.hidden` and the park swapped the camera in. The scan
+// reads code only, so a comment that explains the rule can not pass for it.
+{
+  const strip = (text) =>
+    text
+      .split('\n')
+      .map((line) => {
+        const at = line.indexOf('//');
+        return at >= 0 ? line.slice(0, at) : line;
+      })
+      .join('\n')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+  const found = [];
+  for (const name of ['video/look.ts', 'video/backdrop.ts']) {
+    const text = strip(fs.readFileSync(srcOf(name), 'utf8'));
+    for (const line of text.split('\n')) {
+      const i = line.indexOf('document.hidden');
+      if (i >= 0) found.push(name + ': ' + line.trim());
+    }
+    if (/lookParked/.test(text)) found.push(name + ': lookParked');
+  }
+  check('the drawn path never gates on the tab being hidden', found.length === 0, { found });
+  check(
+    'no hidden-tab park is left to swap the raw camera in',
+    typeof client.look.lookPark === 'undefined',
+    { lookPark: typeof client.look.lookPark },
+  );
+  check(
+    'and the page state carries no parked flag',
+    !Object.prototype.hasOwnProperty.call(state, 'lookParked'),
+    { lookParked: Object.prototype.hasOwnProperty.call(state, 'lookParked') },
+  );
+}
+
+// ---- the structural rule: no publication can carry the camera
+//
+// The scan this replaces matched one spelling, `lookPublish(state.camTrack)`,
+// and the raw camera went on reading `pipe.armApply ? src : track` beneath it.
+// So the scan is not a list of spellings: every `lookPublish(` call in the
+// video path is read with its whole argument, and the argument has to be one of
+// the things a drawn picture is — the pipeline's own canvas track, the track
+// that was handed in, the gated picture, or an explicit null — never the camera
+// the pipeline draws from (`src`), never `state.camTrack`, and never a `?:`
+// whose other arm is one of those.
+{
+  const strip = (text) =>
+    text
+      .split('\n')
+      .map((line) => {
+        const at = line.indexOf('//');
+        return at >= 0 ? line.slice(0, at) : line;
+      })
+      .join('\n')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+  // parens keeps the nested parentheses of an argument: `lookPublish(f(a) ? x : y)`.
+  const args = (text) => {
+    const out = [];
+    for (let i = 0; i < text.length; i += 1) {
+      const at = text.startsWith('lookPublish(', i);
+      // The declaration and the seam that hands the function out are not calls.
+      if (!at || /function\s+$/.test(text.slice(Math.max(0, i - 12), i))) continue;
+      let depth = 1;
+      let j = i + 'lookPublish('.length;
+      for (; j < text.length && depth > 0; j += 1) {
+        if (text[j] === '(') depth += 1;
+        else if (text[j] === ')') depth -= 1;
+      }
+      out.push(text.slice(i + 'lookPublish('.length, j - 1).trim());
+      i = j;
+    }
+    return out;
+  };
+  // The camera is named by the pipeline's source and by the page's camera track,
+  // in any spelling (`src`, `state.camTrack`, `own.prevCam`, `camTrack`).
+  const CAMERA = /(?:^|[^A-Za-z0-9_$])(?:src|camTrack|prevCam)(?![A-Za-z0-9_$])/;
+  const DRAWN = [
+    /^pipe\.armApply \? null : track$/,
+    /^p\.track$/,
+    /^track$/,
+    /^lookCamera\(\)$/,
+    // The drawing of the pipe that just went away, put back for the frames a
+    // new camera's pipeline has not painted yet (own.lastDrawn, never a camera).
+    /^held$/,
+  ];
+  const files = ['video/look.ts', 'video/backdrop.ts', 'audio/devices.ts'];
+  const calls = [];
+  for (const name of files) {
+    for (const arg of args(strip(fs.readFileSync(srcOf(name), 'utf8')))) calls.push(name + ': ' + arg);
+  }
+  const raw = calls.filter((one) => {
+    const arg = one.slice(one.indexOf(': ') + 2);
+    return CAMERA.test(arg) || !DRAWN.some((ok) => ok.test(arg));
+  });
+  check('every lookPublish argument is a drawn track, a held one, or null', calls.length > 0 && raw.length === 0, {
+    calls,
+    raw,
+  });
+  check(
+    'and the armed first frame publishes nothing, not the camera',
+    calls.some((one) => /: pipe\.armApply \? null : track$/.test(one)),
+    { calls },
+  );
+  // The `armApply` spelling the old code used: `armApply ? src : track` is the
+  // raw camera on the armed path, and it is what this scan goes red on.
+  const armRaw = 'lookPublish(pipe.armApply ? src : track);';
+  check(
+    'the scan sees the armed spelling it is meant to catch',
+    args(armRaw).length === 1 && CAMERA.test(args(armRaw)[0]) && !DRAWN.some((ok) => ok.test(args(armRaw)[0])),
+    { args: args(armRaw) },
+  );
 }
 
 // ---- one publication path in the source, and no second one for a background
