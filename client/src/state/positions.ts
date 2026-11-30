@@ -523,6 +523,12 @@ export function posDropReset() {
 // the room refused was handed a live map of every admitted guest walking, which
 // is the input the earshot judge reads.
 export function posOnMessage(peer: any, raw: any): PosFrame | null {
+  // The door is asked before the frame is touched. A page that holds this pair
+  // is not told what it refused, but it is still a receiver: `openBody` guesses
+  // the next number, and a guess that failed would leave the pair's place (and
+  // its part) behind for the held frame to move. The flag is read here, and
+  // `posOpened` keeps the same refusal one call later.
+  if (peer && peer.waiting) return posDrop('held');
   const body = posOpened(peer, raw);
   if (!body) return null;
   const n = Number(body.n);
