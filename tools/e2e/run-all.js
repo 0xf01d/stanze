@@ -15,12 +15,15 @@
 // list does not name is a suite nothing runs, which is exactly the fault this
 // file exists to end. `suite-list` below fails the run when `ls` finds one.
 //
-// A suite passes when its process exits 0. Every suite in this folder ends with
-// a `RESULT:`/`SUMMARY` line and sets a nonzero exit status on a failed check,
-// so the exit status is the whole answer and the runner does not re-read the
-// checks. A suite that times out (`E2E_TIMEOUT` seconds, default 900, which is
-// over twice the slowest suite's measured run) is killed with its group and
-// reported as a timeout, which is a failure like any other.
+// A suite passes when its output says so, by the same rule `verdictOf` in
+// `client/tools/verdict.mjs` applies to the client suite: a nonzero exit is a
+// failure, a `FAIL`/`not ok`/`✗` line is a failure, a `SKIP` with no pass word
+// is a skip, and exit 0 with no pass word is a failure. The exit status alone
+// is not enough: a suite that prints `FAIL` and exits 0 was counted green by
+// that rule before this file read its output. A suite that times out
+// (`E2E_TIMEOUT` seconds, default 900, which is over twice the slowest suite's
+// measured run) is killed with its group and reported as a timeout, which is a
+// failure like any other.
 //
 // `omni` is the one suite that needs a model on disk that this tree does not
 // ship. It fails loud like everything else already: the page tells the guest
@@ -34,7 +37,8 @@
 
 const { spawn } = require('node:child_process');
 const { readdirSync } = require('node:fs');
-const { dirname, join } = require('node:path');
+const { dirname, join, resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const HERE = __dirname;
 
@@ -106,9 +110,18 @@ function suiteCoverage() {
   return loose;
 }
 
-// run starts one suite and answers its status and how long it took. The child
-// leads its own process group (detached), so the timeout kills the browser it
-// started and not only the node process that opened it.
+// verdictOf reads one finished suite: what it said, not only how it exited.
+// The one copy of the rule is `client/tools/verdict.mjs`; it is loaded here at
+// start-up so the two runners cannot disagree about what a pass is.
+let verdictOf = null;
+async function loadVerdict() {
+  const mod = await import(pathToFileURL(resolve(HERE, '..', '..', 'client', 'tools', 'verdict.mjs')).href);
+  verdictOf = mod.verdictOf;
+}
+
+// run starts one suite and answers its verdict, status and how long it took.
+// The child leads its own process group (detached), so the timeout kills the
+// browser it started and not only the node process that opened it.
 function run(file) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -172,6 +185,7 @@ function tailOf(out) {
 }
 
 (async () => {
+  await loadVerdict();
   const loose = suiteCoverage();
   if (loose.length) {
     for (const name of loose) console.log('FAIL  ' + name + ' is a suite the runner does not name');
@@ -193,9 +207,17 @@ function tailOf(out) {
   for (const [name, file, says] of picked) {
     process.stdout.write('running ' + name + ' (' + file + ') ... ');
     const r = await run(file);
-    const ok = r.code === 0;
-    rows.push({ name, file, says, ok, ms: r.ms, result: resultLine(r.out), code: r.code });
-    console.log(ok ? 'PASS ' + secs(r.ms) : 'FAIL ' + secs(r.ms) + (r.code === 'timeout' ? ' (timed out)' : ' (exit ' + r.code + ')'));
+    const verdict = verdictOf({ code: r.code, out: r.out });
+    const ok = verdict === 'ok';
+    const skip = verdict === 'skip';
+    rows.push({ name, file, says, ok, skip, ms: r.ms, result: resultLine(r.out), code: r.code });
+    console.log(
+      ok
+        ? 'PASS ' + secs(r.ms)
+        : skip
+          ? 'SKIP ' + secs(r.ms)
+          : 'FAIL ' + secs(r.ms) + (r.code === 'timeout' ? ' (timed out)' : ' (exit ' + r.code + ', ' + verdict + ')'),
+    );
     // A failed suite's own tail is printed now, beside the line, so a reader
     // scrolling the run sees why it was red without waiting for the table.
     if (!ok) {
@@ -223,26 +245,30 @@ function tailOf(out) {
     console.log(
       pad(r.name, nameW) +
         '  ' +
-        pad(r.ok ? 'PASS' : 'FAIL', 6) +
+        pad(r.ok ? 'PASS' : r.skip ? 'SKIP' : 'FAIL', 6) +
         '  ' +
         pad(secs(r.ms), durW) +
         '  ' +
-        (r.result || (r.ok ? '' : 'no RESULT line; exit ' + r.code)),
+        (r.result || (r.ok ? '' : r.skip ? 'no pass word; skipped' : 'no pass word; exit ' + r.code)),
     );
   }
-  const bad = rows.filter((r) => !r.ok);
+  const bad = rows.filter((r) => !r.ok && !r.skip);
+  const skipped = rows.filter((r) => r.skip);
   const total = rows.reduce((sum, r) => sum + r.ms, 0);
   console.log('');
   console.log(
     'summary: ' +
-      (rows.length - bad.length) +
+      (rows.length - bad.length - skipped.length) +
       '/' +
       rows.length +
       ' passed, ' +
+      skipped.length +
+      ' skipped, ' +
       bad.length +
       ' failed, ' +
       secs(total) +
       (bad.length ? '; failed: ' + bad.map((r) => r.name).join(' ') : '') +
+      (skipped.length ? '; skipped: ' + skipped.map((r) => r.name).join(' ') : '') +
       (loose.length ? '; unrun on disk: ' + loose.join(' ') : ''),
   );
   process.exit(bad.length || loose.length ? 1 : 0);
