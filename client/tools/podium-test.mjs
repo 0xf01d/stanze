@@ -58,6 +58,7 @@ fs.writeFileSync(
     `export * as megaphone from ${JSON.stringify(srcFile('worky/megaphone.ts'))};`,
     `export * as devices from ${JSON.stringify(srcFile('audio/devices.ts'))};`,
     `export * as zones from ${JSON.stringify(srcFile('worky/zones.ts'))};`,
+  `export * as wire from ${JSON.stringify(srcFile('base/wire.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -71,6 +72,11 @@ execFileSync(
 const api = await import(bundleOut);
 const { presence, volume, proximity, megaphone, devices } = api;
 const state = api.clientState.state;
+
+// The slots a lower module calls upwards through are filled exactly as the page
+// fills them, by the same function. Without this the senders ask a no-op and
+// every direction check reads as "nothing was held off".
+api.wire.wirePage();
 
 process.on('exit', () => {
   try {
@@ -272,10 +278,14 @@ state.deaf = false;
   devices.attach(them, 'screen', cam);
   check('and so is a screen', sent(them, 'screen') === 'none', { sent: sent(them, 'screen') });
 
-  // Audio is the one thing a listening pair does carry: its gain is what makes it
-  // audible, and the transceiver has to stay live so undeafen is one gain change.
+  // The voice is held off the same way. It used to be the one kind a listening pair
+  // carried, on the argument that a receiver side gain is what silences it — but a
+  // gain is a mute the far side can set back to 1, so #167 put the microphone on the
+  // same sender-side gate as the pictures: a pair that gives nothing back gives
+  // nothing back. The audience still hears the speaker; it is the audience's own
+  // half that never leaves this page.
   devices.attach(them, 'audio', { kind: 'audio', readyState: 'live', muted: false, stop() {} });
-  check('the voice is carried, which is the whole point', sent(them, 'audio') === 'audio', {
+  check('and the voice is held off it too, not silenced later', sent(them, 'audio') === 'none', {
     sent: sent(them, 'audio'),
   });
 
@@ -553,10 +563,14 @@ state.deaf = false;
     !/hearsOnly|RouteDir|routeDir/.test(volumeText),
   );
 
+  // One earshot rule for every kind, the voice included (#167): no `kind` exception
+  // in the condition, or the microphone is back to being silenceable only by gain.
   const devicesText = fs.readFileSync(path.join(srcDir, 'audio/devices.ts'), 'utf8');
   check(
-    '`attach` holds a picture off a listening pair',
-    /kind !== 'audio' && \(!isRouted\(peer\.id\) \|\| hearsOnly\(peer\.id\)\)/.test(devicesText),
+    '`attach` holds every kind off a listening pair',
+    /if \(track && \(up\.devices\.hearsOnly\(peer\.id\) \|\| \(!up\.devices\.isRouted\(peer\.id\) && !out\)\)\) return;/.test(
+      devicesText,
+    ),
   );
 
   const worldText = fs.readFileSync(path.join(srcDir, 'room/roomworld.ts'), 'utf8');

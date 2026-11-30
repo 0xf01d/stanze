@@ -290,8 +290,13 @@ const CASES = [
   ['a-room-with-no-map', ''],
 ];
 
+// The reference tree predates the group split, so its loader sits at `src/map.ts`
+// while the split one lives in `src/room/`. The reference path is resolved against
+// the tree it came out of instead of being assumed, or a differential test compares
+// something that does not exist and dies with an esbuild resolve error.
+const refLoader = path.join(refDir, 'room/map.ts');
 const oldUrl = await bundle(
-  path.join(refDir, 'room/map.ts'),
+  fs.existsSync(refLoader) ? refLoader : path.join(refDir, 'map.ts'),
   path.join(clientDir, '.old-bundle.mjs'),
 );
 const newUrl = await bundle(
