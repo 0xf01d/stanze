@@ -82,6 +82,10 @@ process.on('exit', () => {
 // digest is SHA-256 of its bytes, a hundred bits of that are read five at a
 // time through the page's alphabet, and the twenty letters are grouped for
 // reading aloud.
+//
+// This file is the one derivation a pin test needs too (pin-scope-test.mjs):
+// it answers the page's `fingerprint()` with the same string, so "the key whose
+// fingerprint was pinned" is the real fingerprint and not a stand-in.
 export function fpOf(pub) {
   const digest = createHash('sha256')
     .update(Buffer.from(String(pub), 'base64'))
