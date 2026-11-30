@@ -23,6 +23,9 @@ export const own = {
   // The generation of the camera decision: `disableCam` moves it, and an adopt
   // that started before it may not land after it.
   camGen: 0,
+  // The same for the microphone: `disableMic` and the audience place move it,
+  // and an enable that started on a prompt before it may not land after it.
+  micGen: 0,
 };
 import {
   detachMedia,
@@ -437,6 +440,10 @@ export function setDeaf(on) {
   if (state.deaf === on) return;
   state.deaf = on;
   if (on) {
+    // An enable that is still out on a device prompt may not land on a page
+    // that is deafened: the host's answer is the deafen, and the read below
+    // skips `disableMic` when the microphone is not on yet.
+    own.micGen++;
     own.micBeforeDeaf = state.mic;
     if (state.mic) disableMic(false);
     own.camBeforeDeaf = state.cam;
@@ -638,6 +645,21 @@ async function adoptMic(track) {
   }
   publishTrack(out);
   if (prev && prev !== track) stopQuietly(prev);
+}
+
+// dropMic takes the live microphone off the page and stops it, so the device
+// light goes out. `disableMic` uses it for the guest's mute and for a track an
+// enable brought in after the mute.
+function dropMic() {
+  const track = state.micTrack;
+  state.micTrack = null;
+  const stream = state.outStream;
+  const outs = stream && typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : [];
+  for (const out of outs) {
+    if (out !== track) stream.removeTrack(out);
+  }
+  if (track) stopQuietly(track);
+  if (state.micGain) state.micGain.gain.value = 0;
 }
 
 // setVideoTrack reuses the stream when the same track is attached, so a repaint
@@ -885,7 +907,18 @@ export async function enableMic(away = false) {
     say(AUDIENCE_NOTICE);
     return;
   }
+  // An enable that waits on a device prompt is not the guest's choice any more
+  // when a mute lands while it waits: a host mute, the guest's own button, a
+  // deafen, a tab hide or an audience area. `openInput` hands the track to the
+  // page on its way back, so the generation is read before the request goes out.
+  const gen = own.micGen;
   if (!state.micTrack && !(await openInput('audio'))) return;
+  if (gen !== own.micGen) {
+    // The mute landed on a page with no microphone, so the track the prompt
+    // just opened is not on the page's account: take it off and stop it.
+    dropMic();
+    return;
+  }
   state.mic = true;
   // A tab coming back is not the guest unmuting: no cue, and the stored choice
   // is the one they left, not the one the tab gave back. Any other unmute ends a
@@ -907,9 +940,16 @@ export function disableMic(persist = true, away = false) {
   // The tab mute is undone by setAway, and any other mute cancels that restore.
   state.micAway = state.micAway && away;
   if (!away) playSfx('muted');
+  // An enable that is still out on a device prompt is answered by this line: it
+  // may not land after the mute, and the track it opens is stopped below.
+  own.micGen++;
   state.mic = false;
   if (persist) store('mic', 0);
-  if (state.micGain) state.micGain.gain.value = 0;
+  // A mute stops the live track as well as the gain: a disabled track keeps the
+  // device open and its light on. An enable that opened the device while this
+  // page was muted hands the track to the page before it reads the generation,
+  // so the track is taken off here and the enable stops at its check.
+  dropMic();
   updateButtons();
   sendState();
 }
@@ -937,6 +977,9 @@ export function setMicPlace(inArea: boolean) {
     if (first) {
       micPlaceHeld = true;
       micPlaceWasOn = !!state.mic;
+      // An enable that is still out on a device prompt may not land in the
+      // audience area either.
+      own.micGen++;
       $('mic-btn').title = AUDIENCE_NOTICE;
       say(AUDIENCE_NOTICE);
     }
@@ -976,9 +1019,14 @@ export function setAway(hidden) {
   // here, so a flag can not be carried into the next room.
   const inCall = !!state.room && !state.leaving;
   if (!inCall) state.micAway = false;
-  else if (hidden && state.muteOnHidden && state.mic) {
-    state.micAway = true;
-    disableMic(false, true);
+  else if (hidden && state.muteOnHidden) {
+    // A tab that goes to the back is a mute for a prompt that is still open:
+    // the enable below the button may not land after it.
+    own.micGen++;
+    if (state.mic) {
+      state.micAway = true;
+      disableMic(false, true);
+    }
   } else if (!hidden && state.micAway) {
     state.micAway = false;
     if (state.micTrack && state.micTrack.readyState === 'live') enableMic(true);
