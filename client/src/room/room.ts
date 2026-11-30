@@ -43,13 +43,14 @@ import { asrStop, omniStop } from '../audio/asr.js';
 import { canary } from '../p2p/audit.js';
 import { roomW } from '../p2p/gate.js';
 import { applyImmersive } from '../ui/phone.js';
-import { worldEnter, worldLeave } from './roomworld.js';
+import { setWorldLeave, worldEnter, worldLeave } from './roomworld.js';
 import { legalRoomMode, requestRoomMode, roomModeReset, roomModeWanted } from './roommode.js';
 import { clearChat, chatRestore } from '../ui/chat.js';
 
 // worldStart is the start area the next join of a room lands on. It comes from
 // the link of a door, never from a stored value, so it cannot outlive the step
-// that set it.
+// that set it. It is written before `enterRoom`'s guard, because the join that
+// uses it runs after `leave` has finished and the guard has cleared.
 let worldStart = '';
 
 // ------------------------------------------------------- a room, or its kind
@@ -177,6 +178,10 @@ export function roomJoinMode(): string {
 // link, the last room, a door): a room's kind is decided once, by whoever made
 // it, and every later join is told it on the `joined` frame instead.
 export async function enterRoom(room, pass, start?: string, mode?: string) {
+  // The start area is recorded before the guard below, because a door joins the
+  // room after `leave` has finished: a join refused while another was loading
+  // must still leave the next one the place to land. `leave` clears it with the
+  // room, so it can not outlive the step that set it.
   worldStart = start || '';
   // A second submit while the first join is still loading would start the room
   // twice and leave the first pass holding a worker nobody owns any more.
@@ -342,6 +347,29 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     throw err;
   }
 }
+
+// leaveFor is what a door that names a room calls. It leaves this room with no
+// message and then joins the room the door named, landing on the start area the
+// door named so the guest arrives in the doorway that led there rather than on
+// the map's own spawn. The passphrase of the room being left opens the room being
+// entered; nothing else about the room being left travels with the guest.
+//
+// The second join runs after `leave` finishes and this page holds no socket, so
+// it does not meet the guard that stops a double submit.
+function leaveFor(room: string, start: string) {
+  if (state.leaving) return;
+  const was = state.name;
+  const pass = (state as unknown as Record<string, unknown>)['pass'];
+  leave('');
+  if (was) $('name').value = was;
+  // The room being entered is opened by the passphrase the guest joined this one
+  // with, read before `leave` (which knows nothing of it) and never carried by a
+  // map or a position frame. The map of the room being entered says where a guest
+  // lands, and the door's start area is that place when it named one.
+  enterRoom(room, typeof pass === 'string' ? pass : '', start || '');
+}
+
+setWorldLeave(leaveFor);
 
 export function leave(message) {
   const was = state.room;

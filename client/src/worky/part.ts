@@ -7,7 +7,9 @@
  walking from one to the other does not leave the call. The room id is the room's
  and never the map's, so the socket, the pairs, the role claim, the chat log and
  every media track are the same before and after a move. What changes is the map
- and everything drawn from it.
+ and everything drawn from it. Walking through a door that names another map the
+ WorkAdventure way is not a part: it joins the room that map is the map of, and
+ that is a room change like any other.
 
  **A part is a map file, and its identity is the file.** `office.tmj` is the part
  `office` whoever asked for it: the room that is named office, or a `part:` door of
@@ -29,18 +31,30 @@ import { STEPS, aim, cellAt, free } from './path.js';
 import type { Nav, Point } from './path.js';
 
 // PART_PREFIX is this tree's spelling of a part of the room: `part:<map>`. It is
-// read before the WorkAdventure spellings, which name the same thing another way
-// ('conference.tmj#from-office', a full address), and every one of them is read
-// here as the map it names. Nothing on this page leaves a room for another, so a
-// map ported from WorkAdventure keeps its doors and the call it is held in.
+// read before the WorkAdventure spellings, which name a room another way
+// ('conference.tmj#from-office', a full address): a `part:` door keeps the guest
+// in the call it is in, and the WorkAdventure spellings names the room the guest
+// joins, as they always did.
 const PART_PREFIX = 'part:';
 
 // MAP_IN_LINK is the last path segment of a WorkAdventure exitUrl that names a
 // map: a stem, a map suffix and nothing else. The start area of the door is the
 // fragment, and it is read apart from the segment, so neither pattern has to be
 // nested. A link that names a page ('/rooms') or a world ('/_/global/...') has no
-// map in it and is no door.
+// map in it and is no map door.
 const MAP_IN_LINK = /([A-Za-z0-9_-]{1,64})\.(?:tmj|json)$/i;
+
+// ROOM_RE is the shape of a room id, respelled here rather than imported so this
+// file stays a set of pure decisions with no page behind it (`config.ts` reads a
+// page's storage on import). It is the same expression the client holds a room
+// id to, and a door that names a room must not be looser than the join is.
+const ROOM_RE = /^[a-z0-9._-]{1,64}$/;
+
+// Place is the map this page joined on, which is what a frame with no part field
+// stands on: it is the `base` `acrossWord` needs and `samePlace` is written to take
+// as a plain string. It is a piece of this page's own state, so a page passes it in
+// rather than the word travelling bare through the UI as it used to.
+export type Place = { here: string };
 
 // PART_RE is the shape of a part name: a plain slug, no scheme, no query, no
 // fragment, no dot and no slash that could climb, and nothing that is not a map of
@@ -85,20 +99,26 @@ export function mapStem(path: unknown): string {
 }
 
 // DoorTarget is what an exitUrl names, decided before anything moves: a part of
-// this room, or nothing this page can walk to. `why` is the sentence a door with
-// nothing to do hands to the note printer, and it is empty for the kind that does
-// move a guest.
+// this room, another room, or nothing this page can walk to. `why` is the
+// sentence a door with nothing to do hands to the note printer, and it is empty
+// for the two kinds that do move a guest. `start` is the start area the door
+// named, and both kinds carry it: a guest carried to another room lands in the
+// doorway that led there, not on the map's own spawn.
 export type DoorTarget =
-  { kind: 'part'; part: string; start: string } | { kind: 'none'; why: string };
+  | { kind: 'part'; part: string; start: string }
+  | { kind: 'room'; room: string; start: string }
+  | { kind: 'none'; why: string };
 
-// doorTarget classifies one exitUrl. There is one kind of destination and it is a
-// part: the map this room holds the guest on, never another room.
+// doorTarget classifies one exitUrl. Two kinds of destination, and the spelling
+// is what tells them apart:
 //
-// Two spellings name a part. `part:<name>` with an optional `#<start zone>` is the
-// one this tree writes, and the WorkAdventure spelling of a map beside this one
-// ('conference.tmj#from-office') is read as the map it names: the stem is the
-// part, the fragment is the start area. A link that names a page, a world or
-// another host has no map in it and is no part.
+// - `part:<name>` with an optional `#<start zone>` is a map of **this** room: the
+//   guest stays in the call and only the map under its feet changes. It is the
+//   one spelling this tree writes and the only one read as a part.
+// - the WorkAdventure spelling of a map ('conference.tmj#from-office', the same
+//   map as a full address, or a `#r=<room>` page link) names a **room**: the
+//   guest joins that room, as every ported map has always expected. The room is
+//   the map's stem, which is the name `roomOfExit` used to read.
 //
 // A door whose fragment is not a zone id is refused whole: landing on the map's
 // own spawn instead would be this page guessing where an author meant to put a
@@ -120,26 +140,50 @@ export function doorTarget(exit: unknown): DoorTarget {
     }
     return { kind: 'part', part, start };
   }
-  // A WorkAdventure link to a map: the last segment, whose stem is the part. A
-  // same-host absolute address is the same parser, because the map is the tail of
-  // it whatever host names it, and a map is a file of this tree either way.
-  const path = linkPath(text);
-  const hash = path.indexOf('#');
-  const found = MAP_IN_LINK.exec(hash < 0 ? path : path.slice(0, hash));
-  if (!found) return { kind: 'none', why: 'names no map this room holds: ' + text };
-  const part = partName(found[1].toLowerCase());
-  if (!part) return { kind: 'none', why: 'names no map this room holds: ' + text };
-  const start = hash < 0 ? '' : path.slice(hash + 1);
+  // WorkAdventure names a room three ways: a map beside this one, a page of this
+  // site, and a full address. A fragment carrying r= wins; otherwise the last
+  // path segment is the room. That is `roomOfExit`'s rule, kept here so the door
+  // has one classifier and this file has no `location` to ask.
+  const named = roomOf(linkPath(text));
+  if (!named) return { kind: 'none', why: 'names no room this page can walk to: ' + text };
+  const { room, start } = named;
+  // A `.` is a room's to have (`my.room`), and a name that is only dots is a path.
+  if (!ROOM_RE.test(room) || !/[a-z0-9_-]/.test(room)) {
+    return { kind: 'none', why: 'names no room this page can walk to: ' + text };
+  }
   if (start && !START_RE.test(start)) {
     return { kind: 'none', why: 'a map door names a start zone or nothing: ' + text };
   }
-  return { kind: 'part', part, start };
+  return { kind: 'room', room, start };
+}
+
+// roomOf reads a link's path and fragment as the room it names and the start area
+// it lands on, or null. A path's last segment is the room only when it is a map
+// file (a page or a world names no room of this kind), with the suffix taken off
+// so a map file and the room it draws read as one name; a `#r=` fragment names
+// the room on its own, as a page link always did, and then there is no start
+// area to honour. A door left as its own text answers null: it is not a link.
+function roomOf(path: string): { room: string; start: string } | null {
+  if (!path) return null;
+  const hash = path.indexOf('#');
+  const before = hash < 0 ? path : path.slice(0, hash);
+  const start = hash < 0 ? '' : path.slice(hash + 1);
+  const named = /(?:^|[#&])r=([^&\s]+)/.exec(hash < 0 ? '' : path.slice(hash));
+  if (named) {
+    try {
+      return { room: decodeURIComponent(named[1]).toLowerCase(), start: '' };
+    } catch {
+      return null;
+    }
+  }
+  const seg = before.split('/').filter(Boolean).pop() || '';
+  if (!MAP_IN_LINK.test(seg)) return null;
+  return { room: seg.replace(/\.(tmj|json)$/i, '').toLowerCase(), start };
 }
 
 // linkPath is the path and fragment of a door's spelling, without a query: a
 // full address contributes its path and hash, and a relative one is read as it
-// stands. A scheme the page can not resolve is left as its own text, which then
-// matches no map.
+// stands. A scheme the page can not resolve is no door at all.
 function linkPath(text: string): string {
   if (!/^[A-Za-z][A-Za-z0-9+.-]*:|^\/\//.test(text)) return text;
   try {
@@ -157,7 +201,8 @@ function linkPath(text: string): string {
 // `here` is the map the guest stands on, by the name its file answers to, so a door
 // naming the map already under the guest moves nobody: the two are one map, and
 // re-entering it would drop the walk, the remotes and the script for a step nobody
-// took.
+// took. A caller with no map in front (a room whose map failed, a guest between
+// maps) passes nothing and only the door's own bounce is refused.
 //
 // `from` is the part the guest arrived from, while it is still standing in the door
 // that carried it there. A landing area that sits inside another door — the two
@@ -168,12 +213,13 @@ function linkPath(text: string): string {
 // that walks away and comes back later takes the same door it always could.
 export function partStep(
   next: unknown,
-  here: unknown,
+  here: unknown = '',
   from = '',
 ): { move: boolean; part: string; why: string } {
   const part = partName(next);
   if (!part) return { move: false, part: '', why: 'not a part of this room: ' + String(next) };
-  if (part === mapStem(here)) {
+  const at = mapStem(here);
+  if (at && part === at) {
     return { move: false, part, why: 'already standing on ' + part };
   }
   if (from && part === mapStem(from)) {
@@ -224,13 +270,19 @@ export function samePlace(mine: string, theirs: string | null, base: string): bo
 }
 
 // acrossWord is the word a row carries about a peer this page can not draw: nothing
-// while it stands where this page does, and the part it is in otherwise. It is the
+// while it stands where this page does, and the map it is on otherwise. It is the
 // honest answer to "where is that guest" when the answer is a different map, and it
 // is a word and not a place, so the row can never be read as a position.
-export function acrossWord(mine: string, theirs: string | null, base: string): string {
+//
+// `mine` is this page's map and `place.here` is the map this call joined on, so the
+// comparison is the one the drawing makes: a guest that named no part stands on the
+// room's own map, and this page is somewhere else only after a part move. The word
+// is the map's stem, which is the word the user list and the rail both print.
+export function acrossWord(mine: string, theirs: string | null, place: Place): string {
   const here = mapStem(mine);
-  if (theirs === null || (theirs === '' ? partName(base) : theirs) === here) return '';
-  return 'in ' + (theirs || partName(base) || 'another room');
+  const base = partName(place && place.here);
+  if (theirs === null) return here && place && place.here ? 'in ' + (base || 'another room') : '';
+  return samePlace(mine, theirs, base) ? '' : 'in ' + (theirs || base || 'another room');
 }
 
 // ------------------------------------------------------------- the landing

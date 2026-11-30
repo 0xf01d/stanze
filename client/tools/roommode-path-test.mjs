@@ -662,9 +662,11 @@ async function mount(mode) {
 
 // ---------------------------------------------------------------- the door
 //
-// A door never leaves the call: the one thing a zone with an exitUrl does is swap
-// the map under the guest's feet. `roomLink` is still the builder of a join link,
-// for the copy button and the fragment, but the door no longer writes one.
+// A door has two kinds. `part:<map>` swaps the map under the guest's feet and
+// never leaves the call. A WorkAdventure map link (`conference.tmj#from-office`)
+// is the room the map is the map of, and joining it is `room.ts`'s flow: the door
+// hands the room and the start area to it and never navigates by itself, so the
+// URL a step into a zone writes is not a room.
 {
   roommode.adoptRoomMode('world');
   assert.equal(menu.roomLink('target'), '#r=target');
@@ -673,9 +675,16 @@ async function mount(mode) {
     !/location\.hash = /.test(src),
     'the door writes no fragment: a step into a zone can not change the URL',
   );
-  assert.ok(!/leaveRoom|setWorldLeave/.test(src), 'the door has no route out of the call');
-  assert.ok(!/kind === 'room'/.test(src), 'a door names a part and never a room');
+  assert.ok(
+    /setWorldLeave/.test(src) && /leaveRoom\(to\.room, to\.start\)/.test(src),
+    "a door that names a room joins it through the room flow, with the start area it named",
+  );
+  assert.ok(/to\.kind === 'room'/.test(src), 'a map link is read as a room');
   assert.ok(!/location\.hash = 'r=' \+ encodeURIComponent/.test(src), 'no hand-built world link');
+  // The room flow lives in `room.ts` and the door only asks for it.
+  const room = fs.readFileSync(srcFile('room/room.ts'), 'utf8');
+  assert.ok(/setWorldLeave\(leaveFor\)/.test(room), 'room.ts hands the door its move');
+  assert.ok(/enterRoom\(room, .*start/.test(room), 'the move carries the start area it named');
 }
 
 // ---------------------------------------------------------------- the sources
