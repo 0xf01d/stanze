@@ -111,6 +111,13 @@ type sigClient struct {
 	mu      sync.Mutex
 	handler func(sigMsg)
 	seen    []sigMsg
+
+	// writeMu serializes websocket writes. The ICE gatherer delivers candidates
+	// on its own goroutines, and newPair sends one sealed frame from each while
+	// the main flow sends too; gorilla/websocket allows only one writer, so a
+	// send from a candidate goroutine that met a send from the main flow was a
+	// concurrent write and crashed the process.
+	writeMu sync.Mutex
 }
 
 func wsEndpoint() (string, error) {
@@ -171,6 +178,8 @@ func (c *sigClient) send(v any) error {
 	if err != nil {
 		return err
 	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	return c.conn.WriteMessage(websocket.TextMessage, b)
 }
 
@@ -181,7 +190,9 @@ func (c *sigClient) setHandler(h func(sigMsg)) {
 }
 
 func (c *sigClient) close() {
+	c.writeMu.Lock()
 	c.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, ""))
+	c.writeMu.Unlock()
 	c.conn.Close()
 }
 
