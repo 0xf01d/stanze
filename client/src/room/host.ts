@@ -47,18 +47,27 @@ export function hostMenu(host) {
 
 // wireDots opens the small menu of one member: every guest gets it, an admin
 // also gets the host entries. The tile and the row both carry the peer id.
+//
+// The menus that were already open are closed from `openMenus` and not from a
+// document-wide selector: the page holds every menu it opened, so a press on
+// the dots costs a walk of that list and not a search of the document. A menu
+// that is closed is taken out of the list here. A menu the list does not hold is
+// left alone: every menu on this page is made by `hostMenu` and opened here, so
+// the list is the whole of them.
 export function wireDots(host) {
   const dots = host.querySelector('.dots');
   const menu = hostMenu(host);
   if (!dots || !menu) return;
   dots.addEventListener('click', (event) => {
     event.stopPropagation();
-    const open = document.querySelectorAll('.menu:not([hidden])') as NodeListOf<HTMLElement>;
-    for (const other of open) {
-      if (other !== menu) other.hidden = true;
+    for (const other of openMenus) {
+      if (other === menu) continue;
+      other.hidden = true;
+      openMenus.delete(other);
     }
     if (!menu.hidden) {
       menu.hidden = true;
+      openMenus.delete(menu);
       return;
     }
     menu.replaceChildren();
@@ -70,6 +79,7 @@ export function wireDots(host) {
       b.textContent = label;
       b.addEventListener('click', () => {
         menu.hidden = true;
+        openMenus.delete(menu);
         run();
       });
       menu.appendChild(b);
@@ -146,6 +156,7 @@ export function wireDots(host) {
       menu.style.top = Math.round(top) + 'px';
     }
     menu.hidden = false;
+    openMenus.add(menu);
   });
 }
 
@@ -238,11 +249,22 @@ export function admitPeer(id) {
   paintWaiting();
 }
 
+// openMenus is every menu this file opened and has not closed since. A press of
+// Escape, and a press on another guest's dots, walk this list and never the
+// document: the menus are the ones `hostMenu` hands out and `wireDots` opens, so
+// a document-wide selector run on every keystroke (the walk keys repeat while
+// held) and on every open is a search for nodes this page already holds. Every
+// close removes its entry, so the list holds the open menus and nothing that has
+// been closed. A popup an older build left in the DOM is not on the list; the
+// page that made it closed it, and this build never adopts it.
+const openMenus = new Set<HTMLElement>();
+
 // closeMenus hides every open host menu. One listener on the page calls it.
 export function closeMenus() {
-  for (const menu of document.querySelectorAll('.menu:not([hidden])')) {
-    (menu as HTMLElement).hidden = true;
+  for (const menu of openMenus) {
+    menu.hidden = true;
   }
+  openMenus.clear();
 }
 
 // repaintFloor derives the queue from the hand bits the page already holds and

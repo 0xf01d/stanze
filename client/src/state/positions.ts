@@ -420,9 +420,14 @@ export function shouldSend(now: number, lastAt: number, moving: boolean, edge: b
 // floors for forty sixteen-byte frames; `sealBatch` hands the module the whole
 // burst and takes back one blob per pair. What is built per pair here is only
 // what genuinely differs: its counter, its key and the last number of its AAD.
+//
+// posUtf8 is the one encoder of this file. It holds no state between calls — it
+// turns a string into bytes and forgets it — so the page allocates it once and
+// not once per burst: a walking guest used to make a fresh one thirty times a
+// second.
+const posUtf8 = new TextEncoder();
 export function posSend(peerList: Iterable<any>, frame: PosFrame) {
   if (!state.self || state.leaving) return;
-  const encoder = new TextEncoder();
   const batch: { peer: any; n: number; key: string; aad: Uint8Array; pt: Uint8Array }[] = [];
   for (const peer of peerList) {
     if (!reachable(peer)) continue;
@@ -441,7 +446,7 @@ export function posSend(peerList: Iterable<any>, frame: PosFrame) {
       n,
       key,
       aad: aadOf(fileHead(peer, state.self, POS_XFER), n),
-      pt: encoder.encode(plain),
+      pt: posUtf8.encode(plain),
     });
   }
   if (!batch.length) return;

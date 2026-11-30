@@ -152,11 +152,10 @@ let lastPosMoving = false;
 // lastPosFlags is the availability byte as the last frame carried it, so a
 // change of the guest's own status is an edge the idle clock cannot hold back.
 let lastPosFlags = 0;
-// lastOwnX and lastOwnY are the walker as the last tick saw it. They are the
-// tick's own memory and not `lastPosX/Y`, which are the position frame's: a
-// still guest sends once a second, so a tick that read the send's copy would
-// only notice a step in the second it was sent. A step is what resets the idle
-// clock, so it has to be seen on the tick it happens.
+// lastOwnX and lastOwnY are the walker as the last tick saw it: the tick's own
+// memory and not `lastPosX/Y`, the position frame's, because a still guest sends
+// once a second and a tick reading the send's copy would miss a step. A step
+// resets the idle clock, so it has to be seen on the tick it happens.
 let lastOwnX = Number.NaN;
 let lastOwnY = Number.NaN;
 // placeOf is this page's writer of the stored place (#254): the room, map and cell
@@ -164,9 +163,9 @@ let lastOwnY = Number.NaN;
 // Every landing seeds it, which is also how a leave forgets what it held.
 const placeOf = placeKeeper();
 let generation = 0;
-// The conversation set as the last tick judged it, for the test hook and for
-// the change detection that keeps a still room from repainting.
+// The conversation set of the last tick: the list and its ids as a Set.
 let near: string[] = [];
+let nearSet: ReadonlySet<string> = new Set();
 // worldStats counts the maps that loaded and the frames that went and came, so
 // a browser test can prove the world drew before it walks.
 const worldStats = {
@@ -225,8 +224,8 @@ function paintNav(link: { url: string; host: string } | null) {
   if (!navWired) {
     navWired = true;
     button.addEventListener('click', () => {
-      // The one click handler of the one link this page can open. `openArmed`
-      // takes no url, so the button can not be made to point anywhere but where
+      // The one handler of the one link this page can open: `openArmed` takes
+      // no url, so the button can not be made to point anywhere but where
       // `armTab` armed it.
       openArmed();
       button.hidden = true;
@@ -405,9 +404,8 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // The map that landed is the part this page stands on, by the name its file
     // answers to. It is read off the world and not off the door, so a room whose
     // own map is `office.tmj` and a door that named `part:office` are one place,
-    // and a page that landed on a fallback map knows which one it is standing on.
-    // Written only here, after every wait that can decide the load is stale, so a
-    // map that never lands never moves the guest's part either.
+    // and a page on a fallback map knows which one it stands on. Written only
+    // here, after every wait that can decide the load is stale.
     partOn = mapStem(world.map);
     // The join is the map everything else is measured against: the room's own map,
     // which every guest of this call arrived on and the one a frame with no part
@@ -660,6 +658,7 @@ export function worldLeave(keep = false) {
   zones = null;
   watch = null;
   near = [];
+  nearSet = new Set();
   // The script of the old room goes with the map: a second room's script is a
   // different file and must not inherit the first one's frame. The event
   // binding and the chat feed go with it, so an event or a line that arrives
@@ -758,7 +757,6 @@ export function worldSet(on: boolean) {
 // of a world and the grid of a call are the room's, not a preference of the
 // visitor. boot.ts paints the switch disabled, with the room's kind on it.
 
-// ---------------------------------------------------------------- the loop
 // JUDGE_DELAY is the world tick: five a second, the rate the zone test, the
 // conversation judgement and the drawing of remotes run at. The position send
 // is gated separately, at the walker's own cadence, so a still room still
@@ -832,8 +830,8 @@ function sendPos(now: number) {
 
 // sendPart is the part field of this page's frames: the map it stands on, named
 // only when that is not the map the room is named after. A room whose map is its
-// own sends no field at all, so its frames are the frames they were and a receiver
-// that knows nothing of parts reads them as it always did.
+// own sends no field at all, so a receiver that knows nothing of parts reads the
+// frames it always did.
 function sendPart(): string {
   if (!view || !partOn || partOn === baseOn) return '';
   return partOn;
@@ -989,8 +987,7 @@ function partHere(): string {
 // to ask for a file outside `/world/maps/`; a transport that fails answers false,
 // which leaves the guest standing rather than dropping it on a map that never
 // lands. The real load that follows finds the file in the browser's cache and
-// revalidates it to a 304 (`Cache-Control: no-cache` and an ETag on every asset),
-// so the probe costs no second download.
+// revalidates it to a 304, so the probe costs no second download.
 async function partExists(part: string): Promise<boolean> {
   const at = partMapPath(part);
   if (!at) return false;
@@ -1009,10 +1006,8 @@ async function partExists(part: string): Promise<boolean> {
 //
 // `posReset` has just forgotten every remote place, and `posSend` is what fills
 // them again. The move asks for that frame at once instead of waiting for the next
-// animation frame's cadence, because a guest standing still sends once a second
-// (IDLE_DELAY) and a second of an empty map is a second of the room looking empty.
-// The frame that goes out is the frame the tick would have sent; the move only
-// changes when.
+// frame's cadence, because a still guest sends once a second (IDLE_DELAY) and a
+// second of an empty map is a second of the room looking empty.
 async function movePart(doorId: string, to: string, start: string) {
   if (!(await partExists(to))) {
     proxNote('door ' + doorId + ' names a part this tree does not serve: ' + to);
@@ -1077,9 +1072,9 @@ function zonesToScript(enter: Zone[], leave: Zone[]) {
 }
 
 // playerToScript is the one line the script of the map hears about this guest:
-// where it stands and what it is. It is called from the animation frame the
-// walker steps on, so a script that follows its guest sees the walk at the rate
-// the walk happens and not at the world tick's fifth of a second; it reads
+// where it stands and what it is. It is called from the frame the walker steps
+// on, so a script that follows its guest sees the walk at its own rate and not at
+// the world tick's fifth of a second; it reads
 // `host` at the moment of the call, so a room that has moved on feeds the script
 // of the room it is in. A map with no script has an inert host, whose `pos` and
 // `tags` answer false and cost one call each.
@@ -1103,11 +1098,10 @@ function playerToScript() {
 // what keeps this tick from asking for a frame every fifth of a second on a guest
 // that stands still.
 //
-// The idle comparison is against this tick's own memory and not against the avatar
-// the view already copied, because the copy runs on every animation frame and
-// would have hidden the step from a tick that runs five times a second: the guest
-// that walked back to the keyboard reads online again on this tick, and the peers
-// are told on the same one.
+// The idle comparison is against this tick's own memory and not the avatar the
+// view copied, because that copy runs on every frame and would hide the step from
+// a tick that runs five times a second: a guest back at the keyboard reads
+// online on this tick, and the peers are told on the same one.
 function syncOwn(v: WorldView, w: Walker) {
   const local = v.local as any;
   const { x, y, dir, moving } = w;
@@ -1224,6 +1218,7 @@ function judgePairs(
   const next = prox.build(selfId, guests);
   const changed = next.length !== near.length || next.some((id, i) => id !== near[i]);
   near = next;
+  nearSet = new Set(next);
   worldStats.near = next.length;
   setVoiceReach(prox.voiceIds());
   route(peers, next, (id: string) => prox.reason(id));
@@ -1277,9 +1272,8 @@ function tellTalks(peers: any[], next: string[]) {
 
 // paintTick writes the two per-guest words the map does not carry: the camera
 // mark of each peer and its availability word, both compared per guest so a still
-// room pays one comparison and no repaint. The remotes are already where this
-// tick judged them: syncPeers runs on the animation frame, so the picture and the
-// rule never disagree for longer than one frame.
+// room pays one comparison and no repaint. The remotes are where this tick judged
+// them: syncPeers runs on the frame, so the picture and the rule agree within one.
 function paintTick(v: WorldView, peers: any[]) {
   const cams = new Map<string, boolean>();
   const words = new Map<string, string>();
@@ -1299,7 +1293,7 @@ function paintTick(v: WorldView, peers: any[]) {
 // hold, the follow, the zones, the judgement, the stage, the log line, the sealed
 // word per pair, the figures, and the two marks. Each step is one named function
 // and nothing below writes a field an earlier step owns.
-function step() {
+export function step() {
   if (!view || !walker || !proximity) return;
   const v = view;
   const w = walker;
@@ -1309,12 +1303,15 @@ function step() {
   tickFollow(v, w);
   tickZones(v, w);
   const peers = [...state.peers.values()];
-  const points = herePoints();
+  // The tick runs on the frame that just built `hereView`, so its own copy of the
+  // places is a slice of it and the remotes are not walked a second time. The
+  // slice is new because the tick hands it on across its awaits.
+  const points = new Map(hereView);
   const { next, changed, guests } = judgePairs(prox, w, points, peers);
   stageOf(guests);
   proxNote(proxLine(w, peers, points, next));
   tellTalks(peers, next);
-  if (changed) v.paintNear(near);
+  if (changed) v.paintNear(nearSet);
   // The figures the map's script asked for are placed on the same tick and
   // against the same exact guest places the pair rule just judged, so a figure
   // can never appear on a square somebody is standing on. A figure that was
@@ -1339,9 +1336,6 @@ function paintStatusMarks(peers: any[]) {
   for (const peer of peers) {
     if (!peer.tile) continue;
     paintStatusFor(peer.tile, peer.id);
-    // The part a guest stands on rides the same tick and the same change test as
-    // the two marks: the word is a word and not a pixel of the map, so a guest
-    // that walked through a door costs this page one comparison and no repaint.
     paintRowPart(rowOf.get(peer.tile), acrossWord(partOn, remotePart(peer.id), baseOn));
   }
 }
@@ -1362,8 +1356,7 @@ function paintStatusMarks(peers: any[]) {
 // hundred-odd DOM writes, every one of them the value that was already there —
 // on every tick of a still picture. The presence line is still painted every
 // tick, because it carries the idle word this page measures on its own clock and
-// nothing else would notice a guest going quiet; `paintPresence` compares each
-// write, so a line whose words did not change costs no DOM either.
+// nothing else would notice a guest going quiet.
 export function route(
   peers: any[],
   nearIds: string[] = peers.map((one) => one.id),
@@ -1387,10 +1380,9 @@ export function route(
 }
 
 // worldOnPos is the one entry the files channel calls for a position frame. The
-// avatar list is kept in step by `syncPeers` on the animation frame, which
-// compares before it marks; all this adds is the availability word, which is a
-// tile and a row and not a pixel of the map. A still guest's once-a-second
-// heartbeat therefore paints no map at all.
+// avatar list is kept in step by `syncPeers` on the frame, which compares before
+// it marks; all this adds is the availability word, a tile and a row and not a
+// pixel of the map, so a still guest's heartbeat paints no map at all.
 export function worldOnPos(peer: any) {
   // The availability a guest declared travels in this frame, so this is where it
   // is painted — before the view is checked, because a room with no map still
@@ -1410,39 +1402,37 @@ function awayPart(id: string): string {
   return theirs || baseOn;
 }
 
+// hereView is the frame's copy of the remote places: `syncPeers` draws its
+// avatars from it and the world tick slices it later in the same frame.
+const hereView = new Map<string, Point>();
+
 // herePoints is `remotePoints` with the guests of another part taken out: the
-// places the pair rule is judged on and the ones the avatars are drawn from, so
-// the two can never disagree about who is on this map.
-const hereOut = new Map<string, Point>();
+// places the pair rule is judged on and the avatars are drawn from, so the two
+// can never disagree about who is on this map. It refills `hereView`.
 function herePoints(): ReadonlyMap<string, Point> {
   const all = remotePoints();
-  for (const id of hereOut.keys()) if (!all.has(id)) hereOut.delete(id);
+  for (const id of hereView.keys()) if (!all.has(id)) hereView.delete(id);
   for (const [id, at] of all) {
-    if (awayPart(id)) {
-      hereOut.delete(id);
-      continue;
-    }
-    const one = hereOut.get(id);
-    if (!one) hereOut.set(id, { x: at.x, y: at.y });
+    const away = awayPart(id);
+    const one = away ? null : hereView.get(id);
+    if (away) hereView.delete(id);
+    else if (!one) hereView.set(id, { x: at.x, y: at.y });
     else if (one.x !== at.x || one.y !== at.y) {
       one.x = at.x;
       one.y = at.y;
     }
   }
-  return hereOut;
+  return hereView;
 }
 
-// syncPeers adds, moves and removes the remote avatars from the peer map and
-// the frames that arrived. It runs on every animation frame — a slide is
-// measured in frames, so a 5 Hz move would read as a hop — and it asks for a
-// frame only when something it draws actually changed: half a second of two
-// guests standing still used to be thirty repaints of the whole map.
-function syncPeers() {
+// syncPeers adds, moves and removes the remote avatars from the peer map and the
+// frames that arrived. It runs on every frame, because a slide is measured in
+// frames, and repaints only when something it draws changed.
+export function syncPeers() {
   if (!view) return;
   const points = herePoints();
-  if (syncAvatars(view.avatars, state.peers, near, sheets, performance.now(), points, awayPart)) {
+  if (syncAvatars(view.avatars, state.peers, nearSet, sheets, performance.now(), points, awayPart))
     view.mark();
-  }
 }
 
 // syncAvatars is the bookkeeping of one peer frame: it adds, moves, renames and
@@ -1469,7 +1459,11 @@ function syncPeers() {
 export function syncAvatars(
   avatars: Map<string, Avatar>,
   peers: Map<string, any>,
-  nearIds: string[],
+  // nearIds is the conversation set: the ids `posAt` may draw mid step. It is a
+  // Set on the page, because a membership test made once per peer per frame is
+  // what a growing room pays for, and a list is still accepted so a caller with
+  // a list of its own needs no copy.
+  nearIds: ReadonlySet<string> | readonly string[],
   sheetList: CharSheet[],
   now: number,
   points: ReadonlyMap<string, Point>,
@@ -1483,6 +1477,10 @@ export function syncAvatars(
   place: (id: string) => string = () => '',
 ): boolean {
   let dirty = false;
+  // One shape for the membership test, outside the loop: `Array.includes` over a
+  // forty-peer room is a scan per peer per frame, and a Set holds forty ids for
+  // a few hundred bytes.
+  const near = Array.isArray(nearIds) ? new Set(nearIds) : (nearIds as ReadonlySet<string>);
   for (const [id, peer] of peers) {
     const at = points.get(id);
     const one = avatars.get(id);
@@ -1505,7 +1503,7 @@ export function syncAvatars(
     }
     // A guest in the conversation is drawn mid step; one that is not is drawn
     // where its last frame put it, so a grey avatar never slides.
-    const draw = posAt(id, now, nearIds.includes(id));
+    const draw = posAt(id, now, near.has(id));
     // The sender's character; the id hash is the pre-frame fallback.
     const sheet = sheetFor(id, sheetList, false, remoteSheet(id));
     const dir = remoteDir(id);

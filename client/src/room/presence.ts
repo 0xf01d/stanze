@@ -491,16 +491,40 @@ export function statusLine(peerId: string, now: number): string {
 // any of them. What this does NOT skip is the walk: `statusLine` is asked on
 // every call, so a guest going idle on this page's own clock still turns up in
 // the line on the tick it happened.
+//
+// A signature cache was tried here (fold the inputs, skip the walk when the fold
+// has not moved) and measured against this function at 8, 40, 120 and 300 routed
+// guests. The fold runs the same walk it would skip, so at steady state it saved
+// between nothing and one part in seven, and on the tick a guest was renamed it
+// paid the fold and the walk: twice the cost at forty guests and more above. It
+// is out; `client/tools/tick-tail-test.mjs` now counts the reads a still tick
+// makes so a cache can only come back with a number behind it.
 function putText(node: HTMLElement, text: string) {
   if (node.textContent !== text) node.textContent = text;
   if (node.title !== text) node.title = text;
 }
 
-export function paintPresence() {
+// lineReads counts the guests the line walked: one per routed guest whose name,
+// channel word and status word the tick asked for. It stays zero in a page that
+// does not ask for it, and the tick-tail test asks by setting
+// `window.e2eLineReads`: how much of the line a still tick rebuilt is a thing to
+// count and not a thing to guess.
+let lineWalked = 0;
+function countedLine(): boolean {
+  const w = window as any;
+  return !!(w && w.e2eLineReads);
+}
+
+export function lineReads(): number {
+  return lineWalked;
+}
+
+export function paintPresence(now: number = performance.now()) {
   const room = $('presence-room') as HTMLElement | null;
   const near = $('presence-near') as HTMLElement | null;
   const via = $('presence-via') as HTMLElement | null;
   if (!room || !near) return;
+  const count = countedLine();
   const total = state.peers.size;
   putText(room, total ? 'room: ' + total + ' other' + (total === 1 ? '' : 's') : 'room: you alone');
   const mine: string[] = [];
@@ -509,24 +533,19 @@ export function paintPresence() {
     if (!isRouted(id)) continue;
     const peer = state.peers.get(id);
     if (!peer) continue;
-    const name = peerName(peer);
+    if (count) lineWalked++;
     // The availability word rides the media word of the same guest, so the line
     // that already says whether a guest can be heard also says whether it asked
     // to be left alone or has stood still.
-    const mark = statusLine(id, performance.now());
+    const mark = statusLine(id, now);
     // The podium rides the same word. A pair this page only listens to is marked
     // as such, because a name in the line and a pair this page offers nothing
     // back on are two different things and the line is where a guest reads which
     // one it is.
     const course = hearsOnly(id) ? ', podium' : '';
-    mine.push(name + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + course + ']');
-    const list: string[] = [];
-    for (const other of talks.get(id) || []) {
-      if (other === state.self) continue;
-      const one = state.peers.get(other);
-      if (one) list.push(peerName(one));
-    }
-    if (list.length) theirs.push(name + ' with ' + list.join(', '));
+    mine.push(peerName(peer) + ' [' + channelOf(id) + (mark ? ', ' + mark : '') + course + ']');
+    const list = talkNames(id);
+    if (list.length) theirs.push(peerName(peer) + ' with ' + list.join(', '));
   }
   // The line is cut with an ellipsis rather than wrapped, so the box never grows
   // and the column below it never moves. The whole sentence stays on the title.
@@ -539,4 +558,16 @@ export function paintPresence() {
     const hidden = !theirs.length;
     if (via.hidden !== hidden) via.hidden = hidden;
   }
+}
+
+// talkNames is the names of the guests one peer says it talks to, as the line
+// prints them: the guests of this room, never this page itself.
+function talkNames(id: string): string[] {
+  const list: string[] = [];
+  for (const other of talks.get(id) || []) {
+    if (other === state.self) continue;
+    const one = state.peers.get(other);
+    if (one) list.push(peerName(one));
+  }
+  return list;
 }

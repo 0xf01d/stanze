@@ -26,7 +26,16 @@
  */
 'use strict';
 
-import { answerWith, check, client, pair, report, state, useState } from './pair-harness.mjs';
+import {
+  answerWith,
+  check,
+  client,
+  element,
+  pair,
+  report,
+  state,
+  useState,
+} from './pair-harness.mjs';
 
 const { positions, presence, tiles } = client;
 
@@ -196,6 +205,150 @@ function frame(over) {
     presence.statusLine(peer.id, performance.now()) === '',
   );
   positions.posForget(peer.id);
+}
+
+// ---- the host menu: closing walks the list this page opened, never the document
+//
+// `closeMenus` walks the menus this page opened. It used to run a document-wide
+// selector on every press, and a held walk key repeats until it is let go, so the
+// search ran at the key-repeat rate; a press on another guest's dots ran the same
+// selector on every open. A fake document counts the searches, so returning to
+// one is a failed check and not a slow page.
+{
+  const { host } = client;
+  const searches = { n: 0 };
+  const realAll = globalThis.document.querySelectorAll;
+  globalThis.document.querySelectorAll = (...args) => {
+    searches.n++;
+    return realAll(...args);
+  };
+  // oneTile wires one member's dots and answers the click handler and its menu.
+  const oneTile = (id) => {
+    const tile = element('host-tile-' + id);
+    tile.className = 'tile';
+    tile.setAttribute('data-peer', id);
+    const menu = element('host-menu-' + id);
+    menu.className = 'menu';
+    menu.hidden = true;
+    tile.querySelector = (selector) => {
+      if (selector === '.dots') {
+        const dots = element('host-dots-' + id);
+        dots.addEventListener = (type, fn) => {
+          if (type === 'click') dots.click = fn;
+        };
+        dots.getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 0, width: 0 });
+        return dots;
+      }
+      return selector === '.menu' ? menu : null;
+    };
+    host.wireDots(tile);
+    return { dots: element('host-dots-' + id), menu };
+  };
+  const press = (dots) => dots.click({ stopPropagation: () => {} });
+  const count = () => searches.n;
+  try {
+    host.closeMenus();
+    check('a page with no menu open searches nothing', count() === 0, count());
+    const a = oneTile(OTHER);
+    const b = oneTile('444444444444');
+    press(a.dots);
+    check('a press on the dots opens the menu', a.menu.hidden === false);
+    let before = count();
+    host.closeMenus();
+    check('Escape closes the menu that was opened', a.menu.hidden === true);
+    check('and closes it without searching the document', count() === before, count() - before);
+    host.closeMenus();
+    check('a second Escape has nothing to close and searches nothing', count() === before);
+
+    // The open: a second guest's dots closes the first menu from the list, and
+    // the document is not searched for it either.
+    press(a.dots);
+    before = count();
+    press(b.dots);
+    check('a press on another guest\u2019s dots searches no document', count() === before, {
+      searches: count() - before,
+    });
+    check('and closes the menu that was open', a.menu.hidden === true);
+    check('while the pressed one opens', b.menu.hidden === false);
+    // A pressed menu that is already open is closed by the same press, and it
+    // leaves the list: the next Escape has nothing of it left to walk.
+    before = count();
+    press(b.dots);
+    check(
+      'a second press on the same dots closes it without a search',
+      count() === before && b.menu.hidden,
+      {
+        searches: count() - before,
+      },
+    );
+    check(
+      'and both menus were closed by those presses, with no Escape needed',
+      a.menu.hidden === true && b.menu.hidden === true,
+    );
+    // The menu opens again and closes again: a list kept across presses still
+    // holds it once and closes it once.
+    press(a.dots);
+    check('the menu opens again', a.menu.hidden === false);
+    host.closeMenus();
+    check('and closes again', a.menu.hidden === true);
+  } finally {
+    globalThis.document.querySelectorAll = realAll;
+  }
+}
+
+// ---- the empty stage: the one face `setPodium` has, pinned
+//
+// `setPodium` is called on every world tick with the guests the judge found on
+// the speaker zone. The empty stage is the ordinary state of every room, and the
+// early answer is already there: an empty list that follows an empty list
+// changes nothing, paints nothing and never shows the raised-hands panel. That
+// is what makes "early-return in `setPodium` for the empty case" already
+// satisfied, and this is the assertion behind the claim.
+{
+  const { presence: line } = client;
+  // Without its list the panel has no line to write, so the one node the stage
+  // keeps is the row list `podiumLineEl` inserts into: a recorder, so the writes
+  // are the module's and not the fake DOM's.
+  const writes = { n: 0 };
+  const list = {
+    children: [],
+    insertBefore(child) {
+      this.children.unshift(child);
+      return child;
+    },
+    querySelector: () => null,
+  };
+  element('hand-queue-list').children = [list];
+  element('hand-queue-list').insertBefore = () => null;
+  const panel = element('hand-queue');
+  panel.hidden = true;
+  let hidden = panel.hidden;
+  Object.defineProperty(panel, 'hidden', {
+    get: () => hidden,
+    set: (next) => {
+      writes.n++;
+      hidden = !!next;
+    },
+    configurable: true,
+  });
+  writes.n = 0;
+  line.setPodium([]);
+  check('an empty stage leaves the panel hidden', hidden === true);
+  check('and writes nothing at all', writes.n === 0, writes.n);
+  writes.n = 0;
+  line.setPodium([]);
+  line.setPodium([]);
+  check('and an empty stage after an empty stage changes nothing', line.podiumIds().length === 0);
+  check('and writes nothing at all on either tick', writes.n === 0, writes.n);
+  line.setPodium([OTHER]);
+  check('a guest on the stage shows the panel', panel.hidden === false);
+  check(
+    'and is the one id the stage holds',
+    JSON.stringify(line.podiumIds()) === JSON.stringify([OTHER]),
+  );
+  line.setPodium([]);
+  check('the stage emptied hides the mark', line.isPodium(OTHER) === false);
+  line.setPodium([]);
 }
 
 check('the page this test runs as is the one the harness made', state.self === MINE);

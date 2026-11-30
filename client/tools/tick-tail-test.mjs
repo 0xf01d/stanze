@@ -376,10 +376,10 @@ fs.writeFileSync(
   entry,
   [
     `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
-    `export * as presence from ${JSON.stringify(src('room/presence.ts'))};`,
     `export * as tiles from ${JSON.stringify(src('video/tiles.ts'))};`,
     `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
     `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as presence2 from ${JSON.stringify(src('room/presence.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -618,6 +618,60 @@ const ALL = PEERS.slice();
     before: quiet.frames,
     after: again.frames,
   });
+}
+
+// ---- (i) a still tick walks the line again, and writes nothing
+//
+// `route` paints the line on every tick, five times a second, and the line is
+// built from scratch every time: it is what makes a guest going idle on this
+// page's own clock turn up on the tick it happened, with no event to tell the
+// page about it. What the tick does not do is write: the sentences it builds
+// are the ones the nodes hold, so a still tick is a walk and no DOM.
+//
+// This block pins that shape, and it is what a "skip the build when nothing
+// changed" cache has to beat: it counts the guests the line walked per tick
+// (`presence.lineReads`, switched on below) and says it is the whole conversation
+// on a tick that changed nothing. A cache that walks instead of building the
+// line would fail here, and one that skipped a real change would fail (c).
+{
+  globalThis.e2eLineReads = true;
+  const nearNode = element('presence-near');
+  oneTick(ALL);
+  const line = nearNode.textContent;
+  check('the line names the conversation', line.startsWith('hearing:'), line.slice(0, 60));
+  const before = client.presence2.lineReads();
+  const still = oneTick(ALL);
+  const walked = client.presence2.lineReads() - before;
+  check('a still tick writes nothing at all', still.writes === 0, still);
+  check('and the line is the one it was', nearNode.textContent === line);
+  check(
+    'and it walked the whole conversation to know that',
+    walked === ALL.length,
+    { walked, guests: ALL.length },
+  );
+  const renamed = state.peers.get(PEERS[0]);
+  const name = renamed.name;
+  renamed.name = 'patched name';
+  const rebuilt = oneTick(ALL);
+  renamed.name = name;
+  check('a tick whose line changed writes it again', rebuilt.writes > 0, [rebuilt.writes, line]);
+  oneTick(ALL);
+  check('and the name put back is the old line again', nearNode.textContent === line);
+  const moved = ALL.filter((id) => id !== PEERS[7]);
+  const tick = oneTick(moved);
+  check('a tick that drops a guest repaints', tick.writes > 0, tick);
+  check(
+    'and the line says the guest is no longer heard',
+    !nearNode.textContent.includes('guest ' + PEERS[7].slice(-2)),
+    nearNode.textContent.slice(0, 80),
+  );
+  oneTick(ALL);
+  check(
+    'the line is back to the whole room',
+    nearNode.textContent.includes('guest ' + PEERS[7].slice(-2)),
+    nearNode.textContent.slice(0, 80),
+  );
+  globalThis.e2eLineReads = false;
 }
 
 // The measured still tick, for the record.

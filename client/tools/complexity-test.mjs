@@ -75,7 +75,7 @@ const PINS = {
   },
   'src/room/roomworld.ts': {
     step: { complexity: 6, lines: 19 },
-    judgePairs: { complexity: 4, lines: 19 },
+    judgePairs: { complexity: 4, lines: 20 },
     paintTick: { complexity: 2, lines: 11 },
     syncOwn: { complexity: 8, lines: 12 },
     tickZones: { complexity: 5, lines: 9 },

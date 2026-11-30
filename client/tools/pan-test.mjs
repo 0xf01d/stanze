@@ -249,6 +249,19 @@ function openNav(widthPx, heightPx) {
   return nav;
 }
 
+// world2 is the same map with nothing on it, for a view built apart from build().
+function world2() {
+  return {
+    widthPx: MAP_W,
+    heightPx: MAP_H,
+    tiles: [],
+    above: null,
+    anim: null,
+    collision: () => false,
+    nav: openNav(MAP_W, MAP_H),
+  };
+}
+
 function build() {
   const world = {
     widthPx: MAP_W,
@@ -397,7 +410,40 @@ function dragIgnoresOtherPointer(canvas, view) {
   check('a map smaller than the window does not pan', wide.x === 0 && wide.y === 0);
 }
 
-// ---- (d) a press on the pad, or on a control, is not a pan
+// ---- (d) the frame loop is one callback, and the own avatar is found once
+//
+// Every frame used to ask for the next one with a new arrow function and look for
+// the own avatar by walking the whole avatar list, on the inner loop of the whole
+// page. The callback is bound once now, and the avatar the view built is the one
+// it remembers; the getter is what a view the page built directly goes through.
+{
+  const { view } = build();
+  const first = queued[0];
+  clock += 16;
+  frame(view, clock);
+  check('a frame asks for the next frame', queued.length === 1, queued.length);
+  check('and asks with the same callback it was started with', queued[0] === first);
+  clock += 16;
+  frame(view, clock);
+  check('and the frame after it too', queued[0] === first);
+  const bare = new WorldView(fakeCanvas(), world2());
+  check('a view with no own avatar has none', bare.local === undefined);
+  check('and keeps looking until it has one', bare.local === undefined);
+  bare.avatars.set('self', {
+    id: 'self',
+    name: 'you',
+    x: 1,
+    y: 1,
+    dir: 0,
+    moving: false,
+    sheet,
+    local: true,
+  });
+  check('and finds it once it is added, once', bare.local && bare.local.id === 'self');
+  check('and keeps the same answer', bare.local === bare.local);
+}
+
+// ---- (e) a press on the pad, or on a control, is not a pan
 {
   const { view, canvas } = build();
   const padKey = {

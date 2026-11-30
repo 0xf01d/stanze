@@ -1,0 +1,571 @@
+/* One animation frame of a page with a map, driven for real.
+ *
+ * `roomworld.ts` runs its whole per frame path in `startLoop`: `syncPeers()`
+ * builds the remote places once and draws the avatars from them, and five
+ * times a second `step()` slices the same map for the pair rule, the stage, the
+ * talks word, the figures and the two marks. That path has no name of its own,
+ * so a unit test can not call it: `dirty-test.mjs` called `syncAvatars` by hand
+ * and a tick that called `remotePoints()` for itself, which pinned the
+ * function and not the page.
+ *
+ * This file drives the page instead. `worldEnter` is the real join on a map
+ * served here, `requestAnimationFrame` is a queue the frame helper runs, and
+ * the remote table the module asks for is counted at the module's own door by a
+ * build plugin, so the count is the shipped code's and not a stub's. A frame
+ * in the loop is therefore the page's frame, in the page's order.
+ *
+ *   still        a still frame asks the module for the remote table once, and
+ *                a still frame under the judge's own period asks once more and
+ *                no DOM is written;
+ *   tick         the world tick after a frame asks nothing: it slices the map
+ *                the frame just built. The base walked the remotes again, so
+ *                the same frame cost it one ask for the frame and one for the
+ *                tick;
+ *   walking      a guest that walks changes nothing about either number;
+ *   line         the tick sees the guest the frame carried and names it on the
+ *                presence line, so the map the tick reads is the drawn one.
+ *
+ * The map is a four by four grid of empty cells, so every pair judged is on
+ * open ground, and the guest stands beside the own guest's spawn: the pair rule
+ * has one conversation to find and the talk path is not skipped.
+ *
+ *   node client/tools/room-frame-test.mjs
+ *   ROOM_SRC=/path/to/an/older/src node client/tools/room-frame-test.mjs
+ */
+'use strict';
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const clientDir = path.resolve(here, '..');
+// ROOM_SRC points the bundle at another copy of the sources, which is how this
+// file is run against the code before a change and shown to fail on it.
+const srcDir = process.env.ROOM_SRC
+  ? path.resolve(process.env.ROOM_SRC)
+  : path.join(clientDir, 'src');
+const src = (name) => path.join(srcDir, name);
+
+let fails = 0;
+function check(name, ok, detail) {
+  const extra = detail === undefined ? '' : '  [' + JSON.stringify(detail) + ']';
+  if (!ok) fails++;
+  console.log((ok ? 'PASS ' : 'FAIL ') + name + extra);
+}
+
+// ---------------------------------------------------------------- the DOM
+//
+// What `worldEnter`, `startLoop` and `syncPeers` touch on a page: a document
+// that answers by id and by the class and tag selectors the painting code asks
+// for, a canvas that draws nothing, and a clock the test moves.
+const noop = () => {};
+function fakeNode(tag = 'div') {
+  const children = [];
+  const node = {
+    tagName: String(tag).toUpperCase(),
+    className: '',
+    dataset: {},
+    children,
+    hidden: false,
+    value: '',
+    width: 0,
+    height: 0,
+    style: { setProperty: noop, removeProperty: noop, width: '', height: '', transform: '' },
+    classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
+    isConnected: true,
+    textContent: '',
+    setAttribute(name, value) {
+      if (name === 'class') node.className = String(value);
+      else if (name === 'id') node.id = String(value);
+      else node.dataset[name] = String(value);
+    },
+    getAttribute(name) {
+      if (name === 'class') return node.className;
+      if (name === 'id') return node.id || null;
+      return node.dataset[name] === undefined ? null : node.dataset[name];
+    },
+    removeAttribute: noop,
+    appendChild(child) {
+      children.push(child);
+      return child;
+    },
+    append(...next) {
+      children.push(...next);
+    },
+    prepend(...next) {
+      children.unshift(...next);
+    },
+    removeChild(child) {
+      const at = children.indexOf(child);
+      if (at >= 0) children.splice(at, 1);
+    },
+    replaceChildren(...next) {
+      children.length = 0;
+      children.push(...next);
+    },
+    remove: noop,
+    addEventListener: noop,
+    removeEventListener: noop,
+    dispatchEvent: () => true,
+    querySelector: (selector) => findIn(node, selector),
+    querySelectorAll: (selector) => collectIn(node, selector),
+    closest: () => null,
+    focus: noop,
+    play: () => Promise.resolve(),
+    pause: noop,
+    canPlayType: () => '',
+    getContext: () => ({
+      canvas: node,
+      imageSmoothingEnabled: false,
+      drawImage: noop,
+      fillRect: noop,
+      clearRect: noop,
+      save: noop,
+      restore: noop,
+      translate: noop,
+      scale: noop,
+      setTransform: noop,
+      getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+      putImageData: noop,
+      measureText: () => ({ width: 0 }),
+      fillText: noop,
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+    }),
+    getBoundingClientRect: () => ({
+      width: 640,
+      height: 480,
+      top: 0,
+      left: 0,
+      right: 640,
+      bottom: 480,
+    }),
+  };
+  return node;
+}
+
+function matches(node, selector) {
+  return String(selector)
+    .split(',')
+    .map((one) => one.trim())
+    .some((part) => {
+      if (!part) return false;
+      if (part.startsWith('.'))
+        return String(node.className || '')
+          .split(/\s+/)
+          .includes(part.slice(1));
+      if (part.startsWith('[')) return false;
+      return node.tagName === part.toUpperCase();
+    });
+}
+
+function walkFrom(node, visit) {
+  for (const child of node.children || []) {
+    if (visit(child)) return true;
+    if (walkFrom(child, visit)) return true;
+  }
+  return false;
+}
+
+function findIn(root, selector) {
+  let found = null;
+  walkFrom(root, (node) => {
+    if (!matches(node, selector)) return false;
+    found = node;
+    return true;
+  });
+  return found;
+}
+
+function collectIn(root, selector) {
+  const out = [];
+  walkFrom(root, (node) => {
+    if (matches(node, selector)) out.push(node);
+    return false;
+  });
+  return out;
+}
+
+const byId = new Map();
+function element(id) {
+  if (!byId.has(id)) byId.set(id, fakeNode('div'));
+  return byId.get(id);
+}
+
+globalThis.window = globalThis;
+globalThis.addEventListener = noop;
+globalThis.removeEventListener = noop;
+globalThis.document = {
+  getElementById: element,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: noop,
+  removeEventListener: noop,
+  createElement: (tag) => fakeNode(tag),
+  createDocumentFragment: () => fakeNode('div'),
+  createTextNode: (text) => ({ textContent: String(text) }),
+  documentElement: fakeNode('html'),
+  body: fakeNode('body'),
+  head: fakeNode('head'),
+  currentScript: { src: 'https://stanze.test/app.js?v=test' },
+  visibilityState: 'visible',
+  readyState: 'complete',
+  dispatchEvent: () => true,
+};
+globalThis.localStorage = {
+  _v: new Map(),
+  getItem(k) {
+    return this._v.has(k) ? this._v.get(k) : null;
+  },
+  setItem(k, v) {
+    this._v.set(k, String(v));
+  },
+  removeItem(k) {
+    this._v.delete(k);
+  },
+  clear() {
+    this._v.clear();
+  },
+  key: () => null,
+  length: 0,
+};
+globalThis.location = {
+  href: 'https://stanze.test/#r=office',
+  origin: 'https://stanze.test',
+  search: '',
+  hash: '#r=office',
+  pathname: '/',
+};
+globalThis.CustomEvent = class CustomEvent {
+  constructor(type) {
+    this.type = type;
+  }
+};
+globalThis.Image = function () {
+  const img = fakeNode('img');
+  img.decode = () => Promise.resolve();
+  let src = '';
+  Object.defineProperty(img, 'src', {
+    get: () => src,
+    set: (next) => {
+      src = String(next);
+      queueMicrotask(() => img.onload && img.onload());
+    },
+  });
+  return img;
+};
+let clock = 1000;
+globalThis.performance = { now: () => clock };
+// The frame queue: `startLoop` asks for the next frame at the end of every
+// one, so a frame helper that runs the queue once runs one frame of the page.
+const frames = [];
+globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+globalThis.cancelAnimationFrame = noop;
+globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, addListener: noop });
+globalThis.fetch = (url) => {
+  const text = String(url);
+  if (text.endsWith('.tmj') || text.includes('.tmj?') || text.includes('/world/maps/')) {
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(MAP),
+      text: () => Promise.resolve(JSON.stringify(MAP)),
+    });
+  }
+  return Promise.reject(new Error('no network in this test: ' + text));
+};
+
+// ---------------------------------------------------------------- the map
+//
+// A four by four map of empty tiles. The walker lands on its spawn, the pair
+// rule reads one guest, and no zone is declared, so nothing but the frame path
+// runs.
+const MAP = {
+  type: 'map',
+  version: '1.10',
+  orientation: 'orthogonal',
+  infinite: false,
+  width: 4,
+  height: 4,
+  tilewidth: 32,
+  tileheight: 32,
+  layers: [
+    {
+      name: 'floor',
+      type: 'tilelayer',
+      width: 4,
+      height: 4,
+      data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+  ],
+  tilesets: [],
+  properties: [],
+  nextlayerid: 2,
+  nextobjectid: 1,
+};
+
+// ---------------------------------------------------------------- the bundle
+//
+// `remotePoints` is counted at the module's own door and `step` at its own first
+// line: the plugins wrap them in a call to a counter, so every ask and every
+// tick the shipped code makes is counted, and the test can tell a tick from a
+// frame. Without the tick count an exported `step()` could walk nothing and the
+// frame's own ask would read as the tick's.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomframe-'));
+const entry = path.join(dir, 'entry.ts');
+const bundle = path.join(dir, 'room.mjs');
+const counters = path.join(dir, 'counters.ts');
+
+fs.writeFileSync(
+  counters,
+  'export const door: { points: number; steps: number } = { points: 0, steps: 0 };\n' +
+    'export function counted<T>(fn: () => T): T {\n  door.points++;\n  return fn();\n}\n' +
+    'export function step(): void {\n  door.steps++;\n}\n',
+  'utf8',
+);
+fs.writeFileSync(
+  entry,
+  [
+    `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
+    `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
+    `export * as counters from ${JSON.stringify(counters)};`,
+    `export * as roommode from ${JSON.stringify(src('room/roommode.ts'))};`,
+  ].join('\n'),
+  'utf8',
+);
+
+// Either spelling of the door: the function a frame walks the table from. A
+// build of the sources before the change spells it the same way, so the plugin
+// only fails when the function is not there at all.
+const HEADS = [
+  'export function remotePoints(): ReadonlyMap<string, Point> {',
+  'export function remotePoints(): Map<string, Point> {',
+];
+// The step counter is the same door for the world tick. `step` is the function
+// whose first line is that `guard` (the view, the walker and the judge are all
+// there), which is true of the base and of this tree alike, so the counter is
+// in the same place on both. The same load exports the frame's two halves, so
+// the two numbers below are one frame's on either tree.
+const STEP_GUARD = 'if (!view || !walker || !proximity) return;';
+const countPoints = {
+  name: 'count-remote-points',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]room[/\\]roomworld\.ts$/ }, (args) => {
+      const text = fs.readFileSync(args.path, 'utf8');
+      if (!text.includes(STEP_GUARD)) return null;
+      return {
+        contents:
+          `import { step as countedStep } from ${JSON.stringify(counters)};\n` +
+          text
+            .replace(STEP_GUARD, 'countedStep();\n  ' + STEP_GUARD)
+            .replace(/^function (syncPeers|step)\(/gm, 'export function $1('),
+        loader: 'ts',
+        resolveDir: path.dirname(args.path),
+      };
+    });
+    build.onLoad({ filter: /[/\\]state[/\\]positions\.ts$/ }, (args) => {
+      let text = fs.readFileSync(args.path, 'utf8');
+      const head = HEADS.find((one) => text.includes(one));
+      if (!head) throw new Error('remotePoints is not where this test counts it');
+      text = text.replace(
+        head,
+        head +
+          '\n  return counted(remotePointsOnce);\n}\nfunction remotePointsOnce(): ReadonlyMap<string, Point> {',
+      );
+      return {
+        contents: `import { counted } from ${JSON.stringify(counters)};\n` + text,
+        loader: 'ts',
+        resolveDir: path.dirname(args.path),
+      };
+    });
+  },
+};
+
+await esbuild.build({
+  entryPoints: [entry],
+  bundle: true,
+  format: 'esm',
+  logLevel: 'error',
+  outfile: bundle,
+  plugins: [countPoints],
+});
+
+const client = await import(bundle);
+const { roomworld, positions } = client;
+const state = client.state.state;
+const asked = () => client.counters.door.points;
+const steps = () => client.counters.door.steps;
+
+process.on('exit', () => {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // A temp dir that will not go is the operating system's problem: the
+    // checks have already run.
+  }
+});
+
+// ---------------------------------------------------------------- the room
+const SELF = '111111111111';
+const PEER = '222222222222';
+
+// The page's own halves of a frame, exported by the load plugin above on either
+// tree: the frame's `syncPeers` and the tick's `step`, in the loop's order.
+const syncPeers = roomworld.syncPeers;
+const step = roomworld.step;
+
+state.self = SELF;
+state.room = 'office';
+state.name = 'alpha';
+state.spotlight = '';
+state.selfPip = false;
+state.voiceTiles = true;
+state.screenTile = null;
+state.idKey = { pub: 'idkey', kind: 'ed25519', fp: 'fp' };
+
+// peer is the little of a peer object the receiver opens a frame for: its keys
+// and its public half. The seal module answers plaintext here, so the frame is
+// legal without a cipher.
+function peer(id, name) {
+  const one = {
+    id,
+    name,
+    tile: fakeNode('div'),
+    screenTile: null,
+    waiting: false,
+    camOn: true,
+    micOn: true,
+    x: 64,
+    y: 64,
+    tx: null,
+    gain: null,
+    sent: [],
+    dc: { readyState: 'open', send: (raw) => one.sent.push(raw) },
+    keys: {
+      sendMedia: new Uint8Array(32),
+      recvMedia: new Uint8Array(32),
+      sendChat: new Uint8Array(32),
+      recvChat: new Uint8Array(32),
+    },
+    keysInstalled: true,
+    pub: { id: 'peerkey-' + id, m: 'peer-m', sid: 'peer-sid' },
+  };
+  state.peers.set(id, one);
+  return one;
+}
+
+// answer is the plaintext the seal stub returns for the next frame opened.
+let answer = null;
+globalThis.stanzePQ = {
+  open: () =>
+    JSON.stringify({ pt: Buffer.from(JSON.stringify(answer), 'utf8').toString('base64') }),
+  seal: () => JSON.stringify({ b: 'c2VhbGVk' }),
+  sealMany: () => JSON.stringify({ b: [] }),
+  sealBatchShared: () => JSON.stringify({ b: [] }),
+  spakeverify: () => JSON.stringify({ ok: true }),
+};
+
+// frame delivers one position frame for a peer through the real receiver, so
+// the remote table is filled by the code a page fills it with.
+function frame(id, x, y, n) {
+  const one = state.peers.get(id);
+  answer = { k: 'pos', x, y, d: 0, a: 1, f: 0, n };
+  return positions.posOnMessage(one, { s: 'c2VhbGVk' });
+}
+
+// settle the map: `worldEnter` waits on the room's kind, which is the world in
+// this room (`roomMode` defaults to it and `roomModeReset` says the page has not
+// settled yet), and then on the load.
+client.roommode.roomModeReset();
+client.roommode.adoptRoomMode('world');
+await roomworld.worldEnter('office');
+for (let i = 0; i < 5 && !frames.length; i++) await new Promise((done) => setTimeout(done, 0));
+check('the join starts the loop', frames.length > 0, { frames: frames.length });
+// The loop asks for its next frame at the end of each one, so the queue holds
+// the joins' own frames and one more for every frame run below.
+frames.length = 0;
+
+// A guest stands still beside the own avatar, which lands on the spawn of this
+// empty map; the block that names the line is the check that it is close enough
+// to be in the bubble.
+const SPAWN = { x: 64, y: 64 };
+peer(PEER, 'beta');
+frame(PEER, SPAWN.x - 8, SPAWN.y, 0);
+
+// ---- (a) a still frame, and the tick after it
+//
+// `syncPeers` is the frame's own half: it builds the remote places once for
+// every guest it draws. `step` is the tick's: it judges the difference between
+// the previous frame and this one, and only a tick that was a frame's
+// `lastJudgeAt` covers asks nothing. Both are the page's own functions, exported
+// by the build plugin so the two numbers are the two halves of one frame on
+// either tree.
+{
+  // The first frame after the join is a tick under the judge's period: the page
+  // has judged nothing yet, so this one judges, which is `lastJudgeAt`.
+  syncPeers();
+  step();
+  const before = asked();
+  syncPeers();
+  check('a still frame walks the remote table once', asked() - before === 1, asked() - before);
+  const ticked = asked();
+  syncPeers();
+  check('and the next frame walks it once more', asked() - ticked === 1, asked() - ticked);
+}
+
+// ---- (b) the tick after a frame asks nothing: it slices the map just built
+{
+  const ran = steps();
+  const before = asked();
+  step();
+  check(
+    'the tick after a frame walks the remote table no more',
+    asked() - before === 0,
+    asked() - before,
+  );
+  check('and the tick really ran', steps() - ran === 1, steps() - ran);
+}
+
+// ---- (c) a guest that walks changes neither number
+{
+  frame(PEER, SPAWN.x + 16, SPAWN.y, 1);
+  syncPeers();
+  const before = asked();
+  const ran = steps();
+  syncPeers();
+  step();
+  check(
+    'a walking frame asks the module for the table once',
+    asked() - before === 1,
+    asked() - before,
+  );
+  check('and the tick after it asks nothing more', asked() - before === 1, {
+    step: steps() - ran,
+    asked: asked() - before,
+  });
+}
+
+// ---- (d) the tick sees the guest the frame carried: the line names it
+//
+// The pair rule is judged on the map the frame just built, so a guest standing
+// beside the own avatar is the conversation on the same frame it drew in.
+{
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 3);
+  syncPeers();
+  step();
+  const line = element('presence-near').textContent;
+  check(
+    'the presence line names the guest the frame carried',
+    line.includes('beta'),
+    line.slice(0, 80),
+  );
+}
+
+if (fails) {
+  console.log(fails + ' check(s) failed');
+  process.exit(1);
+}
+console.log('all checks passed');
