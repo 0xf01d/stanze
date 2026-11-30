@@ -218,7 +218,10 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
     noteRoomMaking(room, mode);
     ensureSfx();
     preloadSfx();
-    up.signaling.cancelReconnect();
+    // The backoff is not reset here. `connectWS` below stops the retry timer,
+    // and the timer calls `connectWS` again on every retry. A reset on a join
+    // also reset the wait of the ladder, so the wait was a constant 500 ms.
+    // `leave` resets the wait, and that is the one place a new room needs it.
     // The lobby that asked for this room may still sit in the reconnect tail
     // of the previous socket, whose pad keeps ticking.
     stopLost();

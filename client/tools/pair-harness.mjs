@@ -22,14 +22,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, '..');
 // PAIR_SRC points the bundle at another copy of the sources, which is how a
 // test is run against the code before a change and shown to fail on it.
-const srcDir = process.env.PAIR_SRC
+export const SRC_DIR = process.env.PAIR_SRC
   ? path.resolve(process.env.PAIR_SRC)
   : path.join(clientDir, 'src');
-const srcFile = (name) => path.join(srcDir, name);
+const srcFile = (name) => path.join(SRC_DIR, name);
 // Print the source path. A transcript then shows which tree ran. The variable is
 // PART_SRC in part-test, PAINT_SRC in paint-row-part-test, DOOR_PASS_SRC in
 // door-pass-test, and ROOMMODE_PATH_SRC in roommode-path-test.
-console.log('TREE ' + srcDir + ' (' + (process.env.PAIR_SRC ? 'PAIR_SRC' : 'default') + ')');
+console.log("TREE " + SRC_DIR + ' (' + (process.env.PAIR_SRC ? 'PAIR_SRC' : 'default') + ')');
 
 const noop = () => {};
 
