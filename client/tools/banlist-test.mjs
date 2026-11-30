@@ -15,9 +15,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(here, '..', 'src', 'p2p/banlist.ts'), 'utf8');
+const raw = readFileSync(join(here, '..', 'src', 'p2p/banlist.ts'), 'utf8');
+// The one key the ban and the pin share (scoped.ts) is bundled in beside the
+// rules, and the import to it is dropped, so a data URL has something to resolve
+// the call against.
+const src = raw.replace(/^import \{[^}]*\} from '[^']*';\n/m, '');
 const { transform } = await import('esbuild');
-const js = await transform(src, { loader: 'ts', format: 'esm', target: 'es2022' });
+const scoped = readFileSync(join(here, '..', 'src', 'state', 'scoped.ts'), 'utf8');
+const js = await transform(scoped + '\n' + src, { loader: 'ts', format: 'esm', target: 'es2022' });
 // A data URL keeps the module out of the tree and out of the bundle.
 const mod = await import(
   'data:text/javascript;base64,' + Buffer.from(js.code, 'utf8').toString('base64')
