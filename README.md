@@ -45,7 +45,16 @@ page, so nothing of a real room is in the pictures.
   unverified until someone pins it by hand. A key that comes back revoked, or a
   label in this room asked to hold a second key, closes the pair until someone
   confirms a device reset; a revocation is as local to its room as the pin it
-  replaced. What is kept on disk is
+  replaced, it is kept whether or not the old key's pin is, and it outlives a
+  rename of the new device. "Forget" takes one key out of the room by hand; a
+  reset in one room leaves the pin of the old key in the other rooms.
+  What a pin cannot tell apart is a room name from the room: the key a pin is
+  scoped by is the name, which is public, reusable and chosen by the relay, a
+  link or a door, and not the passphrase. Two rooms that share a name share
+  their pins, and a name re-used with another passphrase is not a new room to
+  this store. That is a known residual, not a fix: a pin is "this key in a room
+  called studio", and the passphrase proof is what decides whom the page is
+  willing to talk to, not which pin list it reads. What is kept on disk is
   the 32-byte seed, sealed under an AES-GCM key the browser will not export; it
   is never a live key handle (one of those stalls a second tab) and never the
   seed in the clear. The page signs with a non-extractable WebCrypto handle that
