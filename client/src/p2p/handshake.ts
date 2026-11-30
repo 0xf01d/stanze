@@ -355,9 +355,8 @@ function sealedHoldPass(peer) {
 // `sealedOnIdentity`.
 //
 // A bundle that DOES carry an identity is a page with no WebCrypto X25519. The
-// handshake runs on it directly, and our own identity goes back the same way: in
-// a bundle, in the clear, because that page has no curtain to open a sealed one.
-// Without that answer the pair held forever — no refusal, no error, nothing.
+// handshake runs on it directly, and our identity goes back the same way: in a
+// bundle, in the clear. Without that answer the pair held forever, silently.
 function sealedOnPub(peer, msg) {
   if (peer.pub && peer.pub.sid && msg.sid && peer.pub.sid !== msg.sid) sealedRestart(peer, false);
   // A bundle with no session id cannot be placed: this page could not tell a
@@ -374,15 +373,13 @@ function sealedOnPub(peer, msg) {
   // first. The session id makes it once per rendezvous, not once per frame.
   if (peer.sentBundle !== state.sid) sealedSendPub(peer).catch(() => {});
   if (carried) {
-    // The old shape: the identity came with the bundle.
-    //
-    // A page that puts its identity in the clear has no curtain, so it can read
-    // ours only where it put its own: in a bundle. A sealed `idv` would be a
-    // question it cannot open and the pair would hold forever (the mixed run).
-    // It reads a bundle and nothing else: answer there. The sentBundle mark stops
-    // two pages trading bundles forever, and here it is cleared for this one send.
-    peer.sentBundle = '';
-    sealedSendPub(peer, true).catch(() => {});
+    // A page that puts its identity in the clear has no curtain: it reads a
+    // bundle and nothing else, so answer there, once per rendezvous. `sentBundle`
+    // is the knock's mark; clearing it would let two pages trade bundles.
+    if (peer.answerId !== state.sid) {
+      peer.answerId = state.sid;
+      sealedSendPub(peer, true).catch(() => {});
+    }
     sealedMaybeInitiate(peer);
   } else if (!kept) {
     // The new shape: hand ours over sealed under the curtain, and the peer's
