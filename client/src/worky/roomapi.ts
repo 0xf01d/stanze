@@ -11,10 +11,10 @@
  - **A room is the door's move, through the door's rule.** `load` does not
    resolve a room itself and never sees a URL: the text a script wrote is held
    to a length and a control-character check here (`bounds.ts` `roomAsk`), then
-   handed to the page's door, which applies the same `roomOfExit` normalisation
-   and the same `ROOM_RE` allowlist a map's own `exitUrl` goes through. A value
-   that is not a room on this host is refused with one line and no navigation.
-   There is no second router in this tree and a script can not name a URL.
+   handed to the page's door, which applies the same `doorTarget` classification
+   a map's own `exitUrl` goes through. A value that is not a map of this room is
+   refused with one line and no move. There is no second router in this tree and
+   a script can not name a URL.
  - **A repaint is a bounded list of cells in one layer of the map in front of
    this guest.** `setTiles` takes up to `ROOM_TILES_MAX` cells, all of them whole
    and non-negative, each a tile id inside `ROOM_GID_MAX`, and it refuses the
@@ -91,10 +91,10 @@ export function roomReset() {
 
 // loadRoom is `WA.room.load`: it asks the door to carry this guest to another
 // room, and answers whether the door took it. The text is bounded here and the
-// door is the page's (`roomworld.ts` door, through `roomOfExit` and `ROOM_RE`),
-// so a `javascript:` string, an absolute URL of another host, a relative path
-// and a value that is not a room on this host all stop at the same place a bad
-// `exitUrl` stops: no navigation, one refusal counted.
+// door is the page's (`roomworld.ts` `walkToPart`, through `doorTarget`), so a
+// `javascript:` string, a page link, a world link and a value that names no map
+// of this room all stop at the same place a bad `exitUrl` stops: no move, one
+// refusal counted.
 //
 // The rate is one a second because the move leaves the map and closes the frame
 // that asked; a second load in the same second is a bug in a script and not a
@@ -192,7 +192,7 @@ export type RoomRig = () => RoomCanvas | null;
 // (`client/tools/room-api-test.mjs`) instead of a second copy of it. `enter` is
 // the door's move, handed in for the same reason `navSink`'s is: this module
 // must not import the room flow back into itself, and the door's rule
-// (`roomOfExit`) is the one the page already applies to a map's `exitUrl`.
+// (`doorTarget`) is the one the page already applies to a map's `exitUrl`.
 // `note` is the page's one line printer (`roomworld.ts` proxNote): a refused
 // load says so in one line and walks nowhere, which is what the issue asks for
 // and what an author needs in order to see that their id was wrong.

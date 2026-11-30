@@ -3,9 +3,9 @@
  the files channel, and hand the conversation set to the presence layer.
 
  One room is one conversation and one or more maps. A zone with an exitUrl is the
- one thing that moves a guest: `part:<map>` swaps the map under the guest's feet
- and the call is untouched, and the three spellings WorkAdventure had still leave
- this call and join the room they name.
+ one thing that moves a guest, and it only ever swaps the map under the guest's
+ feet: `part:<map>` says so, and so does a WorkAdventure spelling that names a map
+ (`conference.tmj#from-office`). The call is untouched either way.
 */
 
 import { $ } from '../state/dom.js';
@@ -48,9 +48,7 @@ import {
   shouldRollAvatar,
 } from '../worky/part.js';
 import { addChatLine, chatOnHeard } from '../ui/chat.js';
-import { ROOM_RE } from '../state/config.js';
 import { roomIsCall, roomModeSettled } from './roommode.js';
-import { roomLink } from '../ui/menu.js';
 import {
   posAt,
   posFrame,
@@ -124,9 +122,6 @@ let baseOn = '';
 // move; the way back is refused until the guest steps out of the door it came
 // through, and then it is an ordinary door again.
 let partFrom = '';
-// leaveRoom is what a door calls: room.ts hands it in, so this file moves a
-// guest between rooms without importing the room flow back into itself.
-let leaveRoom: ((room: string, pass: string) => void) | null = null;
 // doorOn is the door zone the guest stood in on the last tick, and doorCool is
 // the moment the next door may fire. A door fires on the step in, once, and a
 // guest that leaves it clears it: leaving is not instant, and a second tick on
@@ -519,21 +514,14 @@ export async function worldEnter(room: string, start?: string, part = '', join =
         move: playerSink(() => (walker ? { walker, world: view ? view.world : null } : null)).move,
         // WA.nav and WA.controls: the two ways a map points a guest somewhere and
         // the one control it may take. `tab` arms a link this page paints and
-        // opens nothing; `room` is the door's own move, with the passphrase of
-        // the room being left, and `enter` reads `state.room` at the moment the
-        // click is answered so a script can not name the room it is in as the one
-        // it leaves. `hold` and `release` are the view's clock, because the view
-        // is where a held key is spent.
+        // opens nothing; `room` is a map the script named and is walked as a part
+        // of the room the guest is in, by the same `doorTarget`/`movePart` a map's
+        // own exitUrl goes through, so a script can not make a page leave the
+        // call. `hold` and `release` are the view's clock: it is the one place a
+        // held key is spent, so it is the one place a hold can be believed, and a
+        // map still loading has no view and answers null, which holds nothing.
         ...navSink(
-          (id) => {
-            if (!leaveRoom) return;
-            const st = state as unknown as Record<string, unknown>;
-            const pass = st['pass'];
-            leaveRoom(id, typeof pass === 'string' ? pass : '');
-          },
-          // The hold's clock is the view's: it is the one place a held key is
-          // spent, so it is the one place a hold can be believed. A map still
-          // loading has no view and answers null, which holds nothing.
+          (id) => walkToPart(id, 'goToRoom'),
           () => view,
         ),
         // WA.ui: the boxes and the rows a map asks this page to draw. Both are
@@ -541,24 +529,17 @@ export async function worldEnter(room: string, start?: string, part = '', join =
         // before they arrive, and a map that asks for neither costs this page
         // nothing: no node, no console line and no visible change.
         ...uiSink(),
-        // WA.room: the two members a script uses to change the room it stands
-        // in. `load` is the door's own move — the same `roomOfExit` and the same
-        // `ROOM_RE` a map's `exitUrl` goes through, with the passphrase of the
-        // room being left — so a script names a room and never a URL, and a
-        // refusal is one line from `proxNote` and no navigation. `tiles` is a
-        // bounded repaint of one layer of the map in front of this guest, drawn
-        // on the map's own canvas: read at the moment of the call, so a map that
-        // has been left answers null and paints nothing rather than writing on
-        // the canvas of a room the guest has walked out of.
+        // WA.room: the two members a script uses on the map it stands on. `load`
+        // is the door's own move — the same `doorTarget` and the same
+        // `movePart` a map's `exitUrl` goes through, so the map it names is
+        // another part of this room and never another room, and a refusal is one
+        // line from `proxNote` and no navigation. `tiles` is a bounded repaint of
+        // one layer of the map in front of this guest, drawn on the map's own
+        // canvas: read at the moment of the call, so a map that has been left
+        // answers null and paints nothing rather than writing on the canvas of a
+        // map the guest has walked out of.
         ...roomSink(
-          (exit) => {
-            const to = roomOfExit(exit);
-            if (!to || !leaveRoom) return false;
-            const st = state as unknown as Record<string, unknown>;
-            const pass = st['pass'];
-            leaveRoom(to, typeof pass === 'string' ? pass : '');
-            return true;
-          },
+          (exit) => walkToPart(exit, 'room.load'),
           () => {
             const map = view ? view.world : null;
             if (!map) return null;
@@ -624,12 +605,6 @@ export async function worldEnter(room: string, start?: string, part = '', join =
       /* the probe is a debug aid */
     }
   }
-}
-
-// setWorldLeave hands the world the room flow's leave: a door fires it with the
-// passphrase of the room being left, so the room it opens joins without a retype.
-export function setWorldLeave(fn: ((room: string, pass: string) => void) | null) {
-  leaveRoom = fn;
 }
 
 // worldLeave stops the loop and drops every remote of the old room. The map
@@ -866,41 +841,30 @@ function guestOf(x: number, y: number, load: Map<string, number>): Guest {
   return { at: { x, y }, zones: list, full };
 }
 
-// roomOfExit turns a WorkAdventure exitUrl into the room it names. WA writes the
-// map of the target room ('conference.tmj#from-office'), a link to the world, or
-// a full address; a link is the same host's page and so the same call, and a
-// remote host is not a door this page can walk through.
-export function roomOfExit(exit: string): string | null {
-  const raw = String(exit || '').trim();
-  if (!raw) return null;
-  // WorkAdventure names a door three ways: a map beside this one
-  // ('conference.tmj#from-office'), a page of this site ('/#r=conference'), and
-  // a full address. A fragment carrying r= wins; otherwise the last path
-  // segment is the room, with the map suffix taken off so a map file and the
-  // room it draws read as one name.
-  const pick = (text: string): string => {
-    const hash = text.match(/[#&]r=([^&\s]+)/);
-    if (hash) return decodeURIComponent(hash[1]).toLowerCase();
-    const clean = text.split('#')[0].split('?')[0];
-    const seg = clean.split('/').filter(Boolean).pop() || '';
-    if (!/^[A-Za-z0-9._-]{1,64}$/.test(seg)) return '';
-    return seg.replace(/\.(tmj|json|png)$/i, '').toLowerCase();
-  };
-  let target: string;
-  const lower = raw.toLowerCase();
-  if (raw.startsWith('//') || lower.startsWith('http://') || lower.startsWith('https://')) {
-    let url: URL;
-    try {
-      url = new URL(raw, location.href);
-    } catch {
-      return null;
-    }
-    if (url.host !== location.host) return null;
-    target = pick(url.pathname + url.hash);
-  } else {
-    target = pick(raw);
+// walkToPart is the door's move for a map a script named, without the door's
+// zone: `doorTarget` classifies the text exactly as it classifies a map's own
+// exitUrl, and the move is `movePart`, so a script and a door can not take a
+// guest to two different places. It answers whether a move was started.
+//
+// A script's `WA.room.load` and `WA.nav.goToRoom` both land here because there is
+// no other move: a room is the room the guest is in, and the only thing a script
+// may name is another map of it.
+function walkToPart(text: string, doorId: string): boolean {
+  if (!view) return false;
+  const to = doorTarget(text);
+  if (to.kind === 'none') {
+    proxNote('script door ' + doorId + ' ' + to.why);
+    return false;
   }
-  return ROOM_RE.test(target) ? target : null;
+  const step = partStep(to.part, partHere(), partFrom);
+  if (!step.move) {
+    proxNote('script door ' + doorId + ' ' + step.why);
+    return false;
+  }
+  worldStats.doors++;
+  worldStats.lastDoor = step.part;
+  movePart(doorId, step.part, to.start);
+  return true;
 }
 
 // openDoor is one door, by hand: the browser test stands a guest in a zone and
@@ -911,16 +875,13 @@ function openDoor(zone: Zone | null): boolean {
   return true;
 }
 
-// door is what a zone with an exitUrl does when a guest steps into it. Two kinds
-// of door, and the word in the exitUrl is what tells them apart:
-//
-// - `part:<map>` names another map of **this** room. The guest stays in the call
-//   and only the map under its feet changes: `worldLeave(true)` tears down the old
-//   map with its zones, its script frame and its NPCs, `worldEnter` builds the new
-//   one, and the socket, the pairs, the role claim, the chat log and every media
-//   track are exactly what they were. `WA.state` is kept by the same flag.
-// - the three spellings WorkAdventure already had name a **room**: the page leaves
-//   this call and joins that one, as it always did.
+// door is what a zone with an exitUrl does when a guest steps into it. There is
+// one kind of door and one kind of move: the guest stays in the call and only the
+// map under its feet changes. `part:<map>` and the WorkAdventure spelling of a map
+// beside this one name the same thing, and `worldLeave(true)` tears down the old
+// map with its zones, its script frame and its NPCs while `worldEnter` builds the
+// new one. The socket, the pairs, the role claim, the chat log and every media
+// track are exactly what they were, and `WA.state` is kept by the same flag.
 //
 // A door naming a part that is not there, or that this page can not parse, is one
 // note and no move.
@@ -931,47 +892,27 @@ function door(enter: Zone[], leave: Zone[]) {
   if (!zone || !view || !state.room) return;
   doorOn = zone.id;
   if (now < doorCool) return;
-  const to = doorTarget(zone.exit, roomOfExit);
+  const to = doorTarget(zone.exit);
   if (to.kind === 'none') {
     proxNote('door ' + zone.id + ' ' + to.why);
     return;
   }
-  if (to.kind === 'part') {
-    // A door onto the map the guest already stands on moves nobody, and the cool
-    // window is not spent on it: the guest is still in the zone and a second tick
-    // would otherwise fire the same refusal again.
-    const step = partStep(to.part, partHere(), partFrom);
-    if (!step.move) {
-      proxNote('door ' + zone.id + ' ' + step.why);
-      return;
-    }
-    doorCool = now + DOOR_COOL_MS;
-    worldStats.doors++;
-    worldStats.lastDoor = step.part;
-    // The part is asked for before the map under the guest is torn down. A door
-    // naming a map this tree does not serve is a note and the guest stays where it
-    // stands: leaving it on a map that never arrives is the one outcome worse than
-    // not opening the door.
-    movePart(zone.id, step.part, to.start);
+  // A door onto the map the guest already stands on moves nobody, and the cool
+  // window is not spent on it: the guest is still in the zone and a second tick
+  // would otherwise fire the same refusal again.
+  const step = partStep(to.part, partHere(), partFrom);
+  if (!step.move) {
+    proxNote('door ' + zone.id + ' ' + step.why);
     return;
   }
   doorCool = now + DOOR_COOL_MS;
-  proxNote('door ' + zone.id + ' to ' + to.room);
   worldStats.doors++;
-  worldStats.lastDoor = to.room;
-  if (!leaveRoom) {
-    // The room flow is not wired (a map drawn on its own), so the move is the
-    // link itself. It carries the target room and the kind that room has: a door
-    // onto a call lands in a grid, and the link builder is the same one the copy
-    // button and the fragment use, so the two can not disagree.
-    location.hash = roomLink(to.room).replace(/^#/, '');
-    return;
-  }
-  // The passphrase of the room being left opens the room being entered. It is
-  // read here and never carried by a map or a position frame.
-  const st = state as unknown as Record<string, unknown>;
-  const pass = st['pass'];
-  leaveRoom(to.room, typeof pass === 'string' ? pass : '');
+  worldStats.lastDoor = step.part;
+  // The part is asked for before the map under the guest is torn down. A door
+  // naming a map this tree does not serve is a note and the guest stays where it
+  // stands: leaving it on a map that never arrives is the one outcome worse than
+  // not opening the door.
+  movePart(zone.id, step.part, to.start);
 }
 
 // partHere is the map this page stands on by the name its file answers to, and it
@@ -999,10 +940,10 @@ async function partExists(part: string): Promise<boolean> {
   }
 }
 
-// movePart is a door inside the room: the map changes and nothing else does. It is
-// the one place the teardown is called with `keep`, and the sentence a reader
-// should be able to check is that the room flow — `leave`, `leaveFor`,
-// `enterRoom` — is not on this path at all.
+// movePart is the only move a door has: the map changes and nothing else does. It
+// is the one place the teardown is called with `keep`, and the sentence a reader
+// should be able to check is that the room flow — `leave` and `enterRoom` — is
+// not on this path at all.
 //
 // `posReset` has just forgotten every remote place, and `posSend` is what fills
 // them again. The move asks for that frame at once instead of waiting for the next
@@ -1042,10 +983,10 @@ async function movePart(doorId: string, to: string, start: string) {
 // The reader of the URL is `sidepanel.ts` and the boundary is the one `door`
 // already hangs on, so nothing here parses a map or a URL a second time.
 //
-// `door` runs first, and a zone with an exitUrl may have begun leaving the room
-// by the time this runs; a page belongs to the map the guest is standing on, so
-// a zone that also names a room is a door and its page is left unopened rather
-// than painted for a room about to be left.
+// `door` runs first, and a zone with an exitUrl may have begun moving the guest
+// to another map by the time this runs; a page belongs to the map the guest is
+// standing on, so a zone that also names a map is a door and its page is left
+// unopened rather than painted for a map about to be left.
 function pagesOn(enter: Zone[], leave: Zone[]) {
   for (const zone of leave) pageClose(zone.id);
   for (const zone of enter) {
@@ -1856,7 +1797,7 @@ export function worldHook() {
     // the canvas against the map under it. It reads and never draws.
     debug: () => (view ? view.debug() : null),
     // door fires the door of a zone by name, the way a step into it does, so a
-    // browser test can walk a guest to another room without a pixel hunt.
+    // browser test can walk a guest to another map without a pixel hunt.
     door: (id: string) => {
       if (!view) return 'no world';
       const zone = view.world.zones.find((one) => one.id === id) || null;
@@ -1895,19 +1836,17 @@ export function worldHook() {
       }
       return out;
     },
-    // doors is every door zone of this map with what it names: `room` for a door
-    // that leaves this call, `part` for a door that changes the map inside it, and
-    // `why` for one this page will not walk through.
+    // doors is every door zone of this map with what it names: `part` for the map
+    // it moves the guest to, and `why` for one this page will not walk through.
     doors: () => {
       if (!view) return [];
       const out: any[] = [];
       for (const zone of view.world.zones) {
         if (!zone.exit) continue;
-        const to = doorTarget(zone.exit, roomOfExit);
+        const to = doorTarget(zone.exit);
         out.push({
           id: zone.id,
           exit: zone.exit,
-          room: to.kind === 'room' ? to.room : null,
           part: to.kind === 'part' ? to.part : '',
           start: to.kind === 'part' ? to.start : '',
           why: to.kind === 'none' ? to.why : '',

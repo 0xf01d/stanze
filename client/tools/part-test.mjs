@@ -6,11 +6,11 @@
  * also runs the real code each decision feeds, because a decision that is right
  * and not called is not a fix:
  *
- *   1. `doorTarget` reads a door's exitUrl: `part:<map>#<start>` is a part of this
- *      room, the three spellings WorkAdventure already had are still rooms, and
- *      anything else is a note and no move. Driven against the real `roomOfExit`
- *      out of `roomworld.ts`, so a part and a room are told apart by the same two
- *      functions the page runs;
+ *   1. `doorTarget` reads a door's exitUrl: `part:<map>#<start>` and the
+ *      WorkAdventure spelling of a map (`conference.tmj#from-office`) both name a
+ *      part of this room, a page or a world link names no door this page walks,
+ *      and anything else is a note and no move. It is the shipping function the
+ *      page's own door runs;
  *   2. `partStep` refuses the part the guest already stands on, and `partName`
  *      refuses every name that could leave `/world/maps/`;
  *   3. `samePlace` / `acrossWord` are the whole of "what does a guest on part A
@@ -170,11 +170,7 @@ const state = sharedMod.state.state;
 const mapStateStats = mapstate.mapStateStats;
 
 // ---------------------------------------------------------------- 1. a door
-// The room reader is the door's own: `roomOfExit` from the module that has always
-// had it, so a part is told apart from a room by the shipping pair.
-const roomOfExit = roomworld.roomOfExit;
-
-const partDoor = part.doorTarget('part:conference', roomOfExit);
+const partDoor = part.doorTarget('part:conference');
 check(
   'a part door is classified as a part',
   partDoor.kind === 'part' && partDoor.part === 'conference',
@@ -183,24 +179,35 @@ check(
 check('a part door is not a room', partDoor.kind !== 'room');
 check(
   'a part door with a start zone carries it',
-  part.doorTarget('part:conference#from-office', roomOfExit).start === 'from-office',
+  part.doorTarget('part:conference#from-office').start === 'from-office',
 );
 check('a part door with no start zone lands on the map spawn', partDoor.start === '');
 
-// The three spellings that already mean "leave this room" still do. This is the
-// half of the issue that must not change.
-for (const [exit, room] of [
+// The WorkAdventure spelling of a map beside this one names the same thing: the
+// map it names is a part of this room, and its fragment is the start area. Work
+// Adventure's other two spellings name a page or a world, not a map, and are no
+// door this page walks.
+for (const [exit, name] of [
   ['conference.tmj#from-office', 'conference'],
-  ['/#r=conference', 'conference'],
-  ['https://stanze.test/#r=conference', 'conference'],
+  ['office.tmj#from-conference', 'office'],
+  ['/world/maps/conference.tmj#from-office', 'conference'],
+  ['https://stanze.test/world/maps/conference.tmj', 'conference'],
 ]) {
-  const got = part.doorTarget(exit, roomOfExit);
+  const got = part.doorTarget(exit);
   check(
-    'the room spelling ' + exit + ' is still a room',
-    got.kind === 'room' && got.room === room,
+    'the map spelling ' + exit + ' names the part ' + name,
+    got.kind === 'part' && got.part === name,
     got,
   );
 }
+for (const exit of ['/#r=conference', 'https://stanze.test/#r=conference', '/_/global/x.wam']) {
+  const got = part.doorTarget(exit);
+  check('the page spelling ' + exit + ' is no door this page walks', got.kind === 'none', got);
+}
+check(
+  'and a map door carries its start area',
+  part.doorTarget('conference.tmj#from-office').start === 'from-office',
+);
 
 // A door naming a part that is not a part is a note and no move, and every one of
 // these is a name that would leave `/world/maps/` or a link in a field that is not
@@ -218,19 +225,19 @@ for (const exit of [
   'part:a/b',
   'part:.',
   'part:_office',
+  'javascript:alert(1)',
+  'conference.tmj#Not A Zone',
+  'conference.tmj#from-office/../',
 ]) {
-  const got = part.doorTarget(exit, roomOfExit);
+  const got = part.doorTarget(exit);
   check('the door ' + exit + ' names no part and no room', got.kind === 'none' && !!got.why, got);
 }
 
-check('a door naming nothing is a note', part.doorTarget('', roomOfExit).kind === 'none');
+check('a door naming nothing is a note', part.doorTarget('').kind === 'none');
+check('a door whose value is not a string is a note', part.doorTarget(null).kind === 'none');
 check(
-  'a door whose value is not a string is a note',
-  part.doorTarget(null, roomOfExit).kind === 'none',
-);
-check(
-  'a door to another host is still refused',
-  part.doorTarget('https://other.test/#r=office', roomOfExit).kind === 'none',
+  'a door to another host that names no map is still refused',
+  part.doorTarget('https://other.test/#r=office').kind === 'none',
 );
 
 // ------------------------------------------------------- 2. the part itself
@@ -462,9 +469,14 @@ const conferenceDoors = doorsOf(conference);
 check('the office carries a door', officeDoors.length > 0, officeDoors);
 check('the conference room carries a door', conferenceDoors.length > 0, conferenceDoors);
 check(
-  'the office door still names a room, not a part',
-  officeDoors.every((one) => part.doorTarget(one.exit, roomOfExit).kind === 'room'),
+  'the office door names a part of the room, not another room',
+  officeDoors.every((one) => part.doorTarget(one.exit).kind === 'part'),
   officeDoors,
+);
+check(
+  'and the conference door does too',
+  conferenceDoors.every((one) => part.doorTarget(one.exit).kind === 'part'),
+  conferenceDoors,
 );
 // The two maps are different sizes, which is the whole reason a place from one is
 // nothing on the other: a guest at the office's far corner is outside the
@@ -623,7 +635,7 @@ check(
       !!door,
       a.zones.map((z) => z.id),
     );
-    const to = door ? part.doorTarget(door.exit, roomOfExit) : { kind: 'none' };
+    const to = door ? part.doorTarget(door.exit) : { kind: 'none' };
     check(
       'and that door names the other part, not a room',
       to.kind === 'part' && to.part === 'partsb',
