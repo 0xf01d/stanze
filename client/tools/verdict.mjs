@@ -5,41 +5,100 @@
 // tree's suites went green that way for months. The rule here is the opposite:
 // a script has to say that it passed, and anything it says about failing wins.
 //
-// The words are the three the suites already use — `RESULT: PASS`,
-// `all checks passed`, and node's TAP `# pass N` — plus the clock's own
-// `N checks passed`. A script that prints none of them did not prove anything,
-// however it exited.
+// The words are the two terminal tokens the suites end with — `RESULT: PASS`
+// and `all checks passed` — plus three that a few scanners use in place of
+// them: node's TAP `# pass N`, the clock's `N checks passed`, and the closing
+// line of the layering, exports and groups scans (`every ratchet holds`,
+// `export convention holds`, `groups only import downwards`). A script that
+// prints none of them did not prove anything, however it exited.
 //
-// A few scanners in this tree state their result in their own words instead
-// (`every ratchet holds`, `export convention holds`, `the groups only import
-// downwards`). Those are read too, because the alternative is rewriting a
-// sentence that already says what it means — and a suite is free to name what it
-// checked, so the checks word is not anchored to one spelling.
-const PASS_WORDS = [
-  /^RESULT:\s*PASS\b/m,
-  /^all [a-z ]*checks? passed\b/m,
-  /^\d+ checks? passed\b/m,
-  /^# pass \d+/m,
-  /every ratchet holds\b/m,
-  /export convention holds\b/m,
-  /groups only import downwards\b/m,
-  /^\w+ ok:/m,
+// A terminal token must be the last line that carries a verdict. A token in the
+// middle of a run is not a verdict: a script that says `RESULT: PASS` and then
+// dies proves nothing. node:test prints its `# tests N` counters after the
+// script's own last line, so a token directly above them counts. The scan
+// closings are read anywhere: `exports-test.mjs` and `groups-test.mjs` print
+// one and then `process.exit`.
+const TERMINAL_WORDS = [
+  /^RESULT:\s*PASS\s*$/,
+  /^all [a-z ]*checks? passed\s*$/,
+  /^\d+ checks? passed\s*$/,
+  /^(?:# pass \d+|ℹ pass \d+|1\.\.\d+)\s*$/,
 ];
 
+const SCAN_CLOSINGS = [
+  /^every ratchet holds\b/,
+  /^export convention holds\b/,
+  /^the? groups? only import downwards\b/,
+];
+
+// NOT_A_VERDICT is the shape of a line that carries no verdict, so a terminal
+// token above it still counts. It is checked first: TAP's counters, node:test's
+// channel labels and its plan line are not a result.
+const NOT_A_VERDICT =
+  /^(?:# (?:tests|pass|fail|cancelled|skipped|todo|suites|duration_ms)\b|ℹ\s|1\.\.\d+\s*$|\[(?:stderr|stdout)\]|\[exit code [^\]]*\])/;
+
+// terminalSaid is true when a terminal token is the last line that carries a
+// verdict, or when a scan closing stands anywhere in the tail.
+function terminalSaid(out) {
+  const lines = String(out || '')
+    .split('\n')
+    .map((l) => l.trim());
+  let i = lines.length - 1;
+  while (i >= 0 && !lines[i]) i--;
+  if (i < 0) return false;
+  const isToken = (line) => TERMINAL_WORDS.some((re) => re.test(line));
+  const isClosing = (line) => SCAN_CLOSINGS.some((re) => re.test(line));
+  if (isToken(lines[i])) return true;
+  if (isClosing(lines[i])) return true;
+  const earlier = lines.slice(0, i + 1).join('\n');
+  if (SCAN_CLOSINGS.some((re) => re.test(earlier))) return true;
+  // TAP counters run to the end: skip them, and a token above them still counts.
+  if (!NOT_A_VERDICT.test(lines[i])) return false;
+  let j = i;
+  while (j >= 0 && (!lines[j] || NOT_A_VERDICT.test(lines[j]))) j--;
+  if (j < 0) return false;
+  return isToken(lines[j]) || isClosing(lines[j]);
+}
+
 // FAIL_WORDS are the ways a suite says a check failed. `FAIL` at the start of a
-// line is the pair-harness shape, `✗` the runner's own, `not ok` TAP's.
-const FAIL_WORDS = [/^RESULT:\s*FAIL\b/m, /^FAIL\b/m, /^\s*✗/m, /^not ok \d+/m];
+// line is the pair-harness shape, `✗` the runner's own, `✖` node:test's, `not
+// ok` TAP's. The `>` line is node:test's error marker, and `ℹ fail N` its
+// counter.
+const FAIL_WORDS = [
+  /^RESULT:\s*FAIL\b/m,
+  /^FAIL\b/m,
+  /^\s*✗/m,
+  /^\s*✖/m,
+  /^not ok \d+/m,
+  /^\s*>\s/m,
+  /^ℹ fail [1-9]/m,
+];
 
 // skipWords is the suite saying it had nothing to measure. It is matched
 // case-insensitively and anywhere on the line, because a suite that skips must
-// not be able to reach the ok column by spelling it `skip:`.
+// not be able to reach the ok column by spelling it `skip:`. A bare `skip:` and
+// a bare `skip` both count: the suffixed spelling is what the old runner missed.
 const SKIP_WORDS = /^\s*SKIP\b/im;
+
+// lastLine is the last non-blank line of `out`, cut to 80 characters. The runner
+// prints it beside a failure, so the reader can see the word the script ended
+// with instead of guessing from an exit code.
+function lastLine(result) {
+  const lines = String(result.out || '')
+    .replace(/\s+$/, '')
+    .split('\n')
+    .filter((l) => l.trim());
+  if (!lines.length) return '';
+  const line = lines[lines.length - 1].trim();
+  return line.length > 80 ? line.slice(0, 77) + '…' : line;
+}
 
 // verdictOf reads one finished script: what it said, not only how it exited.
 //
-//   'fail'  it said a check failed, or it exited non-zero, or it said nothing
-//   'skip'  it said SKIP and nothing failed
-//   'ok'    it said PASS and nothing failed
+//   'fail'  it said a check failed, or it exited non-zero, or its last word was
+//           not a terminal pass token
+//   'skip'  it said SKIP, and its last word was not a terminal pass token
+//   'ok'    its last word was a terminal pass token, and nothing failed
 //
 // A non-zero exit is always a failure, so a crash is never read as a skip. The
 // order matters: fail first, then skip, then the terminal word.
@@ -47,9 +106,9 @@ function verdictOf(result) {
   const out = String(result.out || '');
   if (result.code !== 0) return 'fail';
   if (FAIL_WORDS.some((re) => re.test(out))) return 'fail';
-  const said = PASS_WORDS.some((re) => re.test(out));
+  const said = terminalSaid(out);
   if (SKIP_WORDS.test(out)) return said ? 'ok' : 'skip';
   return said ? 'ok' : 'fail';
 }
 
-export { verdictOf };
+export { verdictOf, lastLine };
