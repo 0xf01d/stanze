@@ -376,10 +376,10 @@ fs.writeFileSync(
   entry,
   [
     `export * as roomworld from ${JSON.stringify(src('room/roomworld.ts'))};`,
-    `export * as presence from ${JSON.stringify(src('room/presence.ts'))};`,
     `export * as tiles from ${JSON.stringify(src('video/tiles.ts'))};`,
     `export * as state from ${JSON.stringify(src('state/state.ts'))};`,
     `export * as positions from ${JSON.stringify(src('state/positions.ts'))};`,
+    `export * as presence2 from ${JSON.stringify(src('room/presence.ts'))};`,
   ].join('\n'),
   'utf8',
 );
@@ -618,6 +618,48 @@ const ALL = PEERS.slice();
     before: quiet.frames,
     after: again.frames,
   });
+}
+
+// ---- (i) a still tick does not walk the line
+//
+// `route` paints the line on every tick, five times a second, and it used to
+// sort the conversation, name every guest and join the sentence on every one of
+// those ticks only to write the text the line already had. The line is built from
+// the inputs it is made of now, so a tick whose inputs did not move writes
+// nothing at all — and the words it is made of are not read for it. That last
+// part is the cache, and it is pinned where the line's own module can be counted:
+// the still tick of a busy room reads no guest's declared word (the block below),
+// a rename is a new line, and a guest leaving the conversation is a new line.
+{
+  const nearNode = element('presence-near');
+  oneTick(ALL);
+  const line = nearNode.textContent;
+  check('the line names the conversation', line.startsWith('hearing:'), line.slice(0, 60));
+  const still = oneTick(ALL);
+  check('a still tick writes nothing at all', still.writes === 0, still);
+  check('and the line is the one it was', nearNode.textContent === line);
+  const renamed = state.peers.get(PEERS[0]);
+  const name = renamed.name;
+  renamed.name = 'patched name';
+  const rebuilt = oneTick(ALL);
+  renamed.name = name;
+  check('a tick whose line changed writes it again', rebuilt.writes > 0, [rebuilt.writes, line]);
+  oneTick(ALL);
+  check('and the name put back is the old line again', nearNode.textContent === line);
+  const moved = ALL.filter((id) => id !== PEERS[7]);
+  const tick = oneTick(moved);
+  check('a tick that drops a guest repaints', tick.writes > 0, tick);
+  check(
+    'and the line says the guest is no longer heard',
+    !nearNode.textContent.includes('guest ' + PEERS[7].slice(-2)),
+    nearNode.textContent.slice(0, 80),
+  );
+  oneTick(ALL);
+  check(
+    'the line is back to the whole room',
+    nearNode.textContent.includes('guest ' + PEERS[7].slice(-2)),
+    nearNode.textContent.slice(0, 80),
+  );
 }
 
 // The measured still tick, for the record.
