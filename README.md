@@ -251,7 +251,7 @@ Every flag has an environment variable of the same name; flags win.
 | `-turn-url` | `TURN_URLS` | empty | extra advertised TURN URL |
 | `-turn-min-port` / `-turn-max-port` | `TURN_MIN_PORT` / `TURN_MAX_PORT` | `49200` / `49300` | relay port range to open |
 | `-max-peers` | `MAX_PEERS` | `8` | peers per room (2..32) |
-| `-max-rooms` | `MAX_ROOMS` | `200` | rooms alive at the same time |
+| `-max-rooms` | `MAX_ROOMS` | `200` | rooms alive at the same time; the live sockets together are capped at `MAX_ROOMS × MAX_PEERS` |
 | `-max-msg-bytes` | `MAX_MSG_BYTES` | `262144` | largest accepted WebSocket message |
 | `-behind-proxy` | `BEHIND_PROXY` | off | trust `X-Forwarded-For` for per-IP limits |
 | `-allowed-origin` | `ALLOWED_ORIGIN` | same host | extra allowed WebSocket `Origin` |

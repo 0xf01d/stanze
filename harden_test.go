@@ -938,6 +938,68 @@ func TestLiveSocketsCapPerAddress(t *testing.T) {
 	}
 }
 
+// The per address cap bounds one host; the total bounds every host together, so
+// a spread of addresses cannot fill the rooms and the descriptors. A refusal at
+// the total gives the slot back to nobody, and a release is the one way down.
+func TestLiveSocketsGlobalCap(t *testing.T) {
+	l := newLiveSocketsTotal(2, 3)
+	if !l.acquire("1.1.1.1") || !l.acquire("1.1.1.1") || !l.acquire("2.2.2.2") {
+		t.Fatal("the first three sockets, two addresses, were refused")
+	}
+	if l.acquire("3.3.3.3") {
+		t.Fatal("a fourth socket was allowed past a total of three")
+	}
+	if got := l.count("3.3.3.3"); got != 0 {
+		t.Fatalf("a refused address was charged %d sockets", got)
+	}
+	l.release("1.1.1.1")
+	if !l.acquire("3.3.3.3") {
+		t.Fatal("the total did not go down with a release")
+	}
+	if got := l.count(""); got != 3 {
+		t.Fatalf("total = %d, want 3", got)
+	}
+}
+
+// The total is enforced at the door of a real server, and its refusal is the
+// same 429 the per address cap answers with: a caller learns it may not
+// connect, not how much of the map is left. The per address cap is raised out
+// of the way so the total is the one that refuses.
+func TestGlobalSocketCapRefusesTheDoor(t *testing.T) {
+	srv, url := newTestServer(t, &Config{})
+	srv.socketCap = 1
+	srv.sockets = newLiveSocketsTotal(24, 1)
+
+	conn := dialWS(t, url)
+	joinBare(t, conn, "cap-room")
+	if got := srv.sockets.count(""); got != 1 {
+		t.Fatalf("total = %d after one join, want 1", got)
+	}
+
+	// The address's own budget is far from spent (24), so the second socket is
+	// inside it and only the total can refuse it.
+	second, resp, err := websocket.DefaultDialer.Dial(url, nil)
+	if second != nil {
+		second.Close()
+	}
+	if resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("a second socket under a total of one: response %v, error %v, want %d", resp, err, http.StatusTooManyRequests)
+	}
+
+	// The slot the refusal did not take is not charged: the one socket the
+	// server holds is the joined peer, and closing it frees the door again.
+	conn.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for srv.sockets.count("") != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := srv.sockets.count(""); got != 0 {
+		t.Fatalf("%d sockets are still held after the only one closed", got)
+	}
+	again := dialWS(t, url)
+	joinBare(t, again, "cap-room")
+}
+
 // ---------------------------------------------------------------- A8
 
 // A shutdown closes every live socket with a close frame, so a tab learns the

@@ -68,6 +68,11 @@ type server struct {
 
 	joins   *windowLimiter
 	sockets *liveSockets
+	// socketCap is the number of live sockets every address holds together.
+	// It is a field, not a constant, because it is the room map's size: a full
+	// room in every room is the most the rooms can hold, and a test that wants
+	// to reach it sets it low rather than opening two hundred.
+	socketCap int
 
 	// readTimeout and joinTimeout are the liveness budgets of this server. They
 	// are fields rather than package constants so a test can run the real read
@@ -113,12 +118,16 @@ type relayBudget struct {
 }
 
 func newServer(cfg *Config, hub *Hub, log *slog.Logger) *server {
+	// A full room in every room is the most the rooms can hold, so it is also
+	// the most every address may hold together.
+	socketCap := cfg.MaxRooms * cfg.MaxPeers
 	s := &server{
-		cfg:     cfg,
-		hub:     hub,
-		log:     log,
-		joins:   newWindowLimiter(time.Minute, 60),
-		sockets: newLiveSockets(liveSocketsPerAddr),
+		cfg:       cfg,
+		hub:       hub,
+		log:       log,
+		joins:     newWindowLimiter(time.Minute, 60),
+		socketCap: socketCap,
+		sockets:   newLiveSocketsTotal(liveSocketsPerAddr, socketCap),
 
 		readTimeout: wsReadTimeout,
 		joinTimeout: joinTimeout,
@@ -217,13 +226,19 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 // acceptSocket takes the socket slot and hands back the connection. Every
 // refusal on the way is the same 429: the caller learns it may not connect, not
-// which of the two limits it hit.
+// which of the three limits it hit.
 func (s *server) acceptSocket(w http.ResponseWriter, r *http.Request, addr string) (*websocket.Conn, bool) {
 	if !s.joins.allow(addr) {
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return nil, false
 	}
 	if !s.sockets.acquire(addr) {
+		// A refusal at the total is an operator's business: it is the whole
+		// deployment saying no, not one guest knocking too often. It is a count
+		// and a cap, never an address.
+		if n := s.sockets.count(""); n >= s.socketCap {
+			s.log.Warn("sockets at the global cap, refusing a connection", "live", n, "cap", s.socketCap)
+		}
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return nil, false
 	}
