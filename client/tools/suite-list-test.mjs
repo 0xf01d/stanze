@@ -97,6 +97,13 @@ check('the suite was read (not an empty read)', listed.size >= 50 && onDisk.leng
 });
 check('every node part names a tools/ script', unreadable.length === 0, { unreadable });
 
+// The guard on the guard: this file is a member of the list it checks, so it
+// has to pass its own two checks. A comment-only stub reads an empty set.
+check('this guard is in test:list and reads itself',
+  listed.has('suite-list-test.mjs') && onDisk.includes('suite-list-test.mjs'),
+  { listed: listed.has('suite-list-test.mjs'), onDisk: onDisk.includes('suite-list-test.mjs') },
+);
+
 if (fails) {
   console.log('RESULT: FAIL (' + fails + ')');
   process.exit(1);
