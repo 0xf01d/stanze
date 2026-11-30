@@ -20,6 +20,9 @@ export const own = {
   // test can still name a sender that kept the old picture while an effect
   // restarted. This page reads it for nothing but that readback.
   prevCam: null,
+  // The generation of the camera decision: `disableCam` moves it, and an adopt
+  // that started before it may not land after it.
+  camGen: 0,
 };
 import {
   detachMedia,
@@ -796,8 +799,20 @@ function clearFreeze() {
 // with no earshot engine at all (a call room, a page that never loaded a map,
 // a test that never routed the pair) nothing else would ever take the raw
 // camera back off a sender that `publishTrack` had just been handed.
+//
+// The camera may be turned off while an adopt waits on a prompt
+// (`switchDevice`, `openInput`). `disableCam` moves `own.camGen`. A track that
+// was asked for before that change is not the guest's choice any more: it never
+// lands, and the browser's track is stopped before it can be drawn or sent.
 export async function adoptCam(track) {
   if (!track) return;
+  const gen = own.camGen;
+  // One turn, so a caller that turns the camera off in the same tick wins.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (gen !== own.camGen || (!state.camTrack && !state.cam)) {
+    stopQuietly(track);
+    return;
+  }
   const prev = state.camTrack;
   own.prevCam = prev;
   state.camTrack = track;
@@ -988,6 +1003,8 @@ export async function enableCam() {
 
 export function disableCam(persist = true) {
   state.cam = false;
+  // An adopt that is still out on a prompt is answered by this line.
+  own.camGen++;
   if (persist) store('cam', 0);
   // A disabled track keeps the device open and its light on. Stop and drop it;
   // enableCam asks again and adoptCam hands the new track to the sender.
