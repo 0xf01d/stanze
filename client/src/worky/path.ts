@@ -133,8 +133,9 @@ export function cellAt(nav: Nav, x: number, y: number): { cx: number; cy: number
   return { cx: Math.floor(x / nav.tileW), cy: Math.floor(y / nav.tileH) };
 }
 
-// The eight steps: south, east, north, west, then the four diagonals.
-const STEPS: [number, number][] = [
+// The eight steps: south, east, north, west, then the four diagonals. Exported
+// because a landing that must step around an occupied cell walks the same ring.
+export const STEPS: [number, number][] = [
   [0, 1],
   [1, 0],
   [0, -1],

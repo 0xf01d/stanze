@@ -40,7 +40,7 @@ import { has, placeDropRoom, placeKeeper, placeRead } from '../state/prefs.js';
 import {
   acrossWord,
   doorTarget,
-  landingAt,
+  spawnFor,
   mapStem,
   partMapPath,
   partStep,
@@ -433,11 +433,9 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // followed, is this file's (`tapGuest`), because the follow itself is
     // `follow.ts`'s and is driven from the world tick beside the zone test.
     view.onTapGuest = (id) => tapGuest(id);
-    // The place the guest lands: the stored one when this map still allows it, the
-    // map's own spawn otherwise (#254). A door that named a start area lands where
-    // the author said, and the landing is then what this browser holds.
+    // The landing (#254), stepped aside if a guest already stands there (`spawnFor`).
     const saved = start ? null : placeRead(room, partOn);
-    walker = new Walker(world, landingAt(world.nav, world.startPoint(start), saved));
+    walker = new Walker(world, spawnFor(world, start, saved, [...remotePoints().values()]));
     placeOf.seed(room, partOn, walker.x, walker.y);
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);

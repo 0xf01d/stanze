@@ -25,8 +25,8 @@
 // answers for a footstep, and `cellAt` names the cell a map point is in. Both are
 // `path.ts`'s and are imported here rather than respelled, because a second
 // spelling of "walkable" is a second answer to a question the walk itself asks.
-import { cellAt, free } from './path.js';
-import type { Nav } from './path.js';
+import { STEPS, aim, cellAt, free } from './path.js';
+import type { Nav, Point } from './path.js';
 
 // PART_PREFIX is the one spelling that means "a part of this room". WorkAdventure's
 // exitUrl names a room three ways ('conference.tmj#from-office', '/#r=conference',
@@ -217,6 +217,57 @@ export function acrossWord(mine: string, theirs: string | null, base: string): s
 // named one), so the fallback is exactly where a guest with no stored place lands,
 // and a browser that has never been here and one that has been here but can not
 // stand here any more are the same guest.
+// asideFrom is the landing rule of a page, whole: `landingAt` answers where the
+// guest would stand, and this steps it aside when a guest already stands there.
+// Two tabs of one browser share the stored place and the map's own spawn alike, so
+// without it they land on one pixel and one figure is drawn underneath the other:
+// present, heard, and not on the map.
+//
+// The step walks the walker's own ring, one cell at a time, and only a cell a body
+// fits in is a candidate, so it can never put a guest in a wall the landing itself
+// avoided. One cell is enough: a tile is 32 px and a sprite is drawn around its own
+// foot, so a neighbour a cell away is beside the guest rather than on top of it. A
+// spawn area with nowhere left to stand answers the place it was given, because a
+// guest has to stand somewhere.
+function asideFrom(nav: Nav, at: Point, taken: Point[]): Point {
+  const near = (one: Point) =>
+    Math.abs(cellAt(nav, one.x, one.y).cx - cellAt(nav, at.x, at.y).cx) <= 1 &&
+    Math.abs(cellAt(nav, one.x, one.y).cy - cellAt(nav, at.x, at.y).cy) <= 1;
+  if (!taken.length || !taken.some(near)) return at;
+  const base = cellAt(nav, at.x, at.y);
+  for (let ring = 1; ring <= 6; ring++) {
+    for (const [dx, dy] of STEPS) {
+      const cx = base.cx + dx * ring;
+      const cy = base.cy + dy * ring;
+      if (!free(nav, cx, cy)) continue;
+      const spot = aim(nav, cx, cy);
+      const cell = cellAt(nav, spot.x, spot.y);
+      if (
+        !taken.some(
+          (one) =>
+            Math.abs(cellAt(nav, one.x, one.y).cx - cell.cx) <= 1 &&
+            Math.abs(cellAt(nav, one.x, one.y).cy - cell.cy) <= 1,
+        )
+      )
+        return { x: Math.round(spot.x), y: Math.round(spot.y) };
+    }
+  }
+  return at;
+}
+
+// spawnFor is the one call a world makes for a landing: the stored place when the
+// map allows it, the spawn or a door's start area otherwise (#254), stepped aside
+// when a guest already stands there. The page states none of it.
+export function spawnFor(
+  world: { nav: Nav; startPoint(zoneId?: string | null): Point },
+  start: string | null | undefined,
+  saved: Point | null,
+  taken: Point[],
+): Point {
+  const nav = world.nav;
+  return asideFrom(nav, landingAt(nav, world.startPoint(start), saved), taken);
+}
+
 export function landingAt(
   nav: Nav,
   spawn: { x: number; y: number },
