@@ -19,11 +19,15 @@
  *     camera, in any spelling, and no camera track read in the video path is a
  *     `||` fallback to `state.camTrack`.
  *
- * The switch path (`adoptCam` handing a new camera over under an effect) and
- * the browser-side paths — a tab that starts hidden, a peer that joins
- * mid-effect, freeze on/off while hidden, the happy path — are proved on real
- * pages in tools/tabeffects-e2e.js; a camera swap is driven from a device pick,
- * which needs a MediaStream this harness does not have.
+ *   - a camera switch under an effect (`adoptCam` over a pipeline that was
+ *     drawing from the old camera): no sender may read the camera at any point
+ *     of the awaited switch, and the one place a sender is given a track
+ *     (`lookPublish`) refuses a raw camera outright while an effect is on.
+ *
+ * The browser-side paths — a tab that is hidden, a peer that joins mid-effect,
+ * freeze on/off while hidden, the happy path — are proved on real pages in
+ * tools/tabeffects-e2e.js; a camera swap from a real device is proved there
+ * too, and the switch's own decision is what this file drives.
  *
  *   node client/tools/look-hold-test.mjs
  */
@@ -51,6 +55,8 @@ const SEAM = typeof client.look.lookCamera === 'function';
 useState();
 
 const OTHER = '222222222222';
+
+const noop = () => {};
 
 function track(kind) {
   return {
@@ -120,7 +126,7 @@ function anEffect(on) {
     state.lookOut = null;
     client.look.own.lastDrawn = null;
   }
-};
+}
 
 // ---- a pipeline that has not painted publishes nothing, never the camera
 if (SEAM) {
@@ -141,14 +147,18 @@ if (SEAM) {
   check('an armed publish takes the camera off the sender', sent(peer) === null, {
     sent: sent(peer) === cam ? 'camera' : sent(peer) ? 'drawn' : 'none',
   });
-  check('and the output stream carries no camera either', state.outStream.getVideoTracks().length === 0, {
-    tracks: state.outStream.getVideoTracks().length,
-  });
+  check(
+    'and the output stream carries no camera either',
+    state.outStream.getVideoTracks().length === 0,
+    {
+      tracks: state.outStream.getVideoTracks().length,
+    },
+  );
   // The first painted frame is what puts a picture back, and it is the drawn one.
   await client.look.lookPublish(drawn);
   check('the first drawn frame reaches the sender', sent(peer) === drawn);
   anEffect(false);
-};
+}
 
 // ---- freeze off under an effect hands back the drawing or nothing, never the camera
 {
@@ -165,9 +175,13 @@ if (SEAM) {
   client.look.own.freezeTrack = still;
   peer.tx.video.sender.track = still;
   await client.look.setFreeze(false);
-  check('un-freezing under an effect with a drawn frame hands back the drawing', sent(peer) === drawn, {
-    sent: sent(peer) === cam ? 'camera' : sent(peer) === drawn ? 'drawn' : 'none',
-  });
+  check(
+    'un-freezing under an effect with a drawn frame hands back the drawing',
+    sent(peer) === drawn,
+    {
+      sent: sent(peer) === cam ? 'camera' : sent(peer) === drawn ? 'drawn' : 'none',
+    },
+  );
   // The same with no drawn track (a pipeline mid-restart): the senders hold
   // nothing. A `|| state.camTrack` would put the camera here, and this is the
   // case the design says must never happen. Only the tree under test has the
@@ -198,17 +212,120 @@ if (typeof client.devices.camSource === 'function') {
   state.camTrack = cam;
   state.lookOut = null;
   state.freeze = false;
-  check('the preview has nothing to show while the drawing has not painted', client.devices.camSource() === null, {
-    source: client.devices.camSource() === cam ? 'camera' : 'none',
-  });
+  check(
+    'the preview has nothing to show while the drawing has not painted',
+    client.devices.camSource() === null,
+    {
+      source: client.devices.camSource() === cam ? 'camera' : 'none',
+    },
+  );
   const drawn = track('video');
   state.lookOut = drawn;
-  check('the preview shows the drawing while an effect is on', client.devices.camSource() === drawn);
+  check(
+    'the preview shows the drawing while an effect is on',
+    client.devices.camSource() === drawn,
+  );
   state.lookOut = null;
   anEffect(false);
   check('with no effect the preview is the camera', client.devices.camSource() === cam);
 } else {
   console.log('INFO  this tree has no camSource seam: the preview is left to the source scan');
+}
+
+// ---- a camera switch under an effect never puts the new camera on a sender
+//
+// The switch is the path the review found the leak on: `adoptCam` hands the new
+// camera over, `lookRestart` drops the pipeline drawing from the old one and
+// starts a new one from the new one, and the new one publishes when it has
+// painted. A sender must read the drawing or nothing for the whole awaited
+// switch, and no sample in between may be the camera.
+//
+// The harness has no canvas a pipeline could be built on (`getContext` answers
+// null), so the pipeline is the one a hidden tab has at rest: painted, and the
+// sender already carrying its drawing. The switch walks the page's own
+// `adoptCam`, which is the code under test.
+if (typeof client.devices.adoptCam === 'function' && SEAM) {
+  // The pipeline's first act is a MediaStream around the camera; the harness
+  // has no WebRTC, so the one constructor the start touches is given here.
+  globalThis.MediaStream = class MediaStream {
+    constructor(list = []) {
+      this.list = list.slice();
+    }
+    getTracks() {
+      return this.list.slice();
+    }
+    getVideoTracks() {
+      return this.list.filter((t) => t.kind === 'video');
+    }
+  };
+  anEffect(true);
+  const camA = track('video');
+  const camB = track('video');
+  state.camTrack = camA;
+  const drawn = track('video');
+  state.lookOut = drawn;
+  state.lookPipe = {
+    src: camA,
+    track: drawn,
+    painted: 40,
+    armApply: false,
+    video: { play: () => Promise.resolve(), pause: noop, srcObject: null },
+    canvas: { width: 1280, height: 720 },
+    stream: { getTracks: () => [drawn] },
+    clock: { terminate: noop },
+  };
+  client.look.own.lookSrc = camA;
+  const peer = wired(OTHER);
+  state.outStream = stream([drawn]);
+  client.presence.setRouted(OTHER, true);
+  peer.tx.video.sender.track = drawn;
+  // Every send the pipe makes is recorded, so the switch is read tick by tick
+  // and not only at its end: the leak was a moment, not a state.
+  const samples = [];
+  const record = () => samples.push(sent(peer));
+  record();
+  const realPublish = client.look.lookPublish;
+  const switching = client.devices.adoptCam(camB);
+  record();
+  await switching;
+  record();
+  check(
+    'a camera switch under an effect hands the camera to no sender, at any point',
+    samples.every((t) => t !== camA && t !== camB),
+    {
+      samples: samples.map((t) =>
+        t === camA ? 'camera(A)' : t === camB ? 'camera(B)' : t ? 'drawn' : 'none',
+      ),
+    },
+  );
+  // The new pipeline has nothing to draw with here, so the end state is the
+  // drawing or nothing; what it must never be is the new camera.
+  const ended = sent(peer);
+  check(
+    'and the switch ends with the drawing or nothing, never the new camera',
+    ended !== camB && ended !== camA,
+    {
+      ended: ended === camB ? 'camera(B)' : ended === camA ? 'camera(A)' : ended ? 'drawn' : 'none',
+    },
+  );
+  // And the rule holds even when a caller hands the camera straight in: the one
+  // place a sender is given a track refuses it while an effect is on. The switch
+  // stopped the drawing above, so the page is a running one again with a fresh
+  // live drawing, as a pipeline that has painted has.
+  anEffect(true);
+  const again = track('video');
+  state.lookOut = again;
+  state.lookPipe = { src: camB, track: again, painted: 40, armApply: false };
+  client.look.own.lookSrc = camB;
+  state.outStream = stream([again]);
+  peer.tx.video.sender.track = again;
+  await realPublish(camB);
+  check(
+    'a raw camera handed to the publication under an effect is answered the drawing',
+    sent(peer) === again,
+    { sent: sent(peer) === camB ? 'camera' : sent(peer) === again ? 'drawn' : 'none' },
+  );
+  anEffect(false);
 }
 
 // ---- the rule, read off the source: no camera in a publication, no `||` fallback
