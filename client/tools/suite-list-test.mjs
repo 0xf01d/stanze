@@ -22,8 +22,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const clientDir = resolve(here, '..');
 
 // `*-test.mjs` files in tools/ that are not suite members, with the reason.
-// None today.
-const NOT_A_TEST = {};
+const NOT_A_TEST = {
+  // This file proves a gap, so it is red by design: the floor is one page's
+  // state and reaches no other page. It leaves the suite when the gap closes:
+  // the spec is reports/floor-wire-spec.md (queue row, floor over the wire).
+  'floor-wire-test.mjs': 'red on purpose: it proves a gap until the floor is wired',
+};
 
 let fails = 0;
 function check(name, ok, detail) {
