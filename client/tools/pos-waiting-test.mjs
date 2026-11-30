@@ -218,4 +218,87 @@ globalThis.stanzePQ.seal = (json) => {
   state.self = self;
 }
 
+// ------------------------------------------------- 4. every drop has a reason
+// A frame that is refused is a guest this page can not draw, and until
+// `posDrops` existed each way of losing one was silent: `worldStats.recv`
+// counts only the frames that were accepted. Each reason is raised at the first
+// test that refused the frame, so one frame raises exactly one counter.
+{
+  posReset();
+  positions.posDropReset();
+  const drops = () => ({ ...positions.posDrops });
+  const at = (before) => ({
+    held: positions.posDrops.held - before.held,
+    noKeys: positions.posDrops.noKeys - before.noKeys,
+    open: positions.posDrops.open - before.open,
+    malformed: positions.posDrops.malformed - before.malformed,
+    illegal: positions.posDrops.illegal - before.illegal,
+    replay: positions.posDrops.replay - before.replay,
+  });
+
+  // held: a pair the room has at the door.
+  const held = guest('666666666666', true);
+  answerWith({ k: 'pos', x: 100, y: 200, d: 0, a: 0, f: 0, n: 0 });
+  let before = drops();
+  posOnMessage(held, { s: 'c2VhbGVk' });
+  check('a frame from a held peer counts as held', at(before).held === 1, at(before));
+
+  // noKeys: a pair that has not been given keys, so nothing could be sealed.
+  const fresh = pair('777777777777');
+  fresh.keys = null;
+  before = drops();
+  posOnMessage(fresh, { s: 'c2VhbGVk' });
+  check('a frame from a pair with no keys counts as noKeys', at(before).noKeys === 1, at(before));
+
+  // open: the seal refuses every counter this page can try.
+  const quiet = guest('888888888888', false);
+  const realOpen = globalThis.stanzePQ.open;
+  globalThis.stanzePQ.open = () => JSON.stringify({ error: 'bad tag' });
+  before = drops();
+  posOnMessage(quiet, { s: 'c2VhbGVk' });
+  check('a frame the seal will not open counts as open', at(before).open === 1, at(before));
+  globalThis.stanzePQ.open = realOpen;
+
+  // malformed: it opened, and it is not a position frame.
+  answerWith({ k: 'file', x: 1, y: 2 });
+  before = drops();
+  posOnMessage(quiet, { s: 'c2VhbGVk' });
+  check(
+    'a frame that is not a position counts as malformed',
+    at(before).malformed === 1,
+    at(before),
+  );
+
+  // illegal: a place outside the map.
+  answerWith({ k: 'pos', x: -1, y: 2, d: 0, a: 0, f: 0, n: 0 });
+  before = drops();
+  posOnMessage(quiet, { s: 'c2VhbGVk' });
+  check('a frame off the map counts as illegal', at(before).illegal === 1, at(before));
+
+  // replay: a counter the session already took.
+  answerWith({ k: 'pos', x: 10, y: 20, d: 0, a: 0, f: 0, n: 0 });
+  check(
+    'a legal first frame is accepted and counted nowhere',
+    !!posOnMessage(quiet, { s: 'c2VhbGVk' }),
+  );
+  before = drops();
+  posOnMessage(quiet, { s: 'c2VhbGVk' });
+  check('the same counter again counts as a replay', at(before).replay === 1, at(before));
+
+  // One frame, one reason: the accepted frame raised none of the six.
+  const total = positions.posDrops;
+  check(
+    'the counters are rising numbers and only the refused frames raised one',
+    total.held === 1 &&
+      total.noKeys === 1 &&
+      total.open === 1 &&
+      total.malformed === 1 &&
+      total.illegal === 1 &&
+      total.replay === 1,
+    total,
+  );
+  positions.posDropReset();
+  check('a reset starts a new count', positions.posDrops.held === 0, positions.posDrops);
+}
+
 report();

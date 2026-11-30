@@ -65,6 +65,10 @@ export type Paint = {
 
 export type World = {
   room: string;
+  // name is the readable name the map gives itself (`mapName`), or the empty
+  // string for a map that names none. It is the map's title, not its identity:
+  // two pages compare the stem of `map`, and this word is for a person.
+  name: string;
   // map is the file that was actually loaded, resolved: the room's own map, the
   // default office of a room that ships none, or the part a door named. `room`
   // stays the room id, which is what every table keyed by a room reads; `map` is
@@ -945,6 +949,16 @@ function scriptPropOf(map: any): string {
   return prop && typeof prop.value === 'string' ? prop.value.trim() : '';
 }
 
+// namePropOf is a map's own readable name: the `mapName` property WorkAdventure's
+// maps carry ("Office", "Conference"), trimmed, or the empty string. It is never
+// used to identify a map; the file's stem is that.
+function namePropOf(map: any): string {
+  const prop = (Array.isArray(map.properties) ? map.properties : []).find(
+    (one: any) => one && one.name === 'mapName',
+  );
+  return prop && typeof prop.value === 'string' ? prop.value.trim() : '';
+}
+
 // loadZones is the zone list of one map, from the three legal sources in their
 // order: the sidecar is the authored list and wins, the object layer of the map
 // is the other source, and the areas of a .wam come after it, so a world keeps
@@ -1336,6 +1350,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
   const picked = await pickMap(room, part, partPath, own, signal);
   const { map, wam, mapPathUsed } = picked;
   const scriptRaw = scriptPropOf(map);
+  const name = namePropOf(map);
   const width = Math.max(1, Math.floor(Number(map.width)) || 1);
   const height = Math.max(1, Math.floor(Number(map.height)) || 1);
   const tw = Math.max(1, Math.floor(Number(map.tilewidth)) || TILE);
@@ -1386,6 +1401,7 @@ export async function loadWorld(room: string, signal?: AbortSignal, part = ''): 
   const nav = navGrid({ zones, blocked, width, height, tw, th });
   return {
     room,
+    name,
     map: mapPathUsed,
     widthPx: px,
     heightPx: py,

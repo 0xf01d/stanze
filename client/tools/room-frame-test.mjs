@@ -613,6 +613,35 @@ check('a guest on this page map is drawn', drawn(PEER), roomworld.worldHook().he
   check('a guest back on this page map is drawn again', drawn(PEER));
 }
 
+// ---- (f) a frame this page refuses is counted, by reason
+//
+// The counters are the observable for a guest that never appears: `recv` counts
+// only the frames that were accepted, so a pair whose frames are all refused
+// reads as a guest that stood still. `worldHook().stats().drops` is the same
+// object `positions.ts` raises, by reason, and one frame raises one reason.
+{
+  const drops = () => roomworld.worldHook().stats().drops;
+  const before = { ...drops() };
+  // A frame off the map: the place is a whole number but not on this one.
+  frame(PEER, -1, SPAWN.y, 6);
+  check(
+    'a frame off the map raises the illegal counter on the page',
+    drops().illegal === before.illegal + 1,
+    { before, after: drops() },
+  );
+  // The same counter again: a replay.
+  const again = { ...drops() };
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 5);
+  check(
+    'a frame the session already took raises the replay counter',
+    drops().replay === again.replay + 1,
+    {
+      before: again,
+      after: drops(),
+    },
+  );
+}
+
 if (fails) {
   console.log(fails + ' check(s) failed');
   process.exit(1);

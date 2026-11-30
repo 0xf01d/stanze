@@ -658,6 +658,14 @@ const WALKER = PEERS[7];
   // The same frame put the guest out of the avatar list: its place is a pixel of
   // another map, so there is nothing to draw it on.
   check('and the guest on the other part is not drawn', !drawn(WALKER));
+  // And the presence line names it under the map it walked to: a guest on another
+  // part of the room is never routed, so `hearing:` can not reach it by itself.
+  const line = element('presence-near').textContent;
+  check(
+    'and the presence line names it under the map it is on',
+    line.includes('in conference:') && line.includes('guest ' + WALKER.slice(-2)),
+    line.slice(0, 120),
+  );
   // The other 39 rows were not touched: the word of every one of them is the
   // empty string it already carried.
   const others = PEERS.filter((id) => id !== WALKER).map(tagOf);

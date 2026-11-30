@@ -577,6 +577,7 @@ check(
     plainWorld.map,
   );
   check('and the room id is still the room', plainWorld.room === 'office', plainWorld.room);
+  check('the map names itself by its mapName', plainWorld.name === 'Office', plainWorld.name);
 
   seen.length = 0;
   const other = await map.loadWorld('office', undefined, 'conference');
@@ -591,6 +592,7 @@ check(
     seen.slice(0, 4),
   );
   check('and the room id is still the room', other.room === 'office', other.room);
+  check('and the part names itself by its own mapName', other.name === 'Conference', other.name);
   check(
     'two parts of one room are different geometry',
     other.widthPx !== plainWorld.widthPx || other.heightPx !== plainWorld.heightPx,

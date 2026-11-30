@@ -51,6 +51,8 @@ import { addChatLine, chatOnHeard } from '../ui/chat.js';
 import { roomIsCall, roomModeSettled } from './roommode.js';
 import {
   posAt,
+  posDrops,
+  posDropReset,
   posFrame,
   posForget,
   posReset,
@@ -75,6 +77,7 @@ import {
   proxNote,
   setPodium,
   setRouted,
+  setHerePart,
   setVoiceReach,
   stageLayoutSoon,
   statusHook,
@@ -402,6 +405,7 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // and a page on a fallback map knows which one it stands on. Written only
     // here, after every wait that can decide the load is stale.
     partOn = mapStem(world.map);
+    setHerePart(partOn);
     // The join is the map everything else is measured against: the room's own map,
     // which every guest of this call arrived on and the one a frame with no part
     // field is standing on.
@@ -675,7 +679,12 @@ export function worldLeave(keep = false) {
   // table and seeds itself again from the pairs it proves next. A move between
   // parts of one room is not a second room, so it keeps the table: the room is
   // the same room and so is every peer that holds a value in it.
-  if (!keep) stReset();
+  if (!keep) {
+    stReset();
+    // The drop counters are the call's: a page that leaves a room starts again
+    // on a new one's frames. A part move keeps them, because it is the same call.
+    posDropReset();
+  }
   // Every remote place is forgotten either way. A place is a pixel of one map and
   // means nothing on another: (900, 700) is a corner of the office and a wall of
   // the conference room, so the only honest answer for the frames that arrived
@@ -700,6 +709,7 @@ export function worldLeave(keep = false) {
   // the next join writes the one its map answers to. A move between parts keeps
   // `baseOn`, which is the map the call joined on and not the one in front.
   partOn = '';
+  setHerePart('');
   if (!keep) {
     baseOn = '';
     partFrom = '';
@@ -1277,8 +1287,8 @@ function paintStatusMarks(peers: any[]) {
   for (const peer of peers) {
     if (!peer.tile) continue;
     paintStatusFor(peer.tile, peer.id);
-    paintRowPart(rowOf.get(peer.tile), acrossWord(partOn, remotePart(peer.id), baseOn));
   }
+  paintRowParts(peers);
 }
 
 // route turns the strands on and off and keeps the presence line true. A pair
@@ -1316,8 +1326,26 @@ export function route(
     }
   }
   paintPresence();
+  paintRowParts(peers);
   if (changed) stageLayoutSoon();
   return changed;
+}
+
+// paintRowParts writes the part word of every row whose guest is on another map
+// of the room. It hangs here, on the gate every tick and every no-map route calls
+// and not on `step`, because the word has to read with no map: a call room, a map
+// that failed to load and the first seconds of a join have no view and no tick,
+// and the row is the only place a guest learns where somebody went then.
+//
+// `paintRowPart` compares the word per row and writes nothing when it has not
+// changed, so a still room of forty guests costs forty comparisons and no DOM
+// write. `paintStatusMarks` writes the same word from the tick; it is the same
+// comparison, so the two callers can not disagree or double-write.
+function paintRowParts(peers: any[]) {
+  for (const peer of peers) {
+    if (!peer.tile) continue;
+    paintRowPart(rowOf.get(peer.tile), acrossWord(partOn, remotePart(peer.id), baseOn));
+  }
 }
 
 // worldOnPos is the one entry the files channel calls for a position frame. The
@@ -1586,7 +1614,16 @@ function aboveFilled(above: Above): number {
 // world does: it reads and it walks.
 export function worldHook() {
   return {
-    stats: () => ({ ...worldStats, frames: view ? view.frames : 0, eventsSent: eventStats.sent }),
+    // drops is the frames this page refused, by reason (`positions.ts`
+    // `posDrops`), so a pair whose frames never open reads as one and not as a
+    // guest that stood still: `recv` counts what was accepted. It is a copy, so
+    // a test reads a number and never a live object.
+    stats: () => ({
+      ...worldStats,
+      frames: view ? view.frames : 0,
+      eventsSent: eventStats.sent,
+      drops: { ...posDrops },
+    }),
     pos: () =>
       view && view.local
         ? {
@@ -1632,6 +1669,9 @@ export function worldHook() {
         part: partOn,
         base: baseOn,
         mapFile: world.map,
+        // name is the readable name the map gives itself (`mapName`), empty for
+        // a map that names none: a word for a person, never an identity.
+        name: world.name,
         widthPx: world.widthPx,
         heightPx: world.heightPx,
         // The map in cells, which is the grid a script's `WA.room.setTiles`
