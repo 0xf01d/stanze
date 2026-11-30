@@ -44,7 +44,7 @@ module in `src` has no row yet.
 | --- | ---: | --- |
 | [src/room/room.ts](src/room/room.ts) | 520 | Create, join, wait, leave, and the lobby that drives them. |
 | [src/room/roommode.ts](src/room/roommode.ts) | 168 | The kind of a room: a world with a map or a call with a grid of tiles. The room decides it once and carries it in its own record, so two guests never read two different answers. |
-| [src/p2p/signaling.ts](src/p2p/signaling.ts) | 268 | The websocket frames, both directions. |
+| [src/p2p/signaling.ts](src/p2p/signaling.ts) | 273 | The websocket frames, both directions. |
 | [src/p2p/peers.ts](src/p2p/peers.ts) | 402 | The mesh: one `RTCPeerConnection` per peer and what flows on it. |
 | [src/p2p/gate.ts](src/p2p/gate.ts) | 1281 | The room gate: the passphrase, the member list and the sealed claims. |
 | [src/p2p/claimchain.ts](src/p2p/claimchain.ts) | 501 | The provenance of a role claim: the steps from the seed, and the walk that checks them against the room id. |
