@@ -4,7 +4,7 @@
 //   node client/tools/run-tests.mjs walk         only scripts whose name matches
 //
 // `npm --prefix client test` runs this. The `test` script used to be the list
-// itself: 96 `node tools/*.mjs` commands joined by `&&`, which stopped at the
+// itself: 97 `node tools/*.mjs` commands joined by `&&`, which stopped at the
 // first failure. A single run then reported one broken thing and hid every
 // other one behind it, so a fix-and-rerun loop cost one pass per failure, and a
 // failure low in the list meant none of the scripts after it had run at all.
