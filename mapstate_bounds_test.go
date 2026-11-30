@@ -7,6 +7,12 @@ import (
 	"testing"
 )
 
+// This file is a drift pin. It is not a bound guard. It compares the frame's
+// copy of each bound with the page's copy, and it fails if the two differ. It
+// does not compare a copy with an absolute value, so a change that widens both
+// ends in one edit passes. That is correct for what this file does: it catches
+// one end that moved alone.
+//
 // The bounds of the scripting channel exist twice and only twice: in the frame
 // that runs a map's script (static/script-host.js) and in the page that talks to
 // it (client/src/bounds.ts). The frame can not import the page's copy — it is
@@ -22,7 +28,7 @@ import (
 // It is the shape world_art_test.go uses for the atlas geometry: the bytes on
 // disk are the contract, and a copy that disagrees is a failed build and not a
 // review note.
-func TestFrameBoundsAreThePageBounds(t *testing.T) {
+func TestFrameBoundsDoNotDrift(t *testing.T) {
 	read := func(path string) string {
 		t.Helper()
 		raw, err := os.ReadFile(path)

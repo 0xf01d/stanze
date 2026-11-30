@@ -7,15 +7,20 @@ import (
 	"testing"
 )
 
+// This file is a drift pin. It is not a bound guard. It compares the frame's
+// copy of each bound with the page's copy, and it fails if the two differ. It
+// does not compare a copy with an absolute value, so a change that widens both
+// ends in one edit passes. That is correct for what this file does: it catches
+// one end that moved alone.
+//
 // WA.ui is held to the same shape WA.nav is (nav_bounds_test.go): the numbers and
 // the id alphabet exist twice, once in the frame that runs a map's script
 // (static/script-host.js) and once in the page that talks to it
 // (client/src/bounds.ts), because the frame is sandboxed to `allow-scripts` alone
-// and can not import the page's module. This is the test that keeps the two
-// copies from drifting: a text cap the frame cuts at 500 and the page cuts at
-// 400 is a message that arrives at the page already shorter than the map wrote
-// and shorter again after it, with nothing erroring on either side.
-func TestUiBoundsAreThePageBounds(t *testing.T) {
+// and can not import the page's module: a text cap the frame cuts at 500 and the
+// page cuts at 400 is a message that arrives at the page already shorter than the
+// map wrote and shorter again after it, with nothing erroring on either side.
+func TestUiBoundsDoNotDrift(t *testing.T) {
 	read := func(path string) string {
 		t.Helper()
 		raw, err := os.ReadFile(path)
