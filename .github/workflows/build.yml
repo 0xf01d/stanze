@@ -37,10 +37,10 @@ jobs:
     name: quality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: client/package-lock.json
       - name: install
@@ -85,7 +85,7 @@ jobs:
     name: artifacts stay out of git
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: shape
         run: tools/artifacts-check.sh
 
@@ -118,7 +118,7 @@ jobs:
       # in a URL the runner's log masker rewrites the expression to `***`
       # before git sees it, git reads `***` as the password, and the clone
       # exits 128 without saying why (#202).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Cloned first, because even installing Go reads the clone's go.mod: the
       # version is the tree's own and not a second copy in this file. A local
       # clone of the checkout is still a fresh tree: tracked files at this
@@ -131,7 +131,7 @@ jobs:
         run: |
           git -c init.defaultBranch=main clone --quiet . fresh
           git -C fresh checkout --quiet "${{ github.sha }}"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: fresh/go.mod
           cache: false
@@ -197,9 +197,9 @@ jobs:
           [ "$status" = 0 ] || { echo "go test failed (status $status); the log above says where" >&2; exit 1; }
 
       # 4. The other half: the artifacts from source, then a build that works.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: fresh/client/package-lock.json
       - name: install client dependencies
@@ -223,7 +223,7 @@ jobs:
       # 5. One bake, shared. Every job below that needs the client downloads
       # this instead of making its own: the artifacts are platform independent,
       # and a second bake would only prove the same bytes can be made twice.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: client-artifacts
           path: |
@@ -244,8 +244,8 @@ jobs:
     needs: [fresh-clone]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -255,18 +255,18 @@ jobs:
       # bump of tools/govulncheck.env is a new key and a fresh install, and a
       # run on the same pin costs a restore.
       - name: govulncheck cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/govulncheck
           key: govulncheck-${{ runner.os }}-${{ hashFiles('tools/govulncheck.env') }}
       # Same rule for the complexity scanner: pinned in tools/gocyclo.env, cached
       # on that pin, installed by the script rather than named here.
       - name: gocyclo cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/gocyclo
           key: gocyclo-${{ runner.os }}-${{ hashFiles('tools/gocyclo.env') }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: client-artifacts
       # The upload keeps the paths it was given, so this lands as static/ and
@@ -346,8 +346,8 @@ jobs:
             arch: arm64
             goamd64: ""
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -358,7 +358,7 @@ jobs:
       # GOAMD64 — and `./build.sh binaries` refuses to run without the archive,
       # which is what stops a missing download from shipping a binary whose only
       # behaviour is one printed line.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: client-artifacts
 
@@ -378,7 +378,7 @@ jobs:
           mv bin/selftest out/selftest-${{ matrix.label }}
           (cd out && sha256sum * > SHA256SUMS-${{ matrix.label }})
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.label }}
           path: out
@@ -395,7 +395,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -415,15 +415,15 @@ jobs:
     needs: [fresh-clone]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: client/package-lock.json
 
@@ -440,7 +440,7 @@ jobs:
       # The bake fresh-clone made, not a second one of this job's own: the
       # browser suite should test the bytes the binary embeds.
       - name: artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: client-artifacts
 
@@ -553,7 +553,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ghcr rejects upper case, and a repository name may carry some.
       - name: name
