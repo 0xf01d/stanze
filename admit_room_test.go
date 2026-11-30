@@ -64,6 +64,29 @@ func settle(c *wireClient) {
 }
 
 // holdRequest is the one clear room command left: the waiting room switch.
+// seatIDs is a room's admitting (or held) set in join order, for the tests. A
+// room's record is never handed to a caller by id, so it is read through the
+// public Admitted answer per seat, in seat order, which is all the tests need.
+// The seats are copied under the lock, because Admitted takes the lock itself.
+func seatIDs(srv *server, room *Room, admitted bool) []string {
+	srv.hub.mu.Lock()
+	var seats []string
+	if room != nil {
+		seats = make([]string, 0, len(room.seats))
+		for _, st := range room.seats {
+			seats = append(seats, st.id)
+		}
+	}
+	srv.hub.mu.Unlock()
+	out := make([]string, 0, len(seats))
+	for _, id := range seats {
+		if srv.hub.Admitted(room, id) == admitted {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func holdRequest(on bool) map[string]any {
 	return map[string]any{"t": "hold", "action": "hold", "on": on}
 }
@@ -114,7 +137,7 @@ func TestOnePageHoldsTheDoorAndAnothersAdmitIsDropped(t *testing.T) {
 	// A guest already in stays in when the door shuts: the record holds the
 	// guest that knocked after it and nobody else.
 	room := roomInMap(srv.hub, roomID)
-	held := srv.hub.Held(room)
+	held := seatIDs(srv, room, false)
 	if len(held) != 1 || held[0] != late.self {
 		t.Fatalf("the held set = %v, want just the late guest", held)
 	}
@@ -174,7 +197,7 @@ func TestTheRecordKeepsJoinOrder(t *testing.T) {
 
 	room := roomInMap(srv.hub, roomID)
 	want := []string{host.self, first.self, second.self, third.self}
-	got := srv.hub.AdmittedIDs(room)
+	got := seatIDs(srv, room, true)
 	if len(got) != len(want) {
 		t.Fatalf("admitted = %v, want %v", got, want)
 	}
@@ -184,7 +207,7 @@ func TestTheRecordKeepsJoinOrder(t *testing.T) {
 		}
 	}
 	// Nobody is in both sets at once.
-	if held := srv.hub.Held(room); len(held) != 0 {
+	if held := seatIDs(srv, room, false); len(held) != 0 {
 		t.Fatalf("held = %v after every seat was let in", held)
 	}
 }
@@ -207,7 +230,7 @@ func TestAnAdmittedGuestStaysAdmitted(t *testing.T) {
 
 	// The same admit again: answered with the record, and the record unmoved.
 	room := roomInMap(srv.hub, roomID)
-	before := srv.hub.AdmittedIDs(room)
+	before := seatIDs(srv, room, true)
 	settle(guest)
 	host.send(map[string]any{"t": "admit", "to": guest.self})
 	m := admitOf(guest, 2*time.Second)
@@ -217,7 +240,7 @@ func TestAnAdmittedGuestStaysAdmitted(t *testing.T) {
 	if !m.In || m.Of != guest.self {
 		t.Fatalf("the second admit reported the guest as outside: %+v", m)
 	}
-	after := srv.hub.AdmittedIDs(room)
+	after := seatIDs(srv, room, true)
 	if len(before) != len(after) || len(after) != 2 {
 		t.Fatalf("the admitted set moved on a second admit: %v -> %v", before, after)
 	}
@@ -297,7 +320,7 @@ func TestAnAdmitNamingNobodyIsRefused(t *testing.T) {
 		}
 	}
 	room := roomInMap(srv.hub, roomID)
-	if held := srv.hub.Held(room); len(held) != 1 || held[0] != late.self {
+	if held := seatIDs(srv, room, false); len(held) != 1 || held[0] != late.self {
 		t.Fatalf("held = %v, want just the late guest", held)
 	}
 }
