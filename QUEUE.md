@@ -66,7 +66,7 @@ against, with the reason.
 | TODO | `.hq-floor` has no CSS rule; the "answered" mark paints nothing while a test reads the class | q5 #12, confirmed |
 | TODO | `ui/floor.ts:221` uses `document.querySelector('.hq-head')`; scope it to `#hand-queue`. On a host the visitors head is overwritten **permanently**, not transiently | q5 #1, confirmed-but |
 | TODO | `up.audio.sendState` is never assigned in `wire.ts`, so a noise-filter change never reaches the room; no test can see it (every test calls `flags.sendState` by name) | q1, confirmed |
-| NEEDS-DECISION | **The floor never crosses the wire** — `handFloor` is a per-page singleton and the sealed ladder has no floor kind, so `floor-e2e`'s premise cannot hold | found by quality-triage |
+| TODO | **The floor never crosses the wire** — `handFloor` is a per-page singleton and the sealed ladder has no floor kind, so `floor-e2e`'s premise cannot hold | found by quality-triage · brief w2-29, spec at `reports/floor-wire-spec.md`, proof in `client/tools/floor-wire-test.mjs` |
 | TODO | `emit`: the frame accepts any string, the page requires `JSON.parse` — `emit('ping','hello')` is silently dropped. (`say` is **fine**: the frame stringifies, the page's `typeof` passes) | q6 #5 confirmed, #6 FALSE |
 | TODO | The identity store: a taken-back revocation returns on reload; a stale-handle retry deletes a renamed pin | race6 #1/#2, probes |
 | TODO | The pin store is never swept on load; an over-cap store stays over cap for ever | race6 #4 |
