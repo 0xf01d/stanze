@@ -22,7 +22,7 @@ module in `src` has no row yet.
 | [src/base/boot.ts](src/base/boot.ts) | 1209 | The one entry function: wires the page, restores preferences, drives the lobby and the call. |
 | [src/room/follow.ts](src/room/follow.ts) | 560 | Following another guest: the target kept, the path re-planned on a budget and the stop when the follower or the target leaves. |
 | [src/worky/megaphone.ts](src/worky/megaphone.ts) | 269 | The megaphone: a speaker zone heard by the whole room, one way, with silence and capacity still the map's to say. |
-| [src/worky/part.ts](src/worky/part.ts) | 280 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
+| [src/worky/part.ts](src/worky/part.ts) | 314 | The parts of one room: a map a `part:` door names inside the room the guest is already in, and the page decisions every part makes the same way. |
 | [src/worky/roomapi.ts](src/worky/roomapi.ts) | 216 | The page half of `WA.room`: `load` a part and `setTiles` on the map, under the bounds the wire checks. |
 | [src/worky/zones.ts](src/worky/zones.ts) | 273 | Zones and areas: a named rectangle, which of them holds a point, whether one is full, and the exit or start a map may put on it. |
 | [src/state/state.ts](src/state/state.ts) | 155 | The client state, one object per page. |
@@ -107,7 +107,7 @@ module in `src` has no row yet.
 | [src/worky/navapi.ts](src/worky/navapi.ts) | 337 | `WA.nav` and `WA.controls` on the page's side: a link offered and opened only on a guest's click, a room id matched and never repaired, and a capped, self-restoring hold on the walk keys. |
 | [src/worky/uiapi.ts](src/worky/uiapi.ts) | 363 | `WA.ui` on the page's side: a message box and a menu row the page builds itself, every string bounded in `bounds.ts`, a click that leaves as a message and never runs map code here. |
 | [src/state/chatstore.ts](src/state/chatstore.ts) | 164 | This browser's own copy of a room log: per room, bounded, sanitised on the way back in, and cleared when the guest leaves on purpose. |
-| [src/room/roomworld.ts](src/room/roomworld.ts) | 1999 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
+| [src/room/roomworld.ts](src/room/roomworld.ts) | 2000 | Joining the world of a room, the position tick, the near pairs, the talks frame and the switch between the map and the call grid. |
 | [src/room/presence.ts](src/room/presence.ts) | 542 | The talk gate of every pair and the presence line: whom this page hears, whom each guest says it talks to, and whose camera is on. |
 | [src/ui/sidepanel.ts](src/ui/sidepanel.ts) | 337 | The page a zone offers: the scheme allowlist it must pass, the panel that opens beside the map on entering a zone and closes on leaving, and the frame it never grants without that pass. |
 | [src/state/status.ts](src/state/status.ts) | 211 | The availability word a guest says about itself and the idle guess it never has to set: online, busy, away, the four wire words, and the one clock a still, silent page reads `away` off. |

@@ -433,9 +433,10 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // followed, is this file's (`tapGuest`), because the follow itself is
     // `follow.ts`'s and is driven from the world tick beside the zone test.
     view.onTapGuest = (id) => tapGuest(id);
-    // The landing (#254), stepped aside if a guest already stands there (`spawnFor`).
+    // The landing (#254), stepped aside for the guests already there and for the
+    // slot this page's own id reserves (`spawnFor`).
     const saved = start ? null : placeRead(room, partOn);
-    walker = new Walker(world, spawnFor(world, start, saved, [...remotePoints().values()]));
+    walker = new Walker(world, spawnFor(world, start, saved, remotePoints().values(), state.self));
     placeOf.seed(room, partOn, walker.x, walker.y);
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);
