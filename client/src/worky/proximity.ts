@@ -218,10 +218,13 @@ export class Proximity {
       this.reach.set(id, pair.reach);
       if (pair.on) next.add(id);
       // The stage's outward half, named: `speaksTo` is `podiumReach(...).heard`,
-      // the other side of the same call `judge` just made. It is asked only for a
-      // pair the judge did not route, which is exactly the pair where this guest
-      // is the podium and the other one is the room.
-      else if (speaksTo(mine, them)) this.voice.add(id);
+      // the other side of the same call `judge` just made. It is asked for every
+      // pair, routed or not: `judge` answers from *this* page's places, so a
+      // listener inside the stage's earshot is a pair this page routes two-way,
+      // and the listener's page routes it one-way. The route alone would give the
+      // stage nothing to send on, and the talk would be silent in exactly the
+      // case the stage exists for.
+      if (speaksTo(mine, them)) this.voice.add(id);
     }
     this.near = next;
     return [...next];
