@@ -316,6 +316,13 @@ func (h *Hub) joinFrom(roomID string, p *Peer, owner string) (*Room, error) {
 // words is refused with the same `unavailable` a malformed id gets, because a
 // repaired mode would be this server choosing for the room.
 //
+// owner's share (roomShare) is a fairness rule and not an access rule: it
+// refuses the fifth NEW room from one address, and a room that already exists
+// keeps seating that address, because the passphrase is the room's only secret
+// and a guest already inside must never lose a seat to a cap. Behind a trusted
+// proxy (signaling.go clientAddr) the owner is the guest, and without one it is
+// the proxy, which is the F1 failure mode this comment must not hide.
+//
 // The mode is read only where the room is made. A join that arrives at a room
 // already in the map is seated whatever its mode field said: the room's mode was
 // decided once, by whoever made it, and a second guest cannot change it by
