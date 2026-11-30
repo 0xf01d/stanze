@@ -157,17 +157,79 @@ func TestDebugLogNamesTheRouteNotThePath(t *testing.T) {
 	}
 
 	// And the line itself: a debug request log carries the route and no path.
-	rec := &strings.Builder{}
-	log := slog.New(slog.NewTextHandler(rec, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
-	securityHeaders(next, log, false, false).
-		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/tom%20s/private-room.html", nil))
-	line := rec.String()
-	if !strings.Contains(line, "route=folder") && !strings.Contains(line, "route=other") {
-		t.Fatalf("the debug line names no route: %q", line)
+	// The route is asserted whole, not as a prefix: a future edit that logs
+	// `path=` or `raw=` beside it, or that lets `route=` carry the request's
+	// own text, has to fail here, so the line is read to its end for a path
+	// an attacker chose, one with a query and a fragment, and the plain page.
+	for _, tc := range []struct {
+		name   string
+		method string
+		target string
+		want   string
+		absent []string
+	}{
+		{
+			"a path a client invented",
+			http.MethodGet,
+			"/tom%20s/private-room.html",
+			"route=other",
+			[]string{"private-room", "tom%20s", "tom+s", "path=", "url=", "raw="},
+		},
+		{
+			"a query and a fragment on a served folder",
+			http.MethodGet,
+			"/world/maps/office.tmj?token=sekrit#frag",
+			"route=folder:world",
+			[]string{"sekrit", "token", "office", "frag", "path=", "query=", "raw="},
+		},
+		{
+			"the page",
+			http.MethodGet,
+			"/",
+			"route=page",
+			[]string{"path=", "raw="},
+		},
+	} {
+		rec := &strings.Builder{}
+		log := slog.New(slog.NewTextHandler(rec, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+		securityHeaders(next, log, false, false).
+			ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.target, nil))
+		line := rec.String()
+		if !strings.Contains(line, tc.want+" ") {
+			t.Fatalf("%s: the debug line does not name %q: %q", tc.name, tc.want, line)
+		}
+		for _, absent := range tc.absent {
+			if strings.Contains(line, absent) {
+				t.Fatalf("%s: the debug line carries %q: %q", tc.name, absent, line)
+			}
+		}
 	}
-	if strings.Contains(line, "private-room") || strings.Contains(line, "path=") {
-		t.Fatalf("the debug line carries the path it was asked for: %q", line)
+
+	// The vocabulary is closed: every answer requestRoute gives is one of these
+	// words, so no edit can widen it to a name taken from the request. A word
+	// after a colon is a lookup in a table of this tree's files, never the
+	// caller's text.
+	assets := map[string]bool{}
+	for _, one := range assetNames() {
+		assets["asset:"+one] = true
+	}
+	folders := map[string]bool{}
+	for _, one := range folderRoutes() {
+		folders["folder:"+one] = true
+	}
+	for _, path := range []string{
+		"/", "/ws", "/version.txt", "/nope", "/app.js", "/app.js/x", "/ws/",
+		"/world", "/world/", "/world/x", "/openmoji/x", "/vosk/x", "/omni/x",
+		"/%2Fws", "/WS", "/ws?", "/../version.txt", "//ws", "",
+	} {
+		got := requestRoute(path)
+		switch {
+		case got == "page" || got == "ws" || got == "version" || got == "other":
+		case assets[got], folders[got]:
+		default:
+			t.Errorf("requestRoute(%q) = %q, outside the documented vocabulary", path, got)
+		}
 	}
 }
 

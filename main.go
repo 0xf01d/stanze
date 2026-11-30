@@ -840,6 +840,15 @@ func securityHeaders(next http.Handler, log *slog.Logger, asr, tlsOnly bool) htt
 // fixed or looked up in a list of this tree's own files, so the name of the
 // answer is all a debug line needs, and a path a proxy or a client invents is
 // counted as "other" rather than copied into an operator's log as it arrived.
+//
+// A folder answer is the folder and not the file, /world/ included: that
+// granularity is the one this line is for. A guest's 404 inside a folder is a
+// map or a sound the client asked for and the server does not have, and the
+// fix is always the folder's contents, so "folder:world/json" or a file name
+// would put a client-chosen string back into the line (a map is world data,
+// not this tree's, so the name is not in any table of ours) to say what the
+// folder already says. Counts per folder are what a debug session needs; which
+// file is a question the server's own log of misses, not this line, answers.
 func requestRoute(path string) string {
 	if path == "/ws" {
 		return "ws"
