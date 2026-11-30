@@ -73,7 +73,7 @@ module in `src` has no row yet.
 
 | File | Lines | What it does |
 | --- | ---: | --- |
-| [src/p2p/handshake.ts](src/p2p/handshake.ts) | 1377 | The post-quantum handshake of a pair. |
+| [src/p2p/handshake.ts](src/p2p/handshake.ts) | 1379 | The post-quantum handshake of a pair. |
 | [src/p2p/curtain.ts](src/p2p/curtain.ts) | 190 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/p2p/curtain.ts](src/p2p/curtain.ts) | 190 | The pair's curtain: the X25519 secret the long-term identity crosses under before any handshake key exists (issue #226). |
 | [src/state/sealed.ts](src/state/sealed.ts) | 668 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |

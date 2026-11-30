@@ -105,7 +105,7 @@ import { sealedSend, toSealed } from '../state/sealed.js';
 // own, so the curtain page's hello reaches the fallback page with nothing to
 // check it against and is held there for good — no refusal, no notice, no
 // identity failure counted. Measured in client/tools/curtain-fallback-test.mjs.
-export async function sealedSendPub(peer) {
+export async function sealedSendPub(peer, clear = false) {
   if (!state.identity) return;
   // The fallback shape is decided before the bundle is built, not after: a page
   // that cannot derive the curtain sends its identity the old way, and a page
@@ -121,7 +121,7 @@ export async function sealedSendPub(peer) {
   // identity to the one peer, so it sends it where it always did — in the clear,
   // to the whole room. Only that page is in the clear, and only because it has
   // nowhere else to put it.
-  if (!curtain && state.idKey) bundle.id = state.idKey.pub;
+  if ((!curtain || clear) && state.idKey) bundle.id = state.idKey.pub;
   // The page may have joined, or left, while the probe resolved.
   if (!state.identity) return;
   if (peer) {
@@ -354,15 +354,10 @@ function sealedHoldPass(peer) {
 // to start a handshake with yet. The identity frame does that, in
 // `sealedOnIdentity`.
 //
-// A bundle that DOES carry an identity is a page from before this change, or one
-// with no WebCrypto X25519. It is taken as it always was - the handshake runs on
-// it directly - and nothing is sent back to seal ours: the peer is left to check
-// the hello against the id it published. A pair across the change therefore does
-// NOT start: that page has no curtain to open our `idv` (we send none, since
-// `carried` is set) and no identity of ours to check the hello against, so it
-// holds the hello in `ctlPending` and says nothing. Two pages of the same build
-// pair either way; a mixed pair is the deadlock measured in
-// client/tools/curtain-fallback-test.mjs.
+// A bundle that DOES carry an identity is a page with no WebCrypto X25519. The
+// handshake runs on it directly, and our own identity goes back the same way: in
+// a bundle, in the clear, because that page has no curtain to open a sealed one.
+// Without that answer the pair held forever — no refusal, no error, nothing.
 function sealedOnPub(peer, msg) {
   if (peer.pub && peer.pub.sid && msg.sid && peer.pub.sid !== msg.sid) sealedRestart(peer, false);
   // A bundle with no session id cannot be placed: this page could not tell a
@@ -379,8 +374,15 @@ function sealedOnPub(peer, msg) {
   // first. The session id makes it once per rendezvous, not once per frame.
   if (peer.sentBundle !== state.sid) sealedSendPub(peer).catch(() => {});
   if (carried) {
-    // The old shape: the identity came with the bundle, so the handshake starts
-    // here as it always did.
+    // The old shape: the identity came with the bundle.
+    //
+    // A page that puts its identity in the clear has no curtain, so it can read
+    // ours only where it put its own: in a bundle. A sealed `idv` would be a
+    // question it cannot open and the pair would hold forever (the mixed run).
+    // It reads a bundle and nothing else: answer there. The sentBundle mark stops
+    // two pages trading bundles forever, and here it is cleared for this one send.
+    peer.sentBundle = '';
+    sealedSendPub(peer, true).catch(() => {});
     sealedMaybeInitiate(peer);
   } else if (!kept) {
     // The new shape: hand ours over sealed under the curtain, and the peer's
