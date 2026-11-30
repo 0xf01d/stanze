@@ -188,17 +188,7 @@ function pagePaint(): void {
   if (!body || !strip) return;
   // The newest page is the one in front, the way a browser's tab bar reads.
   const front = pages[pages.length - 1];
-  for (const tab of pages) {
-    if (tab.own && !tab.frame) {
-      tab.frame = pageFrame(d, tab.url);
-      pageStats.frames++;
-    }
-    if (!tab.button) tab.button = pageTabButton(d, tab);
-    if (!tab.offer) tab.offer = pageOffer(d, tab);
-  }
-  // The strip is rebuilt rather than patched: a few tabs, and one append per
-  // paint is what a walk between two zones costs.
-  strip.replaceChildren(...pages.map((tab) => tab.button as HTMLButtonElement));
+  pageTabsInto(d, strip);
   // Every page stays mounted and only the one in front is shown. Taking a frame
   // out of the document and putting it back is a reload in every browser, so a
   // guest who walks from one zone into another and back would lose the page
@@ -222,6 +212,21 @@ function pagePaint(): void {
       tab.button.setAttribute('aria-selected', on ? 'true' : 'false');
     }
   }
+}
+
+// pageTabsInto gives every page its frame, its button and its offer, then puts
+// the buttons in the strip. The strip is rebuilt rather than patched: a few tabs,
+// and one append per paint is what a walk between two zones costs.
+function pageTabsInto(d: Document, strip: HTMLElement): void {
+  for (const tab of pages) {
+    if (tab.own && !tab.frame) {
+      tab.frame = pageFrame(d, tab.url);
+      pageStats.frames++;
+    }
+    if (!tab.button) tab.button = pageTabButton(d, tab);
+    if (!tab.offer) tab.offer = pageOffer(d, tab);
+  }
+  strip.replaceChildren(...pages.map((tab) => tab.button as HTMLButtonElement));
 }
 
 // pageFrame makes the one frame this panel is allowed: a URL of this origin,

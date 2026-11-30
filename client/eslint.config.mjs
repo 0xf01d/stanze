@@ -116,7 +116,9 @@ const PINS = {
   // one handshake per pair, each set before its own await — cost seven lines of
   // guard and reset. The rule changed, not the convenience: without the marks two
   // frames of one socket burst start two handshakes on one peer and both fail.
-  'src/p2p/handshake.ts': { lines: 833 },
+  // 836: `sealedRestart` also clears the two marks it sets, or the pair it
+  // restarts never re-sends its `idv` and can never handshake again.
+  'src/p2p/handshake.ts': { lines: 836 },
   'src/p2p/gate.ts': { lines: 835 },
   'src/audio/devices.ts': { lines: 770, complexity: 30 },
   'src/worky/scripthost.ts': { fn: 60 },

@@ -277,6 +277,9 @@ export function sealedRestart(peer, resend) {
   }
   wipeKeys(peer);
   peer.pub = null;
+  // The restart re-sends both halves, or neither side can initiate again: a
+  // `sentId` left set skips the `idv`, `peer.pub.id` stays empty, and a pair
+  // that was restarted is keyed and silent for the rest of the call.
   peer.sentId = false;
   peer.sentBundle = null;
   peer.transcript = null;
