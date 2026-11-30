@@ -39,6 +39,11 @@ import { b64d, b64e, pairLabel } from '../state/sealed.js';
 // The scalar is a raw 32 byte X25519 private key. WebCrypto wants a PKCS8 DER,
 // and the wrapper is fixed, so it is written out once here.
 const X25519_PKCS8 = '302e020100300506032b656e04220420';
+// The public half is a raw 32 byte key too, and Firefox will not take one
+// through importKey('raw', ...) for X25519: that call resolves, and the
+// deriveBits against it then fails with OperationError. The SPKI wrapper it
+// does accept is the same fixed shape, with the key in the BIT STRING.
+const X25519_SPKI = '302a300506032b656e032100';
 
 function hexBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
@@ -51,6 +56,14 @@ function pkcs8FromScalar(scalar: Uint8Array): Uint8Array {
   const der = new Uint8Array(16 + 32);
   der.set(hexBytes(X25519_PKCS8));
   der.set(scalar, 16);
+  return der;
+}
+
+// spkiFromRaw wraps a raw X25519 public key for importKey. See X25519_SPKI.
+function spkiFromRaw(raw: Uint8Array): Uint8Array {
+  const der = new Uint8Array(12 + 32);
+  der.set(hexBytes(X25519_SPKI));
+  der.set(raw.subarray(0, 32), 12);
   return der;
 }
 
@@ -71,16 +84,41 @@ function pkcs8FromScalar(scalar: Uint8Array): Uint8Array {
 let curtainProbe: Promise<boolean> | null = null;
 
 // probeCurtain is the question itself, as a function of a `subtle`: true when
-// that implementation accepts an X25519 PKCS8 private key. Split out so the
-// answer is testable without a second page, and so the cached promise below is
-// only a memory and not the logic.
+// that implementation runs a whole X25519 agreement the way this file asks for
+// it. Split out so the answer is testable without a second page, and so the
+// cached promise below is only a memory and not the logic.
+//
+// It is the agreement and not the import, because an import that resolves
+// proves nothing: Firefox 130 accepts both wrappers and then fails the
+// deriveBits with OperationError, so a probe that stopped at importKey said
+// "yes" on a browser that cannot curtain at all — the page sent a bundle with
+// no identity, failed to derive the key, and never sent `idv`. The pair then
+// held forever with no error anywhere (the mixed-engine CI failure).
+// A page that says "no" here is the pre-#226 shape, which pairs with itself.
 export async function probeCurtain(subtle: any): Promise<boolean> {
   try {
     if (!subtle || typeof subtle.importKey !== 'function') return false;
     const scalar = new Uint8Array(32).fill(7);
-    await subtle.importKey('pkcs8', pkcs8FromScalar(scalar), { name: 'X25519' }, false, [
-      'deriveBits',
-    ]);
+    const mine = await subtle.importKey(
+      'pkcs8',
+      pkcs8FromScalar(scalar),
+      { name: 'X25519' },
+      false,
+      ['deriveBits'],
+    );
+    // The peer half is a fixed point on the same curve: the probe is about the
+    // shape of the call, not about the value it comes out with.
+    const theirs = await subtle.importKey(
+      'spki',
+      spkiFromRaw(hexBytes('09' + '00'.repeat(31))),
+      { name: 'X25519' },
+      false,
+      [],
+    );
+    const secret = new Uint8Array(
+      await subtle.deriveBits({ name: 'X25519', public: theirs }, mine, 256),
+    );
+    if (!secret.some((b) => b !== 0)) return false;
     return true;
   } catch {
     return false;
@@ -129,7 +167,13 @@ export function curtainKey(peer: any): Promise<string> {
         false,
         ['deriveBits'],
       );
-      const theirs = await subtle.importKey('raw', b64d(peer.pub.x), { name: 'X25519' }, false, []);
+      const theirs = await subtle.importKey(
+        'spki',
+        spkiFromRaw(b64d(peer.pub.x)),
+        { name: 'X25519' },
+        false,
+        [],
+      );
       const secret = new Uint8Array(
         await subtle.deriveBits({ name: 'X25519', public: theirs }, mine, 256),
       );
