@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.resolve(here, '../../static/script-host.js');
@@ -27,26 +27,42 @@ const check = (name, ok, detail) => {
 };
 
 // A copy in a temp dir with an .mjs name, because the shipped file is an ES
-// module with a top-level await and Node reads a .js file as CommonJS. The
-// bytes are copied, not edited.
+// module with a top-level await and Node reads a .js file as CommonJS. The one
+// edit is the import: the frame runs a /world/ file of its own origin, which
+// Node's loader cannot fetch, so the stub pins that path and runs the file here.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scriptframe-'));
+const world = path.join(dir, 'world/maps');
+fs.mkdirSync(world, { recursive: true });
 const modulePath = path.join(dir, 'script-host.mjs');
-fs.copyFileSync(source, modulePath);
-// The script the frame is told to load: it says one line in the room, so the
-// frame reports `ready` at the end of its own body and the test knows the
-// bridge finished initialising.
+const scriptPath = path.join(world, 'script.mjs');
 fs.writeFileSync(
-  path.join(dir, 'map.mjs'),
-  "parent.postMessage({ k: 'say', text: 'up' }, '*');\n",
-  'utf8',
+  modulePath,
+  fs
+    .readFileSync(source, 'utf8')
+    .replace('await import(src)', 'await globalThis.__frameImport(src)'),
 );
 
 // What the frame says to the page, oldest first.
 const said = [];
 const listeners = [];
 
+// The script the frame is told to load: it says one line in the room, so the
+// frame reports `ready` at the end of its own body and the test knows the
+// bridge finished initialising.
+globalThis.__frameImport = async (one) => {
+  if (new URL(one).pathname !== '/world/maps/script.mjs')
+    throw new Error('the frame asked for ' + one);
+  return import(pathToFileURL(scriptPath).href);
+};
+fs.writeFileSync(scriptPath, "parent.postMessage({ k: 'say', text: 'up' }, '*');\n", 'utf8');
+
 globalThis.parent = { postMessage: (msg) => said.push(msg) };
-globalThis.location = { href: 'file://' + dir + '/script-host.html?src=./map.mjs' };
+// The page's origin and the frame's file are one: the `src` the page hands the
+// frame is a path, and the frame resolves it against this origin.
+globalThis.location = {
+  href: 'http://x/script-host.html?src=%2Fworld%2Fmaps%2Fscript.mjs',
+  origin: 'http://x',
+};
 globalThis.addEventListener = (kind, fn) => {
   if (kind === 'message') listeners.push(fn);
 };

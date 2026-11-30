@@ -158,7 +158,9 @@ fs.writeFileSync(
     .readFileSync(FRAME, 'utf8')
     .replace('await import(src)', 'await globalThis.__frameImport(src)'),
 );
-globalThis.__frameImport = async (one) => import(pathToFileURL(frameMap).href);
+// The boot below runs the map script the frame resolved: one path, checked by
+// the per-`src` runs further down.
+globalThis.__frameImport = () => import(pathToFileURL(frameMap).href);
 
 globalThis.parent = parentWindow;
 globalThis.addEventListener = (type, fn) => {
@@ -319,7 +321,9 @@ async function frameRun(href) {
     '__import',
     '(async () => {\n' + body + '\n})();\n//# sourceURL=frame.mjs',
   );
-  globalThis.location = { href, origin: 'http://x' };
+  // The page's location is only a base here, and its `origin` a string: the
+  // body runs against `new URL(href)` and this origin, as the browser's would.
+  globalThis.location = { href: 'http://x/' + href, origin: 'http://x' };
   globalThis.parent = { postMessage: (msg) => out.said.push(msg) };
   globalThis.addEventListener = () => {};
   await fn(globalThis.location, globalThis.parent, globalThis.addEventListener, async (one) =>
