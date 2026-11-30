@@ -162,6 +162,8 @@ manifest is `deploy/deployment.json`.
   exactly 29 bytes larger, no name or chat text appears in signaling, and an
   isolated frame lab proves that a wrong key decodes nothing while a correct key
   installed live starts decoding.
+- `tools/e2e/run-all.js` — every browser suite in `tools/e2e/` in one run, none
+  hidden behind a red: `make e2e-all`.
 - `tools/e2e/gate-e2e.js` — two browsers in one room, the passphrase changed through
   the real menu and prompt: the admin holds the new value with the next counter,
   the peer learns it sealed, the menu names the state without the value, and the

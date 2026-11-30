@@ -658,6 +658,9 @@ function worldFileUrl(raw: unknown, base: string, ok: (path: string) => boolean)
 // roomfixture is the room-api room: a shipped small map whose script calls
 // `WA.room.load` and `WA.room.setTiles`, so a test drives those two members
 // through the page's own `worldEnter` and not through a sink built by hand.
+// The podium is a world (`worlds/podium.wam` beside its map) rather than a room
+// in this list: it carries a `speaker` stage, a block of seats and a `silent`
+// corner, and `tools/e2e/megaphone-e2e.js` walks a guest onto each.
 const OWN_MAPS =
   /^(office|conference|floorlayer|anim|ellipse|parallax|scripted|evtshare|evtbad|sidepanel|roomfixture)$/;
 
