@@ -80,7 +80,7 @@ only the open rows.
 | TODO | `peer-left` then a late `enc` leaves a permanent ghost peer. | race8 E, node probe |
 | TODO | `enableMic`/`enableCam` parked on a prompt re-enable after a host mute. | race4 F2, probe |
 | TODO | A map `evt` posted while the iframe is still loading is counted as delivered and lost. | race7 #1, 9/9 probe |
-| TODO | The floor now crosses the wire as a sealed `floor` frame (`c3870d5`, `57eb275`). `floor-e2e` still holds the old per-page premise. | quality-triage, frame fixed in `c3870d5` |
+| NEEDS-DECISION | The floor now crosses the wire as a sealed `floor` frame (`c3870d5`, `57eb275`). `floor-e2e` still holds the old per-page premise. Spec: `reports/floor-wire-spec.md`; proof: `client/tools/floor-wire-test.mjs`. | quality-triage, frame fixed in `c3870d5` |
 | TODO | The identity store: a taken-back revocation returns on reload. A stale-handle retry deletes a renamed pin. | race6 #1/#2, probes |
 
 ## Browser-suite / test work
