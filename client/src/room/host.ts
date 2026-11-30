@@ -146,6 +146,7 @@ export function wireDots(host) {
       menu.style.top = Math.round(top) + 'px';
     }
     menu.hidden = false;
+    openMenus.add(menu);
   });
 }
 
@@ -238,11 +239,19 @@ export function admitPeer(id) {
   paintWaiting();
 }
 
+// openMenus is every menu this file opened and has not closed since. A press of
+// Escape walks this list and never the document: the menus are the ones `hostMenu`
+// hands out and `wireDots` opens, so a document-wide selector run on every
+// keystroke (the walk keys repeat while held) is a search for nodes this page
+// already holds.
+const openMenus = new Set<HTMLElement>();
+
 // closeMenus hides every open host menu. One listener on the page calls it.
 export function closeMenus() {
-  for (const menu of document.querySelectorAll('.menu:not([hidden])')) {
-    (menu as HTMLElement).hidden = true;
+  for (const menu of openMenus) {
+    menu.hidden = true;
   }
+  openMenus.clear();
 }
 
 // repaintFloor derives the queue from the hand bits the page already holds and

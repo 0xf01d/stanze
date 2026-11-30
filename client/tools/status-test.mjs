@@ -26,7 +26,16 @@
  */
 'use strict';
 
-import { answerWith, check, client, pair, report, state, useState } from './pair-harness.mjs';
+import {
+  answerWith,
+  check,
+  client,
+  element,
+  pair,
+  report,
+  state,
+  useState,
+} from './pair-harness.mjs';
 
 const { positions, presence, tiles } = client;
 
@@ -196,6 +205,63 @@ function frame(over) {
     presence.statusLine(peer.id, performance.now()) === '',
   );
   positions.posForget(peer.id);
+}
+
+// ---- the host menu: Escape closes what was opened, without a document search
+//
+// `closeMenus` walks the menus this page opened. It used to run a document-wide
+// selector on every press, and a held walk key repeats until it is let go, so the
+// search ran at the key-repeat rate. A fake document counts the searches, so
+// returning to one is a failed check and not a slow page.
+{
+  const { host } = client;
+  const searches = { n: 0 };
+  const realAll = globalThis.document.querySelectorAll;
+  globalThis.document.querySelectorAll = (...args) => {
+    searches.n++;
+    return realAll(...args);
+  };
+  try {
+    host.closeMenus();
+    check('a page with no menu open searches nothing', searches.n === 0, searches.n);
+    // A tile holds its own menu; its dots button opens it.
+    const tile = element('host-tile-' + OTHER);
+    tile.classList.contains = (one) => one === 'tile';
+    tile.setAttribute('data-peer', OTHER);
+    const menu = element('host-menu-' + OTHER);
+    menu.className = 'menu';
+    menu.hidden = true;
+    let wired = null;
+    tile.querySelector = (selector) => {
+      if (selector === '.dots') {
+        wired = element('host-dots-' + OTHER);
+        wired.addEventListener = (type, fn) => {
+          if (type === 'click') wired.click = fn;
+        };
+        wired.getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 0, width: 0 });
+        return wired;
+      }
+      return selector === '.menu' ? menu : null;
+    };
+    host.wireDots(tile);
+    wired.click({ stopPropagation: () => {} });
+    check('a press on the dots opens the menu', menu.hidden === false);
+    const before = searches.n;
+    host.closeMenus();
+    check('Escape closes the menu that was opened', menu.hidden === true);
+    check('and closes it without searching the document', searches.n === before, {
+      searches: searches.n - before,
+    });
+    host.closeMenus();
+    check('a second Escape has nothing to close and searches nothing', searches.n === before);
+    // The menu opens again and closes again: the list keeps one entry, not two.
+    wired.click({ stopPropagation: () => {} });
+    check('the menu opens again', menu.hidden === false);
+    host.closeMenus();
+    check('and closes again', menu.hidden === true);
+  } finally {
+    globalThis.document.querySelectorAll = realAll;
+  }
 }
 
 check('the page this test runs as is the one the harness made', state.self === MINE);
