@@ -299,6 +299,7 @@ const KEY_B = keyOf();
 const KEY_C = keyOf();
 
 const ROOM_A = 'aaaaaa2qaaaaaaaaaaaaaaaaaa';
+const roomKey = (room, fp) => room.length + ":" + room + fp;
 const ROOM_B = 'bbbbbb2qbbbbbbbbbbbbbbbbbb';
 
 // peer is one guest in one room, as the page holds it after a proof: the
@@ -440,7 +441,10 @@ const peer = (key) => ({ fp: key.fp, name: 'bob', pin: '', pinLabel: '', tile: n
     second.pinState(peer(KEY_B)) === 'new',
     second.pinState(peer(KEY_B)),
   );
-  check('though the revoked key would, if it were revoked (it is not)', !second.own.revoked.has(KEY_B.fp));
+  check(
+    'though the revoked key would, if it were revoked (it is not)',
+    !second.own.revoked.has(roomKey(ROOM_A, KEY_B.fp)) && !second.own.revoked.has(roomKey(ROOM_B, KEY_B.fp)),
+  );
 }
 
 // ---- 3. a reload of the same room keeps the pin, and is not a change
@@ -511,8 +515,8 @@ const peer = (key) => ({ fp: key.fp, name: 'bob', pin: '', pinLabel: '', tile: n
   check('and the old key is revoked', first.pinState(old) === 'rollback', first.pinState(old));
   check(
     'the revoked record says which room asked for it',
-    first.own.revoked.get(KEY_A.fp).room === ROOM_A,
-    first.own.revoked.get(KEY_A.fp),
+    first.own.revoked.get(roomKey(ROOM_A, KEY_A.fp)).room === ROOM_A,
+    [...first.own.revoked].map(([k, r]) => [k, r.room]),
   );
 
   const second = await page();
@@ -540,6 +544,51 @@ const peer = (key) => ({ fp: key.fp, name: 'bob', pin: '', pinLabel: '', tile: n
   second.pinPeer(peer(KEY_A), 'carol');
   await settle();
   check('and room B may still pin it, by a deliberate click', second.pinState(peer(KEY_A)) === 'known');
+}
+
+// ---- 5b. a revocation in one room survives a pin and a reset in another
+//
+// The store used to keep one revocation per fingerprint, with the room only in
+// the record, and pinPeer/resetDevice wrote under the bare fingerprint. A key
+// revoked in room A, then pinned in room B under another label and reset there,
+// replaced or deleted A's row: room A read `known` after a reload, and the alarm
+// a reset exists to raise was gone. The row is now keyed by (room, fingerprint),
+// so room B adds its own and room A's stands.
+{
+  await clearStores();
+  const first = await page();
+  first.state.room = ROOM_A;
+  first.pinPeer(peer(KEY_A), 'bob');
+  first.resetDevice(peer(KEY_B), 'bob');
+  await settle();
+  check('A revokes KEY_A in room A', first.pinState(peer(KEY_A)) === 'rollback', first.pinState(peer(KEY_A)));
+
+  // Room B: pin the same key under another label, then reset it there too. On
+  // the fp-keyed store the reset wrote room B's row over room A's.
+  first.state.room = ROOM_B;
+  first.pinPeer(peer(KEY_A), 'carol');
+  first.resetDevice(peer(KEY_C), 'carol');
+  await settle();
+  check('room B may pin and reset the same key by hand', first.pinState(peer(KEY_A)) === 'rollback', first.pinState(peer(KEY_A)));
+  check(
+    'both rooms now hold their own revocation row',
+    first.own.revoked.has(roomKey(ROOM_A, KEY_A.fp)) && first.own.revoked.has(roomKey(ROOM_B, KEY_A.fp)),
+    [...first.own.revoked.keys()],
+  );
+
+  // A fresh load of room A: the alarm is the room's own row, not the last one
+  // written by whichever room reset the key most recently.
+  const third = await page();
+  await third.ensureIdentity();
+  await settle();
+  third.state.room = ROOM_A;
+  check(
+    'ROOM A: the revoked key is still rollback after a reload',
+    third.pinState(peer(KEY_A)) === 'rollback',
+    third.pinState(peer(KEY_A)),
+  );
+  third.state.room = ROOM_B;
+  check('and room B still reads its own revocation', third.pinState(peer(KEY_A)) === 'rollback', third.pinState(peer(KEY_A)));
 }
 
 // ---- 6. the store the build before this one wrote is migrated, not trusted

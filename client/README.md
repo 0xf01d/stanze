@@ -79,8 +79,8 @@ module in `src` has no row yet.
 | [src/state/sealed.ts](src/state/sealed.ts) | 668 | Opaque payloads, the base64 and AAD helpers, and the sealed channel of a pair. |
 | [src/p2p/roomkey.ts](src/p2p/roomkey.ts) | 175 | The room key derived in a worker: one run at a time, and the newest word wins. |
 | [src/p2p/frame.ts](src/p2p/frame.ts) | 52 | The frame transform worker and its key install. |
-| [src/state/identity.ts](src/state/identity.ts) | 974 | The pinned identity of a peer and its fingerprint rows. |
-| [src/state/pinlist.ts](src/state/pinlist.ts) | 158 | The rules of a pin: one key in one room, when a key is the alarm, and which pins a full list lets go. |
+| [src/state/identity.ts](src/state/identity.ts) | 994 | The pinned identity of a peer and its fingerprint rows. |
+| [src/state/pinlist.ts](src/state/pinlist.ts) | 160 | The rules of a pin: one key in one room, when a key is the alarm, and which pins a full list lets go. |
 | [src/state/scoped.ts](src/state/scoped.ts) | 17 | The one store key of a record in one room, shared by a ban and a pin. |
 | [src/p2p/banlist.ts](src/p2p/banlist.ts) | 115 | The rules of a ban: what a record is, when it lapses, and which ones a full list lets go. |
 | [src/p2p/bans.ts](src/p2p/bans.ts) | 122 | The bans this browser holds, keyed by the fingerprint a peer proved, read before a pair is given keys. |

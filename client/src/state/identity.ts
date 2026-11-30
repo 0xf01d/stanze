@@ -24,6 +24,7 @@ export const own = {
 };
 import { rowOf } from '../video/tiles.js';
 import { pinFor, pinKey, pinOf, pinValid, prunePins, revokedIn } from './pinlist.js';
+import { roomFpKey } from './scoped.js';
 import {
   b64d,
   b64e,
@@ -577,8 +578,18 @@ function loadPins() {
           moved.push([String(rec.label), rec]);
         }
       }
+      // A revocation is one key in one room, so it is keyed like a pin: the room
+      // and the fingerprint. The store keeps one row per (room, fingerprint), so
+      // a reset in a second room adds its own row instead of replacing the first
+      // room's, and a deliberate pin only ever takes back the alarm of its own
+      // room. A row written before this keying has no room in the key but does
+      // have one in the record, so it is re-keyed here and never mistaken for
+      // the other room's.
       for (const rec of revoked || [])
-        if (rec && rec.fp) own.revoked.set(rec.fp, rec.room ? rec : { ...rec, room: '' });
+        if (rec && rec.fp) {
+          const held = rec.room ? rec : { ...rec, room: '' };
+          own.revoked.set(roomFpKey(held.room, held.fp), held);
+        }
       return moved;
     })
     .then((moved) => moveLegacy(moved))
@@ -604,11 +615,18 @@ function theRoom() {
 // set aside again, instead of losing the one thing the row holds, its date. A
 // row in both stores is harmless: pinValid reads the real one and the label row
 // is set aside again.
+//
+// The delete waits on a real read-back, not just a write that returned: the row
+// is deleted only when the copy in 'legacy' is the record just written. A put
+// that resolves but leaves nothing behind, or a get that answers nothing, keeps
+// the source row, so a store that refuses the write never costs the guest the
+// pin the migration is meant to carry across.
 async function moveLegacy(moved) {
   for (const [label, rec] of moved) {
     try {
       await idbPut('legacy', label, rec);
-      if (await idbGet('legacy', label)) await idbDelete('pins', label);
+      const back = await idbGet('legacy', label);
+      if (back && back.fp === rec.fp && back.first === rec.first) await idbDelete('pins', label);
     } catch {
       /* no database, or one that refuses the write: own.legacy still has it */
     }
@@ -792,10 +810,11 @@ export function pinPeer(peer, label) {
   const back = was ? was.first : adoptLegacyPin(room, peer.fp, name);
   pinWrite({ fp: peer.fp, room, label: name, first: back === null ? now : back, last: now });
   // A deliberate pin takes back the alarm of this room for this key, and only
-  // this room's: the record of a revocation elsewhere still stands.
+  // this room's: the record of a revocation elsewhere still stands, under its
+  // own (room, fingerprint) key, and is left where it is.
   if (revokedIn(own.revoked, room, peer.fp)) {
-    own.revoked.delete(peer.fp);
-    idbDelete('revoked', peer.fp).catch(() => {});
+    own.revoked.delete(roomFpKey(room, peer.fp));
+    idbDelete('revoked', roomFpKey(room, peer.fp)).catch(() => {});
   }
   peer.pin = '';
   peer.pinLabel = name;
@@ -859,13 +878,14 @@ export function resetDevice(peer, label) {
   const name = String(label || peer.pinLabel || pinLabelOf(peer) || peerName(peer)).slice(0, 32);
   const held = pinHeld(room, name, peer.fp);
   // A revocation already recorded for this key in this room is not replaced:
-  // it is the older and the one that says when. The record of another room is
-  // left too, because the store holds one per fingerprint and a second reset
-  // elsewhere must not turn the first room's alarm into a stranger.
+  // it is the older and the one that says when. The row is keyed by the room and
+  // the fingerprint, so the record of another room is a different row and a
+  // second reset elsewhere adds its own instead of turning the first room's
+  // alarm into a stranger.
   if (held && !revokedIn(own.revoked, room, held.fp)) {
     const gone = { fp: held.fp, room, label: name, at: Date.now() };
-    own.revoked.set(gone.fp, gone);
-    idbPut('revoked', gone.fp, gone).catch(() => {});
+    own.revoked.set(roomFpKey(room, gone.fp), gone);
+    idbPut('revoked', roomFpKey(room, gone.fp), gone).catch(() => {});
   }
   // pinPeer would answer 'changed' while the old key's pin is still there, so
   // the deliberate reset writes the new pin itself: the click is the answer to

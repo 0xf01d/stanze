@@ -74,10 +74,12 @@ export function pinOf(pins, room, fp): PinRec | null {
 
 // revokedIn is the record of a key this browser revoked in one room, or null. A
 // revocation is the room's: the device that was replaced in one room says
-// nothing about the same key in another.
+// nothing about the same key in another. The record is keyed by the room and the
+// fingerprint (roomFpKey), the way a pin is, so two rooms each hold their own row
+// and one room's reset or pin can neither replace nor delete the other's.
 export function revokedIn(revoked, room, fp) {
   if (!fp || !room) return null;
-  const rec = revoked.get(fp);
+  const rec = revoked.get(roomFpKey(room, fp));
   return rec && rec.room === room ? rec : null;
 }
 
