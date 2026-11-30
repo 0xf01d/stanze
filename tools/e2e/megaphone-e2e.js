@@ -194,16 +194,20 @@ async function names(page, who) {
     // then the packets are counted: a pair the page routed but never attached
     // is what the next check must see, and waiting on the track first keeps the
     // check about media and not about the order two ticks landed in.
+    // The pair is resolved by the name bob joined under, at the moment it is
+    // read: the id captured above is taken before alice steps on, and a page
+    // that has not yet been sent a frame from a guest has no wire row for it.
     const wired = await until(
       alice.page,
-      (id) => {
-        const one = window.e2eApp.wire().find((w) => w.id === id);
-        return one && one.audio === 'live' ? one.audio : null;
+      () => {
+        const row = window.e2eApp.wire().find((w) => w.audio === 'live' && w.video === 'none');
+        return row ? row.audio : null;
       },
-      bobId,
+      null,
       20000,
-      'the stage side puts a track on the pair',
-    ).catch(() => 'none');    check('the stage side puts a track on the listener pair', wired === 'live', wired);
+      'the stage side puts a track on a listener pair',
+    ).catch(() => 'none');
+    check('the stage side puts a track on the listener pair', wired === 'live', wired);
 
     const said = await until(
       bob.page,

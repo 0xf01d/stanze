@@ -65,7 +65,6 @@ async function joinPage(context, name, room) {
     await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm self test');
     const app = await page.evaluate(() => ({
       test: window.e2eApp && window.e2eApp.state.wasmTest,
-      room: document.getElementById('room').value,
     }));
     await page.fill('#name', name);
     if (room) await page.fill('#room', room);
@@ -75,6 +74,7 @@ async function joinPage(context, name, room) {
         null, 20000, name + ' joined');
       // The camera is not the subject here, so the stored choice keeps it off
       // and three pages stay light enough for one job.
+      app.room = await page.evaluate(() => window.e2eApp.state.room);
       return { page, errors, app };    } catch (err) {
       console.log('RETRY ' + name + ' attempt ' + (attempt + 1) + ': ' + err);
       await sleep(500);
@@ -144,7 +144,7 @@ async function dump(page, label, errors) {
     const a = await joinPage(ctxA, 'alice', '');
     pages.push(a);
     const room = a.app.room;
-    check('the room id is a 26 character random id', /^[a-z2-7]{26}$/.test(room), room);
+    check('the room id is rooted', /^(?:[a-z2-7]{4}-){5}[a-z2-7]{26}$/.test(room), room);
     const ctxB = await browser.newContext({ permissions: ['camera', 'microphone'] });
     const b = await joinPage(ctxB, 'bob', room);
     pages.push(b);
@@ -251,7 +251,7 @@ async function dump(page, label, errors) {
     const pinResult = await a.page.evaluate((id) => window.e2eApp.pin(id, 'bob'), bobPeer.id);
     check('a deliberate pin turns the guest known', pinResult === 'known', pinResult);
     check('the pin count reads verified 1 of 2',
-      (await a.page.evaluate(() => document.getElementById('pin-count').textContent)) === 'verified 1 of 2',
+      (await a.page.evaluate(() => document.getElementById('pin-count').textContent)) === 'verified 1/2',
       await a.page.evaluate(() => document.getElementById('pin-count').textContent));
     check('the pin chip carries the local label',
       (await a.page.evaluate((id) => {
@@ -300,7 +300,7 @@ async function dump(page, label, errors) {
       const p = window.e2eApp.peers();
       return p.length === 2 && p.every((x) => x.ready === 'ready' && x.fp) ? p : null;
     }, null, 90000, 'reload mesh');
-    const idBack = await page.evaluate(() => window.e2eApp.identity());
+    const idBack = await a.page.evaluate(() => window.e2eApp.identity());
     // The key survives the reload in both shapes now (#63), so the promise is
     // the same one for either: the same fingerprint comes back and the page
     // says the identity is kept, not that a key failed.

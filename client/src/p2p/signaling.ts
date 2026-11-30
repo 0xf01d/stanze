@@ -58,9 +58,13 @@ function scheduleReconnect() {
   }, delay);
 }
 
-export function cancelReconnect() {
+function clearReconnectTimer() {
   if (own.reconnectTimer) clearTimeout(own.reconnectTimer);
   own.reconnectTimer = null;
+}
+
+export function cancelReconnect() {
+  clearReconnectTimer();
   state.reconnectDelay = 500;
 }
 
@@ -111,7 +115,7 @@ function badFrame() {
 }
 
 export function connectWS() {
-  cancelReconnect();
+  clearReconnectTimer();
   if (state.ws) {
     const old = state.ws;
     state.ws = null;
@@ -133,6 +137,7 @@ export function connectWS() {
   state.ws = ws;
 
   ws.onopen = () => {
+    if (state.ws !== ws || state.leaving) return;
     state.reconnectDelay = 500;
     stopLost();
     // The join carries no name and no passphrase: the server announces every
@@ -149,6 +154,7 @@ export function connectWS() {
   };
 
   ws.onmessage = (event) => {
+    if (state.ws !== ws || state.leaving) return;
     auditWire('in', event.data);
     let msg;
     try {
@@ -160,7 +166,8 @@ export function connectWS() {
   };
 
   ws.onclose = () => {
-    if (state.ws === ws) state.ws = null;
+    if (state.ws !== ws) return;
+    state.ws = null;
     if (state.leaving) return;
     // The old peer id dies with the old socket, so the remote connections go
     // with it; the join after the reconnect rebuilds them.
@@ -279,8 +286,10 @@ export function handle(msg) {
       // a room split in two, silently. WebCrypto X25519 shipped in Chrome 133,
       // Firefox 132 and Safari 17.4; a browser older than that is told so
       // instead of being handed a weaker call.
+      const joinedSocket = state.ws;
+      const joinedSelf = state.self;
       curtainReady().then((can) => {
-        if (state.leaving) return;
+        if (state.leaving || state.ws !== joinedSocket || state.self !== joinedSelf) return;
         if (can) sealedSendPub(null).catch(() => {});
         else {
           state.fatal = 'this browser cannot seal a call (it has no X25519); update it to join';

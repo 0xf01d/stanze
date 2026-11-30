@@ -81,7 +81,6 @@ async function joinPage(context, name, room) {
     await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm self test');
     const app = await page.evaluate(() => ({
       test: window.e2eApp && window.e2eApp.state.wasmTest,
-      room: document.getElementById('room').value,
     }));
     await page.fill('#name', name);
     if (room) await page.fill('#room', room);
@@ -89,6 +88,7 @@ async function joinPage(context, name, room) {
     try {
       await until(page, () => window.e2eApp && window.e2eApp.state.self && !document.getElementById('stage').hidden,
         null, 20000, name + ' joined');
+      app.room = await page.evaluate(() => window.e2eApp.state.room);
       return { page, errors, app };
     } catch (err) {
       info(name + ' join attempt ' + (attempt + 1) + ' failed', String(err));
@@ -263,7 +263,7 @@ function channelBytes(page) {
     const room = await a.page.evaluate(() => document.getElementById('room').value);
     b = await joinPage(ctxB, 'bob', room);
     c = await joinPage(ctxC, 'carol', room);
-    check('three guests joined one sealed room', /^[a-z2-7]{26}$/.test(room), room);
+    check('three guests joined one sealed room', /^(?:[a-z2-7]{4}-){5}[a-z2-7]{26}$/.test(room), room);
 
     await wireReady(a.page, 2);
     await wireReady(b.page, 2);
@@ -275,7 +275,7 @@ function channelBytes(page) {
     await until(b.page, (n) => [...document.querySelectorAll('#chat-log li.chat-file')].some((li) => li.textContent.includes(n)),
       smallName, 20000, 'bob sees the offer');
     const smallRowB = await rowText(b.page, smallName);
-    const smallRowC = await rowText(c.page, smallName);
+    const smallRowC = await until(c.page, (name) => Array.from(document.querySelectorAll('#chat-log li.chat-file')).find((row) => row.textContent.includes(name))?.textContent, smallName, 20000, 'carol sees the offer');
     check('the offer is inline in the chat with the name', smallRowB.includes(smallName), smallRowB);
     check('the offer carries the size', smallRowB.includes(fileBytes(smallBuf.length)), smallRowB);
     check('every participant gets the offer', smallRowC.includes(smallBuf.length ? fileBytes(smallBuf.length) : '0 B'), smallRowC);

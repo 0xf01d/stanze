@@ -540,6 +540,21 @@ func (h *Hub) roomOf(p *Peer) *Room {
 	return p.room
 }
 
+// budgetKey is the room the peer relayed in, or its own id while it has none.
+// leaveRoom is set as the peer leaves, so a closing peer that already dropped
+// its room still names the right bucket.
+func (h *Hub) budgetKey(p *Peer) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if p.leaveRoom != "" {
+		return "room:" + p.leaveRoom
+	}
+	if p.room != nil {
+		return "room:" + p.room.id
+	}
+	return "peer:" + p.id
+}
+
 // peersOf returns a copy of the peer list of a room, excluding skip. A room that
 // is already gone answers with nothing: a leave on another goroutine can clear
 // the room of a peer while its own read loop is still on one message.

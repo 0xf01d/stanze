@@ -231,3 +231,8 @@ const fresh = async () => import(pathToFileURL(bundle).href + '?n=' + ++generati
     assert.ok(!/store\('world'/.test(src), `${name} still writes the stored world pref`);
   }
 }
+
+// One line, because this file asserts with `node:assert` and a throw is the
+// only failure it used to print. The runner reads what a script says it proved;
+// a script that says nothing is a failure however it exited.
+console.log('all checks passed');

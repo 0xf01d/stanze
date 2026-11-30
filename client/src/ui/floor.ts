@@ -164,6 +164,10 @@ class HandFloor {
     return this.award(target);
   }
 
+  receive(by: string, to: string): boolean {
+    return this.isHost(by) && this.hands.has(to) && this.award(to);
+  }
+
   queue(): Hand[] {
     return this.sorted();
   }
@@ -218,7 +222,13 @@ export const handFloor = new HandFloor();
 // and one class and decides nothing.
 export function paintFloor(): void {
   const holder = handFloor.holder();
-  const head = document.querySelector('.hq-head');
+  // The head belongs to this panel. `document.querySelector('.hq-head')` found
+  // whichever one came first in the document, and `#visitors` — "in the room
+  // now" — is written before `#hand-queue` in index.html, so every page that
+  // painted the floor renamed the visitors heading instead: on a host that
+  // overwrite was permanent, because `paintVisitors` writes `.hq-head` but
+  // rebuilds the list, not the word.
+  const head = document.querySelector('#hand-queue .hq-head');
   if (head) {
     const name = handFloor.holderName() || 'one guest';
     head.textContent = holder ? 'floor: ' + name : 'hands up';
@@ -227,10 +237,8 @@ export function paintFloor(): void {
   if (panel && holder) panel.hidden = false;
   const list = document.getElementById('hand-queue-list');
   if (!list) return;
-  const name = handFloor.holderName();
+
   for (const row of list.children) {
-    const label = row.querySelector('.hq-name');
-    const mine = !!(holder && name && label && String(label.textContent) === name);
-    row.classList.toggle('hq-floor', mine);
+    row.classList.toggle('hq-floor', !!holder && row.getAttribute('data-peer') === holder);
   }
 }

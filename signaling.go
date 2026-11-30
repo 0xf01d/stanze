@@ -700,7 +700,7 @@ func (s *server) handleEnc(p *Peer, m clientMsg) bool {
 // problem. The loss mark is the sender's own, so another sender in the same
 // room keeps relaying on the room's tokens while one of them is refused.
 func (s *server) spend(p *Peer, size int) bool {
-	key := budgetKey(p)
+	key := s.hub.budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
 	b := s.budgets[key]
@@ -732,9 +732,10 @@ func (s *server) spend(p *Peer, size int) bool {
 // mark is touched, so a room with one slow pair does not put the others on
 // probation.
 func (s *server) delivered(p *Peer) {
+	key := s.hub.budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	if b := s.budgets[budgetKey(p)]; b != nil {
+	if b := s.budgets[key]; b != nil {
 		delete(b.lost, p.id)
 	}
 }
@@ -743,9 +744,10 @@ func (s *server) delivered(p *Peer) {
 // sending while every frame goes nowhere is flooding a peer that cannot keep
 // up, and it is the sender that goes once lostFrameBudget has passed.
 func (s *server) nothingReached(p *Peer) {
+	key := s.hub.budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	if b := s.budgets[budgetKey(p)]; b != nil && b.lost[p.id].IsZero() {
+	if b := s.budgets[key]; b != nil && b.lost[p.id].IsZero() {
 		if b.lost == nil {
 			b.lost = make(map[string]time.Time)
 		}
@@ -862,7 +864,7 @@ func (s *server) admitRecord(room *Room, of string) *admitFrame {
 // mark is not consulted, because a decision that reached nobody is a slow room
 // and not a sender spending its own budget on a flood.
 func (s *server) spendFan(p *Peer, n int) bool {
-	key := budgetKey(p)
+	key := s.hub.budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
 	b := s.budgets[key]
@@ -899,20 +901,6 @@ func (s *server) fanCost(rec *seatRecord) int {
 	return seats * len(rec.peers)
 }
 
-// forget drops the per peer accounts of a connection that is gone.
-// budgetKey is the room the peer relayed in, or its own id while it has none.
-// leaveRoom is set as the peer leaves, so a closing peer that already dropped
-// its room still names the right bucket.
-func budgetKey(p *Peer) string {
-	if p.leaveRoom != "" {
-		return "room:" + p.leaveRoom
-	}
-	if p.room != nil {
-		return "room:" + p.room.id
-	}
-	return "peer:" + p.id
-}
-
 // forget settles the relay account of a connection that is gone. A peer takes
 // its own loss marks out of every account it could have marked, and the account
 // of a room goes when the room went: the last peer out drops it, the same way
@@ -922,12 +910,13 @@ func budgetKey(p *Peer) string {
 // roomGone says the leave took the room with it, so its account has no peers
 // left to pay for it.
 func (s *server) forget(p *Peer, roomGone bool) {
+	key := s.hub.budgetKey(p)
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	if p.leaveRoom != "" && roomGone {
-		delete(s.budgets, "room:"+p.leaveRoom)
+	if roomGone {
+		delete(s.budgets, key)
 	}
-	for _, key := range []string{"peer:" + p.id, budgetKey(p)} {
+	for _, key := range []string{"peer:" + p.id, key} {
 		if b := s.budgets[key]; b != nil {
 			delete(b.lost, p.id)
 		}

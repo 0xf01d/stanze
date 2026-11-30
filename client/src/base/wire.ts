@@ -18,8 +18,7 @@
 
 import { up } from '../state/hooks.js';
 import { refreshSelf, attach as devicesAttach, paintSelfCam } from '../audio/devices.js';
-import { handPlace } from '../ui/flags.js';
-import { updateButtons } from '../ui/flags.js';
+import { handPlace, sendState, updateButtons } from '../ui/flags.js';
 import { hearsOnly, isRouted, reachesVoice, stageLayoutSoon } from '../room/presence.js';
 import {
   paintWaiting,
@@ -47,6 +46,7 @@ export function wirePage(): void {
   done = true;
 
   up.audio.refreshSelf = refreshSelf;
+  up.audio.sendState = sendState;
   up.audio.sealedSend = sealedSend;
 
   up.tiles.updateButtons = updateButtons;

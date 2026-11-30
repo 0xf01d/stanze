@@ -102,7 +102,6 @@ async function joinPage(context, name, room, pass) {
     await until(page, () => !!(window.e2eApp && window.e2eApp.state.wasmTest), null, 45000, 'wasm self test');
     app = await page.evaluate(() => ({
       test: window.e2eApp && window.e2eApp.state.wasmTest,
-      room: document.getElementById('room').value,
       title: document.title,
     }));
     await page.fill('#name', name);
@@ -112,6 +111,7 @@ async function joinPage(context, name, room, pass) {
     try {
       await until(page, () => window.e2eApp && window.e2eApp.state.self && !document.getElementById('stage').hidden,
         null, 20000, name + ' joined');
+      app.room = await page.evaluate(() => window.e2eApp.state.room);
       return { page, errors, app };
     } catch (err) {
       const st = await page.evaluate(() => {
@@ -282,7 +282,7 @@ async function frameDump(page, label) {
     check('A loaded the post-quantum module', !!(a.app.test && a.app.test.sasMatch && a.app.test.confirm && a.app.test.open && a.app.test.wrongKeyRefused && a.app.test.pad && a.app.test.passGood && a.app.test.passBad),
       JSON.stringify(a.app.test));
     const room = a.app.room;
-    check('A has a 26 character random room id', /^[a-z2-7]{26}$/.test(room), room);
+    check('A has a rooted room id', /^(?:[a-z2-7]{4}-){5}[a-z2-7]{26}$/.test(room), room);
     // The address carries the room only.
     const hashA = await a.page.evaluate(() => location.hash);
     check('a room link carries no mode flag', !/sealed=/.test(hashA), hashA);
@@ -422,11 +422,11 @@ async function frameDump(page, label) {
     // Chat in both directions.
     await a.page.fill('#chat-text', chatFromA);
     await a.page.press('#chat-text', 'Enter');
-    await until(b.page, (needle) => window.e2eApp.state.chatRecv > 0 &&
+    await until(b.page, (needle) => window.e2eApp.counters().chatRecv > 0 &&
       [...document.querySelectorAll('#chat-log li')].some((li) => li.textContent.includes(needle)), chatFromA, 20000, 'B chat');
     await b.page.fill('#chat-text', chatFromB);
     await b.page.press('#chat-text', 'Enter');
-    await until(a.page, (needle) => window.e2eApp.state.chatRecv > 0 &&
+    await until(a.page, (needle) => window.e2eApp.counters().chatRecv > 0 &&
       [...document.querySelectorAll('#chat-log li')].some((li) => li.textContent.includes(needle)), chatFromB, 20000, 'A chat');
     check('sealed chat A -> B', true, chatFromA);
     check('sealed chat B -> A', true, chatFromB);
@@ -506,7 +506,7 @@ async function frameDump(page, label) {
     // with a wrong one is refused by the admin and removed from the room.
     const owner = await joinPage(ctxA, 'carol', '', 'sesame');
     const roomP = owner.app.room;
-    check('an owner opens a room with a passphrase', /^[a-z2-7]{26}$/.test(roomP), roomP);
+    check('an owner opens a room with a passphrase', /^(?:[a-z2-7]{4}-){5}[a-z2-7]{26}$/.test(roomP), roomP);
     const ownerState = await owner.page.evaluate(() => ({
       w: typeof window.e2eApp.state.w,
       pass: 'pass' in window.e2eApp.state,

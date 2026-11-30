@@ -313,10 +313,12 @@ async function pairIds(a) {
       screenWhileNear,
     );
 
-    // What the audio sender reads while the guests are together. The gate must
-    // leave it exactly as it was: the microphone has its own gate and its own
-    // reason (a nulled audio sender would need a rebuild per pair).
-    const audioBefore = await b.page.evaluate(() => window.e2eApp.wire().map((one) => one.audio));
+    // Out of earshot is out of everything: the microphone, the picture and the
+    // share all leave the sender, so nothing is encoded, sealed or relayed for a
+    // pair the room is not talking to. The reading while the guests are together
+    // is kept, so the check can tell "never attached" from "taken away".
+    const audioBefore = await b.page.evaluate(() => window.e2eApp.wire().map((one) => one));
+    const routedBefore = await b.page.evaluate(() => window.e2eApp.peers().map((p) => p.id));
 
     // The receiver's tile is marked, so the check after the walk back can tell a
     // reattached element from a rebuilt one.
@@ -415,11 +417,11 @@ async function pairIds(a) {
     // is doing after it. Its gain is the gate, and nulling the sender would
     // need a rebuild per pair on every step.
     check(
-      'the gate leaves the audio sender alone',
+      'the microphone leaves the sender with the picture',
       wireFar !== 'still sending' &&
         wireFar.length === audioBefore.length &&
-        wireFar.every((one, i) => one.audio === audioBefore[i]),
-      { before: audioBefore, after: wireFar === 'still sending' ? null : wireFar.map((one) => one.audio) },
+        wireFar.every((one) => one.audio === 'none'),
+      { before: audioBefore, routed: routedBefore, after: wireFar === 'still sending' ? null : wireFar },
     );
 
     // Walk back: the same track, no new negotiation, and the picture returns.

@@ -15,9 +15,9 @@ NODEBIN ?= $(patsubst %/node,%,$(shell command -v node 2>/dev/null))
 PW ?=
 ROOMSBASE ?= http://127.0.0.1:8095
 
-.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check vuln check clean \
+.PHONY: all build artifacts artifacts-check binaries stages client wasm fe pack selftest run test typecheck lint deps format readme readme-check vuln check verify gotest gorace clienttest clean \
 	e2e smoke budget identity join tabmute tabeffects water browser mixed-browser quartet relay-quartet relay-nodev join-race \
-	presence-box pos-rate screen hand deafen freeze-late mobile whisper sealed pq-mesh pq-file gate wam world maps door follow megaphone floor callroom omni e2e-all
+	presence-box pos-rate screen hand deafen freeze-late mobile whisper sealed pq-mesh pq-file gate-e2e wam world maps door follow megaphone floor callroom omni e2e-all
 
 # CHROME overrides the browser an e2e launches; PW is the playwright-core directory.
 CHROME ?=
@@ -64,6 +64,18 @@ run: build
 # Test a server that is already running on ADDR.
 test: selftest
 	$(BIN)/selftest -addr $${ADDR:-http://127.0.0.1:8095}
+
+# The Go half of the suite, the way CI runs it: the race leg is separate because
+# it needs cgo, and a race the plain run cannot see is the one that matters.
+gotest:
+	CGO_ENABLED=0 $(GO) test -count=1 ./...
+
+gorace:
+	CGO_ENABLED=1 $(GO) test -race -count=1 ./...
+
+# The client suite, all 101 scripts, with no browser.
+clienttest:
+	PATH=$(NODEBIN):$$PATH npm --prefix client test
 
 # Type check the client source.
 typecheck:
@@ -279,7 +291,20 @@ e2e-all:
 # What a normal check runs: the artifact invariants, the types, the lint, the
 # readme table, then the browser. The invariants first: if an artifact is back
 # in git, nothing below proves what it looks like it proves.
-check: artifacts-check typecheck lint readme-check smoke
+check: artifacts-check typecheck lint readme-check gotest clienttest smoke
+
+# The whole gate: what `check` runs, plus the race leg, the build and the
+# selftest that drives a real server. This is the one to run before a commit
+# that touches the protocol, the media path or the runtime, and the one a fresh
+# agent should run once to know the tree it has.
+#
+# A red here is only readable on an idle box: the browser suites and the
+# client's timing tests both fail under load, and `reports/navigator.md` §7 says
+# which suites are environmental on a shared machine.
+verify: artifacts-check typecheck lint readme-check gotest gorace clienttest build selftest
+	@$(BIN)/stanze -listen 127.0.0.1:8171 -turn-port 0 -static-dir static >/tmp/stanze-gate.log 2>&1 & \
+	 pid=$$!; sleep 2; $(BIN)/selftest -addr http://127.0.0.1:8171; rc=$$?; \
+	 kill $$pid 2>/dev/null; wait $$pid 2>/dev/null; exit $$rc
 
 # bin/ and the five artifacts. The artifacts are generated, so this is a real
 # clean: what is left is what git holds, and the next build remakes everything.

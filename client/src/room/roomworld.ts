@@ -943,8 +943,8 @@ function door(enter: Zone[], leave: Zone[]) {
   for (const zone of leave) if (zone.id === doorOn) doorOn = '';
   const zone = enter.find((one) => one && one.exit && one.id !== doorOn) || null;
   if (!zone || !view || !state.room) return;
-  doorOn = zone.id;
   if (now < doorCool) return;
+  doorOn = zone.id;
   const to = doorTarget(zone.exit);
   if (to.kind === 'none') {
     proxNote('door ' + zone.id + ' ' + to.why);
@@ -1580,7 +1580,7 @@ export function syncAvatars(
     if (id.startsWith(NPC_KEY)) continue;
     if (!peers.has(id) || !points.has(id)) {
       avatars.delete(id);
-      posForget(id);
+      if (!peers.has(id)) posForget(id);
       dirty = true;
     }
   }

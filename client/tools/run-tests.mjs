@@ -29,7 +29,15 @@
 // stop the run: every part runs, every failure is reported with the tail of its
 // own output, and the exit status is nonzero if any failed. A `SKIP` is not a
 // failure (the script decided it has nothing to measure; its own SKIP line says
-// why).
+// why), and it is read in either spelling — an uppercase `SKIP` or a lowercase
+// `skip:` — because a suite that spells it the other way used to land in the ok
+// column.
+//
+// A part is not `ok` because it exited 0. It is `ok` when it said that it passed
+// (`RESULT: PASS`, `all checks passed`, `# pass N`, `N checks passed`), and any
+// `FAIL` line it printed is a failure whatever its exit code. `verdict.mjs` is
+// that reading and `verdict-test.mjs` pins it: without it a script that printed
+// `FAIL` and exited 0, or printed nothing at all, was counted green.
 //
 // Failure output is the tail, not the whole thing: these scripts print a PASS
 // line per check, so the useful part of a failed run is the end, and the full
@@ -50,6 +58,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isatty } from 'node:tty';
+import { verdictOf } from './verdict.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const clientDir = resolve(here, '..');
@@ -213,11 +222,12 @@ for (const [i, part] of picked.entries()) {
   const result = await run(part);
   const ms = Date.now() - began;
   const name = part.replace(/^node\s+/, '');
-  const bad = result.code !== 0;
-  // A script that decided it had nothing to measure is not a pass: it says so
-  // in its own output, and the count is reported so a suite of SKIPs is visible.
-  // The three outcomes are disjoint, so the summary adds up to the run.
-  const skip = !bad && /^SKIP\b/m.test(result.out);
+  // What the script said, not only how it exited. A script that printed a FAIL
+  // line, or printed nothing at all, is a failure however it exited — the old
+  // rule here was `code !== 0`, and two suites were green for months through it.
+  const verdict = verdictOf(result);
+  const bad = verdict === 'fail';
+  const skip = verdict === 'skip';
   if (bad) failed.push(result);
   else if (skip) skipped.push(part);
   const status = bad ? red('FAIL') : skip ? yellow('SKIP') : green('ok  ');
