@@ -141,7 +141,7 @@ import { clamp } from '../state/util.js';
 export { NPC_MAX };
 
 // One message held for a frame that has not said hello yet.
-type Held = { k: string; name?: string; text?: string; side?: string; id?: string };
+type Held = { k: string; name?: string; text?: string; side?: string; id?: string; data?: unknown };
 
 export type ScriptHost = {
   // url is the script the map named, or an empty string for a map that named
@@ -551,8 +551,6 @@ function openBox(url: string, sink: ScriptSink): Box {
   const link: ScriptSink = { ...sink };
   // The last place and tag list the tick handed the frame, so a still guest
   // posts nothing and a guest whose role did not change costs one comparison.
-  const lastPos = '';
-  const lastTags = '';
   return {
     url,
     link,
@@ -571,8 +569,8 @@ function openBox(url: string, sink: ScriptSink): Box {
     picksHeld,
     pending,
     pendingState,
-    lastPos,
-    lastTags,
+    lastPos: '',
+    lastTags: '',
   };
 }
 
@@ -928,7 +926,7 @@ function startPump(box: Box, handlers: MessageHandlers): Pump {
 // The event this page posts into the frame, as a parsed value the frame parses
 // again: nothing here hands the frame text it would have to eval.
 function portEvent(box: Box): Pick<ScriptHost, 'event'> {
-  const { frame, events } = box;
+  const { frame, events, pending } = box;
   return {
     // The payload is passed as a parsed value, never as text a script could
     // make the frame eval: the frame parses it itself and calls the handlers.
@@ -941,9 +939,13 @@ function portEvent(box: Box): Pick<ScriptHost, 'event'> {
       } catch {
         return false;
       }
+      // A frame that has not said hello has no handler yet, so the event waits in
+      // the conversation's queue and goes out with its other late news.
+      if (box.phase !== 'ready') pending.push({ k: 'event', name, data: payload });
+      else win.postMessage({ k: 'event', name, data: payload }, '*');
+      if (pending.length > CHAT_QUEUE_MAX) pending.shift();
       events.push({ name, data });
       if (events.length > EVENTS_KEPT) events.shift();
-      win.postMessage({ k: 'event', name, data: payload }, '*');
       return true;
     },
   };
