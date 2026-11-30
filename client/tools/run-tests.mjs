@@ -33,11 +33,17 @@
 // `skip:` — because a suite that spells it the other way used to land in the ok
 // column.
 //
-// A part is not `ok` because it exited 0. It is `ok` when it said that it passed
-// (`RESULT: PASS`, `all checks passed`, `# pass N`, `N checks passed`), and any
-// `FAIL` line it printed is a failure whatever its exit code. `verdict.mjs` is
-// that reading and `verdict-test.mjs` pins it: without it a script that printed
-// `FAIL` and exited 0, or printed nothing at all, was counted green.
+// A part is not `ok` because it exited 0. It is `ok` when its last word is a
+// terminal token — `RESULT: PASS`, `all checks passed`, `# pass N`, `N checks
+// passed`, or one of the three scan closings — and any `FAIL` line it printed is
+// a failure whatever its exit code. `verdict.mjs` is that reading and
+// `verdict-test.mjs` pins it: without it a script that printed `FAIL` and exited
+// 0, printed nothing at all, or said `RESULT: PASS` halfway and then never
+// finished, was counted green.
+//
+// The test suite names itself through `RUN_TESTS_PKG`, a path to a package.json.
+// Unset, it is this file's own package.json. Set, the same run is made over
+// another list; `runner-test.mjs` uses it to drive this file over stub scripts.
 //
 // Failure output is the tail, not the whole thing: these scripts print a PASS
 // line per check, so the useful part of a failed run is the end, and the full
@@ -58,11 +64,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isatty } from 'node:tty';
-import { verdictOf } from './verdict.mjs';
+import { verdictOf, lastLine } from './verdict.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const clientDir = resolve(here, '..');
-const pkg = JSON.parse(readFileSync(resolve(clientDir, 'package.json'), 'utf8'));
+const pkgPath = process.env.RUN_TESTS_PKG
+  ? resolve(process.env.RUN_TESTS_PKG)
+  : resolve(clientDir, 'package.json');
+const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
 
 // The filter is the one positional argument. It is matched against the part's
 // script path (and its arguments), case-insensitive, so `walk` selects
@@ -239,7 +248,12 @@ for (const [i, part] of picked.entries()) {
     const body = tail(result.out);
     if (body) console.log(body.replace(/^/gm, '    '));
     const how = describe(result);
-    console.log('    run-tests: ' + how);
+    const last = lastLine(result);
+    // The last word is printed with the ending. A script that said nothing has
+    // no word, and the line says so.
+    console.log(
+      '    run-tests: ' + how + (last ? ' · last line: ' + last : ' · it printed nothing'),
+    );
   }
 }
 
