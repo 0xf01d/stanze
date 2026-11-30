@@ -707,6 +707,21 @@ func (h *Hub) admitRightOf(room *Room) string {
 	return room.admitRight
 }
 
+// Held is the held set of a room in join order. It is for the tests and for the
+// server's own audit line; no peer list is ever handed to a guest.
+func (h *Hub) Held(room *Room) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return idsWhere(room, false)
+}
+
+// AdmittedIDs is the admitted set of a room in join order, the same way.
+func (h *Hub) AdmittedIDs(room *Room) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return idsWhere(room, true)
+}
+
 // seatRecord is one room's admission record as one decision left it: the page
 // that may admit, the peer of every seat in join order, whether each seat is in,
 // and which seats this decision is announced about. It is copied once under the
@@ -758,6 +773,19 @@ func (r *seatRecord) insideCount() int {
 		}
 	}
 	return n
+}
+
+func idsWhere(room *Room, admitted bool) []string {
+	if room == nil {
+		return nil
+	}
+	out := make([]string, 0, len(room.seats))
+	for _, st := range room.seats {
+		if st.admitted == admitted {
+			out = append(out, st.id)
+		}
+	}
+	return out
 }
 
 // admit is the whole admission decision: it reports whether the frame from peer
