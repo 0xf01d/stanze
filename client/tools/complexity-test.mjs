@@ -91,7 +91,8 @@ const PINS = {
     sealedAppPair: { complexity: 11, lines: 13 },
     sealedAppSeat: { complexity: 5, lines: 6 },
     sealedAppDoor: { complexity: 8, lines: 10 },
-    sealedAppHost: { complexity: 6, lines: 11 },
+    // 3 of 5: the floor's own gift is a named step, and the pin says so.
+    sealedAppHost: { complexity: 4, lines: 5 },
     sealedAppRoom: { complexity: 11, lines: 17 },
   },
   'src/state/positions.ts': {

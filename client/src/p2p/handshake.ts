@@ -1227,19 +1227,36 @@ function sealedAppDoor(peer, obj) {
 // itself, its hand or its microphone. Neither is room content and neither moves
 // anything on the wire: the role list decides who may ask.
 function sealedAppHost(peer, obj) {
-  if (obj.k === 'floor' && typeof obj.to === 'string' && handFloor.receive(peer.id, obj.to)) {
-    paintHandQueue();
-  }
+  if (sealedFloor(peer, obj)) return;
   // Only an admin may ask, and only the guest that owns the hand lowers it.
-  if (obj.k === 'lower' && isAdmin(peer.id) && state.hand) setHand(false);
+  if (obj.k === 'lower') sealedLower(peer);
   // The host asked for a mute. It is a request to this page; no page can reach
   // another page's track, so this one turns its own gain down.
-  if (obj.k === 'mute') {
-    if (isAdmin(peer.id)) {
-      disableMic(false);
-      say('the host muted your microphone');
-    }
-  }
+  if (obj.k === 'mute') sealedMute(peer);
+}
+
+// sealedLower is the host asking a raised hand down. Only an admin may ask, and
+// only the guest that owns the hand lowers it.
+function sealedLower(peer) {
+  if (isAdmin(peer.id) && state.hand) setHand(false);
+}
+
+// sealedMute is the host's mute, a request to this page: no page can reach
+// another page's track, so this one turns its own gain down.
+function sealedMute(peer) {
+  if (!isAdmin(peer.id)) return;
+  disableMic(false);
+  say('the host muted your microphone');
+}
+
+// sealedFloor is the host's gift of the floor, arriving as a frame. The holder
+// is the host's word and no page can reach another's queue, so the frame names
+// the guest and this page writes only its own copy.
+function sealedFloor(peer, obj) {
+  if (obj.k !== 'floor' || typeof obj.to !== 'string') return false;
+  if (!handFloor.receive(peer.id, obj.to)) return false;
+  paintHandQueue();
+  return true;
 }
 
 // sealedAppRoom is room content: a line heard, a recognizer, a state, the
