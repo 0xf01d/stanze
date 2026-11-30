@@ -303,6 +303,7 @@ func testHTTPSurface() {
 		code != 200, fmt.Sprintf("status %d", code),
 		!bytes.Contains(body, []byte(`src="/app.js?v=`)), "no versioned app.js reference",
 		!bytes.Contains(body, []byte(`href="/style.css?v=`)), "no versioned style.css reference",
+		!bytes.Contains(body, []byte(`http-equiv="Content-Security-Policy"`)), "no meta CSP fallback",
 		bytes.Contains(body, []byte("http://")), "external resource found"))
 
 	for _, path := range []string{

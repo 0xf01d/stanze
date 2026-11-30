@@ -694,7 +694,18 @@ func contentType(name string) string {
 // A deployment without those directories gets no eval at all, and then
 // Trusted Types, which stops a string from reaching a script sink. The two
 // cannot hold together: eval itself is a Trusted Types sink.
+//
+// The parts are in one list and joined once, because the document carries the
+// same policy as a meta tag (indexCSP below) and a check in csp_test.go pins
+// the two against each other. A directive added here is in both or in neither.
 func cspPolicy(asr, tlsOnly bool) string {
+	return strings.Join(cspDirectives(asr, tlsOnly), "; ")
+}
+
+// cspDirectives is the policy as directives, in the order it ships. Only this
+// file and csp_test.go name it: the header, the meta fallback and the check
+// that pins them are its whole audience.
+func cspDirectives(asr, tlsOnly bool) []string {
 	script := "script-src 'self' 'wasm-unsafe-eval'"
 	if asr {
 		script += " 'unsafe-eval'"
@@ -703,22 +714,51 @@ func cspPolicy(asr, tlsOnly bool) string {
 	// script runs in. It is a file of our own origin, so this is narrower than a
 	// 'self' and far narrower than the 'none' it replaces would have been if a
 	// script host had needed a third party frame.
-	policy := "default-src 'none'; object-src 'none'; frame-src 'self'; child-src 'none'; " +
-		script + "; script-src-attr 'none'; " +
-		"worker-src 'self' blob:; style-src 'self'; style-src-attr 'none'; " +
-		"img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; manifest-src 'self'; " +
-		"connect-src 'self'; " +
-		"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	list := []string{
+		"default-src 'none'",
+		"object-src 'none'",
+		"frame-src 'self'",
+		"child-src 'none'",
+		script,
+		"script-src-attr 'none'",
+		"worker-src 'self' blob:",
+		"style-src 'self'",
+		"style-src-attr 'none'",
+		"img-src 'self' data: blob:",
+		"media-src 'self' blob:",
+		"font-src 'self'",
+		"manifest-src 'self'",
+		"connect-src 'self'",
+		"base-uri 'none'",
+		"form-action 'none'",
+	}
 	if !asr {
-		policy += "; require-trusted-types-for 'script'; trusted-types stanze"
+		list = append(list, "require-trusted-types-for 'script'", "trusted-types stanze")
 	}
 	// Behind a proxy the public name is https, and a plain http subresource is a
 	// mistake to repair, not to load. A local run over http keeps it off, or the
 	// browser would ask for https on a port that has no certificate.
 	if tlsOnly {
-		policy += "; upgrade-insecure-requests"
+		list = append(list, "upgrade-insecure-requests")
 	}
-	return policy
+	// Last, and the only directive a meta tag can not repeat: it is an answer
+	// header and nothing else, which is why indexCSP drops it from the end.
+	return append(list, "frame-ancestors 'none'")
+}
+
+// indexCSP is the policy static/index.html carries as a meta tag: a copy of the
+// no-transcription, no-proxy policy the header sends. A proxy that drops the
+// header is a proxy that silently removes the only policy this page has, and a
+// page with a meta copy keeps the strict rules either way. The meta policy is
+// the weaker one on purpose: a browser enforces the intersection of every
+// policy it is sent, so this shape can only ever narrow the header, and a meta
+// tag cannot say frame-ancestors, report-uri or sandbox at all.
+//
+// csp_test.go reads the tag out of static/index.html and fails if this function
+// and the file disagree, so the two are one edit.
+func indexCSP() string {
+	list := cspDirectives(false, false)
+	return strings.Join(list[:len(list)-1], "; ")
 }
 
 // securityHeaders keeps the client dependency-free and locked down. Room ids

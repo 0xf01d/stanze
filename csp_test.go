@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,46 @@ func TestCSPPolicy(t *testing.T) {
 	}
 	if strings.Contains(eval, "trusted-types") {
 		t.Error("eval policy names Trusted Types, which eval cannot satisfy")
+	}
+}
+
+// The document carries the policy too. A proxy that strips the header removes
+// the only policy this page has, so static/index.html repeats it as a meta tag.
+//
+// A meta policy cannot say frame-ancestors, report-uri or sandbox, so the
+// fallback is the header without those; a browser enforces the intersection of
+// every policy, so the meta tag can only narrow what the header allows. The
+// tag is split and compared, not searched for, so a directive added or changed
+// in one file and not the other fails here and not quietly in a browser.
+func TestIndexCarriesThePolicyAsMeta(t *testing.T) {
+	page := mustRead(t, "static/index.html")
+	re := regexp.MustCompile(`(?is)<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"\s*/?>`)
+	m := re.FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("static/index.html carries no meta Content-Security-Policy: a proxy that strips the header strips the page's only policy")
+	}
+	meta := m[1]
+	// The two name the same directives in the same order; the header carries one
+	// more, frame-ancestors, which a meta tag cannot say at all.
+	header := strings.Split(cspPolicy(false, false), "; ")
+	head := strings.Split(meta, "; ")
+	if extra := header[:len(header)-1]; strings.Join(extra, "; ") != meta {
+		t.Errorf("the header and the meta tag disagree\n  header: %s\n  meta:   %s", cspPolicy(false, false), meta)
+	} else if last := header[len(header)-1]; last != "frame-ancestors 'none'" {
+		t.Errorf("the directive the meta tag leaves out is %q, and a meta tag can only leave out frame-ancestors", last)
+	}
+	if strings.Join(head, "; ") != indexCSP() {
+		t.Errorf("indexCSP() = %q, but the page carries %q", indexCSP(), meta)
+	}
+	// The meta is the strict shape (a local run, no transcription): the weaker
+	// of the two, so the intersection a browser enforces is still the header.
+	if strings.Contains(meta, "upgrade-insecure-requests") || strings.Contains(meta, "'unsafe-eval'") {
+		t.Error("the meta policy names a source the strict header does not")
+	}
+	for _, one := range []string{"default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "trusted-types stanze"} {
+		if !strings.Contains(meta, one) {
+			t.Errorf("the meta policy misses %q", one)
+		}
 	}
 }
 
