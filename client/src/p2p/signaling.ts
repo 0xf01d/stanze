@@ -8,6 +8,12 @@ import { state } from '../state/state.js';
 // are not shared with any other module.
 export const own = {
   reconnectTimer: null,
+  // joined is the set of ids the server named with `peer-joined` on the socket
+  // this page holds now. A frame from any other id is from a guest that is not
+  // in the room: it left, its `peer-left` came first, and its last frame
+  // followed. The set is let go with the socket in connectWS, so an id a later
+  // socket mints is accepted again.
+  joined: null,
 };
 import { say, setAdmins } from '../state/util.js';
 import { send, wsURL } from '../ui/menu.js';
@@ -116,6 +122,8 @@ function badFrame() {
 
 export function connectWS() {
   clearReconnectTimer();
+  // Every id the last socket had is finished before the join goes out.
+  own.joined = new Set();
   if (state.ws) {
     const old = state.ws;
     state.ws = null;
@@ -306,6 +314,9 @@ export function handle(msg) {
     }
     case 'peer-joined': {
       if (!msg.peer || !msg.peer.id) break;
+      // The server sends this for a guest in the room, and it is the only thing
+      // that makes a later frame from that guest a frame this page takes.
+      own.joined.add(msg.peer.id);
       // A knock: an opaque id and nothing else. Whether this guest waits is
       // our own sealed switch, not a server flag.
       const peer = ensurePeer(msg.peer.id);
@@ -319,6 +330,7 @@ export function handle(msg) {
       break;
     }
     case 'peer-left': {
+      own.joined.delete(msg.from);
       dropPeer(msg.from);
       state.admins.delete(msg.from);
       resealOnLeave(msg.from);
@@ -337,7 +349,16 @@ export function handle(msg) {
       break;
     }
     case 'enc': {
-      if (msg.from && typeof msg.b === 'string') sealedHandleOpaque(msg.from, msg.b);
+      // A frame from a guest the server has not named on this socket is a frame
+      // from a guest that is not in the room: its `peer-left` came before this
+      // last one. `sealedHandleOpaque` builds a pair for an id it does not
+      // know, so without this test the guest comes back as a ghost with no
+      // connection and no keys, and nothing names it again. The server sends no
+      // frame from a guest in the room before its `peer-joined`, and `relay`
+      // and `leave` keep a leaving socket out of the room (server, signaling.go
+      // and hub.go), so the test costs a live pair nothing.
+      if (!own.joined.has(msg.from)) break;
+      if (typeof msg.b === 'string') sealedHandleOpaque(msg.from, msg.b);
       break;
     }
   }
