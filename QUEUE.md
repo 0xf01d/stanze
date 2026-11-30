@@ -43,6 +43,7 @@ against, with the reason.
 
 | Status | Item | Evidence |
 |---|---|---|
+| TODO | The **other half** of the neighbour bug: the avatar sweep still calls `posForget(id)` on `!points.has(id)` (`roomworld.ts:1581`), so a peer scrolled off the map loses the pair's stream — `8f3353e` fixed only the part-move path | navigator §5 #1, read at the line |
 | TODO | `posSend` spends the counter for a frame every receiver refuses (one illegal place kills the pair's stream for the call) | race5 #1, probe reproduced |
 | TODO | A held guest spends counters on refused frames; on admission the pair never opens | race5 #2, probe reproduced |
 | TODO | `setVoiceReach` detaches the mic and nothing re-attaches it on the way **off** a stage | race5 #3, probe reproduced |
@@ -78,6 +79,7 @@ against, with the reason.
 | TODO | Four tests spend ~101 s of a 147 s suite waiting out production timers; inject the constants | q8 |
 | TODO | Silent skips: a `*-test.mjs` that exits 0 without a `PASS` must fail the runner | q10/t8 |
 | TODO | `run-tests.mjs` and `e2e/run-all.js` duplicate their run/tail/kill core | q8 #15 |
+| TODO | **`make check` is not the gate**: `Makefile:282` runs `artifacts-check typecheck lint readme-check smoke` — no `go test`, no client suite, no `e2e-all` | navigator §7 |
 
 ## Decisions only the user can make
 
