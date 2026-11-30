@@ -44,11 +44,12 @@ against, with the reason.
 | Status | Item | Evidence |
 |---|---|---|
 | TODO | The **other half** of the neighbour bug: the avatar sweep still calls `posForget(id)` on `!points.has(id)` (`roomworld.ts:1581`), so a peer scrolled off the map loses the pair's stream — `8f3353e` fixed only the part-move path | navigator §5 #1, read at the line |
-| TODO | `posSend` spends the counter for a frame every receiver refuses (one illegal place kills the pair's stream for the call) | race5 #1, probe reproduced |
+| TODO | `posSend` spends the counter for a refused frame; the reachable trigger is the **held** form, not an illegal place (`posFrame` clamps x/y) | race5 #1 narrowed, race-triage |
 | TODO | A held guest spends counters on refused frames; on admission the pair never opens | race5 #2, probe reproduced |
 | TODO | `setVoiceReach` detaches the mic and nothing re-attaches it on the way **off** a stage | race5 #3, probe reproduced |
 | TODO | A restarted pair never re-sends `idv`, so it can never handshake again | race1 #1, probe reproduced |
-| TODO | `enterRoom` writes `state.w` without bumping `own.wGen`; room A's scalar can land in room B | race1 #5, probe reproduced |
+| DROP | ~~`state.w` crossing rooms~~ — **refuted**: `deriveRoomW` is a singleton, `stopRun` supersedes room A and `adoptGate` returns on `tookSuperseded`; the probe hand-wrote `state.w` | race-triage §settled 2 |
+| TODO | (insurance only) bump `own.wGen` in `enterRoom` — one line, not a repair | race-triage §settled 2 |
 | TODO | `sealedSigned` installs stale keys/transcript after its await (no generation check) | race1 #3, probe reproduced |
 | TODO | `budgetKey` reads `p.room` unlocked; the race detector fires and `-race` is a CI gate | race8 A, `-race` |
 | TODO | A replaced socket's `onmessage` can rewrite `state.self` on a page that left | race8 B, node probe |
@@ -57,13 +58,16 @@ against, with the reason.
 | TODO | `adoptCam` in flight when `disableCam` lands puts the camera back on the senders | race4 F1, probe journal |
 | TODO | `enableMic`/`enableCam` parked on a prompt re-enable after a host mute | race4 F2, probe |
 | TODO | A double-click share leaves a capture running with no handle to stop it | race4 F3, probe |
-| TODO | `setVoiceReach` before `route` was wrong; after `route` it is right, but nothing covers the off-path | `a3141a5` + race5 #3 |
+| TODO | `route()` has no edge for a `voiceReach` change, so stepping **off** a stage leaves the mic detached for the call — fix is an addition to `route`, **not** moving `setVoiceReach` back | race5 #3, race-triage |
 | TODO | A map `evt` posted while the iframe is still loading is counted as delivered and lost | race7 #1, 9/9 probe |
 | TODO | `sidepanel` re-inserts the same iframe on a second zone enter, reloading the page | race7 #2, probe |
 | TODO | `up.audio.sendState` is declared and called but never assigned, so a filter change never ships | q1, one line |
 | TODO | `ui/floor.ts:221` writes the visitors heading on every non-host page | q5 #1, confirmed by the floor e2e |
-| TODO | `.hq-floor` has no CSS rule; the "answered" mark paints nothing while a test reads the class | q5 #12 |
-| TODO | `emit`/`say` validate differently on the two ends of the script bridge | q6 #5/#6, needs a decision |
+| TODO | `.hq-floor` has no CSS rule; the "answered" mark paints nothing while a test reads the class | q5 #12, confirmed |
+| TODO | `ui/floor.ts:221` uses `document.querySelector('.hq-head')`; scope it to `#hand-queue`. On a host the visitors head is overwritten **permanently**, not transiently | q5 #1, confirmed-but |
+| TODO | `up.audio.sendState` is never assigned in `wire.ts`, so a noise-filter change never reaches the room; no test can see it (every test calls `flags.sendState` by name) | q1, confirmed |
+| NEEDS-DECISION | **The floor never crosses the wire** — `handFloor` is a per-page singleton and the sealed ladder has no floor kind, so `floor-e2e`'s premise cannot hold | found by quality-triage |
+| TODO | `emit`: the frame accepts any string, the page requires `JSON.parse` — `emit('ping','hello')` is silently dropped. (`say` is **fine**: the frame stringifies, the page's `typeof` passes) | q6 #5 confirmed, #6 FALSE |
 | TODO | The identity store: a taken-back revocation returns on reload; a stale-handle retry deletes a renamed pin | race6 #1/#2, probes |
 | TODO | The pin store is never swept on load; an over-cap store stays over cap for ever | race6 #4 |
 | TODO | `connectWS` calls `cancelReconnect`, which resets the backoff, so it is a constant 500 ms | race2 #2, probe |
@@ -77,7 +81,12 @@ against, with the reason.
 | TODO | Eight e2e suites are **test bugs**, so their features have no gate (`budget`, `identity`, `hand`, `mobile`, `maps`, `sealed`, `pq-mesh`, `pq-file`) | `e2e-ownership.md` |
 | TODO | Six e2e features are **environment-only** on this box (remote video decode, firefox, omni, freeze-late) — recorded, not gated | `e2e-ownership.md` |
 | TODO | Four tests spend ~101 s of a 147 s suite waiting out production timers; inject the constants | q8 |
-| TODO | Silent skips: a `*-test.mjs` that exits 0 without a `PASS` must fail the runner | q10/t8 |
+| TODO | **The runner never reads the output**: `run-tests.mjs:216` counts `ok` on exit 0 alone. Require a terminal token (`RESULT: PASS`/`all checks passed`), fail on a `FAIL` line, and match `skip:` case-insensitively | t8 §1, 7 silent-pass modes |
+| TODO | `suite-list-test` checks a file exists, not that it does anything; a comment-only stub passes | t8 #7 |
+| TODO | Every `*_SRC` harness must print which tree it ran, or a red-on-old proof cannot be verified from its output | t8 #2 |
+| TODO | **No test runs the loop**: `room-frame-test` never drains its rAF queue, so an empty `startLoop`, a tick without `draw`, or a `posSend` that returns all pass | t2, world audit |
+| TODO | Store invariants with no test: load-vs-write, over-cap load, second tab/stale handle, reload after rename/forget/reset | t3, 10 invariants |
+| TODO | The whole ban store (`bans.ts`), the root/budget stores, and `ChatBook.sweep()`'s LRU have no test | t3 #5/#8/#9 |
 | TODO | `run-tests.mjs` and `e2e/run-all.js` duplicate their run/tail/kill core | q8 #15 |
 | TODO | **`make check` is not the gate**: `Makefile:282` runs `artifacts-check typecheck lint readme-check smoke` — no `go test`, no client suite, no `e2e-all` | navigator §7 |
 
