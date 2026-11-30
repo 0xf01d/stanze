@@ -34,8 +34,13 @@ const SCAN_CLOSINGS = [
 // NOT_A_VERDICT is the shape of a line that carries no verdict, so a terminal
 // token above it still counts. It is checked first: TAP's counters, node:test's
 // channel labels and its plan line are not a result.
+// NOT_A_VERDICT is the shape of a line that carries no verdict, so a terminal
+// token above it still counts. It is checked first: TAP's counters, node:test's
+// channel labels and its plan line are not a result, and neither are TAP's own
+// `...` and `---` structure lines, which a verbose run prints after every
+// subtest and after the counters.
 const NOT_A_VERDICT =
-  /^(?:# (?:tests|pass|fail|cancelled|skipped|todo|suites|duration_ms)\b|ℹ\s|1\.\.\d+\s*$|\[(?:stderr|stdout)\]|\[exit code [^\]]*\])/;
+  /^(?:# (?:tests|pass|fail|cancelled|skipped|todo|suites|duration_ms)\b|ℹ\s|1\.\.\d+\s*$|\[(?:stderr|stdout)\]|\[exit code [^\]]*\]|(?:\.\.\.|---)\s*$|(?:duration_ms|type):)/;
 
 // terminalSaid is true when a terminal token is the last line that carries a
 // verdict, or when a scan closing stands anywhere in the tail.
@@ -53,9 +58,11 @@ function terminalSaid(out) {
   const earlier = lines.slice(0, i + 1).join('\n');
   if (SCAN_CLOSINGS.some((re) => re.test(earlier))) return true;
   // TAP counters run to the end: skip them, and a token above them still counts.
-  if (!NOT_A_VERDICT.test(lines[i])) return false;
+  // A line that is both a counter and a token (`# pass N`) is a verdict, so the
+  // walk stops on it before it treats it as noise.
+  if (!NOT_A_VERDICT.test(lines[i]) || isToken(lines[i])) return isToken(lines[i]) || isClosing(lines[i]);
   let j = i;
-  while (j >= 0 && (!lines[j] || NOT_A_VERDICT.test(lines[j]))) j--;
+  while (j >= 0 && (!lines[j] || (NOT_A_VERDICT.test(lines[j]) && !isToken(lines[j])))) j--;
   if (j < 0) return false;
   return isToken(lines[j]) || isClosing(lines[j]);
 }
