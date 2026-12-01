@@ -269,6 +269,8 @@ async function switchDevice(kind, id) {
   }
   if (kind === 'video') {
     const wasOn = state.cam;
+    // No `want` here: a switch keeps the flag, and the guard is what refuses a
+    // camera whose disable landed while the prompt was open.
     await adoptCam(track);
     // A switch never changes the on and off choice of the call.
     if (!wasOn) {
@@ -354,7 +356,7 @@ export async function requestLocal() {
     });
     if (both.stream) {
       await adoptMic(both.stream.getAudioTracks()[0]);
-      await adoptCam(both.stream.getVideoTracks()[0]);
+      await adoptCam(both.stream.getVideoTracks()[0], true);
     } else if (
       both.err &&
       ((both.err as Error).name === 'NotAllowedError' ||
@@ -369,7 +371,7 @@ export async function requestLocal() {
       const mic = parts[0].stream ? parts[0].stream.getAudioTracks()[0] : null;
       const cam = parts[1].stream ? parts[1].stream.getVideoTracks()[0] : null;
       await adoptMic(mic);
-      await adoptCam(cam);
+      await adoptCam(cam, true);
       if (!mic) noteErr(parts[0].err, 'microphone');
       if (!cam) noteErr(parts[1].err, 'camera');
     }
@@ -381,7 +383,7 @@ export async function requestLocal() {
   } else {
     const cam = await askKind('video', own.camId);
     const track = cam.stream ? cam.stream.getVideoTracks()[0] : null;
-    await adoptCam(track);
+    await adoptCam(track, true);
     if (!track) noteErr(cam.err, 'camera');
   }
 
@@ -450,8 +452,13 @@ export function setDeaf(on) {
     if (state.cam) disableCam(false);
     if (state.screen) stopShare();
   } else {
+    // Undeafen gives back only what the deafen took. `camBeforeDeaf` is read
+    // as the question "was the camera on when the hammer fell", and a camera
+    // the guest had switched off before then is not switched on by coming
+    // back: the deafen is about sound, and a picture nobody asked for is a
+    // camera light nobody asked for either. The same read guards the mic.
     if (own.micBeforeDeaf) enableMic();
-    if (own.camBeforeDeaf) enableCam();
+    if (own.camBeforeDeaf && state.cam) enableCam();
   }
   paintRemoteVideo();
   for (const peer of state.peers.values()) paintVolume(peer);
@@ -826,12 +833,21 @@ function clearFreeze() {
 // (`switchDevice`, `openInput`). `disableCam` moves `own.camGen`. A track that
 // was asked for before that change is not the guest's choice any more: it never
 // lands, and the browser's track is stopped before it can be drawn or sent.
-export async function adoptCam(track) {
+export async function adoptCam(track, want = false) {
   if (!track) return;
   const gen = own.camGen;
   // One turn, so a caller that turns the camera off in the same tick wins.
   await new Promise((resolve) => setTimeout(resolve, 0));
-  if (gen !== own.camGen || (!state.camTrack && !state.cam)) {
+  // A track asked for before a disable is not the guest's choice any more.
+  //
+  // The second half of this test used to read `!state.cam` alone, and
+  // `requestLocal` clears `state.cam` before it asks for the device (it must:
+  // the join is not held open by a prompt). So the track the boot asked for
+  // arrived with `state.cam` false and was stopped on the spot — the camera
+  // turned itself off on every join that wanted it. `want` is the caller
+  // saying "this track IS the choice", which is the one thing requestLocal
+  // knows and the flag does not.
+  if (gen !== own.camGen || (!want && !state.camTrack && !state.cam)) {
     stopQuietly(track);
     return;
   }

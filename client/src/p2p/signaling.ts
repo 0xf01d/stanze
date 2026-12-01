@@ -8,12 +8,20 @@ import { state } from '../state/state.js';
 // are not shared with any other module.
 export const own = {
   reconnectTimer: null,
-  // joined is the set of ids the server named with `peer-joined` on the socket
-  // this page holds now. A frame from any other id is from a guest that is not
-  // in the room: it left, its `peer-left` came first, and its last frame
-  // followed. The set is let go with the socket in connectWS, so an id a later
-  // socket mints is accepted again.
-  joined: null,
+  // gone is the set of ids whose `peer-left` this socket has taken. A frame
+  // from one of them is a frame that crossed its own leave on the wire, and
+  // the pair it would build is a ghost with no connection and no keys.
+  //
+  // It is deliberately the *left* set and not a set of ids the server named:
+  // the server sends `peer-joined` only for a guest arriving after this page,
+  // so a set filled from those frames is empty for the guest who was already
+  // in the room — and that is the ordinary case for the second joiner, whose
+  // pair starts with an `enc` from somebody it was never introduced to. A
+  // first join on a fresh socket has taken no leaves, so it drops nothing.
+  //
+  // The set is let go with the socket in connectWS: an id a later socket
+  // mints is accepted again.
+  gone: null,
 };
 import { say, setAdmins } from '../state/util.js';
 import { send, wsURL } from '../ui/menu.js';
@@ -123,7 +131,7 @@ function badFrame() {
 export function connectWS() {
   clearReconnectTimer();
   // Every id the last socket had is finished before the join goes out.
-  own.joined = new Set();
+  own.gone = new Set();
   if (state.ws) {
     const old = state.ws;
     state.ws = null;
@@ -316,7 +324,7 @@ export function handle(msg) {
       if (!msg.peer || !msg.peer.id) break;
       // The server sends this for a guest in the room, and it is the only thing
       // that makes a later frame from that guest a frame this page takes.
-      own.joined.add(msg.peer.id);
+      own.gone.delete(msg.peer.id);
       // A knock: an opaque id and nothing else. Whether this guest waits is
       // our own sealed switch, not a server flag.
       const peer = ensurePeer(msg.peer.id);
@@ -330,7 +338,7 @@ export function handle(msg) {
       break;
     }
     case 'peer-left': {
-      own.joined.delete(msg.from);
+      own.gone.add(msg.from);
       dropPeer(msg.from);
       state.admins.delete(msg.from);
       resealOnLeave(msg.from);
@@ -349,15 +357,18 @@ export function handle(msg) {
       break;
     }
     case 'enc': {
-      // A frame from a guest the server has not named on this socket is a frame
-      // from a guest that is not in the room: its `peer-left` came before this
-      // last one. `sealedHandleOpaque` builds a pair for an id it does not
-      // know, so without this test the guest comes back as a ghost with no
-      // connection and no keys, and nothing names it again. The server sends no
-      // frame from a guest in the room before its `peer-joined`, and `relay`
-      // and `leave` keep a leaving socket out of the room (server, signaling.go
-      // and hub.go), so the test costs a live pair nothing.
-      if (!own.joined.has(msg.from)) break;
+      // A frame from an id whose `peer-left` this socket already took is a
+      // frame that crossed its own leave on the wire. `sealedHandleOpaque`
+      // builds a pair for an id it does not know, so without this test the
+      // guest comes back as a ghost with no connection and no keys, and
+      // nothing names it again.
+      //
+      // The test is against the ids that LEFT, not against ids the server
+      // announced: `peer-joined` reaches this page only for a guest arriving
+      // after it, so a whitelist built from those frames rejects the guest
+      // who was already in the room — the second joiner's ordinary case, and
+      // the bug that made every pair fail to form in one direction.
+      if (own.gone.has(msg.from)) break;
       if (typeof msg.b === 'string') sealedHandleOpaque(msg.from, msg.b);
       break;
     }

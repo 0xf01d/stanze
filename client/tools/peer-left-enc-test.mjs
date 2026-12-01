@@ -132,4 +132,33 @@ async function first() {
   check('and it pairs there', !!(back && back.pub && back.pub.sid === 'fresh'), back && back.pub);
 }
 
+// ---------------------------------------------------------------- the second joiner
+{
+  // THE CASE THAT SHIPPED BROKEN. This page joins a room that already holds a
+  // guest. The server sends `peer-joined` only for guests that arrive AFTER
+  // this page, so nothing ever names the guest that was already there — its
+  // first bundle on this socket is an `enc` from an id this page has never been
+  // introduced to. That is the ordinary second-joiner path, not an edge case,
+  // and a rule that accepts only ids the server named rejects every frame of
+  // it. Both halves of the pair then fail to form in one direction, which is
+  // what "two tabs cannot see each other" looked like from the outside.
+  const ws = await first();
+  const wasThere = '777777777777';
+  pair(wasThere); // already in the room before this page arrived: no peer-joined
+  const before = state.peers.size;
+
+  signaling.handle(enc(wasThere, { k: 'pub', x: 'x', m: 'm', sid: 'already-here' }));
+  const there = state.peers.get(wasThere);
+  check(
+    'a guest who was already in the room pairs from its first bundle',
+    !!(there && there.pub && there.pub.sid === 'already-here'),
+    there && there.pub,
+  );
+  check('and the room count did not grow for it', state.peers.size === before, {
+    before,
+    after: state.peers.size,
+  });
+  check('and the socket this page holds is still the one it opened', state.ws === ws);
+}
+
 report();

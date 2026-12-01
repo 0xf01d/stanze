@@ -1677,6 +1677,22 @@ function aboveFilled(above: Above): number {
 // world does: it reads and it walks.
 export function worldHook() {
   return {
+    // bands is the depth rule itself, read from the map that is loaded: the
+    // height of one overhead band, how many there are, and the two indices a
+    // guest at a foot line is drawn against. A guest is drawn after every band
+    // up to `cover` and before every band above it, so furniture in a row north
+    // of the guest covers it. A browser test asks this with a foot line.
+    bands: (x = NaN, y = NaN, h = 0, halo = 0) => {
+      const above = view ? view.world.above : null;
+      if (!above) return null;
+      return {
+        band: above.band,
+        heightPx: above.heightPx,
+        rows: Math.max(1, Math.round(above.heightPx / above.band)),
+        row: Number.isFinite(y) ? above.row(x, y) : -1,
+        cover: Number.isFinite(y) ? above.cover(x, y, h, halo) : -1,
+      };
+    },
     // drops is the frames this page refused, by reason (`positions.ts`
     // `posDrops`), so a pair whose frames never open reads as one and not as a
     // guest that stood still: `recv` counts what was accepted. It is a copy, so
@@ -1757,7 +1773,7 @@ export function worldHook() {
           pageTrigger: zone.pageTrigger || '',
         })),
         avatars: view.avatars.size,
-        // aboveRows counts the map rows the overhead paint fills, and
+    // aboveRows counts the map rows the overhead paint fills, and
         // aboveBand is the height of one of them:
         // the browser test reads them to prove the depth bands exist.
         aboveRows: world.above ? aboveFilled(world.above) : 0,

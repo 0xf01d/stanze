@@ -1250,8 +1250,17 @@ async function overheadPaint(
     // the sprite and the halo that went over the thing that should cover it.
     cover(x: number, y: number, h: number, halo: number) {
       if (!Number.isFinite(y)) return 0;
-      const bottom = Math.floor(y + Math.max(0, Math.round(halo)));
-      return clamp(Math.floor(bottom / th), 0, height - 1);
+      // The guest goes down at the TOP of its own row, so every overhead band
+      // of that row and of every row north of it is painted after it. That is
+      // what makes a table in front of a guest cover the guest.
+      //
+      // This used to add the halo to the foot line and take the band of that
+      // pixel, which lands in the row BELOW whenever the foot sits near the
+      // bottom of its tile: the guest was then painted after the band it was
+      // standing beside, so walking north into a table drew the guest on top of
+      // it. The band is the foot line's own row; the halo only decides where
+      // the halo is clipped, never which band the guest sorts against.
+      return clamp(Math.floor(y / th), 0, height - 1);
     },
   };
 }
