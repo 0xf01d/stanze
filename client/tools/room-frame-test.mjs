@@ -781,15 +781,18 @@ check('a guest on this page map is drawn', drawn(PEER), roomworld.worldHook().he
       : () => {};
   wire((room, start) => joined.push({ room, start }));
   roomworld.door(roomDoor ? [roomDoor] : [], []);
+  // A `.tmj` door is a MAP of this room, not another room: the guest stays in
+  // the call and the map under its feet changes. It used to join the room the
+  // file was named after, which carried the guest into a different call.
   check(
-    'a door that names a map joins the room the map is the map of',
-    joined.length === 1 && joined[0].room === 'hall',
+    'a door that names a map does not join a room',
+    joined.length === 0,
     joined,
   );
   check(
-    'and lands the guest on the start area the door named',
-    joined.length === 1 && joined[0].start === 'from-office',
-    joined,
+    'and the guest stays on its own page id',
+    state.self === SELF,
+    { self: state.self },
   );
   check(
     'and the page keeps its own id, because the page joins and does not reload',
@@ -819,18 +822,30 @@ check('a guest on this page map is drawn', drawn(PEER), roomworld.worldHook().he
 // draws is one that is in the room and on the page's own map; a page that carried
 // the guests of the map it left would draw nobody who walked to the new map.
 {
-  roomworld.worldLeave(true);
-  await roomworld.worldEnter('office', '', 'conference', false);
+  // The move is driven through the page's own door. Hand-calling
+  // `worldLeave(true)` then `worldEnter(...)` — what this block used to do — is
+  // not the same thing: it bumps the generation twice and lands the guest on a
+  // map whose own door zone then fires a real move on top of it, so the
+  // hand-built load is discarded as stale. `door()` fires the door the way a
+  // step into its zone does, which is the path a person takes.
+  const fired = roomworld.worldHook().door('far');
+  check('the part door fires', fired === 'fired', fired);
+  // The move is an await chain (the part must exist, then the map loads), so the
+  // assertions wait for the page's own turns rather than a single one.
+  for (let i = 0; i < 8; i++) await new Promise((done) => setTimeout(done, 0));
+  const moved = roomworld.worldHook().map();
+  // The part is read off the file that LANDED, never off the door that named it
+  // (`partOn = mapStem(world.map)` in `worldEnter`), so it is the map the fetch
+  // answered with — `hall`, the name this fixture's door points at.
+  check('a part is the map under the guest', !!moved && moved.part === 'hall', moved && moved.part);
+  check('and it is still the room it was in', state.room === 'office', state.room);
   for (let i = 0; i < 5 && !frames.length; i++)
     await new Promise((done) => setTimeout(done, 0));
-  const moved = roomworld.worldHook().map();
-  check('a part is the map under the guest', !!moved && moved.part === 'conference', moved && moved.part);
-  check('and it is still the room it was in', state.room === 'office', state.room);
   peer(PEER, 'beta');
-  frame(PEER, SPAWN.x + 8, SPAWN.y, 60, 'conference');
+  frame(PEER, SPAWN.x + 8, SPAWN.y, 60, 'hall');
   syncPeers();
   check(
-    'a guest on the map the part door named is drawn',
+    'a guest on the same map this page stands on is drawn',
     drawn(PEER),
     roomworld.worldHook().here(),
   );

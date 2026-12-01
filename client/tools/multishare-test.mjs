@@ -166,7 +166,9 @@ function reset() {
   share(false);
   state.shareQuality = '1920x1080@30';
   state.quality = '1920x1080@30';
-  media.own.perf = 0;
+  // perf index 0 is the cheapest step now (the slider's leftmost stop), so a
+  // fixture that wants a full-size picture sets the top step.
+  media.own.perf = 3;
   for (const id of [OTHER, THIRD]) state.peers.delete(id);
 }
 
@@ -511,7 +513,7 @@ function reset() {
 {
   const one = sender();
   state.quality = '1280x720@30';
-  media.own.perf = 2; // light: 0.35 of the step and 20 frames
+  media.own.perf = 1; // light in slider order: 0.5 of the step, 20 fps, 0.35 of the bits
   await media.capVideoSender(one);
   check(
     'the camera takes the quality and performance steps',
@@ -526,7 +528,7 @@ function reset() {
   const named = one.encodings[0];
   check('a named ceiling is the whole answer', named.maxBitrate === STEPPED, named);
   check('a named ceiling carries no frame cap', named.maxFramerate === undefined, named);
-  media.own.perf = 0;
+  media.own.perf = 3;
 }
 
 report();

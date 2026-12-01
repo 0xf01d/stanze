@@ -145,7 +145,10 @@ export function doorTarget(exit: unknown): DoorTarget {
     if (start && !START_RE.test(start)) {
       return { kind: 'none', why: 'a part door names a start zone or nothing: ' + text };
     }
-    return { kind: 'part', part, start };
+    // `explicit` is the `part:` spelling. A `.tmj` map door resolves to a part
+    // too, but only this spelling may be asked for by a script: a map door is a
+    // person walking, and a script that took one would tear down its own map.
+    return { kind: 'part', part, start, explicit: true };
   }
   // WorkAdventure names a room three ways: a map beside this one, a page of this
   // site, and a full address. A fragment carrying r= wins; otherwise the last
@@ -153,6 +156,14 @@ export function doorTarget(exit: unknown): DoorTarget {
   // has one classifier and this file has no `location` to ask.
   const named = roomOf(linkPath(text));
   if (!named) return { kind: 'none', why: 'names no room this page can walk to: ' + text };
+  if (named.map) {
+    // A map file names a part of this room. The guest stays: same socket, same
+    // pairs, same call, and only the map under its feet is swapped.
+    if (named.start && !START_RE.test(named.start)) {
+      return { kind: 'none', why: 'a map door names a start zone or nothing: ' + text };
+    }
+    return { kind: 'part', part: named.map, start: named.start, explicit: false };
+  }
   const { room, start } = named;
   // A `.` is a room's to have (`my.room`), and a name that is only dots is a path.
   if (!ROOM_RE.test(room) || !/[a-z0-9_-]/.test(room)) {
@@ -170,7 +181,7 @@ export function doorTarget(exit: unknown): DoorTarget {
 // so a map file and the room it draws read as one name; a `#r=` fragment names
 // the room on its own, as a page link always did, and then there is no start
 // area to honour. A door left as its own text answers null: it is not a link.
-function roomOf(path: string): { room: string; start: string } | null {
+function roomOf(path: string): { room: string; map?: string; start: string } | null {
   if (!path) return null;
   const hash = path.indexOf('#');
   const before = hash < 0 ? path : path.slice(0, hash);
@@ -185,7 +196,15 @@ function roomOf(path: string): { room: string; start: string } | null {
   }
   const seg = before.split('/').filter(Boolean).pop() || '';
   if (!MAP_IN_LINK.test(seg)) return null;
-  return { room: seg.replace(/\.(tmj|json)$/i, '').toLowerCase(), start };
+  // A map file is a MAP OF THIS ROOM, not a room of its own.
+  //
+  // This used to return the file's stem as a room name, so a door spelled
+  // `conference.tmj#from-office` — the form every ported map carries, and the
+  // form this tree's own maps carry — joined the room "conference": the hash and
+  // `state.room` were rewritten and the guest was carried into a different call.
+  // A room is a conversation; a map is a place inside it. Only a `#r=` link
+  // names a room, and only a person following one changes the room.
+  return { room: '', map: seg.replace(/\.(tmj|json)$/i, '').toLowerCase(), start };
 }
 
 // linkPath is the path and fragment of a door's spelling, without a query: a

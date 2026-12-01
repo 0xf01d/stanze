@@ -2,7 +2,7 @@
  The one function that wires the page and runs.
 */
 
-import { PERF, QUALITY, ROOM_RE } from '../state/config.js';
+import { PERF, PERF_MIN_STEP, QUALITY, ROOM_RE } from '../state/config.js';
 import { $ } from '../state/dom.js';
 import { paintBuildTag } from '../state/buildtag.js';
 import { own as devicesOwn } from '../audio/devices.js';
@@ -201,10 +201,11 @@ function restorePrefs() {
   const storedShare = load('sharequality');
   if (Object.hasOwn(QUALITY, storedShare)) state.shareQuality = storedShare;
   paintDeviceMenu();
-  // The performance step comes back too. No stored value is full quality; the
-  // one paint sets both sliders and their words from that value.
+  // The performance step comes back too. A page with no stored choice starts at
+  // the cheapest step: the slider's leftmost stop is `minimum`, the default is
+  // performance over picture, and a person who wants more drags right.
   const storedPerf = parseInt(load('perf'), 10);
-  mediaOwn.perf = storedPerf >= 0 && storedPerf < PERF.length ? storedPerf : 0;
+  mediaOwn.perf = storedPerf >= 0 && storedPerf < PERF.length ? storedPerf : PERF_MIN_STEP;
   paintPerf();
   // A phone that has never been told that a tap brings the frame back reads
   // the hint once over the folded call.

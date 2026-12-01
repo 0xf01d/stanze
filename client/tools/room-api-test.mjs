@@ -626,10 +626,12 @@ check(
   roomapi.roomStats,
 );
 
-// A map link is a room change, and a script does not change rooms: the same
-// script names 'conference.tmj#from-office', which the page's door reads as the
-// room conference, and the page refuses it before the room flow is reached. The
-// guest stays on the map it is on and the refusal is counted.
+// A script does not change the map it is running on. A `.tmj` door is a map
+// door — a person walks it — and a script that took one would tear down the map
+// its own code is a script OF, leaving every later call on a canvas that no
+// longer exists. The page refuses the map spelling from a script and counts the
+// refusal; `part:<map>` is the spelling a script may use, and the block above
+// drives that one.
 {
   const partBeforeRoom = hook.map().part;
   tick(10_000);
@@ -638,7 +640,7 @@ check(
   heard('ask load room');
   await settle();
   check(
-    'a script that names a map this tree holds as a room joins no room',
+    'a script that names a map door is refused, and joins no room',
     scriptJoined.length === 0 && roomworld.worldHook().map().part === partBeforeRoom,
     { before: partBeforeRoom, after: roomworld.worldHook().map().part, joined: scriptJoined },
   );
@@ -653,6 +655,14 @@ check(
 // The cells the script names are copied onto the map's own canvas, at the pixel
 // of the cell: cell (0,0) is the first the loader painted and (1,0) is one tile
 // to its right. The layer is the map's own `floor`.
+// The floor canvas is re-read here. The block above moved the guest onto another
+// map of this room, and a part move builds a NEW canvas: the reference captured
+// at the top of the file belongs to the map that was torn down.
+const floorNow = (() => {
+  const w = roomworld.worldHook().debug ? roomworld.worldHook().debug() : null;
+  const m = w && w.map;
+  return m && m.tiles[0] ? m.tiles[0].canvas : floor;
+})();
 const startTiles = draws.length;
 tick(10_000);
 roomapi.roomReset();
@@ -930,13 +940,13 @@ check('the page table is the one the page holds', typeof mapstate.stKeys === 'fu
     !!doorZone && /\.tmj/.test(doorZone.exit),
     doorZone,
   );
-  // The page's own list of its doors says which kind each one is: a map door is
-  // a room, and the room is the name the map answers to. This is the one
-  // observable a headless page has for a door that leaves the call.
+  // The page's own list of its doors says which kind each one is. A `.tmj` door
+  // names a MAP OF THIS ROOM — the guest stays in the call and the map under its
+  // feet changes — so it is listed as a part and never as a room.
   const listed = roomworld.worldHook().doors().find((one) => one.id === (doorZone && doorZone.id));
   check(
-    'and the page lists it as a room door, naming the room',
-    !!listed && listed.room === 'conference' && listed.part === '',
+    'and the page lists it as a part door, naming the map',
+    !!listed && !listed.room && listed.part === 'conference',
     listed,
   );
   // The reach set is the presence layer's, and it is what a call is built on.
@@ -946,17 +956,17 @@ check('the page table is the one the page holds', typeof mapstate.stKeys === 'fu
   wire((room, start) => joined.push({ room, start }));
   if (typeof roomworld.door === 'function') roomworld.door(doorZone ? [doorZone] : [], []);
   check(
-    'a door that names a map is a room change',
-    joined.length === 1 && !!joined[0].room,
+    'a door that names a map does not change the room',
+    joined.length === 0,
     joined,
   );
-  // The old room is torn down before the new one is joined, and the voice goes
-  // with it: a guest that walks into another room leaves the voice of the room it
-  // left behind, which is how a door stays a leave and not a silent swap.
-  roomworld.worldLeave();
+  // The room is not left, so the reach set is not torn down either: a guest that
+  // walks onto another map of the same room keeps the call it was already in.
+  // That is the whole difference between a part and a room, and the reason the
+  // map spelling is no longer read as one.
   check(
-    'and the voice of the room it left goes with it',
-    joined.length === 1 && !presence.reachesVoice('222222222222'),
+    'and the voice it was reachable on stays',
+    presence.reachesVoice('222222222222'),
     joined,
   );
   wire(null);

@@ -75,10 +75,10 @@
             </select>
           </label>
           <label class="field"><span>quality</span>
-            <input id="perf" type="range" min="0" max="3" step="1" value="3" aria-describedby="perf-text">
+            <input id="perf" type="range" min="0" max="3" step="1" value="0" aria-describedby="perf-text">
           </label>
           <div class="field"><span>step</span>
-            <output id="perf-out" class="perf-out" for="perf">full quality</output>
+            <output id="perf-out" class="perf-out" for="perf">minimum</output>
           </div>
         </fieldset>
       </div>
@@ -323,7 +323,7 @@
         <button id="world-btn" type="button" class="ctrl" aria-pressed="true" disabled aria-label="this room is a world: a walkable map"><img class="ico" src="/openmoji/1F5BC.svg" alt="" width="22" height="22"><span>world</span></button>
         <button id="stats-btn" type="button" class="ctrl" aria-pressed="false"><img class="ico" src="/openmoji/1F4C9.svg" alt="" width="22" height="22"><span>stats</span></button>
         <label class="pick perf-pick">performance
-          <input id="perf-live" type="range" min="0" max="3" step="1" value="3" aria-label="performance: picture quality against bandwidth and compute" aria-describedby="perf-live-text">
+          <input id="perf-live" type="range" min="0" max="3" step="1" value="0" aria-label="performance: picture quality against bandwidth and compute" aria-describedby="perf-live-text">
           <span id="perf-live-text" class="perf-name"></span>
         </label>
         <button id="leave-btn" type="button" class="ctrl danger"><img class="ico" src="/openmoji/1F6AA.svg" alt="" width="22" height="22"><span>leave</span></button>

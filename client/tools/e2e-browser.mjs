@@ -149,6 +149,12 @@ const snap = (p) =>
     ids: window.state && window.state.peers ? [...window.state.peers.keys()] : [],
     cam: window.state ? window.state.cam : null,
     track: window.state && window.state.camTrack ? window.state.camTrack.readyState : 'none',
+    // The map under the guest and the map the call joined on. A map door moves
+    // the first and must leave the second alone.
+    part: window.e2eApp && window.e2eApp.world ? (window.e2eApp.world.map() || {}).part : null,
+    base: window.e2eApp && window.e2eApp.world ? (window.e2eApp.world.map() || {}).base : null,
+    ws: window.state && window.state.ws ? window.state.ws.readyState : -1,
+    mode: window.e2eApp ? window.e2eApp.roomMode().mode : null,
   }));
 
 const CASES = {
@@ -191,6 +197,103 @@ const CASES = {
     });
     await c1.close();
     await c2.close();
+  },
+
+
+  // A map door moves the guest onto another map OF THE SAME ROOM. The call is not
+  // left: same socket, same pairs, same user list, and the other guest stays
+  // visible and hearing. This is the behaviour that replaced "a .tmj door joins
+  // the room the file is named after", which carried a guest into a different
+  // call mid-conversation.
+  'map-door-keeps-call': async (browser, url) => {
+    const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
+    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    const a = await ctx.newPage();
+    const b = await ctx.newPage();
+    await join(a, url, room, 'walker', 'world');
+    await join(b, url, room, 'stayer', 'world');
+    await a.waitForTimeout(2500);
+    const before = await snap(a);
+    check('the walker starts on the room own map', before.part === before.base, {
+      part: before.part,
+      base: before.base,
+    });
+
+    // Walk the door the way a person does: the page's own door hook fires the
+    // zone's exit, which is the same code a step into it runs.
+    const fired = await a.evaluate(() => {
+      const hook = window.e2eApp ? window.e2eApp.world : null;
+      if (!hook || !hook.doors) return 'no hook';
+      const door = hook.doors().find((one) => !!one.exit);
+      if (!door) return 'no door';
+      return hook.door(door.id);
+    });
+    await a.waitForTimeout(3000);
+    const after = await snap(a);
+    const other = await snap(b);
+
+    check('the door fired', fired === 'fired', fired);
+    check('the guest is on a different map than it started', after.part !== before.part, {
+      before: before.part,
+      after: after.part,
+    });
+    check('and it is still the room it joined', after.base === before.base, {
+      before: before.base,
+      after: after.base,
+    });
+    check('the room did not change', after.room === before.room, {
+      before: before.room,
+      after: after.room,
+    });
+    check('the socket was never reopened', after.ws === before.ws && after.ws === 1, {
+      before: before.ws,
+      after: after.ws,
+    });
+    check('the other guest is still in the user list', after.ids.includes(other.self), after.ids);
+    check('and the mover is still in the other guest list', other.ids.includes(after.self), other.ids);
+    check('the pair is still there: both sides count one peer', after.peers === 1 && other.peers === 1, {
+      a: after.peers,
+      b: other.peers,
+    });
+    await ctx.close();
+  },
+
+  // The last person out takes the room with it. A room that everyone has left is
+  // not kept: it is not listed, and a join with the same name starts from
+  // nothing rather than walking into the state the last call left behind.
+  'empty-room-is-not-kept': async (browser, url) => {
+    const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
+    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    const a = await ctx.newPage();
+    await join(a, url, room, 'solo', 'call');
+    const before = await snap(a);
+    check('the guest joined and is alone', !!before.self && before.peers === 0, {
+      self: before.self,
+      peers: before.peers,
+    });
+
+    // Leave: closing the socket is what a browser tab closing does.
+    await a.evaluate(() => {
+      const ws = window.state && window.state.ws;
+      if (ws) ws.close(1000, 'gone');
+    });
+    await a.waitForTimeout(1500);
+    await a.close();
+
+    // The server exposes no listing of its rooms, and adding one to make a test
+    // read it would be a route that exists for the test. The observable a guest
+    // has is the room it gets, so the check is a rejoin: a room that was kept
+    // would hand the newcomer the seat, the state and the peers the last call
+    // left behind. A room that was dropped gives it an empty one.
+    const b = await ctx.newPage();
+    await join(b, url, room, 'again', 'call');
+    const fresh = await snap(b);
+    check('a rejoin of the same name is a fresh room', !!fresh.self && fresh.self !== before.self, {
+      was: before.self,
+      now: fresh.self,
+    });
+    check('and it is alone, with nothing of the last call carried over', fresh.peers === 0, fresh.peers);
+    await ctx.close();
   },
 
   // The camera asked for at boot must still be on after the boot settles.

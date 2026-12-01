@@ -31,12 +31,27 @@ export const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 // The performance slider trades picture against bandwidth and compute in four
 // steps, on top of the quality step: each later step sends fewer pixels from the
 // camera itself, fewer frames and a lower bitrate ceiling. Sound is never touched.
+// The performance steps, cheapest first: index 0 is the slider's leftmost stop
+// and the default, so a fresh page is the lightest picture and a person who
+// wants more drags right. The order is the slider's order and nothing reverses
+// it downstream.
 export const PERF = [
-  { name: 'full quality', scale: 1, fps: 0, bits: 1 },
-  { name: 'balanced', scale: 0.75, fps: 24, bits: 0.6 },
-  { name: 'light', scale: 0.5, fps: 20, bits: 0.35 },
   { name: 'minimum', scale: 0.35, fps: 15, bits: 0.18 },
+  { name: 'light', scale: 0.5, fps: 20, bits: 0.35 },
+  { name: 'balanced', scale: 0.75, fps: 24, bits: 0.6 },
+  { name: 'full quality', scale: 1, fps: 0, bits: 1 },
 ];
+
+// PERF_MIN_STEP is the index of the cheapest step, and the one a page with no
+// stored choice uses. It is named so nothing downstream has to spell `0` and
+// mean "the good one" or "the bad one" by memory.
+export const PERF_MIN_STEP = 0;
+
+// PERF_FULL_STEP is the index of the best picture, the slider's rightmost stop.
+// It is named because two kinds of reader want it and neither should count the
+// array: the camera fallback, and the screen share, which is captured in full
+// and is not stepped by this slider at all.
+export const PERF_FULL_STEP = 3;
 
 export const QUALITY = {
   '640x360@30': { w: 640, h: 360, fps: 30, max: 400000 },

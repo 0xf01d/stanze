@@ -3,7 +3,7 @@
  bitrate and frame ceilings.
 */
 
-import { PERF, QUALITY } from '../state/config.js';
+import { PERF, PERF_FULL_STEP, QUALITY } from '../state/config.js';
 import { state } from '../state/state.js';
 
 // The page state only this module owns.
@@ -25,7 +25,7 @@ function qualityNow() {
 
 // perfNow is the chosen performance step, full quality for an unknown value.
 function perfNow() {
-  return PERF[own.perf] || PERF[0];
+  return PERF[own.perf] || PERF[PERF_FULL_STEP];
 }
 
 // evenPx scales a side and keeps it even, which every encoder accepts.
@@ -60,7 +60,10 @@ export function camVideo() {
 // shareVideo is the screen share request. A shared screen is read as text, so
 // it has a step of its own and never takes the performance step.
 export function shareVideo() {
-  return videoFor(QUALITY[state.shareQuality] || QUALITY['1920x1080@30'], PERF[0]);
+  // A share is not stepped by the camera slider: it is captured at the chosen
+  // quality in full. This read `PERF[0]`, which was full quality until the steps
+  // were put in slider order, at which point it silently became `minimum`.
+  return videoFor(QUALITY[state.shareQuality] || QUALITY['1920x1080@30'], PERF[PERF_FULL_STEP]);
 }
 
 // perfText says what the chosen step sends, in words and in numbers.
@@ -76,22 +79,26 @@ function perfText() {
 // on the left to the full quality on the right in both places, so the two
 // positions and their words are set from the one stored step.
 export function paintPerf() {
-  // The step the page shows: a stored value this build does not know is the
-  // full quality step.
-  const step = own.perf >= 0 && own.perf < PERF.length ? own.perf : 0;
-  const index = PERF.length - 1 - step;
+  // The slider position IS the step, left to right, cheapest to dearest: the
+  // leftmost stop is `minimum` and the rightmost is `full quality`. A stored
+  // value this build does not know is the minimum, which is the default.
+  //
+  // This used to invert the position (`PERF.length - 1 - step`) while the
+  // markup defaulted to 3, so the thumb sat at full quality on load and every
+  // drag moved the picture the wrong way.
+  const step = own.perf >= 0 && own.perf < PERF.length ? own.perf : PERF_MIN_STEP;
   for (const id of ['perf', 'perf-live']) {
     const el = document.getElementById(id) as HTMLInputElement | null;
     if (!el) continue;
-    el.value = String(index);
-    el.setAttribute('aria-valuetext', PERF[index].name);
+    el.value = String(step);
+    el.setAttribute('aria-valuetext', PERF[step].name);
   }
   for (const id of ['perf-text', 'perf-live-text', 'perf-out']) {
     const el = document.getElementById(id);
     if (!el) continue;
     // The form carries the numbers in its note; the toolbar and the output
     // beside the slider carry the name only.
-    el.textContent = id === 'perf-text' ? perfText() : PERF[index].name;
+    el.textContent = id === 'perf-text' ? perfText() : PERF[step].name;
   }
 }
 
@@ -99,8 +106,9 @@ export function paintPerf() {
 // sliders and both words are repainted here, so a move on one slider is the
 // same state as the other one shows.
 export async function setPerf(index: number) {
-  const n = clamp(Math.round(index), 0, PERF.length - 1);
-  own.perf = PERF.length - 1 - n;
+  // The position is the step: no inversion. A drag to the right is a better
+  // picture, which is what the slider's own left-to-right order says.
+  own.perf = clamp(Math.round(index), 0, PERF.length - 1);
   store('perf', own.perf);
   paintPerf();
   await applyQuality();

@@ -190,24 +190,35 @@ check(
 );
 check('a part door with no start zone lands on the map spawn', partDoor.start === '');
 
-// The WorkAdventure spelling of a map beside this one names a **room**: the map
-// is the map of that room, and a door onto it joins it, as every ported map has
-// always expected. The fragment is the start area the guest lands on, so it is
-// carried with the room and not dropped.
-for (const [exit, room] of [
+// The WorkAdventure spelling of a map beside this one names a **part of this
+// room**, not a room: same socket, same pairs, same call, and only the map under
+// the guest changes. The fragment is the start area the guest lands on.
+//
+// It used to name a ROOM (the file's stem), so a door onto
+// `conference.tmj#from-office` — the form every ported map carries — joined the
+// room "conference" and carried the guest into a different call. A room is a
+// conversation; a map is a place inside it.
+for (const [exit, mapName] of [
   ['conference.tmj#from-office', 'conference'],
   ['office.tmj#from-conference', 'office'],
   ['/world/maps/conference.tmj#from-office', 'conference'],
   ['https://stanze.test/world/maps/conference.tmj', 'conference'],
+]) {
+  const got = part.doorTarget(exit);
+  check(
+    'the map spelling ' + exit + ' is a part named ' + mapName,
+    got.kind === 'part' && got.part === mapName,
+    got,
+  );
+}
+
+// A page link is the one spelling that names a room.
+for (const [exit, room] of [
   ['https://stanze.test/#r=conference', 'conference'],
   ['/#r=lounge', 'lounge'],
 ]) {
   const got = part.doorTarget(exit);
-  check(
-    'the map spelling ' + exit + ' names the room ' + room,
-    got.kind === 'room' && got.room === room,
-    got,
-  );
+  check('the page link ' + exit + ' names the room ' + room, got.kind === 'room' && got.room === room, got);
 }
 check(
   'and a map door carries its start area, so the guest lands in the doorway',
@@ -508,26 +519,26 @@ const conferenceDoors = doorsOf(conference);
 check('the office carries a door', officeDoors.length > 0, officeDoors);
 check('the conference room carries a door', conferenceDoors.length > 0, conferenceDoors);
 check(
-  'the office door names a room, not a part of the room it stands in',
-  officeDoors.every((one) => part.doorTarget(one.exit).kind === 'room'),
+  'the office door stays in this room: it names a map, not a room',
+  officeDoors.every((one) => part.doorTarget(one.exit).kind === 'part'),
   officeDoors,
 );
 check(
   'and the conference door does too',
-  conferenceDoors.every((one) => part.doorTarget(one.exit).kind === 'room'),
+  conferenceDoors.every((one) => part.doorTarget(one.exit).kind === 'part'),
   conferenceDoors,
 );
 {
   const officeTo = part.doorTarget(officeDoors[0].exit);
   const back = part.doorTarget(conferenceDoors[0].exit);
   check(
-    'the office door joins the conference room at the doorway it names',
-    officeTo.kind === 'room' && officeTo.room === 'conference' && officeTo.start === 'from-office',
+    'the office door swaps the map to conference and says where to land',
+    officeTo.kind === 'part' && officeTo.part === 'conference' && officeTo.start === 'from-office',
     officeTo,
   );
   check(
-    'and the conference door joins the office again at from-conference',
-    back.kind === 'room' && back.room === 'office' && back.start === 'from-conference',
+    'and the conference door swaps it back to office at from-conference',
+    back.kind === 'part' && back.part === 'office' && back.start === 'from-conference',
     back,
   );
 }

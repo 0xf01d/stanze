@@ -32,16 +32,25 @@ export const TILE = 32;
 
 // The hit box of an avatar: its lower half, so a head overlaps the wall behind
 // it and a wall stops a footstep at the foot, not at the scalp.
-const BODY_W = 20;
-const BODY_H = 16;
+//
+// Width and height are the tile minus a margin, not a fraction of it. The box
+// used to be 20x16 with the foot 2 px above its base, which let a guest walk to
+// within 10 px of a table's side and 18 px of its front — close enough that the
+// avatar's body reads as standing on the furniture even though the foot line is
+// legally outside it. A tile is 32 px, so a 26x26 box leaves a 3 px margin and
+// the avatar stops where a person expects, at the edge of the thing.
+const BODY_W = 26;
+const BODY_H = 26;
 const BODY_BASE = 2;
 
 // AIM_FOOT is how far below a cell's middle the foot line sits on a route
-// waypoint. The body above the foot is BODY_H + BODY_BASE = 18 px and 20 px
-// wide, so the foot line of a cell's middle puts the top corners one pixel into
-// the row above and makes a free cell read as blocked; four pixels above the
-// cell's bottom keeps the whole box inside the one tile, which is the margin
-// WorkAdventure fits a path's end point with (`fitBodyWithinTile`).
+// waypoint: four pixels above the cell's bottom, the margin WorkAdventure fits a
+// path's end point with (`fitBodyWithinTile`). The box above the foot is
+// BODY_H + BODY_BASE = 28 px, which is taller than a tile, so a waypoint on the
+// cell's middle would put its top corners in the row above and make a free cell
+// read as blocked. The foot sits low in the tile for that reason, and the box
+// therefore overlaps the row above by design: it is the avatar's own height, and
+// a ceiling must stop it.
 const AIM_FOOT = 4;
 
 // An animated tile plays on the delay its tileset gives it. WorkAdventure

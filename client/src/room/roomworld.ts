@@ -908,6 +908,17 @@ function walkToPart(text: string, doorId: string): boolean {
     proxNote('script door ' + doorId + ' ' + step.why);
     return false;
   }
+  // A script's own map is the one its code runs on. A `part:` door is an
+  // explicit "move the guest to that map", and it is the only spelling a script
+  // may use. A `.tmj` spelling is a MAP DOOR — a person walks through it — and it
+  // now resolves to a part like any other, but a script that called it would
+  // tear down the map its own code is running on and every later call it makes
+  // would land on a canvas that no longer exists. So the map spelling is
+  // refused from here, and the refusal says which spelling to use.
+  if (to.kind === 'part' && !to.explicit) {
+    proxNote('script door ' + doorId + ' names a map; a script may only name a part: ' + text);
+    return false;
+  }
   worldStats.doors++;
   worldStats.lastDoor = step.part;
   movePart(doorId, step.part, to.start);
