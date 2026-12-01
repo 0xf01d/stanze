@@ -108,6 +108,10 @@ const follow = new Follow();
 // followNote is the line last painted under the map about the follow, so the
 // tick writes the word once on a change and not five times a second.
 let followNote = '';
+
+// quietHere is whether the guest stands in a no-audio area right now: the tick's
+// own hit test, kept for the walk note so it can say so in red.
+let quietHere = false;
 // host is the script of the map in this room, or the inert host of a map that
 // names none: every read answers nothing, so the tick needs no branch.
 let host: ScriptHost | null = null;
@@ -363,15 +367,35 @@ function tapGuest(id: string): boolean {
 // map, and a second line over it would fight it for the same corner.
 const WALK_NOTE = 'walk with the arrow keys or w a s d; the room is on the presence line';
 
+// QUIET_WORD is what the walk note appends while the guest stands in a no-audio
+// area. It is a span on the line that is already there, in red, and not a row of
+// its own: a second line in that corner moves the window and reads as a fault
+// report. The place is a fact about where the guest is standing, so it belongs
+// in the sentence that already says where the guest is.
+const QUIET_WORD = 'no audio here, you hear nobody';
+
 function paintFollow() {
   const peer = follow.on && state.peers ? state.peers.get(String(follow.id)) : null;
   const label = peer ? peerName(peer) : follow.on ? String(follow.id).slice(0, 6) : '';
   const word = noteLine(follow, label, WALK_NOTE);
-  if (word === followNote) return;
-  followNote = word;
+  // The zone is the deafen now, so the note asks the deafen — plus whether the
+  // guest is actually standing in a no-audio area, because a deafen the guest
+  // pressed by hand is their own business and is not this word.
+  const quiet = !!state.deaf && quietHere;
+  const key = word + (quiet ? '|quiet' : '');
+  if (key === followNote) return;
+  followNote = key;
   const note = document.getElementById('world-note');
   if (!note) return;
+  // The line is built as nodes so the added word carries its own colour: a
+  // textContent write would flatten it back to one colour.
   note.textContent = word;
+  if (quiet) {
+    const flag = document.createElement('span');
+    flag.className = 'world-quiet';
+    flag.textContent = ' - ' + QUIET_WORD;
+    note.appendChild(flag);
+  }
   note.hidden = false;
 }
 // worldNode is the one node that holds the canvas and its status line.
@@ -1228,7 +1252,17 @@ function tickZones(v: WorldView, w: Walker) {
   // hit test is the one above: `zones.at` is answered from a cache keyed on the
   // cell, so asking twice on one tick is one walk, and the two rules read the
   // same list. It is a place and not a preference, so the next tick is the truth.
-  setQuietPlace(!!zones && zones.at(w.x, w.y).some((zone) => quietZone(zone)));
+  const quietNow = !!zones && zones.at(w.x, w.y).some((zone) => quietZone(zone));
+  const wasQuiet = quietHere;
+  quietHere = quietNow;
+  setQuietPlace(quietNow);
+  // The note reads `quietHere`, so it is repainted when the place changes even
+  // though the deafen it now asks may already have been on.
+  if (wasQuiet !== quietNow) followNote = '';
+  // The walk note carries the no-audio word, and this tick is the only thing
+  // that knows the guest entered or left the area: `paintFollow` runs on follow
+  // changes and on layout, not on a walk into a zone.
+  paintFollow();
 }
 
 // zoneLoad counts, per area id, how many of the judged guests stand in it: this

@@ -1040,19 +1040,13 @@ export function setQuietPlace(inPlace: boolean) {
     // Read before the deafen, because `setDeaf` is what the memory is about.
     zoneDeafWas = !!state.deaf;
     if (!state.deaf) setDeaf(true);
-    say(QUIET_NOTICE);
     return;
   }
   // Leaving gives back the prior state and never more: a guest who walked in
   // deaf stays deaf, and only the deafen this place made is lifted.
   if (!zoneDeafWas && state.deaf) setDeaf(false);
   zoneDeafWas = false;
-  if (state.notice === QUIET_NOTICE) say('');
 }
-
-// QUIET_NOTICE is what a guest reads in a no-audio zone. It says where they are
-// and what it does, and it does not call the place broken.
-export const QUIET_NOTICE = 'no audio here: you hear nobody while you stand in this area';
 
 // micPlaceBlocked answers whether a place is holding the microphone off, so a
 // caller can say why instead of turning it on and being turned off again on the

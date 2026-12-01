@@ -344,6 +344,25 @@ const CASES = {
       const inside = await walk(a, 760, 610, (n) => n.deaf);
       check('walking in deafens the guest', inside.deaf === true, inside);
       check('and the button says undeafen, the same deafen', /undeafen/i.test(inside.label), inside.label);
+      // The word rides on the walk note in red, and it must not change the
+      // note's height: a second row in that corner moves the window.
+      const note = await a.evaluate(() => {
+        const n = document.getElementById('world-note');
+        const flag = n.querySelector('.world-quiet');
+        return {
+          text: n.textContent.trim(),
+          has: !!flag,
+          colour: flag ? getComputedStyle(flag).color : '',
+          height: Math.round(n.getBoundingClientRect().height),
+        };
+      });
+      const outside = await a.evaluate(() => {
+        const n = document.getElementById('world-note');
+        return Math.round(n.getBoundingClientRect().height);
+      });
+      check('the walk note carries the no-audio word', note.has, note.text);
+      check('and it is red', /rgb\(82, 0, 0\)/.test(note.colour), note.colour);
+      check('and it does not make the note taller', note.height === outside, { inside: note.height, outside });
       const out = await walk(a, 400, 300, (n) => !n.deaf && n.me.y < 450);
       check('walking out gives the hearing back', out.deaf === false, out);
       await ctx.close();
