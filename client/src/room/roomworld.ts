@@ -1940,6 +1940,17 @@ export function worldHook() {
     // browser test reads to prove a guest on another part is drawn nowhere, which
     // `points()` can not say — that one is every frame that arrived.
     here: () => [...herePoints().entries()].map(([id, at]) => ({ id, x: at.x, y: at.y })),
+    // me is this page's own foot line, the one the collision box is built on.
+    // A browser test needs it to ask what the guest can reach: `here` is the
+    // remote guests only, and the walker is the one place the local place lives.
+    me: () => (walker ? { x: walker.x, y: walker.y } : null),
+    // blocked answers whether a body standing at this foot line would be
+    // stopped, using the same test the walk makes. It is how a test proves the
+    // guest cannot stand inside a table instead of hunting for a pixel.
+    blocked: (x: number, y: number) => {
+      if (!view) return null;
+      return view.world.collision(x, y);
+    },
     // away is the word about every guest that is not on this page's map: the
     // rows as a browser test reads them, and the user list's own `in <map>`
     // groups, so a case can prove the one page that can not draw a guest still

@@ -887,7 +887,7 @@ export async function adoptCam(track, want = false) {
 
 // openInput asks for one input and adopts the track, so both buttons share one
 // path. It answers false when nothing opened; the reason is already on screen.
-async function openInput(kind) {
+async function openInput(kind, want = false) {
   const got = await askKind(kind, kind === 'video' ? own.camId : own.micId);
   const track = got.stream ? got.stream.getTracks()[0] : null;
   if (!track) {
@@ -898,7 +898,7 @@ async function openInput(kind) {
     );
     return false;
   }
-  await (kind === 'video' ? adoptCam(track) : adoptMic(track));
+  await (kind === 'video' ? adoptCam(track, want) : adoptMic(track));
   refreshDevices();
   return true;
 }
@@ -1060,7 +1060,7 @@ export async function enableCam() {
   // mute that lands while it waits is newer than this press. `disableCam`
   // moves `own.camGen`, so a press that comes back after it opens nothing.
   const gen = own.camGen;
-  if (!state.camTrack && !(await openInput('video'))) return;
+  if (!state.camTrack && !(await openInput('video', true))) return;
   if (gen !== own.camGen) return;
   state.cam = true;
   store('cam', 1);
@@ -1079,9 +1079,15 @@ export function disableCam(persist = true) {
   // enableCam asks again and adoptCam hands the new track to the sender.
   const track = state.camTrack;
   state.camTrack = null;
-  // A frozen still has no camera behind it any more, so the freeze goes too.
+  // The pipeline is torn down BEFORE the device is stopped, and that order is
+  // the whole of this function. `lookStop` and the sender teardown read
+  // `state.camTrack` to find what to detach; stopping the track first leaves the
+  // canvas pipeline drawing from a stopped source, and the next `openInput`
+  // hands `adoptCam` a track while that stale pipeline is still the object the
+  // senders hold. That is the camera whose button says on, whose light comes on
+  // and goes straight back off, and which never reaches a peer: the track is
+  // live for a moment, the old drawing replaces it, and nothing re-publishes.
   clearFreeze();
-  // The drawn track reads from the camera, so it goes with it.
   lookStop();
   if (track) stopQuietly(track);
   paintSelfCam(false);

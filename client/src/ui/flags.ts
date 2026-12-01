@@ -134,6 +134,15 @@ function setCtrl(id, text, on) {
 export function updateButtons() {
   setCtrl('mic-btn', state.mic ? 'mic on' : 'mic off', state.mic);
   setCtrl('cam-btn', state.cam ? 'camera on' : 'camera off', state.cam);
+  // Deafen is a device switch: it turns the microphone and the camera off and
+  // is meant to keep them off. The two buttons stay visible, because the flag
+  // beside them is what says why they do nothing, but they are disabled so a
+  // press cannot reopen a device the deafen just closed. Undeafening is the
+  // only way back, and it restores whatever was on when the hammer fell.
+  for (const id of ['mic-btn', 'cam-btn']) {
+    const el = $(id);
+    if (el) el.disabled = !!state.deaf;
+  }
   setCtrl('deaf-btn', state.deaf ? 'undeafen' : 'deafen', state.deaf);
   setCtrl('share-btn', state.screen ? 'stop share' : 'share screen', !!state.screen);
   setCtrl('hand-btn', state.hand ? 'lower hand' : 'raise hand', state.hand);
