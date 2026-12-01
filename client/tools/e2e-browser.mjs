@@ -249,15 +249,59 @@ const CASES = {
     await ctx.close();
   },
 
-  // A guest standing on free floor never has its BODY over a table.
+
+  // The no-chat area at the south of the office is REACHABLE.
   //
-  // The office's table body is collided, so a foot line on it was already
-  // refused — but the avatar draws 32 px above its foot, so a guest standing
-  // legally one row south still drew its head up over the table and read as
-  // standing on it. The collision box now reaches as high as the sprite, so this
-  // is the property worth pinning: for every foot line the page accepts, the
-  // sprite's own rect is clear of every table cell.
-  'body-never-over-a-table': async (browser, url) => {
+  // Its only entrance is cell (10,18), whose head space is the wall at row 17
+  // col 10. While collision tested the whole body rect, no avatar of any height
+  // could enter: measured on the real map, 0 of the no-chat zone's 28 cells were
+  // reachable. Collision is the footprint now, so a guest walks under the wall
+  // the map drew above the doorway — which is what a one-tile corridor is.
+  'garden-is-reachable': async (browser, url) => {
+    const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
+    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    const a = await ctx.newPage();
+    await join(a, url, room, 'walker', 'world');
+    await a.waitForFunction(
+      () => {
+        const w = window.e2eApp && window.e2eApp.world;
+        const m = w && w.map();
+        return !!m && !!m.part;
+      },
+      null,
+      { timeout: 20000 },
+    ).catch(() => {});
+
+    const start = await a.evaluate(() => window.e2eApp.world.me());
+    // The silent zone is (640,544) 224x128: aim at its middle.
+    const goal = { x: 760, y: 610 };
+    const route = await a.evaluate((g) => window.e2eApp.world.walkTo(g.x, g.y), goal);
+    check('a route into the no-chat area exists', !!route, route);
+
+    // Let the walker run, then read where it ended up.
+    let end = start;
+    for (let i = 0; i < 30; i++) {
+      await a.waitForTimeout(400);
+      end = await a.evaluate(() => window.e2eApp.world.me());
+      if (Math.abs(end.x - goal.x) < 40 && Math.abs(end.y - goal.y) < 40) break;
+    }
+    check(
+      'and the guest walks it',
+      Math.abs(end.x - goal.x) < 40 && Math.abs(end.y - goal.y) < 40,
+      { start, end, goal },
+    );
+    await ctx.close();
+  },
+
+  // A table body is solid; the guest's HEAD is not part of collision.
+  //
+  // The office's table is collided on rows 11-12 and a foot line on it is
+  // refused. What this case used to assert — that the sprite rect never overlaps
+  // a table cell — was wrong, and chasing it is what made the garden
+  // unreachable: a body tall enough to never overlap a table also cannot pass a
+  // doorway the map drew one tile tall. Collision is the footprint; a tall
+  // avatar is drawn over the thing above it, exactly as it is over a wall.
+  'table-body-is-solid': async (browser, url) => {
     const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
     const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
     const a = await ctx.newPage();
@@ -277,41 +321,14 @@ const CASES = {
       if (!w) return { err: 'no world hook' };
       const m = w.map();
       if (!m || m.part !== 'office') return { err: 'not on the office map: ' + (m && m.part) };
-      const T = 32;
-      const CHAR_H = 32;
-      // The big table body, as the office map collides it.
-      const table = [];
-      for (let cx = 12; cx <= 17; cx++) for (let cy = 11; cy <= 12; cy++) table.push([cx, cy]);
-      // Walk the cells around it: for each foot line the page ACCEPTS, does the
-      // sprite rect (x +- 13, y - 32 .. y) touch a table cell?
-      const bad = [];
-      let accepted = 0;
-      for (let cx = 9; cx <= 20; cx++) {
-        for (let cy = 8; cy <= 15; cy++) {
-          const x = cx * T + T / 2;
-          const y = cy * T + T - 4;
-          if (w.blocked(x, y) !== false) continue;
-          accepted++;
-          const left = x - 13;
-          const right = x + 13;
-          const top = y - CHAR_H;
-          const bottom = y;
-          for (const [tx, ty] of table) {
-            const rx = tx * T;
-            const ry = ty * T;
-            if (left < rx + T && right > rx && top < ry + T && bottom > ry) {
-              bad.push({ foot: [x, y], over: [tx, ty] });
-              break;
-            }
-          }
-        }
-      }
-      return { part: m.part, accepted, bad: bad.slice(0, 6), badCount: bad.length };
+      const cells = [];
+      for (let cx = 12; cx <= 17; cx++) for (let cy = 11; cy <= 12; cy++) cells.push([cx, cy]);
+      const walkable = cells.filter(([cx, cy]) => w.blocked(cx * 32 + 16, cy * 32 + 20) !== true);
+      return { part: m.part, walkable, checked: cells.length };
     });
-
     check('the guest is on the office map', out.part === 'office', out.err || out.part);
-    check('the probe found walkable cells around the table', out.accepted > 20, out.accepted);
-    check('no accepted foot line puts the body over the table', out.badCount === 0, out.bad);
+    check('every table body cell refuses a foot line', out.walkable && out.walkable.length === 0, out.walkable);
+    check('and cells were actually probed', out.checked >= 12, out.checked);
     await ctx.close();
   },
 

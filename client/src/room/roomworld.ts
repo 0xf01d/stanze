@@ -24,7 +24,7 @@ import {
 } from './world.js';
 import { Guest, Point, Proximity } from '../worky/proximity.js';
 import { onPodium } from '../worky/megaphone.js';
-import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from '../worky/path.js';
+import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING, aim, cellAt, free } from '../worky/path.js';
 import { Follow, noteLine } from './follow.js';
 import { Zone, ZoneGrid, ZoneWatch, audienceZone, inside } from '../worky/zones.js';
 import { ScriptHost, startScript } from '../worky/scripthost.js';
@@ -396,6 +396,18 @@ function worldNode(): { box: HTMLElement; canvas: HTMLCanvasElement; note: HTMLE
 // room's and are untouched, and what this rebuilds is the map and everything drawn
 // from it. `join` says whether this is the first mount of the call, which is the
 // only mount that may roll the character: a door is not a join.
+// onWalkLine moves a landing onto its cell's planned walking line, which is
+// `aim` of the cell — four pixels above the tile's bottom. A stored place keeps
+// the CELL the guest stood in and takes the pixel from the map, because a foot
+// line saved at the very bottom of a tile is the one place a 28 px body does not
+// fit under a ceiling, and the office's garden corridor is exactly that.
+function onWalkLine(nav: any, at: { x: number; y: number }): { x: number; y: number } {
+  if (!nav) return at;
+  const cell = cellAt(nav, at.x, at.y);
+  if (!free(nav, cell.cx, cell.cy)) return at;
+  return aim(nav, cell.cx, cell.cy);
+}
+
 export async function worldEnter(room: string, start?: string, part = '', join = false) {
   const gen = ++generation;
   await roomModeSettled();

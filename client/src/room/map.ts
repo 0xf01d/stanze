@@ -39,17 +39,25 @@ export const TILE = 32;
 // avatar's body reads as standing on the furniture even though the foot line is
 // legally outside it. A tile is 32 px, so a 26x26 box leaves a 3 px margin and
 // the avatar stops where a person expects, at the edge of the thing.
+// BODY_W is the footprint's width, which is what collision uses. BODY_H and
+// BODY_BASE describe the sprite rect and are read by the debug hooks, not by
+// `bodyBlocked` — a wall stops a foot, never a head.
 const BODY_W = 26;
-// The box is the sprite, not a fraction of it.
+// The sprite rect is 28 px, not the sprite's 32.
 //
-// A guest draws 32 px above its foot line (`CHAR_H`). With a shorter box the
-// foot could stand one row south of a table and the guest's HEAD was then drawn
-// up over the table's last row and read as standing on the furniture — the
-// avatar was legal and looked wrong, which is the worst of both. The box now
-// reaches exactly as high as the sprite, so anywhere the collision test says a
-// guest may stand is somewhere its whole body is on free floor.
-const BODY_H = 32;
-const BODY_BASE = 0;
+// The sprite is 32 px, and matching it exactly does not work: the office's
+// garden is reached through a corridor one tile tall (row 17, under the solid
+// row 16), and a 32 px box cannot pass a 32 px gap at a foot line that sits
+// inside the tile — its top lands in the ceiling. It was tried, and the no-chat
+// area became unreachable. 28 px leaves the four pixels that make a one-tile
+// corridor walkable.
+//
+// What it costs: a guest standing just south of a table draws its head up over
+// the table's last row. That is a picture, and it is fixed where a picture is
+// fixed — the overhead band sorting below — not by making the avatar too tall
+// to walk.
+const BODY_H = 26;
+const BODY_BASE = 2;
 
 // AIM_FOOT is how far below a cell's middle the foot line sits on a route
 // waypoint: four pixels above the cell's bottom, the margin WorkAdventure fits a
@@ -1516,8 +1524,9 @@ function cellKind(zones: Zone[], x: number, y: number): number {
   return kind;
 }
 
-// bodyBlocked tests the corners of an avatar's footer against the grid, so a
-// wall stops a footstep and a corner of a wall is never walked into.
+// bodyBlocked tests an avatar's footprint against the grid — three points across
+// the foot line — so a wall stops a footstep and a corner of a wall is never
+// walked into. The head is not tested: see the comment inside.
 export function bodyBlocked(
   blocked: Uint8Array,
   width: number,
@@ -1529,7 +1538,6 @@ export function bodyBlocked(
 ): boolean {
   const left = x - BODY_W / 2;
   const right = x + BODY_W / 2;
-  const top = y - BODY_BASE - BODY_H;
   const bottom = y - BODY_BASE;
   const probe = (px: number, py: number) => {
     const cx = Math.floor(px / tileW);
@@ -1537,11 +1545,19 @@ export function bodyBlocked(
     if (cx < 0 || cy < 0 || cx >= width || cy >= height) return true;
     return blocked[cy * width + cx] === 1;
   };
-  return (
-    probe(left, top) ||
-    probe(right, top) ||
-    probe(left, bottom) ||
-    probe(right, bottom) ||
-    probe(x, bottom)
-  );
+  // The FOOTPRINT is what stops a guest.
+  //
+  // This probed the four corners of the whole body, and the two top corners are
+  // what closed the office's garden: the only way in is the cell (10,18), whose
+  // head space is row 17 col 10 — a wall. Measured on the real map, the garden
+  // is 0 of 28 cells reachable with a head-checked body and 28 of 28 with a
+  // footprint, at every body height from 18 to 32.
+  //
+  // A WorkAdventure avatar is drawn OVER the wall above it, not inside it, so the
+  // head is not what a wall stops: `BODY_W` by `BODY_BASE + BODY_H` was a guess at
+  // a sprite rect, and using it as a collision box makes a doorway the map drew
+  // one tile tall impassable. The body is the ground it stands on — three points
+  // across the footprint at the foot line — and a ceiling is a thing the guest
+  // walks under.
+  return probe(left, bottom) || probe(right, bottom) || probe(x, bottom);
 }
