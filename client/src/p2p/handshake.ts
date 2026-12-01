@@ -98,15 +98,15 @@ import { sealedSend, toSealed } from '../state/sealed.js';
 // an identity at all. Both sides send one, so whoever ends up initiating has
 // the id it needs to build the transcript.
 //
-// A page that cannot derive the curtain (no WebCrypto X25519) keeps the old
-// shape and puts `id` in its bundle, in the clear: the relay and every guest in
-// the room read its long-term key, exactly as before #226. That page still
-// pairs with another such page. It does NOT pair with a page that can derive
-// the curtain: the fallback page sends no `idv` (it has no key to seal one
-// under), the curtain page finds an identity in the bundle and sends none of its
-// own, so the curtain page's hello reaches the fallback page with nothing to
-// check it against and is held there for good — no refusal, no notice, no
-// identity failure counted. Measured in client/tools/curtain-fallback-test.mjs.
+// There is no fallback path. A page that cannot derive the curtain does not
+// reach this file: `signaling.ts` refuses the join and tells the guest to update
+// its browser, because the old shape — an identity in the clear bundle — was a
+// room split in two and a deadlock across the change, and it published the
+// long-term key to the relay it was meant to hide from.
+//
+// `sealedOnPub` still names that shape, as a REFUSAL rather than a path: a
+// bundle carrying `id` is a page from a build that published its identity, and
+// half-pairing with it would authenticate nothing.
 export async function sealedSendPub(peer) {
   if (!state.identity) return;
   const bundle: any = {
@@ -141,7 +141,6 @@ async function sealedSendIdentity(peer) {
     peer.sentId = false;
     return;
   }
-  if (!key || !state.peers.has(peer.id) || !peer.pub || state.leaving) return;
   const pt = b64e(sealUtf8.encode(JSON.stringify({ id: state.idKey.pub, sid: state.sid })));
   const out = pqCall((json) => pqModule().seal(json), {
     key,

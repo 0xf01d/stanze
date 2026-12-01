@@ -275,15 +275,18 @@ const BOB = page('999999999999', 2);
   });
 }
 
-// ------------------------------------------------------------ the fallback
+// ------------------------------------------------------- the join refusal
 {
-  // A browser with no WebCrypto X25519 keeps the old shape rather than losing
-  // its call against another such page. What decides that is the probe, and it
+  // A browser with no WebCrypto X25519 is REFUSED at the join rather than kept
+  // in the room on the old shape. There is no fallback any more: the old one
+  // published the identity in the clear bundle and deadlocked against a build
+  // that could derive, and a room split in two silently is worse than a guest
+  // being told to update.
+  //
+  // `signaling.ts` asks `curtainReady()` for exactly that decision, so the probe
   // has to be a real probe of the operation the curtain needs: a page that
   // guessed "yes" would send a bundle with no identity and then fail to derive
-  // the key that carries it, and the pair would never start. The price of the
-  // old shape - the key in the clear bundle, and no pair across the change - is
-  // measured in curtain-fallback-test.mjs.
+  // the key that carries it, and the join would die after it was allowed.
   const { probeCurtain } = client.curtain || {};
   if (!probeCurtain) {
     // The tree before the change has no curtain at all, which is the finding.

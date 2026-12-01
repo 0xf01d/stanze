@@ -25,16 +25,22 @@ import { b64d, b64e, pairLabel } from '../state/sealed.js';
 // scalar. A third page in the room derives something else from the same bytes.
 // The identity crosses under that, one small frame each way, before the hello.
 //
-// The fallback is not free, and the shape of it is the whole of the mistake this
-// file used to make in prose. A page whose WebCrypto has no X25519 cannot derive
-// `K`, so it has nowhere to put the identity but the bundle: it sends the
-// long-term Ed25519 key in base64, in the pre-#226 shape, and the relay reads it.
-// Its own call still runs against another such page - the old shape on both
-// sides is the old handshake - but a pair split across the change does not run
-// at all: the fallback page never sends `idv` and never learns an identity, so
-// the curtain page's hello is held for an identity that will not come, and
-// nothing refuses, speaks or counts. Measured in
-// client/tools/curtain-fallback-test.mjs; the deadlock is filed, not fixed here.
+// There is no fallback, and that is the point.
+//
+// An earlier build kept a page whose WebCrypto had no X25519 in the room by
+// putting the long-term identity back in the clear bundle. It was a room split
+// in two: the fallback paired with another fallback and never with a page that
+// could derive, so a pair across the change deadlocked — no refusal, no notice,
+// nothing counted. The whole point of the curtain is that the relay does not read
+// an identity, so a path that publishes one is not a weaker curtain but the
+// absence of it, kept alive for browsers that no longer exist.
+//
+// What replaced it is a refusal at the join: `signaling.ts` asks
+// `curtainReady()` and tells a browser without X25519 to update, rather than
+// handing it a call that leaks its identity. WebCrypto X25519 shipped in Chrome
+// 133, Firefox 132 and Safari 17.4.
+//
+// So this file has one shape: derive the key, seal the identity, done.
 //
 // The scalar is a raw 32 byte X25519 private key. WebCrypto wants a PKCS8 DER,
 // and the wrapper is fixed, so it is written out once here.
