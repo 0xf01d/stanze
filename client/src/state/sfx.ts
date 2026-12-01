@@ -24,14 +24,15 @@ import { newAudioCtx } from '../audio/audio.js';
 // `sealingAvailable`), so an mp3 copy was a fallback for a guest who never
 // arrived, and a third of the cue bytes were files nothing could play (#256).
 //
-// The palette is one instrument, not ten samples from ten places: a warm sine
-// with a little second harmonic, a soft attack so nothing clicks, and an
-// exponential decay so nothing rings. Every cue is built from the same minor
-// pentatonic, so the room sounds like itself.
+// The cues are real recordings from two CC0 packs, chosen per event by MEASURED
+// character — spectral centroid, attack, decay — and not by filename. They all
+// peak at -18.3 dBFS, which is the loudness this room has always had, because
+// `playSfx` scales by SFX_RATE and a hotter master would make this a volume
+// change rather than a sound change.
 //
-// `client/tools/sfx-gen.mjs` is the source: it synthesises the WAVs, and the
-// shipped Ogg/WebM are those files encoded. Regenerate rather than hand-edit,
-// and the palette stays coherent.
+// `docs/SFX.md` has the mapping and the two packs; `client/tools/sfx-build.sh`
+// rebuilds the files from them, and `client/tools/sfx-loudness-test.mjs` holds
+// the loudness line.
 const SFX_NAMES = [
   'joined',
   'left',
