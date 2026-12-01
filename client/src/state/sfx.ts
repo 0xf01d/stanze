@@ -24,9 +24,14 @@ import { newAudioCtx } from '../audio/audio.js';
 // `sealingAvailable`), so an mp3 copy was a fallback for a guest who never
 // arrived, and a third of the cue bytes were files nothing could play (#256).
 //
-// All seven are the Jitsi Meet cues, so a room sounds like the one a guest
-// knows: joining and leaving, a knock at the lobby, a hand going up, a chat
-// line, and a microphone that turns on or off.
+// The palette is one instrument, not ten samples from ten places: a warm sine
+// with a little second harmonic, a soft attack so nothing clicks, and an
+// exponential decay so nothing rings. Every cue is built from the same minor
+// pentatonic, so the room sounds like itself.
+//
+// `client/tools/sfx-gen.mjs` is the source: it synthesises the WAVs, and the
+// shipped Ogg/WebM are those files encoded. Regenerate rather than hand-edit,
+// and the palette stays coherent.
 const SFX_NAMES = [
   'joined',
   'left',
@@ -35,10 +40,10 @@ const SFX_NAMES = [
   'msg',
   'unmuted',
   'muted',
-  // The deafen toggle. Both files ship in `static/sfx/`, and `playSfx` drops a
-  // name it does not list here, so leaving them out was a toggle that went
-  // silent with no error anywhere. `client/tools/sfx-names-test.mjs` pins the
-  // rule that every file in the sound directory is playable.
+  // The deafen toggle. `playSfx` drops a name it does not list here, so leaving
+  // one out is a toggle that goes silent with no error anywhere;
+  // `client/tools/sfx-names-test.mjs` pins the rule that every file on disk is
+  // playable, in both directions.
   'hammer',
   'timp',
 ];
