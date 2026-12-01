@@ -1018,6 +1018,35 @@ export function setMicPlace(inArea: boolean) {
   for (const peer of state.peers.values()) attach(peer, 'audio');
 }
 
+// setQuietPlace is the no-audio zone: while the guest stands in one it hears
+// nobody, and the button says so.
+//
+// It is deliberately NOT `setDeaf`. A deafen is the guest's own hammer: it drops
+// the camera, stops a share, and stays until they lift it. A zone is the map's
+// rule, entered and left by walking, and it must not switch a camera off or
+// stop a screen share — a guest in a quiet area is still seen. So this sets the
+// one flag `remoteGain` reads for incoming sound, and stops there.
+//
+// The microphone is untouched too: the audience area owns that, and a no-audio
+// zone is about what this guest HEARS. WorkAdventure's own "silent" zone is the
+// same one-sided rule.
+export function setQuietPlace(inPlace: boolean) {
+  if (state.quietPlace === inPlace) return;
+  state.quietPlace = inPlace;
+  // Every pair is repainted through the one rule, the same call a volume slider
+  // makes, so the gain this sets is the gain the slider would have set.
+  for (const peer of state.peers.values()) paintVolume(peer);
+  // The button and the row are painted by `updateButtons`, which is the one
+  // place that reads every flag: writing the label here as well left it stale,
+  // because the next `updateButtons` overwrote it with the deaf `deafen`.
+  updateButtons();
+  say(inPlace ? QUIET_NOTICE : '');
+}
+
+// QUIET_NOTICE is what a guest reads in a no-audio zone. It says where they are
+// and what it does, and it does not call the place broken.
+export const QUIET_NOTICE = 'no audio here: you hear nobody while you stand in this area';
+
 // micPlaceBlocked answers whether a place is holding the microphone off, so a
 // caller can say why instead of turning it on and being turned off again on the
 // next tick.

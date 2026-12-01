@@ -1195,6 +1195,36 @@ function collisionFlags(tilesets: any[]): Set<number> {
   return flags;
 }
 
+// TABLE_ART is the furniture that is solid but that the imported maps do not
+// always collide: the table tileset.
+//
+// The office's tables are mostly collided by hand, but four cells are not —
+// (2,9), (2,10), (26,12) and (27,12) — and a guest who walks into one stands on
+// the table. It reads as "sometimes", because whether you land on the cell or
+// beside it depends on the pixel you walk to.
+//
+// The rule is deliberately narrow and comes from the ART, not from the tileset's
+// name being furniture-ish: `WA_Tables` only, and never in a layer drawn above
+// the guests. The maps stay byte for byte as upstream shipped them. A first
+// attempt at this matched every furniture-sounding tileset and made the office
+// chairs a wall, because a chair's back is painted in the `above` layer over the
+// table body; a second matched `WA_Room_Builder` and made the floor solid.
+const TABLE_ART = /^WA_Tables$/i;
+const ABOVE_LAYER = /^above|overhead|over[_-]?head/i;
+
+// tableArt answers every gid that draws a table, from the tileset whose art it
+// is. A set the check misses contributes nothing.
+function tableArt(tilesets: any[]): Set<number> {
+  const out = new Set<number>();
+  for (const set of tilesets) {
+    if (!TABLE_ART.test(String((set && set.name) || ''))) continue;
+    const firstgid = Math.floor(Number(set && set.firstgid)) || 1;
+    const count = Math.max(1, Math.floor(Number(set && set.tilecount)) || 1);
+    for (let id = 0; id < count; id++) out.add(firstgid + id);
+  }
+  return out;
+}
+
 // paintLayers walks the tile layers in map order and does the two jobs one walk
 // gives: the collision grid, which a wall layer collides whole and a tile of any
 // layer collides when its tileset tile says so, and the paint. The order of the
@@ -1207,16 +1237,30 @@ function collisionFlags(tilesets: any[]): Set<number> {
 // invisible collision layer.
 async function paintLayers(
   tiles: any[],
-  opts: { kit: PaintKit; blocked: Uint8Array; flags: Set<number>; width: number; height: number },
+  opts: {
+    kit: PaintKit;
+    blocked: Uint8Array;
+    flags: Set<number>;
+    tables: Set<number>;
+    width: number;
+    height: number;
+  },
 ): Promise<void> {
-  const { kit, blocked, flags, width, height } = opts;
+  const { kit, blocked, flags, tables, width, height } = opts;
   for (const layer of tiles) {
     const data = await layerData(layer);
     const count = Math.min(data.length, width * height);
     for (let i = 0; i < count; i++) {
       const gid = gidOf(Number(data[i]) || 0);
       if (!gid) continue;
-      if (isWallLayer(layer) || flags.has(gid)) blocked[i] = 1;
+      if (isWallLayer(layer) || flags.has(gid)) {
+        blocked[i] = 1;
+      } else if (tables.has(gid) && !ABOVE_LAYER.test(String(layer.name || ''))) {
+        // A table stands on the floor and a guest stands in front of it, never
+        // on it. The layer check is what keeps a chair's back — drawn above the
+        // guests, over the table body — out of the collision grid.
+        blocked[i] = 1;
+      }
     }
     if (layer.visible === false) continue;
     const at = kit.paintFor(scrollOf(layer));
@@ -1436,6 +1480,7 @@ export async function loadWorld(
   }
 
   const flags = collisionFlags(tilesets);
+  const tables = tableArt(tilesets);
   const px = width * tw;
   const py = height * th;
 
@@ -1443,7 +1488,7 @@ export async function loadWorld(
   // The collision grid is built once: a wall layer collides whole, and a tile on
   // any layer collides when its tileset tile says so.
   const blocked = new Uint8Array(width * height);
-  await paintLayers(tiles, { kit, blocked, flags, width, height });
+  await paintLayers(tiles, { kit, blocked, flags, tables, width, height });
 
   const above = await overheadPaint(tiles, floorSplit, { kit, px, py, th, height });
 

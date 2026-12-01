@@ -26,7 +26,7 @@ import { Guest, Point, Proximity } from '../worky/proximity.js';
 import { onPodium } from '../worky/megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING, aim, cellAt, free } from '../worky/path.js';
 import { Follow, noteLine } from './follow.js';
-import { Zone, ZoneGrid, ZoneWatch, audienceZone, inside } from '../worky/zones.js';
+import { Zone, ZoneGrid, ZoneWatch, audienceZone, inside, quietZone } from '../worky/zones.js';
 import { ScriptHost, startScript } from '../worky/scripthost.js';
 import { place, playerReset, playerSink, playerTags } from '../worky/playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from '../worky/navapi.js';
@@ -68,7 +68,7 @@ import {
   statusFlags,
 } from '../state/positions.js';
 import { layoutStage, ownTile, paintRowPart, paintStatusFor, rowOf } from '../video/tiles.js';
-import { setMicPlace } from '../audio/devices.js';
+import { setMicPlace, setQuietPlace } from '../audio/devices.js';
 import { updateCount } from './host.js';
 import { statusMark, statusOf } from '../state/status.js';
 import {
@@ -1224,6 +1224,11 @@ function tickZones(v: WorldView, w: Walker) {
   const zoneIds = watch ? watch.ids() : [];
   if (worldStats.zones.join(',') !== zoneIds.join(',')) worldStats.zones = zoneIds;
   setMicPlace(!!zones && zones.at(w.x, w.y).some((zone) => audienceZone(zone)));
+  // A no-audio area silences what this guest hears, and the button says so. The
+  // hit test is the one above: `zones.at` is answered from a cache keyed on the
+  // cell, so asking twice on one tick is one walk, and the two rules read the
+  // same list. It is a place and not a preference, so the next tick is the truth.
+  setQuietPlace(!!zones && zones.at(w.x, w.y).some((zone) => quietZone(zone)));
 }
 
 // zoneLoad counts, per area id, how many of the judged guests stand in it: this

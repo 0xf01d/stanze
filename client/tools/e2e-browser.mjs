@@ -293,6 +293,59 @@ const CASES = {
     await ctx.close();
   },
 
+
+  // A no-audio zone deafens what the guest HEARS and says so on the button,
+  // without being a deafen: the camera and a share stay, and the guest's own
+  // deafen flag is untouched, because the map owns this silence.
+  'no-audio-zone-deafens': async (browser, url) => {
+    const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
+    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    const a = await ctx.newPage();
+    await join(a, url, room, 'quiet', 'world');
+    await a.waitForFunction(
+      () => {
+        const w = window.e2eApp && window.e2eApp.world;
+        const m = w && w.map();
+        return !!m && !!m.part;
+      },
+      null,
+      { timeout: 20000 },
+    ).catch(() => {});
+
+    const label = () =>
+      a.evaluate(() => {
+        const btn = document.querySelector('#deaf-btn');
+        return { text: btn ? btn.textContent.trim() : '', quiet: !!window.state.quietPlace, deaf: !!window.state.deaf };
+      });
+
+    const before = await label();
+    check('outside the area the guest is not silenced', before.quiet === false, before);
+
+    // Walk into the silent zone at (640,544) 224x128.
+    await a.evaluate(() => window.e2eApp.world.walkTo(760, 610));
+    let after = before;
+    for (let i = 0; i < 30; i++) {
+      await a.waitForTimeout(400);
+      after = await label();
+      if (after.quiet) break;
+    }
+
+    check('standing in the area silences what the guest hears', after.quiet === true, after);
+    check('and the button says where the silence comes from', /no-audio/i.test(after.text), after.text);
+    check('but it is not a deafen: the guest\'s own flag is untouched', after.deaf === false, after);
+
+    // And it lifts on the way out.
+    await a.evaluate(() => window.e2eApp.world.walkTo(400, 300));
+    let out = after;
+    for (let i = 0; i < 30; i++) {
+      await a.waitForTimeout(400);
+      out = await label();
+      if (!out.quiet) break;
+    }
+    check('walking out lifts the silence', out.quiet === false, out);
+    await ctx.close();
+  },
+
   // A table body is solid; the guest's HEAD is not part of collision.
   //
   // The office's table is collided on rows 11-12 and a foot line on it is

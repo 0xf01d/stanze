@@ -1322,7 +1322,15 @@ export class WorldView {
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(Math.round(one.x), Math.round(one.y), HALO_RX, HALO_RY, 0, 0, Math.PI * 2);
+      // The halo is drawn ABOVE the foot line, not centred on it.
+      //
+      // Centred on the foot, the disc's lower half hangs into the next map row,
+      // and that row's overhead band is painted after this guest — so a table in
+      // front of it cut the shadow in half and the bottom of it read as lying on
+      // the table. A shadow is the contact patch under a person: it belongs on
+      // the floor the guest stands on, which is the half above the foot line and
+      // the row the guest itself sorts into.
+      ctx.ellipse(Math.round(one.x), Math.round(one.y - HALO_RY), HALO_RX, HALO_RY, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }

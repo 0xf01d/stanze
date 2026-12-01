@@ -53,6 +53,14 @@ export function audienceZone(zone: { kind: string }): boolean {
   return !!zone && zone.kind === AUDIENCE_KIND;
 }
 
+// quietZone is the no-audio area: a place whose guests hear nobody. WorkAdventure
+// spells it `silent`, and it is a kind a map may set on a rect. It is one-sided
+// on purpose — a quiet corner of an office is somewhere to take a call away from
+// the room, not a place that takes the microphone off the guest standing in it.
+export function quietZone(zone: { kind: string }): boolean {
+  return !!zone && zone.kind === 'silent';
+}
+
 // DEFAULT_PROXIMITY is the bubble of a zone that names none: WorkAdventure's
 // own conversation bubble.
 const DEFAULT_PROXIMITY = 96;

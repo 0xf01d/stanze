@@ -49,6 +49,12 @@ export const state = {
   mic: false, // live in this call, and the stored choice
   cam: false,
   deaf: false, // this browser plays no sound and sends no microphone
+  // quietPlace is a NO-AUDIO ZONE the guest is standing in: the map says nothing
+  // here is heard, so incoming sound is off while the guest stays. It is not the
+  // deafen — that is the guest's own hammer and it also drops camera and screen —
+  // and it is not the microphone hold, which is the audience area's rule. Left by
+  // walking out, never stored.
+  quietPlace: false,
   path: 'auto',
   quality: '1280x720@30',
   shareQuality: '1920x1080@30', // the screen has its own quality step
