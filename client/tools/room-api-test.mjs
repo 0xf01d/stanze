@@ -7,7 +7,7 @@
  * policy and never the wiring — it passed on the tree where neither member
  * existed in the bundle. What is proved here is the path a browser runs:
  *
- *   load     `worldEnter('roomfixture')` loads a shipped map, `roomfixture.tmj`,
+ *   load     `worldEnter('roomfixture', '', 'roomfixture')` loads that map as a PART,
  *            whose script calls `WA.room.load('part:conference#from-office')`.
  *            The frame is the shipped `static/script-host.js`, the page end is
  *            the shipped `scripthost.ts` and `roomapi.ts`, and the sink is the
@@ -495,7 +495,7 @@ state.peers = new Map();
 state.pass = 'the-pass';
 
 roommode.adoptRoomMode('world');
-await roomworld.worldEnter('roomfixture', '', '', true);
+await roomworld.worldEnter('roomfixture', '', 'roomfixture', true);
 roomAtStart.self = state.self;
 roomAtStart.room = state.room;
 
@@ -933,7 +933,7 @@ check('the page table is the one the page holds', typeof mapstate.stKeys === 'fu
   // The page has left the room by now, so the map is loaded again: the door block
   // is about a guest that walks one, and a guest walks it on a map.
   roommode.adoptRoomMode('world');
-  await roomworld.worldEnter('roomfixture', '', '', true);
+  await roomworld.worldEnter('roomfixture', '', 'roomfixture', true);
   const doorZone = roomworld.worldZones().find((one) => one.exit) || null;
   check(
     'the fixture map carries a door out of the room',

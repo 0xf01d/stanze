@@ -281,7 +281,7 @@ function wireJoinCard() {
     // the server seats the guest in the room it already has, whatever the field
     // said (`hub.joinMode`).
     const mode = roomModeFor(named, $('room-mode').value, been);
-    enterRoom(room, $('pass').value || '', '', mode);
+    enterRoom(room, $('pass').value || '', '', mode, $('room-map') ? $('room-map').value : '');
     // The page that opens a room is its root, and a rooted id already says so.
     // Only the empty field records it here: a name typed into the field may name
     // a room somebody else made, and this browser is nobody's root for a room it

@@ -131,12 +131,13 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === undefined ? '' : '  ' + JSON.stringify(detail)}`);
 }
 
-async function join(page, url, room, name, mode = '') {
+async function join(page, url, room, name, mode = '', map = null) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForSelector('#name', { timeout: 20000 });
   await page.fill('#name', name);
   await page.fill('#room', room);
   if (mode) await page.selectOption('#room-mode', mode).catch(() => {});
+  if (map !== null) await page.selectOption('#room-map', map).catch(() => {});
   await page.locator('form').first().evaluate((f) => (f.requestSubmit ? f.requestSubmit() : f.submit()));
   await page.waitForTimeout(4500);
 }
@@ -200,6 +201,53 @@ const CASES = {
   },
 
 
+
+
+  // A room name never picks a shipped map, and the map picker does.
+  //
+  // The rule used to be that a room whose id matched a shipped map walked that
+  // map, so joining a room called "conference" landed on the conference map for
+  // no reason a guest could see. "auto" now asks the room — its own `.wam`, or
+  // the default office — and a name in the picker chooses the map while leaving
+  // the room alone.
+  'map-is-chosen-not-inherited': async (browser, url) => {
+    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    // One room for all three probes: the point is that the SAME room walks
+    // whichever map is picked, so a fresh name per probe would prove nothing and
+    // the room check below could never fail.
+    const oneRoom = 'e2e-' + Math.random().toString(36).slice(2, 8);
+    const part = async (pick) => {
+      const page = await ctx.newPage();
+      await join(page, url, oneRoom, 'picker', 'world', pick);
+      await page.waitForFunction(
+        () => {
+          const a = window.e2eApp;
+          const m = a && a.world && a.world.map();
+          return !!m && !!m.part;
+        },
+        null,
+        { timeout: 20000 },
+      ).catch(() => {});
+      const got = await page.evaluate(() => {
+        const a = window.e2eApp;
+        const m = a && a.world && a.world.map();
+        return { part: m && m.part, room: window.state && window.state.room };
+      });
+      await page.close();
+      return got;
+    };
+
+    const auto = await part('');
+    check('a room named like a map does not inherit it: auto is the default office', auto.part === 'office', auto);
+
+    const conf = await part('conference');
+    check('the picker chooses the conference map', conf.part === 'conference', conf);
+    check('and the room is still the room that was joined', conf.room === oneRoom, conf.room);
+
+    const off = await part('office');
+    check('the picker can choose the office too', off.part === 'office', off);
+    await ctx.close();
+  },
 
   // A guest standing on free floor never has its BODY over a table.
   //

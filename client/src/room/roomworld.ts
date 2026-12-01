@@ -414,7 +414,13 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // The map is public content over HTTP and never a sealed frame; /world/ is
     // its own folder in the archive. A part is a map of this same room, resolved
     // beside this tree's own maps and nowhere else.
-    const world = await loadWorld(room, undefined, part);
+    //
+    // A join (`join` true) is the lobby: the map is the room's own `.wam` or the
+    // default, and NEVER a shipped map that happens to share the room's name. The
+    // old rule let a room id pick a map, so a guest who joined a room called
+    // "conference" walked the conference map for that reason alone. A door and
+    // the map picker both come through with `part` set, so they still choose.
+    const world = await loadWorld(room, undefined, part, !join);
     if (gen !== generation || state.leaving) return;
     sheets = await loadSheets();
     if (gen !== generation || state.leaving) return;

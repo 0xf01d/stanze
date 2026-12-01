@@ -52,6 +52,14 @@
             </select>
           </label>
           <p id="room-mode-hint" class="field-hint">a new room's kind, fixed for as long as it lives; a room that exists keeps its own</p>
+          <label class="field"><span>map</span>
+            <select id="room-map" aria-describedby="room-map-hint">
+              <option value="" selected>auto: the room's own, or the default</option>
+              <option value="office">office</option>
+              <option value="conference">conference</option>
+            </select>
+          </label>
+          <p id="room-map-hint" class="field-hint">which map to walk. "auto" asks the room, a name here picks the map and leaves the room alone</p>
           <label class="check"><input id="noise" type="checkbox" checked> noise cancel</label>
         </fieldset>
 

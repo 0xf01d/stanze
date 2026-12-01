@@ -909,10 +909,21 @@ async function worldPick(
 // A world that is there and leads nowhere is not "no world": it is a file
 // somebody wrote and broke, so it throws and the guest is told (the call grid
 // and the note) rather than dropped on the office as if the file were absent.
-async function roomMap(room: string, own: string, signal?: AbortSignal): Promise<Picked | null> {
+async function roomMap(
+  room: string,
+  own: string,
+  signal?: AbortSignal,
+  roomsAsMaps = true,
+): Promise<Picked | null> {
   const worldDoc = await roomWorldDoc(room, signal);
   if (!worldDoc) {
-    const shipped = OWN_MAPS.test(room) ? await loadJSON(own, signal, true) : null;
+    // A SHIPPED map is read only when the room asks for it by that name AND the
+    // room is one this tree ships art for — never because a guest typed a map
+    // name into the room field. The distinction is made by the caller: joining
+    // from the lobby passes `part`, so a room called "conference" is an ordinary
+    // room on the default map, while a door or the map picker names the map it
+    // wants. `roomsAsMaps` is false for the lobby path.
+    const shipped = roomsAsMaps && OWN_MAPS.test(room) ? await loadJSON(own, signal, true) : null;
     return shipped && typeof shipped === 'object'
       ? { map: shipped, wam: null, mapPathUsed: own }
       : null;
@@ -938,6 +949,7 @@ async function pickMap(
   partPath: string,
   own: string,
   signal?: AbortSignal,
+  roomsAsMaps = true,
 ): Promise<Picked> {
   let picked: Picked | null = null;
   if (partPath) {
@@ -945,7 +957,7 @@ async function pickMap(
     // nothing this page walks and the guest stays where it stands.
     const doc = await loadJSON(partPath, signal, true);
     if (doc && !isWam(doc)) picked = { map: doc, wam: null, mapPathUsed: partPath };
-  } else picked = await roomMap(room, own, signal);
+  } else picked = await roomMap(room, own, signal, roomsAsMaps);
   // A room that ships no map walks the default office. A part that is not there
   // does not: a door named that map and the guest stays where it stands, which is
   // `partStep`'s answer and not a silent landing on somebody else's floor.
@@ -1369,12 +1381,17 @@ function repaintCells(opts: {
 // art, then the collision flags, then the paint of each layer in map order, then
 // the bands, then the two grids. Each step is one named function; none of them
 // writes a field the step before it owns.
-export async function loadWorld(room: string, signal?: AbortSignal, part = ''): Promise<World> {
+export async function loadWorld(
+  room: string,
+  signal?: AbortSignal,
+  part = '',
+  roomsAsMaps = true,
+): Promise<World> {
   if (!ROOM_RE.test(room)) throw new Error('bad room name');
   const partPath = part ? partMapPath(part) : '';
   if (part && !partPath) throw new Error('bad part name');
   const own = partPath || mapPath(room);
-  const picked = await pickMap(room, part, partPath, own, signal);
+  const picked = await pickMap(room, part, partPath, own, signal, roomsAsMaps);
   const { map, wam, mapPathUsed } = picked;
   const width = Math.max(1, Math.floor(Number(map.width)) || 1);
   const height = Math.max(1, Math.floor(Number(map.height)) || 1);

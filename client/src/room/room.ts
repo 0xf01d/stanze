@@ -59,6 +59,12 @@ import { clearChat, chatRestore } from '../ui/chat.js';
 // uses it runs after `leave` has finished and the guard has cleared.
 let worldStart = '';
 
+// worldMap is the map this join chose from the room form's map picker, and
+// empty when the guest chose none. It rides beside worldStart for the same
+// reason: it belongs to one join and is cleared with the room, so a map picked
+// once cannot outlive the step that picked it.
+let worldMap = '';
+
 // joinedPass is the passphrase of the room this page is in, as `enterRoom` was
 // given it. A door that names a room joins it with this one and no other, so two
 // guests that walked into the same room from the same call open the same room
@@ -189,12 +195,13 @@ export function roomJoinMode(): string {
 // is about to make, and it is empty for a join of a room that already exists (a
 // link, the last room, a door): a room's kind is decided once, by whoever made
 // it, and every later join is told it on the `joined` frame instead.
-export async function enterRoom(room, pass, start?: string, mode?: string) {
+export async function enterRoom(room, pass, start?: string, mode?: string, map?: string) {
   // The start area is recorded before the guard below, because a door joins the
   // room after `leave` has finished: a join refused while another was loading
   // must still leave the next one the place to land. `leave` clears it with the
   // room, so it can not outlive the step that set it.
   worldStart = start || '';
+  worldMap = String(map || '');
   // The passphrase this page joined with, kept here because nothing else holds
   // it: the field in the lobby is one join's, and a door opens the room it names
   // with the passphrase of the room it leaves, which is this one. It is not
@@ -353,7 +360,7 @@ export async function enterRoom(room, pass, start?: string, mode?: string) {
       // move between rooms is this page's next join of a browser that already has
       // its character stored, so the roll is spent once per browser and not once
       // per door.
-      worldEnter(room, worldStart, '', true).catch(() => {});
+      worldEnter(room, worldStart, worldMap, true).catch(() => {});
     } catch (err) {
       leave('');
       state.leaving = false;
@@ -541,6 +548,7 @@ export function leave(message) {
   if ($('chat-log')) clearChat();
   setHash('');
   worldStart = '';
+  worldMap = '';
   // The kind goes with the room. `enterRoom` asks again for the room it is about
   // to join, so a page that leaves a call and joins a world is a world from the
   // first frame of the wait, and a page that is back in the lobby is holding no
