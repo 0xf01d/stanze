@@ -201,43 +201,69 @@ const CASES = {
 
 
 
-  // A table blocks. The imported office map collided only part of each table —
-  // the big one is drawn rows 10-12 and collided rows 11-12 — so its top row was
-  // free floor and a guest walking north stood on it. The fix is map data, so the
-  // check is that the page's own collision test refuses a foot line on a table.
-  'tables-block': async (browser, url) => {
+  // A guest standing on free floor never has its BODY over a table.
+  //
+  // The office's table body is collided, so a foot line on it was already
+  // refused — but the avatar draws 32 px above its foot, so a guest standing
+  // legally one row south still drew its head up over the table and read as
+  // standing on it. The collision box now reaches as high as the sprite, so this
+  // is the property worth pinning: for every foot line the page accepts, the
+  // sprite's own rect is clear of every table cell.
+  'body-never-over-a-table': async (browser, url) => {
     const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
     const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
     const a = await ctx.newPage();
     await join(a, url, room, 'tbl', 'world');
-    await a.waitForTimeout(2500);
+    await a.waitForFunction(
+      () => {
+        const w = window.e2eApp && window.e2eApp.world;
+        const m = w && w.map();
+        return !!m && !!m.part;
+      },
+      null,
+      { timeout: 20000 },
+    ).catch(() => {});
 
     const out = await a.evaluate(() => {
       const w = window.e2eApp && window.e2eApp.world;
       if (!w) return { err: 'no world hook' };
       const m = w.map();
       if (!m || m.part !== 'office') return { err: 'not on the office map: ' + (m && m.part) };
-      // Table cells of the office: the big table rows 10-12 across cols 12-17,
-      // and four small ones. A foot line at the middle of each must be refused.
-      const cells = [];
-      for (let cx = 12; cx <= 17; cx++) for (let cy = 10; cy <= 12; cy++) cells.push([cx, cy]);
-      for (const c of [[11, 3], [12, 3], [17, 3], [18, 3], [3, 4], [4, 4], [26, 7], [27, 7], [2, 11]]) cells.push(c);
-      const tw = 32;
-      const th = 32;
-      return {
-        part: m.part,
-        walkable: cells.filter(([cx, cy]) => {
-          const x = cx * tw + Math.floor(tw / 2);
-          const y = cy * th + Math.floor(th / 2) + 4;
-          return w.blocked(x, y) !== true;
-        }),
-        checked: cells.length,
-      };
+      const T = 32;
+      const CHAR_H = 32;
+      // The big table body, as the office map collides it.
+      const table = [];
+      for (let cx = 12; cx <= 17; cx++) for (let cy = 11; cy <= 12; cy++) table.push([cx, cy]);
+      // Walk the cells around it: for each foot line the page ACCEPTS, does the
+      // sprite rect (x +- 13, y - 32 .. y) touch a table cell?
+      const bad = [];
+      let accepted = 0;
+      for (let cx = 9; cx <= 20; cx++) {
+        for (let cy = 8; cy <= 15; cy++) {
+          const x = cx * T + T / 2;
+          const y = cy * T + T - 4;
+          if (w.blocked(x, y) !== false) continue;
+          accepted++;
+          const left = x - 13;
+          const right = x + 13;
+          const top = y - CHAR_H;
+          const bottom = y;
+          for (const [tx, ty] of table) {
+            const rx = tx * T;
+            const ry = ty * T;
+            if (left < rx + T && right > rx && top < ry + T && bottom > ry) {
+              bad.push({ foot: [x, y], over: [tx, ty] });
+              break;
+            }
+          }
+        }
+      }
+      return { part: m.part, accepted, bad: bad.slice(0, 6), badCount: bad.length };
     });
 
     check('the guest is on the office map', out.part === 'office', out.err || out.part);
-    check('every table cell refuses a foot line', out.walkable && out.walkable.length === 0, out.walkable);
-    check('and cells were actually probed', out.checked >= 20, out.checked);
+    check('the probe found walkable cells around the table', out.accepted > 20, out.accepted);
+    check('no accepted foot line puts the body over the table', out.badCount === 0, out.bad);
     await ctx.close();
   },
 

@@ -26,7 +26,7 @@ import { Guest, Point, Proximity } from '../worky/proximity.js';
 import { onPodium } from '../worky/megaphone.js';
 import { TILE_COST, TILE_DESK, TILE_EXIT, TILE_MEETING } from '../worky/path.js';
 import { Follow, noteLine } from './follow.js';
-import { Zone, ZoneGrid, ZoneWatch, audienceZone } from '../worky/zones.js';
+import { Zone, ZoneGrid, ZoneWatch, audienceZone, inside } from '../worky/zones.js';
 import { ScriptHost, startScript } from '../worky/scripthost.js';
 import { place, playerReset, playerSink, playerTags } from '../worky/playerapi.js';
 import { armedNow, navBindPaint, navReset, navSink, navStats, openArmed } from '../worky/navapi.js';
@@ -455,7 +455,15 @@ export async function worldEnter(room: string, start?: string, part = '', join =
     // The landing (#254), stepped aside for the guests already there and for the
     // slot this page's own id reserves (`spawnFor`).
     const saved = start ? null : placeRead(room, partOn);
-    walker = new Walker(world, spawnFor(world, start, saved, remotePoints().values(), state.self));
+    // A landing is never nudged onto a door: `entered` is the same hit test the
+    // zone watch makes, so a slot reserved by this page's own peer id cannot put
+    // the guest inside an exit and fire it on the first tick.
+    const doorAt = (x: number, y: number) =>
+      (world.zones || []).some((zone) => !!zone.exit && inside(zone, x, y));
+    walker = new Walker(
+      world,
+      spawnFor({ nav: world.nav, startPoint: (id) => world.startPoint(id), entered: doorAt }, start, saved, remotePoints().values(), state.self),
+    );
     placeOf.seed(room, partOn, walker.x, walker.y);
     proximity = new Proximity();
     zones = new ZoneGrid(world.zones);

@@ -40,17 +40,25 @@ export const TILE = 32;
 // legally outside it. A tile is 32 px, so a 26x26 box leaves a 3 px margin and
 // the avatar stops where a person expects, at the edge of the thing.
 const BODY_W = 26;
-const BODY_H = 26;
-const BODY_BASE = 2;
+// The box is the sprite, not a fraction of it.
+//
+// A guest draws 32 px above its foot line (`CHAR_H`). With a shorter box the
+// foot could stand one row south of a table and the guest's HEAD was then drawn
+// up over the table's last row and read as standing on the furniture — the
+// avatar was legal and looked wrong, which is the worst of both. The box now
+// reaches exactly as high as the sprite, so anywhere the collision test says a
+// guest may stand is somewhere its whole body is on free floor.
+const BODY_H = 32;
+const BODY_BASE = 0;
 
 // AIM_FOOT is how far below a cell's middle the foot line sits on a route
 // waypoint: four pixels above the cell's bottom, the margin WorkAdventure fits a
 // path's end point with (`fitBodyWithinTile`). The box above the foot is
-// BODY_H + BODY_BASE = 28 px, which is taller than a tile, so a waypoint on the
-// cell's middle would put its top corners in the row above and make a free cell
-// read as blocked. The foot sits low in the tile for that reason, and the box
-// therefore overlaps the row above by design: it is the avatar's own height, and
-// a ceiling must stop it.
+// BODY_H + BODY_BASE = 32 px, which is a whole tile, so a waypoint on the cell's
+// middle would put its top corners in the row above and make a free cell read as
+// blocked. The foot sits low in the tile for that reason, and the box therefore
+// reaches exactly one row up by design: it is the avatar's own height, and a
+// ceiling must stop it.
 const AIM_FOOT = 4;
 
 // An animated tile plays on the delay its tileset gives it. WorkAdventure

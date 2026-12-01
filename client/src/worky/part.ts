@@ -347,7 +347,7 @@ export function acrossWord(mine: string, theirs: string | null, place: Place): s
 // foot, so a neighbour a cell away is beside the guest rather than on top of it. A
 // spawn area with nowhere left to stand answers the place it was given, because a
 // guest has to stand somewhere.
-function asideFrom(nav: Nav, at: Point, taken: Point[]): Point {
+function asideFrom(nav: Nav, at: Point, taken: Point[], allow?: (p: Point) => boolean): Point {
   const near = (one: Point) =>
     Math.abs(cellAt(nav, one.x, one.y).cx - cellAt(nav, at.x, at.y).cx) <= 1 &&
     Math.abs(cellAt(nav, one.x, one.y).cy - cellAt(nav, at.x, at.y).cy) <= 1;
@@ -360,6 +360,10 @@ function asideFrom(nav: Nav, at: Point, taken: Point[]): Point {
       if (!free(nav, cx, cy)) continue;
       const spot = aim(nav, cx, cy);
       const cell = cellAt(nav, spot.x, spot.y);
+      // A place a guest may be put is not only a place a body fits: a door is
+      // not a landing, or the first tick fires it and the guest is carried off
+      // this map without having walked anywhere.
+      if (allow && !allow(spot)) continue;
       if (
         !taken.some(
           (one) =>
@@ -385,7 +389,13 @@ function asideFrom(nav: Nav, at: Point, taken: Point[]): Point {
 // that differs before the first frame arrives. Without it they both land on the
 // spawn pixel, and one figure is drawn underneath the other.
 export function spawnFor(
-  world: { nav: Nav; startPoint(zoneId?: string | null): Point },
+  world: {
+    nav: Nav;
+    startPoint(zoneId?: string | null): Point;
+    // A landing a guest must never be nudged onto: an exit. Optional because a
+    // map with no doors has none, and a world built by a test may not offer it.
+    entered?: (x: number, y: number) => boolean;
+  },
   start: string | null | undefined,
   saved: Point | null,
   taken: Iterable<Point>,
@@ -393,20 +403,35 @@ export function spawnFor(
 ): Point {
   const nav = world.nav;
   const at = landingAt(nav, world.startPoint(start), saved);
+  // A door is not a place to stand, so a landing is never moved onto one.
+  //
+  // This is not cosmetic: the office map's spawn is the cell beside
+  // `to-conference`, and `nudgeRing` walks south, east, north, west — so the
+  // slots that step WEST put the guest inside the door zone. The first tick then
+  // enters the zone and the door fires, and the guest is dropped on the
+  // conference map without ever having walked: the map changed under it for no
+  // reason it could see. Which slot did it depended on the first two bytes of
+  // the peer id, so roughly one join in three teleported.
+  const entered = world.entered || (() => false);
+  const doorFree = (p: Point) => !entered(p.x, p.y);
   // A peer id is six random bytes the room minted, and the slot is its first two:
   // two tabs that join at the same instant have no frames to read yet, so the id
   // is the only thing that tells them apart.
   const slot = /^[0-9a-f]{4}/i.test(String(self || ''))
     ? parseInt(String(self).slice(0, 4), 16) % 5
     : 0;
-  return asideFrom(nav, at, [...taken, ...nudgeRing(nav, at, slot)]);
+  const nudge = nudgeRing(nav, at, slot, doorFree);
+  const landed = asideFrom(nav, at, [...taken, ...nudge], doorFree);
+  // `asideFrom` is free to answer a taken-adjacent cell; it must not answer a
+  // door either, and neither may the spawn itself when every slot is a door.
+  return doorFree(landed) ? landed : at;
 }
 
 // nudgeRing is the places a guest's own id reserves around a landing: the first
 // `nudge` free cells of the walker's ring, in the same order every page walks it,
 // so two pages that are handed different numbers pick different cells without
 // having to agree on anything but the ring.
-function nudgeRing(nav: Nav, at: Point, nudge: number): Point[] {
+function nudgeRing(nav: Nav, at: Point, nudge: number, allow?: (p: Point) => boolean): Point[] {
   const base = cellAt(nav, at.x, at.y);
   const out: Point[] = [];
   for (let ring = 1; out.length < nudge && ring <= 6; ring++) {
@@ -414,7 +439,11 @@ function nudgeRing(nav: Nav, at: Point, nudge: number): Point[] {
       if (out.length >= nudge) break;
       const cx = base.cx + dx * ring;
       const cy = base.cy + dy * ring;
-      if (free(nav, cx, cy)) out.push({ x: cx * nav.tileW, y: cy * nav.tileH });
+      if (!free(nav, cx, cy)) continue;
+      const spot = { x: cx * nav.tileW, y: cy * nav.tileH };
+      // A reserved slot is a place a guest may be put, and a door is not one.
+      if (allow && !allow(spot)) continue;
+      out.push(spot);
     }
   }
   return out;
