@@ -200,6 +200,47 @@ const CASES = {
   },
 
 
+
+  // A table blocks. The imported office map collided only part of each table —
+  // the big one is drawn rows 10-12 and collided rows 11-12 — so its top row was
+  // free floor and a guest walking north stood on it. The fix is map data, so the
+  // check is that the page's own collision test refuses a foot line on a table.
+  'tables-block': async (browser, url) => {
+    const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
+    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    const a = await ctx.newPage();
+    await join(a, url, room, 'tbl', 'world');
+    await a.waitForTimeout(2500);
+
+    const out = await a.evaluate(() => {
+      const w = window.e2eApp && window.e2eApp.world;
+      if (!w) return { err: 'no world hook' };
+      const m = w.map();
+      if (!m || m.part !== 'office') return { err: 'not on the office map: ' + (m && m.part) };
+      // Table cells of the office: the big table rows 10-12 across cols 12-17,
+      // and four small ones. A foot line at the middle of each must be refused.
+      const cells = [];
+      for (let cx = 12; cx <= 17; cx++) for (let cy = 10; cy <= 12; cy++) cells.push([cx, cy]);
+      for (const c of [[11, 3], [12, 3], [17, 3], [18, 3], [3, 4], [4, 4], [26, 7], [27, 7], [2, 11]]) cells.push(c);
+      const tw = 32;
+      const th = 32;
+      return {
+        part: m.part,
+        walkable: cells.filter(([cx, cy]) => {
+          const x = cx * tw + Math.floor(tw / 2);
+          const y = cy * th + Math.floor(th / 2) + 4;
+          return w.blocked(x, y) !== true;
+        }),
+        checked: cells.length,
+      };
+    });
+
+    check('the guest is on the office map', out.part === 'office', out.err || out.part);
+    check('every table cell refuses a foot line', out.walkable && out.walkable.length === 0, out.walkable);
+    check('and cells were actually probed', out.checked >= 20, out.checked);
+    await ctx.close();
+  },
+
   // A map door moves the guest onto another map OF THE SAME ROOM. The call is not
   // left: same socket, same pairs, same user list, and the other guest stays
   // visible and hearing. This is the behaviour that replaced "a .tmj door joins
