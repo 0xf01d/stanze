@@ -49,6 +49,11 @@ export const state = {
   mic: false, // live in this call, and the stored choice
   cam: false,
   deaf: false, // this browser plays no sound and sends no microphone
+  // quietHeld is set while a NO-AUDIO AREA is holding the deafen on. The place
+  // owns the silence, so the button cannot lift it; it is on `state` rather than
+  // in `devices` because the button painter reads it and `devices` already reads
+  // the button painter, so importing the other way would be a cycle.
+  quietHeld: false,
   path: 'auto',
   quality: '1280x720@30',
   shareQuality: '1920x1080@30', // the screen has its own quality step

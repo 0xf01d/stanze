@@ -9,6 +9,11 @@ import { state } from '../state/state.js';
 
 // The state only this module owns: `state` is the page's, and these
 // are not shared with any other module.
+// zoneHeld is whether a no-audio area is holding the deafen on. Declared up here
+// because `setDeaf` reads it, and the two functions that set it live further
+// down beside the zone rule.
+let zoneHeld = false;
+
 export const own = {
   micBeforeDeaf: false, // the microphone state to restore when deaf mode ends
   camBeforeDeaf: false, // the camera state to restore when deaf mode ends
@@ -439,6 +444,12 @@ export function refreshSelf() {
 // setDeaf shuts both directions: devices off, guests turned down, no picture
 // drawn, and a share ends. Undeafen gives the devices and every volume back.
 export function setDeaf(on) {
+  // A no-audio area holds the deafen on, and this is the one gate every path
+  // goes through — the button, a keyboard shortcut, a script. Lifting it while
+  // the guest stands in the area would mean hearing a room the map says is
+  // silent, and the next tick would put it back, so the guest would see a button
+  // that does nothing. Refusing here is what makes the button honest.
+  if (!on && zoneHeld) return;
   if (state.deaf === on) return;
   state.deaf = on;
   if (on) {
@@ -1030,12 +1041,16 @@ export function setMicPlace(inArea: boolean) {
 // deaf after it, and a guest who was not is undeafened. The memory is the zone's
 // own (`zoneDeafWas`), cleared the moment the zone is left, so it cannot outlive
 // the stay and turn a later deafen into an undeafen.
-let zoneHeld = false;
 let zoneDeafWas = false;
 
 export function setQuietPlace(inPlace: boolean) {
   if (inPlace === zoneHeld) return;
   zoneHeld = inPlace;
+  state.quietHeld = inPlace;
+  // The button is painted from `updateButtons`, which reads `state.quietHeld`,
+  // so it is repainted here: entering or leaving the area is the only thing that
+  // changes whether the deafen can be lifted.
+  updateButtons();
   if (inPlace) {
     // Read before the deafen, because `setDeaf` is what the memory is about.
     zoneDeafWas = !!state.deaf;

@@ -143,7 +143,13 @@ export function updateButtons() {
     const el = $(id);
     if (el) el.disabled = !!state.deaf;
   }
-  setCtrl('deaf-btn', state.deaf ? 'undeafen' : 'deafen', state.deaf);
+  // A no-audio area holds the deafen on, so the button cannot lift it. It is
+  // disabled and says why, rather than looking live and doing nothing: a button
+  // that refuses without saying so reads as broken.
+  const held = !!state.quietHeld;
+  setCtrl('deaf-btn', state.deaf ? (held ? 'deafened (no-audio area)' : 'undeafen') : 'deafen', state.deaf);
+  const deafBtn = $('deaf-btn');
+  if (deafBtn) deafBtn.disabled = held;
   setCtrl('share-btn', state.screen ? 'stop share' : 'share screen', !!state.screen);
   setCtrl('hand-btn', state.hand ? 'lower hand' : 'raise hand', state.hand);
   $('mirror').checked = state.mirror;

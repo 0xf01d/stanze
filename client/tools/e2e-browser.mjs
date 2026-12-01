@@ -343,7 +343,12 @@ const CASES = {
       check('the guest is not deaf to start with', before === false, before);
       const inside = await walk(a, 760, 610, (n) => n.deaf);
       check('walking in deafens the guest', inside.deaf === true, inside);
-      check('and the button says undeafen, the same deafen', /undeafen/i.test(inside.label), inside.label);
+      // The same deafen, but the button names the reason it cannot be lifted.
+      check(
+        'and the button says which deafen it is',
+        /undeafen|no-audio area/i.test(inside.label),
+        inside.label,
+      );
       // The word rides on the walk note in red, and it must not change the
       // note's height: a second row in that corner moves the window.
       const note = await a.evaluate(() => {
@@ -360,6 +365,24 @@ const CASES = {
         const n = document.getElementById('world-note');
         return Math.round(n.getBoundingClientRect().height);
       });
+      // The place owns the silence: the button is disabled and says why, and a
+      // click that gets past the disabled attribute still cannot lift it,
+      // because `setDeaf` refuses while the area holds it.
+      const held = await a.evaluate(() => {
+        const btn = document.querySelector('#deaf-btn');
+        return { disabled: btn.disabled, label: btn.textContent.trim(), deaf: !!window.state.deaf };
+      });
+      check('the undeafen button is disabled in the area', held.disabled === true, held);
+      check('and says the area is why', /no-audio area/i.test(held.label), held.label);
+      await a.evaluate(() => {
+        const btn = document.querySelector('#deaf-btn');
+        btn.disabled = false;
+        btn.click();
+      });
+      await a.waitForTimeout(600);
+      const after = await a.evaluate(() => ({ deaf: !!window.state.deaf, held: !!window.state.quietHeld }));
+      check('and even a forced click cannot undeafen', after.deaf === true && after.held === true, after);
+
       check('the walk note carries the no-audio word', note.has, note.text);
       check('and it is red', /rgb\(82, 0, 0\)/.test(note.colour), note.colour);
       check('and it does not make the note taller', note.height === outside, { inside: note.height, outside });
