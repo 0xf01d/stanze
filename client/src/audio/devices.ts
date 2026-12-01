@@ -1018,29 +1018,36 @@ export function setMicPlace(inArea: boolean) {
   for (const peer of state.peers.values()) attach(peer, 'audio');
 }
 
-// setQuietPlace is the no-audio zone: while the guest stands in one it hears
-// nobody, and the button says so.
+// setQuietPlace is the no-audio zone: while the guest stands in one it is
+// deafened, by the same deafen the button uses.
 //
-// It is deliberately NOT `setDeaf`. A deafen is the guest's own hammer: it drops
-// the camera, stops a share, and stays until they lift it. A zone is the map's
-// rule, entered and left by walking, and it must not switch a camera off or
-// stop a screen share — a guest in a quiet area is still seen. So this sets the
-// one flag `remoteGain` reads for incoming sound, and stops there.
+// It is the SAME state, not a second one beside it, because the guest only ever
+// sees one answer to "am I hearing this room?" — and two flags meant the button
+// could say one thing while the ears did another.
 //
-// The microphone is untouched too: the audience area owns that, and a no-audio
-// zone is about what this guest HEARS. WorkAdventure's own "silent" zone is the
-// same one-sided rule.
+// Entering deafens and remembers whether the guest was already deaf, so leaving
+// gives back exactly what was there: a guest who was deaf before the zone stays
+// deaf after it, and a guest who was not is undeafened. The memory is the zone's
+// own (`zoneDeafWas`), cleared the moment the zone is left, so it cannot outlive
+// the stay and turn a later deafen into an undeafen.
+let zoneHeld = false;
+let zoneDeafWas = false;
+
 export function setQuietPlace(inPlace: boolean) {
-  if (state.quietPlace === inPlace) return;
-  state.quietPlace = inPlace;
-  // Every pair is repainted through the one rule, the same call a volume slider
-  // makes, so the gain this sets is the gain the slider would have set.
-  for (const peer of state.peers.values()) paintVolume(peer);
-  // The button and the row are painted by `updateButtons`, which is the one
-  // place that reads every flag: writing the label here as well left it stale,
-  // because the next `updateButtons` overwrote it with the deaf `deafen`.
-  updateButtons();
-  say(inPlace ? QUIET_NOTICE : '');
+  if (inPlace === zoneHeld) return;
+  zoneHeld = inPlace;
+  if (inPlace) {
+    // Read before the deafen, because `setDeaf` is what the memory is about.
+    zoneDeafWas = !!state.deaf;
+    if (!state.deaf) setDeaf(true);
+    say(QUIET_NOTICE);
+    return;
+  }
+  // Leaving gives back the prior state and never more: a guest who walked in
+  // deaf stays deaf, and only the deafen this place made is lifted.
+  if (!zoneDeafWas && state.deaf) setDeaf(false);
+  zoneDeafWas = false;
+  if (state.notice === QUIET_NOTICE) say('');
 }
 
 // QUIET_NOTICE is what a guest reads in a no-audio zone. It says where they are

@@ -61,20 +61,9 @@ export function volGain(pos) {
 // drifts leaves a guest audible while out of earshot.
 export function remoteGain(peer) {
   if (!peer) return 0;
-  // A no-audio zone is silence before the rule below is asked: the guest hears
-  // nobody while it stands in one. It is a separate flag rather than another
-  // term in the sentence, because that sentence is pinned as spelled once and
-  // this is a different question — a place, not the guest's own deafen.
-  if (state.quietPlace) return 0;
   // The earshot answer comes through the slot the page wires to the presence;
   // the rule itself is spelled here and nowhere else.
-  //
-  // `state.quietPlace` is a no-audio zone: a place that says the guests in it
-  // hear nobody. It is not the deafen. A deafen is the guest's own hammer — it
-  // also drops the camera and any screen it was sharing, and it stays until the
-  // guest lifts it — while a quiet place is the map's rule and it is left by
-  // walking out. So the two are separate flags that meet at this one line, which
-  // is the only place incoming sound is decided.
+
   return state.deaf || !up.volume.isRouted(peer.id) ? 0 : volGain(peer.vol);
 }
 

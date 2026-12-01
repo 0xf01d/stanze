@@ -143,15 +143,7 @@ export function updateButtons() {
     const el = $(id);
     if (el) el.disabled = !!state.deaf;
   }
-  // A no-audio zone shows on the same button as a deafen, because it is the
-  // same question to the guest — "am I hearing this room?" — but it says where
-  // the silence comes from and it is not pressable: the map owns it, not the
-  // guest, and a press must not claim to lift a rule the guest is standing in.
-  if (state.deaf) setCtrl('deaf-btn', 'undeafen', true);
-  else if (state.quietPlace) setCtrl('deaf-btn', 'deafened (no-audio area)', true);
-  else setCtrl('deaf-btn', 'deafen', false);
-  const deafBtn = $('deaf-btn');
-  if (deafBtn) deafBtn.classList.toggle('from-place', !state.deaf && !!state.quietPlace);
+  setCtrl('deaf-btn', state.deaf ? 'undeafen' : 'deafen', state.deaf);
   setCtrl('share-btn', state.screen ? 'stop share' : 'share screen', !!state.screen);
   setCtrl('hand-btn', state.hand ? 'lower hand' : 'raise hand', state.hand);
   $('mirror').checked = state.mirror;

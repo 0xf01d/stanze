@@ -294,56 +294,73 @@ const CASES = {
   },
 
 
-  // A no-audio zone deafens what the guest HEARS and says so on the button,
-  // without being a deafen: the camera and a share stay, and the guest's own
-  // deafen flag is untouched, because the map owns this silence.
-  'no-audio-zone-deafens': async (browser, url) => {
-    const room = 'e2e-' + Math.random().toString(36).slice(2, 8);
-    const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
-    const a = await ctx.newPage();
-    await join(a, url, room, 'quiet', 'world');
-    await a.waitForFunction(
-      () => {
-        const w = window.e2eApp && window.e2eApp.world;
-        const m = w && w.map();
-        return !!m && !!m.part;
-      },
-      null,
-      { timeout: 20000 },
-    ).catch(() => {});
+  // A no-audio zone DEAFENS: the same deafen the button toggles, not a second
+  // state beside it. And it gives back what was there — a guest who was deaf
+  // before the zone stays deaf after it, and one who was not is undeafened.
+  'no-audio-zone-uses-the-deafen': async (browser, url) => {
+    const walk = async (page, x, y, want) => {
+      await page.evaluate((g) => window.e2eApp.world.walkTo(g.x, g.y), { x, y });
+      for (let i = 0; i < 40; i++) {
+        await page.waitForTimeout(400);
+        const now = await page.evaluate(() => ({
+          deaf: !!window.state.deaf,
+          label: document.querySelector('#deaf-btn').textContent.trim(),
+          me: window.e2eApp.world.me(),
+        }));
+        if (want(now)) return now;
+      }
+      return page.evaluate(() => ({
+        deaf: !!window.state.deaf,
+        label: document.querySelector('#deaf-btn').textContent.trim(),
+        me: window.e2eApp.world.me(),
+      }));
+    };
 
-    const label = () =>
-      a.evaluate(() => {
-        const btn = document.querySelector('#deaf-btn');
-        return { text: btn ? btn.textContent.trim() : '', quiet: !!window.state.quietPlace, deaf: !!window.state.deaf };
-      });
+    const open = async (deafFirst) => {
+      const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
+      const a = await ctx.newPage();
+      await join(a, url, 'e2e-' + Math.random().toString(36).slice(2, 8), 'quiet' + (deafFirst ? 'd' : ''), 'world');
+      await a.waitForFunction(
+        () => {
+          const w = window.e2eApp && window.e2eApp.world;
+          const m = w && w.map();
+          return !!m && !!m.part;
+        },
+        null,
+        { timeout: 20000 },
+      ).catch(() => {});
+      if (deafFirst) {
+        await a.click('#deaf-btn');
+        await a.waitForTimeout(700);
+      }
+      return { ctx, a };
+    };
 
-    const before = await label();
-    check('outside the area the guest is not silenced', before.quiet === false, before);
-
-    // Walk into the silent zone at (640,544) 224x128.
-    await a.evaluate(() => window.e2eApp.world.walkTo(760, 610));
-    let after = before;
-    for (let i = 0; i < 30; i++) {
-      await a.waitForTimeout(400);
-      after = await label();
-      if (after.quiet) break;
+    // 1. A guest who was NOT deaf: deafened in the zone, undeafened out of it.
+    {
+      const { ctx, a } = await open(false);
+      const before = await a.evaluate(() => !!window.state.deaf);
+      check('the guest is not deaf to start with', before === false, before);
+      const inside = await walk(a, 760, 610, (n) => n.deaf);
+      check('walking in deafens the guest', inside.deaf === true, inside);
+      check('and the button says undeafen, the same deafen', /undeafen/i.test(inside.label), inside.label);
+      const out = await walk(a, 400, 300, (n) => !n.deaf && n.me.y < 450);
+      check('walking out gives the hearing back', out.deaf === false, out);
+      await ctx.close();
     }
 
-    check('standing in the area silences what the guest hears', after.quiet === true, after);
-    check('and the button says where the silence comes from', /no-audio/i.test(after.text), after.text);
-    check('but it is not a deafen: the guest\'s own flag is untouched', after.deaf === false, after);
-
-    // And it lifts on the way out.
-    await a.evaluate(() => window.e2eApp.world.walkTo(400, 300));
-    let out = after;
-    for (let i = 0; i < 30; i++) {
-      await a.waitForTimeout(400);
-      out = await label();
-      if (!out.quiet) break;
+    // 2. A guest who WAS deaf: the zone must not undeafen them on the way out.
+    {
+      const { ctx, a } = await open(true);
+      const before = await a.evaluate(() => !!window.state.deaf);
+      check('the guest is deaf before the zone', before === true, before);
+      const inside = await walk(a, 760, 610, (n) => n.me.y > 560);
+      check('and stays deaf inside it', inside.deaf === true, inside);
+      const out = await walk(a, 400, 300, (n) => n.me.y < 450);
+      check('walking out does NOT undeafen a guest who was deaf already', out.deaf === true, out);
+      check('and the button still says undeafen', /undeafen/i.test(out.label), out.label);
+      await ctx.close();
     }
-    check('walking out lifts the silence', out.quiet === false, out);
-    await ctx.close();
   },
 
   // A table body is solid; the guest's HEAD is not part of collision.
